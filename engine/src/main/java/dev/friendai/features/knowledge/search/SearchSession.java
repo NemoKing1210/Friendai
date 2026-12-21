@@ -178,6 +178,18 @@ public final class SearchSession {
         if (onChange != null) onChange.run();
     }
 
+    /**
+     * Abandons an interrupted travel/inspect leg on an owner hold, so a resume can choose a fresh frontier. Without
+     * this the session stays in {@code TRAVEL} with no journey, and the driver can never approve another frontier:
+     * the pause would be permanent. A session already choosing, returning or settled is left untouched.
+     */
+    public synchronized boolean abandonInterruptedLeg() {
+        if (phase != Phase.TRAVEL && phase != Phase.INSPECT && phase != Phase.EVALUATE) return false;
+        phase = Phase.CHOOSE_FRONTIER;
+        changed();
+        return true;
+    }
+
     /** Counts one task tick; idle time between two calls costs nothing. */
     private void accountTick(long tick) {
         if (tick == lastAccountedTick) return;
@@ -214,7 +226,9 @@ public final class SearchSession {
             case CHOOSE_FRONTIER -> {
                 if (input.frontier() == null)
                     return terminal(atOrigin(input.position()) ? Phase.FAILED : Phase.RETURN, Reason.NO_FRONTIER);
-                if (distance(input.frontier().position(), origin) > limits.radius()) {
+                // The radius bounds a search on the surface; a frontier's own ground height may differ from the origin,
+                // and a strictly 3D comparison then rejects a ring at exactly `radius` after the inner ring is covered.
+                if (horizontalDistance(input.frontier().position(), origin) > limits.radius()) {
                     phase = Phase.CHOOSE_FRONTIER;
                     return decision(Reason.LIMIT_REACHED, null);
                 }
@@ -363,6 +377,12 @@ public final class SearchSession {
 
     private boolean atOrigin(Pos p) {
         return distance(p, origin) <= 2.0;
+    }
+
+    /** Horizontal reach only: a frontier's ground height is a property of the terrain, not of how far it is. */
+    private static double horizontalDistance(Pos a, Pos b) {
+        double dx = (double) a.x() - b.x(), dz = (double) a.z() - b.z();
+        return Math.sqrt(dx * dx + dz * dz);
     }
 
     private static double distance(Pos a, Pos b) {

@@ -339,6 +339,9 @@ public final class ResourceSearchDriver implements Task {
         context.companion().getNavigation().stop();
         activeFrontier = null;
         awaitingArrival = false;
+        // The journey that would have carried the old frontier is gone, so the session must not stay in TRAVEL:
+        // otherwise a resume cannot approve another frontier and the pause becomes permanent.
+        session.abandonInterruptedLeg();
         waiting = true;
         summary = diagnostic(reason);
     }
@@ -439,16 +442,23 @@ public final class ResourceSearchDriver implements Task {
             context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
             return TaskStatus.RUNNING;
         }
-        if (!returning && targetFound(context)) {
+        // A target observed while walking home is a real find too: the return sweep passes the same blocks, and
+        // discarding it would report a false "search-exhausted" over confirmed evidence. It ends the search the moment
+        // it is confirmed, whether that happens on an outbound or a homeward leg.
+        if (targetFound(context)) {
             awaitingArrival = false;
             found = true;
+            if (miningSearch != null) stopMiningSearch(context);
+            if (returning) {
+                // Already heading home: keep the current return journey and finish at the origin.
+                if (distance(position, origin) <= 2) return finishReturn(context);
+                if (journey == null) journey = returnJourney(context);
+                return TaskStatus.RUNNING;
+            }
             session.advance(input(context, null, SearchSession.LegOutcome.NONE, true, 0));
             if (journey != null) {
                 journey.stop(context);
                 journey = null;
-            }
-            if (miningSearch != null) {
-                stopMiningSearch(context);
             }
             if (!expedition) return finishOnEvidence(context);
             returning = true;

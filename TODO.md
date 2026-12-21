@@ -2484,7 +2484,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `SkillActionsTest` for an external draft-disabled skill shows `enable` does not add it to local `disabledIds` and reports the state honestly, while enabling/disabling a normal external and a local skill still works.
 
-- [ ] **681. Prefer available wood species when planning planks instead of the first species tag.**
+- [x] **681. Prefer available wood species when planning planks instead of the first species tag.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2496,7 +2496,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A pure `ObtainPlannerTest` with an empty bag and only spruce logs known/available never emits `#minecraft:oak_logs` and plans spruce or any-log gathering; a GameTest or scenario in a snowy spruce biome shows `obtain_item stone_pickaxe` acquiring logs; existing planner tests stay green.
 
-- [ ] **682. Admit frontier candidates at the search radius when ground height differs from the origin.**
+- [x] **682. Admit frontier candidates at the search radius when ground height differs from the origin.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2556,7 +2556,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `QueueParser`/`QueueTools`/`PlannerFacade` tests reject plans whose `obtain_item`/`obtain_items`/`fell_tree` args name an unknown item id at validate/add and queue no job; valid ids still pass and existing tests stay green.
 
-- [ ] **687. Reset the search session phase when the owner hold stops an active leg.**
+- [x] **687. Reset the search session phase when the owner hold stops an active leg.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2568,7 +2568,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test starts a SURFACE and a MINE search, triggers `holdForOwner` mid-leg, resumes, and completes the frontier/mine leg without the false failure; existing search tests stay green.
 
-- [ ] **688. Count a target observed while returning home as a find.**
+- [x] **688. Count a target observed while returning home as a find.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2580,7 +2580,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A return leg that observes the target ends `found ...`/success instead of `why=search-exhausted`; a return leg with no target still fails as before.
 
-- [ ] **689. Apply the owner-escort radius cap before a cave or mine search leg starts.**
+- [x] **689. Apply the owner-escort radius cap before a cave or mine search leg starts.**
 
   **Priority:** P1. **Depends on:** none.
 

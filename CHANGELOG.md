@@ -32,6 +32,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A resource search now approves its outermost ring even when the ground there is higher or lower than the start, instead of failing at zero viewpoints after the inner ring is covered.
+- Pausing a search for the owner and resuming it continues the search instead of failing with "no frontier inside the search radius".
+- A target spotted while the companion is already walking home now counts as found instead of ending the search as exhausted.
+- The owner-escort radius is applied before the first search leg starts, so a nearby owner is not left with an out-of-range cave or mining leg.
+- A companion in a spruce or birch forest no longer plans an oak-only search for planks it needs: gathering any nearby log is now accepted, so stone-tool orders stop failing where oaks do not grow.
 - A save that contains one corrupt goal or build site no longer drops every active goal on reload; only the damaged entry is skipped.
 - A build ordered at the world origin is now treated as a real place, so its completion is proved there like any other site.
 - A companion no longer tries to sleep or place a bed in the End, where a bed explodes.

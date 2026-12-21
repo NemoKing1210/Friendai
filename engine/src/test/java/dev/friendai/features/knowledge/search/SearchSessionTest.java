@@ -376,4 +376,182 @@ class SearchSessionTest {
                 0,
                 0);
     }
+
+    @Test
+    void aFrontierAtTheRadiusWithAwisDifferentGroundHeightIsApproved() {
+        // The ring at exactly radius 32 sits on higher ground (dy 6), so a 3D distance exceeds the radius. The radius
+        // bounds a search horizontally, so the ring frontier must still be approved after the inner ring is covered.
+        SearchSession session = new SearchSession(
+                UUID.randomUUID(),
+                "minecraft:overworld",
+                "spruce",
+                new Pos(0, 64, 0),
+                new SearchSession.Limits(32, 1024, 2400, 128),
+                0);
+        session.advance(new SearchSession.Input(
+                1,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                null,
+                0,
+                0,
+                0,
+                0));
+        var ring = new SearchPlanner.Frontier(
+                new Pos(32, 70, 0), new Pos(32, 70, 0), ResourceSearchProfile.Strategy.SURFACE, 4, 1000);
+
+        var decision = session.advance(new SearchSession.Input(
+                2,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                ring,
+                0,
+                0,
+                0,
+                0));
+
+        assertEquals(SearchSession.Phase.TRAVEL, decision.phase(), "the ring-32 frontier is approvable");
+        assertEquals(SearchSession.Reason.CONTINUE, decision.reason());
+    }
+
+    @Test
+    void aFrontierBeyondTheHorizontalRadiusIsStillRefused() {
+        SearchSession session = new SearchSession(
+                UUID.randomUUID(),
+                "minecraft:overworld",
+                "spruce",
+                new Pos(0, 64, 0),
+                new SearchSession.Limits(32, 1024, 2400, 128),
+                0);
+        session.advance(new SearchSession.Input(
+                1,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                null,
+                0,
+                0,
+                0,
+                0));
+        var far = new SearchPlanner.Frontier(
+                new Pos(40, 64, 0), new Pos(40, 64, 0), ResourceSearchProfile.Strategy.SURFACE, 4, 1000);
+
+        var decision = session.advance(new SearchSession.Input(
+                2,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                far,
+                0,
+                0,
+                0,
+                0));
+
+        assertEquals(SearchSession.Phase.CHOOSE_FRONTIER, decision.phase(), "a frontier past the radius is refused");
+        assertEquals(SearchSession.Reason.LIMIT_REACHED, decision.reason());
+    }
+
+    @Test
+    void anOwnerHoldAbandonsATravelLegSoAResumeCanChooseAgain() {
+        SearchSession session = new SearchSession(
+                UUID.randomUUID(),
+                "minecraft:overworld",
+                "spruce",
+                new Pos(0, 64, 0),
+                new SearchSession.Limits(32, 1024, 2400, 128),
+                0);
+        session.advance(new SearchSession.Input(
+                1,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                null,
+                0,
+                0,
+                0,
+                0));
+        var frontier = new SearchPlanner.Frontier(
+                new Pos(16, 64, 0), new Pos(16, 64, 0), ResourceSearchProfile.Strategy.SURFACE, 4, 1000);
+        session.advance(new SearchSession.Input(
+                2,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                frontier,
+                0,
+                0,
+                0,
+                100));
+        assertEquals(SearchSession.Phase.TRAVEL, session.snapshot().phase());
+
+        assertTrue(session.abandonInterruptedLeg(), "an interrupted travel leg is abandoned");
+        assertEquals(SearchSession.Phase.CHOOSE_FRONTIER, session.snapshot().phase());
+
+        var next = session.advance(new SearchSession.Input(
+                3,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                frontier,
+                0,
+                0,
+                0,
+                100));
+        assertEquals(SearchSession.Phase.TRAVEL, next.phase(), "a resume can approve a frontier again");
+    }
+
+    @Test
+    void aCompletedOrReturningSessionIsNotRewoundByAHold() {
+        SearchSession session = new SearchSession(
+                UUID.randomUUID(),
+                "minecraft:overworld",
+                "spruce",
+                new Pos(0, 64, 0),
+                new SearchSession.Limits(32, 1024, 2400, 128),
+                0);
+        session.advance(new SearchSession.Input(
+                1,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                false,
+                SearchSession.LegOutcome.NONE,
+                null,
+                0,
+                0,
+                0,
+                0));
+        session.advance(new SearchSession.Input(
+                2,
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                true,
+                true,
+                SearchSession.LegOutcome.NONE,
+                null,
+                0,
+                0,
+                0,
+                0));
+        assertEquals(SearchSession.Phase.RETURN, session.snapshot().phase());
+
+        assertFalse(session.abandonInterruptedLeg(), "a returning session is not rewound");
+        assertEquals(SearchSession.Phase.RETURN, session.snapshot().phase());
+    }
 }

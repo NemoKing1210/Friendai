@@ -249,6 +249,9 @@ public final class SearchResourceTask implements Task {
         radius = Math.min(radius, session.snapshot().limits().radius());
         hint = context.searchHints().get(owner, now).orElse(null);
         escort = new EscortPolicy(policy.escort());
+        // Apply the owner-escort cap before the first leg is chosen: otherwise a CAVE/MINE child is created at the
+        // full local radius, and the per-tick clamp shrinks only the session, leaving the running leg unsynchronized.
+        if (!expedition) radius = initialEscortRadius(context, radius);
         driver = new ResourceSearchDriver(
                 session,
                 target,
@@ -266,6 +269,26 @@ public final class SearchResourceTask implements Task {
                 recoveryNote);
         ownerId = owner;
         driver.start(context);
+    }
+
+    /**
+     * The radius the first leg may use under the owner escort. A nearby owner caps it to the sight radius; a distant
+     * owner and an autonomous body keep the wanted radius. The per-tick {@link EscortPolicy} still refines later.
+     */
+    private int initialEscortRadius(TaskContext context, int wanted) {
+        ServerPlayer owner = context.level().getServer().getPlayerList().getPlayer(ownerId);
+        boolean ownerOnline = owner != null;
+        boolean autonomous = context.autonomous();
+        if (!ownerOnline || autonomous) return wanted;
+        boolean sameDimension = owner.level()
+                .dimension()
+                .identifier()
+                .equals(context.level().dimension().identifier());
+        if (!sameDimension) return wanted;
+        double distance = owner.position().distanceTo(context.companion().position());
+        EscortPolicy.Decision decision =
+                escort.decide(new EscortPolicy.Input(true, false, true, distance, false, false, wanted, false));
+        return decision.radiusCap() > 0 ? Math.min(wanted, decision.radiusCap()) : wanted;
     }
 
     @Override
