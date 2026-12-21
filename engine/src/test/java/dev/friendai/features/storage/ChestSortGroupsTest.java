@@ -46,6 +46,26 @@ class ChestSortGroupsTest {
     }
 
     @Test
+    void identicalMovesToTheSameTargetKeepEveryItem() {
+        var target = new ChestSortGroups.Container("a", 27, true, List.of());
+        var source = new ChestSortGroups.Container(
+                "b",
+                3,
+                true,
+                List.of(
+                        new ChestSortGroups.Stack("minecraft:cobblestone", 16, 64),
+                        new ChestSortGroups.Stack("minecraft:cobblestone", 16, 64)));
+
+        var plan = ChestSortGroups.plan(List.of(target, source), List.of());
+
+        int moved = plan.moves().stream()
+                .filter(move -> move.itemId().equals("minecraft:cobblestone"))
+                .mapToInt(ChestSortGroups.Move::count)
+                .sum();
+        assertEquals(32, moved, "two identical rows are coalesced, not dropped: " + plan.moves());
+    }
+
+    @Test
     void overflowGoesToLeftoversAndStopReturnsCarriedStacks() {
         var tiny = new ChestSortGroups.Container(
                 "a",

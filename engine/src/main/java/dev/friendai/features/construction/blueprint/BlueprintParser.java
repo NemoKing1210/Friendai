@@ -753,7 +753,8 @@ public final class BlueprintParser {
         String id = base(block);
         if (id.endsWith("_slab") || id.endsWith("_stairs")) {
             String stem = id.substring(0, id.lastIndexOf('_'));
-            for (String candidate : new String[] {stem, stem + "s", stem + "es", stem + "_planks", id}) {
+            for (String candidate :
+                    new String[] {stem, stem + "_block", stem + "s", stem + "es", stem + "_planks", id}) {
                 if (knownState.test(candidate)) {
                     return candidate;
                 }

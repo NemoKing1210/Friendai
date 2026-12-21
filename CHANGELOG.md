@@ -7,6 +7,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A nearly worn tool no longer makes the companion craft a full set of replacements: only the blocks still short of tool life are covered.
+- Sorting no longer loses one of two identical stacks moved to the same chest, a mine plan no longer carves the same cell twice, and a golem or portal build waits for its pumpkin or lighter instead of starting without it.
+- Quartz and purpur roofs now use the right full block at the ridge, and malformed generator or blueprint data is refused with a reason instead of throwing.
 - Approving a plan proposal that the queue then refuses now says it could not start instead of claiming it started; a rejected message to a teammate gets exactly one corrective retry; and a recovery reply about a paused companion is spoken again.
 - A giving companion that keeps walking toward the meeting point no longer gives up mid-approach after a fixed time, and the receiving companion waits with it instead of failing on the same tick; a body that is truly stuck still stops promptly.
 - On a server with many players, a live conversation is no longer detached from its saved transcript when the owner-book cache fills: new lines keep reaching the file and the menu instead of disappearing.

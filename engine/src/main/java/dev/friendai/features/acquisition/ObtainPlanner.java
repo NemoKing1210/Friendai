@@ -789,7 +789,8 @@ public final class ObtainPlanner {
                 Attempt attempt,
                 boolean allowExplore) {
             int wanted = Math.max(1, blocks);
-            if (takeToolCharges(sim, need, wanted) >= wanted) {
+            int covered = takeToolCharges(sim, need, wanted);
+            if (covered >= wanted) {
                 return true;
             }
             String item = sources.toolItem(need)
@@ -798,10 +799,11 @@ public final class ObtainPlanner {
             if (item == null) {
                 return false;
             }
+            int remaining = Math.max(1, wanted - covered);
             int perTool = ToolCharge.perTool(need);
             int tools = perTool <= 0
                     ? 1
-                    : Math.min(ToolCharge.MAX_PLANNED_TOOLS, Math.max(1, (wanted + perTool - 1) / perTool));
+                    : Math.min(ToolCharge.MAX_PLANNED_TOOLS, Math.max(1, (remaining + perTool - 1) / perTool));
             // A tool is its own chain: a gold trip may need an iron pickaxe whose chain is as long as any
             // other, and the shared path already guards real cycles.
             Attempt tool = need(item, tools, 0, path, sim, true, allowExplore);

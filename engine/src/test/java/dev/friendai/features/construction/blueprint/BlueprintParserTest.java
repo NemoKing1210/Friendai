@@ -21,7 +21,11 @@ class BlueprintParserTest {
             "minecraft:oak_slab",
             "minecraft:glass",
             "minecraft:oak_door",
-            "minecraft:dirt");
+            "minecraft:dirt",
+            "minecraft:quartz_stairs",
+            "minecraft:quartz_block",
+            "minecraft:purpur_stairs",
+            "minecraft:purpur_block");
 
     private static final String EXAMPLE = """
             {
@@ -360,6 +364,25 @@ class BlueprintParserTest {
                 "minecraft:oak_stairs[facing=east,half=bottom]",
                 at(blueprint, 0, 0, 0).state());
         assertEquals("minecraft:oak_planks", at(blueprint, 2, 2, 0).state(), "ridge uses the full block");
+    }
+
+    @Test
+    void quartzAndPurpurRoofsUseTheirFullBlockRidge() {
+        Blueprint quartz = parseOk("""
+                {
+                  "palette": { "S": "minecraft:quartz_stairs" },
+                  "ops": [ { "op": "roof", "from": [0,0,0], "to": [4,0,4], "style": "gable", "block": "S", "axis": "z" } ]
+                }
+                """);
+        assertEquals("minecraft:quartz_block", at(quartz, 2, 2, 0).state());
+
+        Blueprint purpur = parseOk("""
+                {
+                  "palette": { "S": "minecraft:purpur_stairs" },
+                  "ops": [ { "op": "roof", "from": [0,0,0], "to": [4,0,4], "style": "gable", "block": "S", "axis": "z" } ]
+                }
+                """);
+        assertEquals("minecraft:purpur_block", at(purpur, 2, 2, 0).state());
     }
 
     @Test

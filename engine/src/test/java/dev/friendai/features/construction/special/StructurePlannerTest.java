@@ -20,7 +20,26 @@ class StructurePlannerTest {
 
     /** A free, unprotected overworld site with an empty bag and room for four spawned mobs. */
     private static StructureSnapshot fresh() {
-        return new StructureSnapshot(true, false, false, false, Set.of(), false, 0, 4, Map.of(), "");
+        return new StructureSnapshot(
+                true,
+                false,
+                false,
+                false,
+                Set.of(),
+                false,
+                0,
+                4,
+                Map.of("minecraft:carved_pumpkin", 1, "minecraft:wither_skeleton_skull", 1),
+                "");
+    }
+
+    @Test
+    void aGolemNeedsItsPumpkinBeforeTheBodyIsBuilt() {
+        StructureSnapshot emptyBag = with(fresh(), null, null, null, null, null, null, null, Map.of());
+        StructurePlan plan = StructurePlanner.plan(s("snow_golem"), emptyBag);
+
+        assertEquals(StructurePlan.Reason.MISSING_ITEM, blockedReason(plan));
+        assertTrue(plan.describe().contains("minecraft:carved_pumpkin"), plan.describe());
     }
 
     private static StructureSnapshot with(
@@ -92,8 +111,16 @@ class StructurePlannerTest {
 
     @Test
     void endBlocksOnlyDisallowedStructures() {
-        StructureSnapshot snap =
-                with(fresh(), null, null, null, true, null, null, null, Map.of("minecraft:flint_and_steel", 1));
+        StructureSnapshot snap = with(
+                fresh(),
+                null,
+                null,
+                null,
+                true,
+                null,
+                null,
+                null,
+                Map.of("minecraft:flint_and_steel", 1, "minecraft:carved_pumpkin", 1));
         assertEquals(
                 StructurePlan.Reason.WRONG_DIMENSION, blockedReason(StructurePlanner.plan(s("nether_portal"), snap)));
         assertInstanceOf(StructurePlan.Ready.class, StructurePlanner.plan(s("iron_golem"), snap));

@@ -380,8 +380,10 @@ public final class Generators {
     }
 
     private static int range(JsonObject spec, String name, int min, int max, List<String> errors) {
-        if (!spec.has(name) || !spec.get(name).isJsonPrimitive()) {
-            errors.add(name + " is required");
+        if (!spec.has(name)
+                || !spec.get(name).isJsonPrimitive()
+                || !spec.get(name).getAsJsonPrimitive().isNumber()) {
+            errors.add(name + " must be a number");
             return min;
         }
         int value = spec.get(name).getAsInt();

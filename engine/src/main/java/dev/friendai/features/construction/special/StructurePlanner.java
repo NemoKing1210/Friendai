@@ -32,7 +32,21 @@ public final class StructurePlanner {
             String who = snap.blockers().isBlank() ? "someone" : snap.blockers();
             return blocked(StructurePlan.Reason.ENTITY_IN_WAY, who + " stands where " + id + " goes");
         }
-        for (String item : structure.requiredItems()) {
+        // The finishing action needs its own item too: a golem needs the pumpkin, a portal the lighter. Checking only
+        // the body's required items let a build start with no way to trigger it.
+        List<String> neededItems = new ArrayList<>(structure.requiredItems());
+        String triggerItem = switch (structure.trigger()) {
+            case Trigger.LastBlock last -> {
+                String state = last.state();
+                int bracket = state.indexOf('[');
+                yield bracket < 0 ? state : state.substring(0, bracket);
+            }
+            case Trigger.Ignite ignite -> ignite.item();
+        };
+        if (triggerItem != null && !triggerItem.isBlank() && !neededItems.contains(triggerItem)) {
+            neededItems.add(triggerItem);
+        }
+        for (String item : neededItems) {
             if (snap.bag().getOrDefault(item, 0) < 1) {
                 return blocked(StructurePlan.Reason.MISSING_ITEM, "need " + item);
             }

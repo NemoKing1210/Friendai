@@ -39,4 +39,10 @@ class BlueprintJsonTest {
         assertTrue(BlueprintJson.fromJson("{\"name\":").isEmpty());
         assertTrue(BlueprintJson.fromJson("{\"name\":\"x\",\"size\":[1,1,1]}").isEmpty());
     }
+
+    @Test
+    void aNonNumericCoordinateIsRejectedInsteadOfThrown() {
+        assertTrue(BlueprintJson.fromJson("{\"name\":\"x\",\"size\":[1,1,1],\"blocks\":[[\"a\",\"b\",\"c\",\"d\"]]}")
+                .isEmpty());
+    }
 }

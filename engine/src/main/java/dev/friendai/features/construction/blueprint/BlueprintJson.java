@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.google.gson.JsonSyntaxException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -70,7 +69,7 @@ public final class BlueprintJson {
                     size.get(1).getAsInt(),
                     size.get(2).getAsInt(),
                     specs));
-        } catch (JsonSyntaxException | IllegalStateException | UnsupportedOperationException e) {
+        } catch (RuntimeException malformed) {
             return Optional.empty();
         }
     }

@@ -73,6 +73,18 @@ class ExcavationShapeTest {
     }
 
     @Test
+    void aWideStripWithABranchOnItsWideSideHasNoRepeatedCells() {
+        ExcavationGeometry strip = ExcavationGeometry.strip(ExcavationDirection.EAST, 0, 0, 0, 6, 2, 1, 2, 2, 2)
+                .orElseThrow();
+
+        assertEquals(
+                strip.cells().size(),
+                strip.cells().stream().distinct().count(),
+                "a branch overlapping the wide corridor must not carve a cell twice");
+        assertEquals(strip.volume(), strip.cells().size());
+    }
+
+    @Test
     void stripAlternatesItsBranches() {
         ExcavationGeometry strip = ExcavationGeometry.strip(ExcavationDirection.EAST, 0, 0, 0, 6, 1, 1, 2, 2, 2)
                 .orElseThrow();

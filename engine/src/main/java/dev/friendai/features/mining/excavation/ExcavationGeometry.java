@@ -179,7 +179,7 @@ public record ExcavationGeometry(
                 }
             }
         }
-        return List.copyOf(cells);
+        return List.copyOf(new java.util.LinkedHashSet<>(cells));
     }
 
     public boolean contains(Pos pos) {

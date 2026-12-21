@@ -2924,7 +2924,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Use `automaticWorkBlocked()` at every automatic worker/reflex site (or make `paused()` include manualPause/suspended consistently), keep `stoppedByOrder()` semantics, and add pause/suspend tests for each cited site.
   **Done when.** With menu pause or logout suspension active, none of those systems starts a task or mutates the task slot; resuming allows normal automatic work again.
 
-- [ ] **719. Fix acquisition, storage and construction planner/policy defects.**
+- [x] **719. Fix acquisition, storage and construction planner/policy defects.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Tool replacement is oversized after using carried charges; trade simulation keeps phantom offer output; identical sort moves are dropped; strip-mining width>1 duplicates cells; special structures skip trigger-item preflight; bamboo/quartz/purpur roof ridges and generator auto-wood are wrong; malformed generator/blueprint JSON throws.
   **Evidence and entry points.** `ObtainPlanner.java:684-690,786-794`; `ChestSortGroups.java:237-242`; `ExcavationGeometry.java:166-175`; `StructurePlanner.java:35-39` + `StructureBook.java:54,74`; `BlueprintParser.java:756-763`; `Generators.java:65-75,115-117,145-148`; `BlueprintResolver.java:34-59`; `BlueprintJson.java:73`; `WorkAllowance.java:68`; `OwnerGiftRetries.java:49`.

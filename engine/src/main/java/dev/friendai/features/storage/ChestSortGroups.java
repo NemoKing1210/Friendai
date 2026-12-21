@@ -232,10 +232,22 @@ public final class ChestSortGroups {
                 }
             }
         }
-        List<Move> deduped = new ArrayList<>();
+        // One physical move per origin, destination and item: identical rows are coalesced by summing their
+        // counts, not silently dropped, so the plan moves everything it counted.
+        java.util.LinkedHashMap<String, Move> unique = new java.util.LinkedHashMap<>();
         for (Move move : moves) {
-            if (!deduped.contains(move)) deduped.add(move);
+            String key = move.itemId() + "|" + move.fromContainer() + "|" + move.toContainer() + "|" + move.group();
+            unique.merge(
+                    key,
+                    move,
+                    (first, second) -> new Move(
+                            first.itemId(),
+                            first.count() + second.count(),
+                            first.fromContainer(),
+                            first.toContainer(),
+                            first.group()));
         }
+        List<Move> deduped = List.copyOf(unique.values());
         return new Plan(deduped, layout, leftovers, deduped.isEmpty());
     }
 

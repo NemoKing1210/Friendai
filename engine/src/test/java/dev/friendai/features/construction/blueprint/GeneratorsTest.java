@@ -327,6 +327,18 @@ class GeneratorsTest {
     }
 
     @Test
+    void aNonNumericDimensionIsReportedInsteadOfThrown() {
+        ParseResult result = generate("""
+                { "type": "house", "width": "wide", "depth": 7, "wood": "spruce" }
+                """);
+
+        assertTrue(
+                result.errors().stream().anyMatch(error -> error.contains("width")),
+                result.errors().toString());
+        assertTrue(result.blueprint().isEmpty(), "a malformed generator makes no blueprint");
+    }
+
+    @Test
     void missingRequiredBlock() {
         List<String> errors = generate("""
                 { "type": "wall", "length": 5, "height": 3 }

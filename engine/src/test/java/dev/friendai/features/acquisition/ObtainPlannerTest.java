@@ -1341,6 +1341,18 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void aReplacementToolIsSizedFromTheChargesStillNeeded() {
+        // A nearly spent pickaxe covers most of the job; only the shortfall should be crafted, not a whole job's worth.
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 400), false)
+                .withToolBlocks(Map.of(WOODEN_PICKAXE, 390));
+
+        ObtainPlan plan = plan(COBBLESTONE, 400, Map.of(WOODEN_PICKAXE, 1, OAK_LOG, 3), facts);
+
+        assertTrue(plan.ok(), plan.missing() + " " + plan.steps());
+        assertEquals(1, craftCount(plan, WOODEN_PICKAXE), "only the remaining ten blocks need a new tool");
+    }
+
+    @Test
     void aLongJobPlansOnlyUpToTheToolCap() {
         WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 400), false);
         ObtainPlan plan = plan(COBBLESTONE, 400, Map.of("minecraft:oak_planks", 12, STICK, 8), facts);
