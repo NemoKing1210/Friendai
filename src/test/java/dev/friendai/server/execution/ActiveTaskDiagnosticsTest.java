@@ -16,7 +16,7 @@ class ActiveTaskDiagnosticsTest {
     private final ActiveTaskController controller = new ActiveTaskController(() -> 300);
     private final List<TaskLogEvent> events = new ArrayList<>();
 
-    private void start(FakeTask task, int id) {
+    private void start(Task task, int id) {
         controller.setDiagnostics(events::add);
         controller.start(
                 task,
@@ -342,6 +342,46 @@ class ActiveTaskDiagnosticsTest {
                 .orElseThrow();
         assertTrue(cancel.durationMs() >= 0, "a cancellation must carry the elapsed activation time");
         assertEquals("owner stop", cancel.facts().get("reason"));
+    }
+
+    /** A task whose progressStamp/describe throws must not escape the runner tick: the tick degrades gracefully. */
+    @Test
+    void aThrowngOptionalHookDoesNotAbortTheTick() {
+        Task broken = new Task() {
+            public String type() {
+                return "broken_hook";
+            }
+
+            public void start(TaskContext c) {}
+
+            public TaskStatus tick(TaskContext c) {
+                return TaskStatus.RUNNING;
+            }
+
+            public void stop(TaskContext c) {}
+
+            public String describe() {
+                throw new IllegalStateException("describe exploded");
+            }
+
+            public String resultSummary() {
+                throw new IllegalStateException("summary exploded");
+            }
+
+            public String debugStatus() {
+                throw new IllegalStateException("status exploded");
+            }
+
+            public long progressStamp() {
+                throw new IllegalStateException("stamp exploded");
+            }
+        };
+        start(broken, 1);
+
+        // The guarded hooks fall back, so ticking keeps running instead of throwing out of ExecutionCoordinator.tick.
+        for (int i = 0; i < 5; i++) controller.tick(context);
+
+        assertTrue(controller.current().isPresent(), "a broken optional hook does not abort the running task");
     }
 
     private static class FakeTask implements Task {

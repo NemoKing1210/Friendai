@@ -244,4 +244,43 @@ class ActiveTaskBudgetTest {
             return "";
         }
     }
+
+    @Test
+    void aRestoredActivationAlreadyPastItsDeadlineTimesOutBeforeTicking() {
+        ActiveTaskController controller = new ActiveTaskController(() -> 1);
+        java.util.concurrent.atomic.AtomicInteger ticked = new java.util.concurrent.atomic.AtomicInteger();
+        dev.friendai.task.Task counting = new dev.friendai.task.Task() {
+            public String type() {
+                return "counting";
+            }
+
+            public void start(dev.friendai.task.TaskContext c) {}
+
+            public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+                ticked.incrementAndGet();
+                return dev.friendai.task.TaskStatus.RUNNING;
+            }
+
+            public void stop(dev.friendai.task.TaskContext c) {}
+
+            public String describe() {
+                return "counting";
+            }
+
+            public String resultSummary() {
+                return "";
+            }
+
+            public boolean hasTimeout() {
+                return true;
+            }
+        };
+        // The activation already spent the whole 1-second budget before the save, so no further mutating tick runs.
+        controller.start(counting, start("mine_blocks"), 20, 1);
+
+        var result = controller.tick(context()).orElseThrow();
+        assertEquals(TaskStatus.FAILED, result.status());
+        assertEquals("timed out", result.summary(), "a restored past-deadline activation times out before its tick");
+        assertEquals(0, ticked.get(), "the restored task must not run one more mutating tick");
+    }
 }

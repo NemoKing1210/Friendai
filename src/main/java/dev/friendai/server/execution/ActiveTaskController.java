@@ -220,6 +220,14 @@ public final class ActiveTaskController {
         ActiveTask active = current;
         if (active == null) return Optional.empty();
         if (activeContext.logContext() != active.logContext()) activeContext = context(activeContext, active);
+        // A restored activation whose budget was already spent must not run one more mutating tick: check the
+        // timeout before ticking, not only after, so an effect cannot repeat on the tick that then times it out.
+        if (active.task().hasTimeout() && activeTicks - active.startActiveTick() >= active.timeoutSec() * 20) {
+            safeStop(active.task(), activeContext, "timed out");
+            if (current != active) return Optional.empty();
+            return Optional.of(new Completion(
+                    active, TaskStatus.FAILED, TaskDisposition.TIMED_OUT, "timed out", Optional.empty()));
+        }
         activeTicks++;
         TaskStatus status;
         TaskDisposition disposition = null;
@@ -243,9 +251,11 @@ public final class ActiveTaskController {
         if (current != active) return Optional.empty();
         if (status == TaskStatus.RUNNING) {
             int stallTicks = Math.max(20, active.timeoutSec() * 10);
-            long stamp = active.task().progressStamp();
-            int waitingTicks = active.task().waitingTicks();
-            int waitingLimitTicks = active.task().waitingLimitTicks();
+            // A broken optional hook must not abort the runner tick: the same guarded reads the debug view uses give
+            // safe fallbacks, so one bad task cannot stop every other system on this tick.
+            long stamp = guarded(active.task()::progressStamp, 0L);
+            int waitingTicks = guarded(active.task()::waitingTicks, -1);
+            int waitingLimitTicks = guarded(active.task()::waitingLimitTicks, 0);
             dev.friendai.task.ProgressWatch.Status progress =
                     active.progress().observe(stamp, waitingTicks, waitingLimitTicks, activeTicks, stallTicks);
             if (progress == dev.friendai.task.ProgressWatch.Status.STALLED) {
@@ -278,7 +288,7 @@ public final class ActiveTaskController {
         if (status == TaskStatus.RUNNING) return Optional.empty();
         if (disposition == null)
             disposition = status == TaskStatus.SUCCESS ? TaskDisposition.SUCCESS : TaskDisposition.FAILED;
-        if (summary == null) summary = active.task().resultSummary();
+        if (summary == null) summary = guarded(active.task()::resultSummary, "");
         Optional<TaskWorkResult> workResult = captureWorkResult(active.task());
         ExecutionTiming.Snapshot measured = active.timing().snapshot();
         diagnostics.accept(TaskLogEvents.finishEvent(
@@ -617,6 +627,17 @@ public final class ActiveTaskController {
         return facts;
     }
 
+    /** One optional hook read with a safe fallback; a throwing hook is logged once and never escapes the tick. */
+    private static <T> T guarded(java.util.function.Supplier<T> hook, T fallback) {
+        try {
+            T value = hook.get();
+            return value == null ? fallback : value;
+        } catch (RuntimeException failure) {
+            LOGGER.warn("Task hook {} failed", failure.getClass().getSimpleName());
+            return fallback;
+        }
+    }
+
     private static Optional<TaskWorkResult> captureWorkResult(Task task) {
         try {
             Optional<TaskWorkResult> result = task.workResult();
@@ -647,9 +668,10 @@ public final class ActiveTaskController {
     }
 
     private static String phaseOf(ActiveTask active) {
-        String phase = active.task().debugStatus();
-        if (phase == null || phase.isBlank()) phase = active.task().describe();
-        return phase == null ? "" : phase;
+        // Both are optional diagnostics hooks; a broken one must degrade to an empty phase, not end the tick.
+        String phase = guarded(active.task()::debugStatus, "");
+        if (phase.isBlank()) phase = guarded(active.task()::describe, "");
+        return phase;
     }
 
     private TaskContext context(TaskContext base, ActiveTask active) {

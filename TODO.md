@@ -2208,7 +2208,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A restore test with one checkpointed activation plus one bare committing/NEEDS_PROGRESS RUNNING job marks the latter needs-decision (not requeued); a repeatable bare row is requeued; an extra saved search keeps its session budget after reload and its ledger is marked interrupted.
 
-- [ ] **658. Fix restored stall accounting, wait-deadline reporting and pre-tick timeout.**
+- [x] **658. Fix restored stall accounting, wait-deadline reporting and pre-tick timeout.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2220,7 +2220,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ProgressWatchTest`/`ActiveTaskBudgetTest`/`ActiveTaskLifecycleTests` cover unchanged stamps after restore stalling on the remaining window, a wait-limit expiry reporting the wait reason, and a restored elapsed == timeout and > timeout timing out before executing a tick.
 
-- [ ] **659. Guard optional task hooks so a broken hook cannot abort the runner tick.**
+- [x] **659. Guard optional task hooks so a broken hook cannot abort the runner tick.**
 
   **Priority:** P2. **Depends on:** none.
 
