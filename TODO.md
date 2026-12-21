@@ -2484,7 +2484,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `SkillActionsTest` for an external draft-disabled skill shows `enable` does not add it to local `disabledIds` and reports the state honestly, while enabling/disabling a normal external and a local skill still works.
 
-- [x] **681. Prefer available wood species when planning planks instead of the first species tag.**
+- [ ] **681. Prefer available wood species when planning planks instead of the first species tag.**
 
   **Priority:** P1. **Depends on:** none.
 
