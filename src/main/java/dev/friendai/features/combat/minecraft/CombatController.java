@@ -197,15 +197,23 @@ public final class CombatController implements EatingController {
     private boolean lastFightKilled;
 
     /**
-     * A two-cell wall the companion placed between itself and a swelling creeper. The cells are this companion's own
-     * blocks: once the fuse is out and the area is calm it breaks and collects them again, but only while they still
-     * hold its own material and nothing else occupies them.
+     * One cell of a wall the companion placed between itself and a swelling creeper, with the exact block it placed
+     * there: cleanup breaks and collects only its own material, never a block a player put in the same cell.
+     */
+    private record WallCell(BlockPos pos, String blockId) {}
+
+    /**
+     * The cells the companion actually sealed, and when. A partial wall (only the feet cell) is recorded just the
+     * same, so a block it really placed is cleaned up later instead of being forgotten in the passage.
      */
     private record CreeperWall(
             net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,
-            BlockPos feet,
-            BlockPos head,
-            long placedTick) {}
+            List<WallCell> cells,
+            long placedTick) {
+        CreeperWall {
+            cells = List.copyOf(cells);
+        }
+    }
 
     private CreeperWall creeperWall;
     private long creeperWallCleanupAt;
@@ -851,28 +859,42 @@ public final class CombatController implements EatingController {
         BlockPos wallFeet = feet.offset(dx, 0, dz);
         BlockPos wallHead = wallFeet.above();
         if (creeperWall == null || !creeperWall.dimension().equals(level.dimension())) {
-            // Only a completed two-cell wall is remembered for later cleanup; a partial attempt just retries.
-            boolean placedFeet = placeWallBlock(level, wallFeet);
-            boolean placedHead = placedFeet && placeWallBlock(level, wallHead);
-            if (placedFeet && placedHead) {
-                creeperWall = new CreeperWall(level.dimension(), wallFeet.immutable(), wallHead.immutable(), now);
-            }
+            // Record exactly the cells that really received a block: a partial attempt is cleaned up too, and when
+            // nothing could be placed the caller falls back to melee instead of trusting a wall that is not there.
+            List<WallCell> placed = new ArrayList<>(2);
+            WallCell foot = placeWallBlock(level, wallFeet);
+            if (foot != null) placed.add(foot);
+            WallCell head = placeWallBlock(level, wallHead);
+            if (head != null) placed.add(head);
+            if (placed.isEmpty()) return false;
+            creeperWall = new CreeperWall(level.dimension(), placed, now);
             return true;
         }
         // The wall is up: the creeper cannot see or reach the companion. Keep it there until the fuse is out.
         return true;
     }
 
-    private boolean placeWallBlock(ServerLevel level, BlockPos pos) {
+    private WallCell placeWallBlock(ServerLevel level, BlockPos pos) {
         if (!level.getBlockState(pos).canBeReplaced()
-                && !level.getBlockState(pos).isAir()) return false;
-        if (!companion.hands().canInteract(pos)) return false;
-        ItemStack block = takeWallBlock();
-        if (block.isEmpty()) return false;
+                && !level.getBlockState(pos).isAir()) return null;
+        if (!companion.hands().canInteract(pos)) return null;
+        // Check the support before withdrawing anything: a refused cell must not cost the companion its block.
         var below = level.getBlockState(pos.below());
-        if (!below.isSolidRender()) return false;
+        if (!below.isSolidRender()) return null;
+        ItemStack block = takeWallBlock();
+        if (block.isEmpty()) return null;
+        String expected = BuiltInRegistries.BLOCK
+                .getKey(((net.minecraft.world.item.BlockItem) block.getItem()).getBlock())
+                .toString();
         companion.hands().place(block, pos.below(), net.minecraft.core.Direction.UP);
-        return true;
+        // Verify the cell really holds what was placed; vanilla may refuse it and hand the stack back to the bag.
+        if (!BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(pos).getBlock())
+                .toString()
+                .equals(expected)) {
+            return null;
+        }
+        return new WallCell(pos.immutable(), expected);
     }
 
     private ItemStack takeWallBlock() {
@@ -905,14 +927,16 @@ public final class CombatController implements EatingController {
             return;
         }
         if (now - creeperWall.placedTick() < WALL_CLEANUP_COOLDOWN_TICKS) return;
-        for (BlockPos pos : List.of(creeperWall.feet(), creeperWall.head())) {
-            if (!(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.Block)
-                    || level.getBlockState(pos).isAir()) {
-                continue;
-            }
+        for (WallCell cell : creeperWall.cells()) {
+            BlockPos pos = cell.pos();
+            var state = level.getBlockState(pos);
+            if (state.isAir()) continue;
+            // Only the companion's own material is its block: a player's replacement in that cell stays untouched.
+            if (!BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(cell.blockId())) continue;
             if (!companion.hands().canInteract(pos)) continue;
             if (occupied(level, pos)) return;
             if (companion.hands().breakBlock(pos)) {
+                collectWallDrops(cell.blockId());
                 creeperWallCleanupAt = now + WALL_CLEANUP_COOLDOWN_TICKS;
                 return;
             }
@@ -920,8 +944,17 @@ public final class CombatController implements EatingController {
         creeperWall = null;
     }
 
+    /** Sweeps the drops of one broken wall block through the ordinary pickup path, never a broader vacuum. */
+    private void collectWallDrops(String blockId) {
+        var id = net.minecraft.resources.Identifier.tryParse(blockId);
+        if (id == null) return;
+        var item = BuiltInRegistries.BLOCK.getValue(id).asItem();
+        if (item == net.minecraft.world.item.Items.AIR) return;
+        companion.collectNearbyItems(3.0, entity -> entity.getItem().is(item));
+    }
+
     private boolean calmForWallCleanup(ServerLevel level) {
-        BlockPos feet = creeperWall.feet();
+        BlockPos feet = creeperWall.cells().getFirst().pos();
         var box = new net.minecraft.world.phys.AABB(feet).inflate(8.0);
         for (var entity : level.getEntities(companion, box)) {
             if (entity instanceof Creeper creeper && creeper.getSwellDir() > 0) return false;

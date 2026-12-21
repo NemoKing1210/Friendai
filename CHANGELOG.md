@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A companion sealing a creeper off with carried blocks no longer loses a block to a refused placement, cleans up even a partial wall, leaves a block a player put in the same spot untouched, and picks its own blocks back up.
 - Extended thinking on Anthropic no longer sends a request the provider rejects (a fixed temperature and an output budget at or below the thinking budget), and a provider refusal or a filtered reply is reported as a failed request instead of an empty answer.
 - A nearly worn tool no longer makes the companion craft a full set of replacements: only the blocks still short of tool life are covered.
 - Sorting no longer loses one of two identical stacks moved to the same chest, a mine plan no longer carves the same cell twice, and a golem or portal build waits for its pumpkin or lighter instead of starting without it.

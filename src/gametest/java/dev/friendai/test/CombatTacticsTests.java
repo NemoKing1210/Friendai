@@ -5,6 +5,7 @@ import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.combat.RetreatPreference;
 import dev.friendai.features.combat.minecraft.CombatController;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
@@ -64,6 +65,62 @@ public class CombatTacticsTests {
             h.assertTrue(placed >= 1, "the companion did not seal the passage with a carried block");
             h.assertTrue(c.isAlive(), "the companion did not survive the fuse");
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void wallCleanupLeavesAPlayersBlockAndCollectsItsOwn(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        // The same sealed corridor as the placement test: the only cells between the bodies can take the wall.
+        for (int z = 2; z <= 10; z++) {
+            h.setBlock(5, 1, z, Blocks.STONE);
+            h.setBlock(7, 1, z, Blocks.STONE);
+            h.setBlock(5, 2, z, Blocks.STONE);
+            h.setBlock(7, 2, z, Blocks.STONE);
+            h.setBlock(5, 3, z, Blocks.STONE);
+            h.setBlock(7, 3, z, Blocks.STONE);
+            h.setBlock(4, 4, z, Blocks.STONE);
+            h.setBlock(6, 4, z, Blocks.STONE);
+            h.setBlock(8, 4, z, Blocks.STONE);
+        }
+        for (int y = 2; y <= 3; y++) {
+            h.setBlock(6, y, 2, Blocks.STONE);
+            h.setBlock(6, y, 10, Blocks.STONE);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 8);
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 8));
+        Creeper creeper = h.spawn(EntityTypes.CREEPER, 6, 2, 5);
+        creeper.setNoAi(true);
+        creeper.setSwellDir(1);
+        BlockPos[] playerCell = {null};
+        h.succeedWhen(() -> {
+            BlockPos sealed = firstCobblestoneWallCell(h);
+            if (playerCell[0] == null) {
+                if (sealed == null) return;
+                // The creeper is dealt with; a player replaces one wall cell before the cleanup runs.
+                creeper.kill(h.getLevel());
+                h.setBlock(sealed, Blocks.DIRT);
+                playerCell[0] = sealed;
+                return;
+            }
+            h.assertTrue(
+                    h.getBlockState(playerCell[0]).is(Blocks.DIRT),
+                    "the companion broke a block a player put in the wall cell");
+            h.assertTrue(firstCobblestoneWallCell(h) == null, "the companion's own wall block was never cleaned up");
+            h.assertTrue(
+                    c.inventory().countItem(Items.COBBLESTONE) >= 7,
+                    "the broken wall block was not collected: " + c.inventory().countItem(Items.COBBLESTONE));
+        });
+    }
+
+    /** One still-standing cobblestone wall cell in the corridor gap, or null when the wall is not up. */
+    private static BlockPos firstCobblestoneWallCell(GameTestHelper h) {
+        for (int z : new int[] {6, 7}) {
+            for (int y = 2; y <= 3; y++) {
+                BlockPos pos = new BlockPos(6, y, z);
+                if (h.getBlockState(pos).is(Blocks.COBBLESTONE)) return pos;
+            }
+        }
+        return null;
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)

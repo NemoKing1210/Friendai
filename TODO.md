@@ -2910,7 +2910,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Recheck `hands().canInteract(pos)` and autonomous `PlaceGuard.protects` immediately before door/gate/block use and every placement; route farm storage through an approach/container session with reach and `openStorage`/`canOpen` checks; derive attack reach from vanilla player reach (`isWithinMeleeAttackRange` or equipment/attribute helper) and align dragon melee; add GameTests for protected door, distant/locked chest, mid-approach protection change, and just-outside-reach attack.
   **Done when.** A protected door/chest/block is not opened, deposited into or placed over from any path; farm deposits require being in reach and pass the normal open checks; attacks cannot hit beyond vanilla reach; ordinary routes still open unprotected doors and farm/task tests stay green.
 
-- [ ] **717. Fix creeper-wall placement failure handling and cleanup ownership.**
+- [x] **717. Fix creeper-wall placement failure handling and cleanup ownership.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** A refused/cancelled placement is recorded as a wall and leaves the companion exposed; a carried block is consumed and lost when support is invalid; a partial feet placement is never recorded for cleanup; cleanup breaks any non-air block a player puts in those cells and does not collect drops.
   **Evidence and entry points.** `CombatController.java:843-876,896-921`; `CompanionHands.place` (`:129-177`); `CompanionHands.breakBlock` (`:345-356`); MANUAL_CHECKLIST creeper row.
