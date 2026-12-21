@@ -75,6 +75,31 @@ class ConversationSummaryTest {
     }
 
     @Test
+    void aThreadSurvivesRepeatedMergesAfterItsLineLeftRecency() {
+        String summary = ConversationSummary.merge("", List.of(Message.user("let's go with oak for the floor")));
+        for (int i = 0; i < 15; i++) {
+            summary = ConversationSummary.merge(summary, List.of(Message.user("chatty line " + i + " about nothing")));
+        }
+
+        assertTrue(summary.contains("[decision]"), summary);
+        assertTrue(summary.contains("oak for the floor"), "the decision survives repeated merges: " + summary);
+    }
+
+    @Test
+    void internalEventLinesAndWordlessTurnsDoNotEnterTheSummary() {
+        String summary = ConversationSummary.merge(
+                "",
+                List.of(
+                        Message.internalUser("[event] A zombie is beside you."),
+                        Message.assistant(ReplyGuard.SILENT, List.of()),
+                        Message.user("kill it")));
+
+        assertFalse(summary.contains("zombie"), summary);
+        assertFalse(summary.contains("[silent]"), summary);
+        assertTrue(summary.contains("kill it"), summary);
+    }
+
+    @Test
     void anOpenQuestionAndACommitmentAreKept() {
         String summary = ConversationSummary.merge(
                 "",

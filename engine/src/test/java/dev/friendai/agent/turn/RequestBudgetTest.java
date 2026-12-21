@@ -160,6 +160,23 @@ class RequestBudgetTest {
     }
 
     @Test
+    void theRollingSummaryStaysWhileOldExchangesAreDropped() {
+        Message summary = ConversationSummary.message("- Player: first order");
+        List<Message> history = new ArrayList<>();
+        history.add(summary);
+        for (int i = 0; i < 4; i++) {
+            history.add(Message.user("request " + i + " " + "x".repeat(4_000)));
+            history.add(Message.assistant("ok " + i, List.of()));
+        }
+
+        List<Message> compacted = RequestBudget.compactWholeExchanges(history, 3_000);
+
+        assertTrue(compacted.size() < history.size(), "old exchanges were dropped");
+        assertEquals(summary, compacted.getFirst(), "the summary stays at the head of the request");
+        assertEquals(history.getLast(), compacted.getLast(), "the current exchange is untouched");
+    }
+
+    @Test
     void aSingleOversizedMessageIsRefusedInsteadOfSent() {
         List<Message> history = List.of(Message.user("x".repeat(40_000)));
 

@@ -55,13 +55,20 @@ public final class ConversationSummary {
      */
     public static String merge(String existing, List<Message> evicted) {
         List<String> recency = new ArrayList<>();
+        List<ConversationThreads.Thread> retained = new ArrayList<>();
         String old = body(existing);
         if (!old.isEmpty()) {
             for (String line : old.split("\n")) {
                 String stripped = line.strip();
-                // A thread line is kept by its own section, not re-parsed as recency, so it is not duplicated and a
-                // decision cannot be pushed out by newer small talk.
-                if (!stripped.isEmpty() && !stripped.startsWith("- [")) recency.add(stripped);
+                if (stripped.isEmpty()) continue;
+                // A rendered thread line is parsed back so a decision survives even when its original line has
+                // already left recency; a recency line stays recency.
+                if (stripped.startsWith("- [")) {
+                    ConversationThreads.Thread thread = ConversationThreads.parse(stripped);
+                    if (thread != null) retained.add(thread);
+                } else {
+                    recency.add(stripped);
+                }
             }
         }
         if (evicted != null) {
@@ -73,14 +80,36 @@ public final class ConversationSummary {
             }
         }
         // Durable threads first: a decision, a commitment, an open question or a referent survives newest-line
-        // trimming, and only then do recency lines fill what room is left.
-        List<ConversationThreads.Thread> threads = ConversationThreads.extract(recency);
+        // trimming, and only then do recency lines fill what room is left. Threads held by the previous summary are
+        // merged with newly extracted ones, never re-derived from recency alone.
+        List<ConversationThreads.Thread> threads = mergeThreads(ConversationThreads.extract(recency), retained);
         String threadBlock = ConversationThreads.render(threads);
         int remaining = Math.max(0, MAX_CHARS - threadBlock.length());
         String recencyBlock = fitRecency(recency, remaining);
         if (threadBlock.isEmpty()) return recencyBlock;
         if (recencyBlock.isEmpty()) return threadBlock.strip();
         return threadBlock + recencyBlock;
+    }
+
+    /** Newer threads first, then ones only the previous summary still holds, deduplicated and bounded. */
+    private static List<ConversationThreads.Thread> mergeThreads(
+            List<ConversationThreads.Thread> newer, List<ConversationThreads.Thread> olderOldestFirst) {
+        List<ConversationThreads.Thread> merged = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (ConversationThreads.Thread thread : newer) {
+            if (seen.add(key(thread))) merged.add(thread);
+        }
+        for (int i = olderOldestFirst.size() - 1; i >= 0; i--) {
+            ConversationThreads.Thread thread = olderOldestFirst.get(i);
+            if (seen.add(key(thread))) merged.add(thread);
+        }
+        return merged.size() <= ConversationThreads.MAX_THREADS
+                ? List.copyOf(merged)
+                : List.copyOf(merged.subList(0, ConversationThreads.MAX_THREADS));
+    }
+
+    private static String key(ConversationThreads.Thread thread) {
+        return thread.kind() + "|" + thread.text().toLowerCase(java.util.Locale.ROOT);
     }
 
     /** Newest recency lines that fit, oldest dropped first. */
@@ -100,6 +129,8 @@ public final class ConversationSummary {
         if (message.role() != Role.USER && message.role() != Role.ASSISTANT) return null;
         String text = message.text() == null ? "" : message.text().strip().replaceAll("\\s+", " ");
         if (text.isEmpty()) return null;
+        // A deliberately wordless turn is not dialogue: it must not come back as "- Companion: [silent]".
+        if (text.equalsIgnoreCase(ReplyGuard.SILENT)) return null;
         if (text.length() > MAX_LINE_CHARS) text = text.substring(0, MAX_LINE_CHARS - 1) + "…";
         return (message.role() == Role.USER ? "- Player: " : "- Companion: ") + text;
     }

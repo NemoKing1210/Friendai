@@ -2938,7 +2938,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Reorder `RoomPolicy` entry/goal check; normalize prefixed ids in `ReplantSaplingTask`; match exact taming items; iterate `x < gapWidth`; relax stem thresholds with tests; clamp taste weights; return `hasRoom`; bound code points; check site room before removing; add focused unit tests.
   **Done when.** Each cited pure-policy test passes for the bad/good pair (outside+inside threat enters; unprefixed sapling resolves; bone_meal rejected; `logs` folds to `log`; bridge cells==cost; cap round-trips; zero-room gift deferred; astral line truncated; failed growth preserves old sighting).
 
-- [ ] **721. Preserve durable conversation threads and exclude synthetic/internal lines from rolling summaries and budget compaction.**
+- [x] **721. Preserve durable conversation threads and exclude synthetic/internal lines from rolling summaries and budget compaction.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Re-merging a summary drops existing thread lines when their original line leaves recency; event/internal instruction lines become `- Player:` facts and silent turns `- Companion: [silent]`; an over-budget request drops the rolling summary before old exchanges.
   **Evidence and entry points.** `ConversationSummary.java:26-32,56-109`; `CompanionBrain.java:1592-1618,2767`; `BrainEvent.java:59-62,325`; `RequestBudget.java:151-171`; `CompanionBrain.java:1218-1227,2205-2220`.

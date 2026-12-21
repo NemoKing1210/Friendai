@@ -45,6 +45,29 @@ public final class ConversationThreads {
 
     private ConversationThreads() {}
 
+    /** Reads one rendered thread line ({@code - [decision] text}) back, so a merged summary keeps it. */
+    public static Thread parse(String line) {
+        if (line == null) return null;
+        String text = line.strip();
+        if (!text.startsWith("- [")) return null;
+        int close = text.indexOf(']');
+        if (close < 0) return null;
+        Kind kind = switch (text.substring(3, close).strip().toLowerCase(Locale.ROOT)) {
+            case "decision" -> Kind.DECISION;
+            case "commitment" -> Kind.COMMITMENT;
+            case "open_question" -> Kind.OPEN_QUESTION;
+            case "referent" -> Kind.REFERENT;
+            default -> null;
+        };
+        if (kind == null) return null;
+        String body = text.substring(close + 1).strip();
+        if (body.isEmpty()) return null;
+        if (body.length() > MAX_THREAD_CHARS) {
+            body = body.substring(0, MAX_THREAD_CHARS - 1).strip() + "…";
+        }
+        return new Thread(kind, body);
+    }
+
     /**
      * The durable threads among these lines, newest first, deduplicated and bounded. A blank or tool-only line, and a
      * line without a thread marker, contributes nothing.

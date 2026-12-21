@@ -149,8 +149,12 @@ public final class RequestBudget {
 
     /** Drops the oldest whole exchanges, keeping the last one whatever its size. */
     static List<Message> compactWholeExchanges(List<Message> history, int historyBudget) {
+        // The restored rolling summary is standing context, not a live exchange: it stays at the head of the request
+        // while old exchanges after it are dropped.
+        boolean leadingSummary = !history.isEmpty() && ConversationSummary.isSummaryMessage(history.get(0));
+        int first = leadingSummary ? 1 : 0;
         List<Integer> starts = new ArrayList<>();
-        for (int i = 0; i < history.size(); i++) {
+        for (int i = first; i < history.size(); i++) {
             if (history.get(i).role() == dev.friendai.agent.llm.model.Role.USER
                     && !history.get(i).internal()) {
                 starts.add(i);
@@ -167,7 +171,13 @@ public final class RequestBudget {
             total -= estimateHistory(history.subList(from, to));
             firstKept++;
         }
-        return firstKept == 0 ? history : new ArrayList<>(history.subList(starts.get(firstKept), history.size()));
+        if (firstKept == 0) {
+            return history;
+        }
+        List<Message> kept = new ArrayList<>();
+        if (leadingSummary) kept.add(history.get(0));
+        kept.addAll(history.subList(starts.get(firstKept), history.size()));
+        return kept;
     }
 
     /** Conservative token estimate of one message: its envelope, text, tool calls and tool-result fields. */

@@ -1617,7 +1617,10 @@ public final class CompanionBrain {
         for (BrainEvent event : batch) {
             observe(o -> o.onEvent(event));
         }
-        memory.add(Message.user(lines));
+        // An owner line opens a real exchange and must stay a normal user turn for trimming and summaries; a batch
+        // that is only automatic events is synthetic context and must not be remembered as something the owner said.
+        boolean ownerSpoke = batch.stream().anyMatch(event -> event instanceof BrainEvent.PlayerSaid);
+        memory.add(ownerSpoke ? Message.user(lines) : Message.internalUser(lines));
         step = 0;
         diagnosticPages = 0;
         diagnosticAnswerOnly = false;
