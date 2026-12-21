@@ -43,10 +43,37 @@ public final class PlanPatch {
         }
         try {
             PlanDefinition patched = replace(plan.definition(), parentRoute, index, removeCount, replacement);
-            return queue.updatePlanDefinition(planId, patched, plan.cursor());
+            PlanCursor cursor = cursorFor(plan.cursor(), parentRoute);
+            return queue.updatePlanDefinition(planId, patched, cursor);
         } catch (IllegalArgumentException invalid) {
             return JobQueue.Result.error(invalid.getMessage());
         }
+    }
+
+    /**
+     * The cursor to install behind an edited tree, or a refusal. An unstarted plan's cursor has a single root frame at
+     * {@code nextIndex 0}; a condition it satisfied before any job was emitted still advances that frame, so a raw
+     * replacement behind it would make the next {@code advance} throw on a route that no longer fits.
+     *
+     * <p>A root replacement is a whole-tree rewrite, so it restarts the cursor while keeping the plan's baseline clock
+     * and distance. A nested edit may only remap a truly untouched cursor; any advanced state is refused with an
+     * actionable reason rather than letting the interpreter crash on the next tick.
+     */
+    static PlanCursor cursorFor(PlanCursor cursor, List<Integer> parentRoute) {
+        if (parentRoute == null) throw new IllegalArgumentException("invalid patch");
+        boolean advanced = cursor.pendingActionPath().length() > 0
+                || !cursor.selectedBranches().isEmpty()
+                || !cursor.repeatIterations().isEmpty()
+                || cursor.stack().stream().anyMatch(frame -> frame.nextIndex() != 0)
+                || cursor.stack().size() != 1;
+        if (parentRoute.isEmpty()) {
+            return advanced ? PlanCursor.start(cursor.startTick(), cursor.startDistance()) : cursor;
+        }
+        if (advanced) {
+            throw new IllegalArgumentException(
+                    "this plan has already advanced past a step; use queue_edit or replace the whole plan");
+        }
+        return cursor;
     }
 
     private static List<PlanNode> replaceNested(

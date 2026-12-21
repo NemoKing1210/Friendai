@@ -111,6 +111,12 @@ class QueueToolsTest {
         assertTrue(failed.contains("retry it first, then update"), failed);
         assertTrue(failed.contains("action=replace") && failed.contains("plan #3"), failed);
         assertFalse(failed.contains("cancel plan"), failed);
+
+        // A cancelled step cannot be retried (JobQueue.retry accepts only FAILED), so the refusal must not say it can.
+        String cancelled = QueueTools.updateRefusal(job(9, 3, JobState.CANCELLED));
+        assertTrue(cancelled.contains("cancelled"), cancelled);
+        assertFalse(cancelled.contains("retry it first"), cancelled);
+        assertTrue(cancelled.contains("action=replace"), cancelled);
     }
 
     @Test

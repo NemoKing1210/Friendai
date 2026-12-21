@@ -1608,7 +1608,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Pure `MoveGenerator`/`PathSearch` tests show a follower or `go_to` takes a slightly longer path around a farmland strip and around planted crops instead of crossing them, never jumps/falls onto farmland, still reaches a destination inside the field when that is the target, still routes through an enclosed field when no alternative exists, and does not change costs for non-farm cells. A focused GameTest or `PathingTests` case walks past a planted plot with crops intact and farmland not turned to dirt, while `FarmTask`/`TendFarmTask` still work crop cells normally. Existing pathing/farming tests stay green; changelog/site updated if the route preference is player-visible.
 
-- [ ] **608. Accept every implemented guard type when parsing plans.**
+- [x] **608. Accept every implemented guard type when parsing plans.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1620,7 +1620,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `QueueParserTest` covers every guard type `Guard.parse` accepts (including nested `all_of`/`any_of`/`not` and a plan with `weather`, `daytime`, `station_within`, `plan_done`, `goal_met` and `handed_over` validating), while unknown fields, missing required fields and unknown item/block ids still fail. Existing parser and plan tests stay green.
 
-- [ ] **609. Keep `plan_validate` in step with `queue_add` admission and evaluate conditional prerequisites.**
+- [x] **609. Keep `plan_validate` in step with `queue_add` admission and evaluate conditional prerequisites.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1632,7 +1632,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests show `plan_validate` rejects the same unknown guard item/block, nested guard problem and idle-finishing tree as `queue_add`; a conditional whose condition is currently false reports prerequisites from its `else` arm only, and an unknown condition is reported as unknown without being treated as true or false. Nothing is added to the queue.
 
-- [ ] **610. Harden `plan_patch` and plan-definition updates against stale edits and queue-limit bypass.**
+- [x] **610. Harden `plan_patch` and plan-definition updates against stale edits and queue-limit bypass.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1644,7 +1644,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests in `QueueToolsTest`/`PlanPatchTest`/`JobQueueTest`/`PlanPatchPolicyTest`: omitted or stale `expected` is refused; an unknown block in a nested or `block_in_front` guard is refused; a creative-sensitive step is refused without authorization; a patch that pushes worst-case actions or argument size past the queue limit is refused and leaves the queue untouched; a valid patch still applies.
 
-- [ ] **611. Never apply a structured-plan patch behind an advanced cursor.**
+- [x] **611. Never apply a structured-plan patch behind an advanced cursor.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2148,7 +2148,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test with a non-zero odometer and a `distance_travelled`/`time_elapsed` conditional matches the queued plan's actual branch decision; `plan_validate`/`queue_add` parity tests stay green.
 
-- [ ] **653. Align queue tool refusal text, plan help limits and replacement guard checks.**
+- [x] **653. Align queue tool refusal text, plan help limits and replacement guard checks.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2172,7 +2172,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ru_ru` and the other locales render translated waiting/hold/plan notes in the Tasks tab, `LangFilesTest` passes, and `queue_show` output for the LLM is unchanged.
 
-- [ ] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
+- [x] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
 
   **Priority:** P2. **Depends on:** none.
 

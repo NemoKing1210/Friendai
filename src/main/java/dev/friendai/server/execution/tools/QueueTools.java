@@ -95,7 +95,7 @@ public final class QueueTools implements FeatureToolContributor {
                         "Explain the accepted conditional plan grammar and its limits.",
                         SchemaBuilder.object().build(),
                         AccessLevel.TRUSTED,
-                        (c, args) -> ToolResult.ok(planHelp())),
+                        (c, args) -> ToolResult.ok(planHelp(c))),
                 metadata("plan_help"));
         registry.registerTool(
                 callerTool(
@@ -194,7 +194,7 @@ public final class QueueTools implements FeatureToolContributor {
                                 .integer("index", "First node index in the sequence", 0, 64)
                                 .integer("remove", "How many nodes to remove", 0, 64)
                                 .array("steps", "Replacement flat actions", stepSchema, 1, 64)
-                                .required("plan", "steps")
+                                .required("plan", "expected", "steps")
                                 .build(),
                         AccessLevel.TRUSTED,
                         (c, caller, args) -> patch(c, caller, args, all)),
@@ -572,10 +572,10 @@ public final class QueueTools implements FeatureToolContributor {
                     + " done, say so; otherwise add the branch that runs now (an else) or queue the steps without a"
                     + " condition.");
         }
-        boolean optimize = args.has("optimize") && args.get("optimize").getAsBoolean();
         boolean autoRepair = !args.has("auto_repair")
                 || args.get("auto_repair").isJsonNull()
                 || args.get("auto_repair").getAsBoolean();
+        boolean optimize = args.has("optimize") && args.get("optimize").getAsBoolean();
         java.util.Optional<dev.friendai.agent.goal.Goal> selected;
         boolean freshOrder;
         try {
@@ -715,9 +715,12 @@ public final class QueueTools implements FeatureToolContributor {
     private static ToolResult patch(
             CompanionEntity companion, Caller caller, JsonObject args, Map<String, TaskToolDefinition> all) {
         long planId = required(args, "plan");
+        // The fingerprint is required: a blank one would let a caller rewrite a plan that changed since it was read.
+        // Only the legacy internal overload keeps accepting a blank value.
         String expected = args.has("expected") && !args.get("expected").isJsonNull()
-                ? args.get("expected").getAsString()
+                ? args.get("expected").getAsString().strip()
                 : "";
+        if (expected.isEmpty()) return error("plan_patch requires the fingerprint from queue_show");
         java.util.List<Integer> route = new java.util.ArrayList<>();
         int index = args.has("index") ? args.get("index").getAsInt() : 0;
         if (args.has("path") && !args.get("path").isJsonNull()) {
@@ -750,11 +753,17 @@ public final class QueueTools implements FeatureToolContributor {
                 LIMITS.maxArgsChars(),
                 LIMITS.maxAddChars());
         if (!parsed.ok()) return error("Invalid patch: " + String.join("; ", parsed.errors()));
-        String invalidGuard = validateGuards(parsed.steps());
-        if (invalidGuard != null) return error("Invalid patch: " + invalidGuard);
         List<PlanNode> nodes = parsed.steps().stream()
                 .map(step -> (PlanNode) new PlanNode.Action(bindCaller(step, allowed.get(step.tool()), caller)))
                 .toList();
+        // The replacement is validated with the recursive check queue_add uses, so a nested or block_in_front guard
+        // naming an unknown id is refused here instead of waiting on UNKNOWN in the queue.
+        String invalidGuard = validatePlanGuards(nodes, "");
+        if (invalidGuard != null) return error("Invalid patch: " + invalidGuard);
+        if (containsCreativeSensitive(nodes)
+                && !CreativeModeService.mayStartWorldChangingTask(companion, caller.uuid())) {
+            return error("Creative mode is active; only its online operator owner can request world-changing tasks.");
+        }
         var result = PlanPatch.apply(
                 companion.executionCoordinator().queue(), planId, expected, route, index, remove, nodes);
         return result.ok() ? ToolResult.ok(result.text()) : error(result.text());
@@ -792,9 +801,41 @@ public final class QueueTools implements FeatureToolContributor {
         if (!parsed.ok())
             return ToolResult.error("Invalid plan:\n- " + String.join("\n- ", parsed.errors()) + "\nSubmitted plan:\n"
                     + normalizeForDisplay(steps));
-        return ToolResult.ok("Valid plan (worst-case actions: " + parsed.plan().worstCaseActions() + "):\n"
-                + PlanCodec.toJson(parsed.plan())
-                + repairAdvice(companion, parsed.plan(), allowed.keySet(), autoRepair));
+        String invalidGuard = validatePlanGuards(parsed.plan().nodes(), "");
+        if (invalidGuard != null) return ToolResult.error("Invalid plan:\n- " + invalidGuard);
+        PlanDefinition bound;
+        try {
+            bound = bindPlan(parsed.plan(), allowed, caller);
+        } catch (IllegalArgumentException e) {
+            return ToolResult.error("Invalid plan:\n- " + e.getMessage());
+        }
+        // The same admission checks queue_add applies, so a dry run cannot report "Valid plan" for a tree queue_add
+        // then rejects: creative authorization, an idle-finishing tree and the shared guard/problem checks. A
+        // structure-only caller has no world, so it keeps its structure-only answer.
+        if (companion != null) {
+            String admission = admissionProblem(companion, caller, bound);
+            if (admission != null) return ToolResult.error("Invalid plan:\n- " + admission);
+        }
+        return ToolResult.ok("Valid plan (worst-case actions: " + bound.worstCaseActions() + "):\n"
+                + PlanCodec.toJson(bound)
+                + repairAdvice(companion, bound, allowed.keySet(), autoRepair));
+    }
+
+    /**
+     * The checks queue_add and plan_validate share, phrased the same way so a dry run and a real add agree. A null
+     * means the plan would be admitted.
+     */
+    private static String admissionProblem(CompanionEntity companion, Caller caller, PlanDefinition bound) {
+        if (containsCreativeSensitive(bound.nodes())
+                && (companion == null || !CreativeModeService.mayStartWorldChangingTask(companion, caller.uuid()))) {
+            return "Creative mode is active; only its online operator owner can request world-changing tasks.";
+        }
+        if (!allActions(bound.nodes()) && finishesIdle(companion, bound)) {
+            return "with the companion's current state every condition skips its steps, so the plan would finish at"
+                    + " once without doing anything. If the request is already done, say so; otherwise add the branch"
+                    + " that runs now (an else) or queue the steps without a condition.";
+        }
+        return null;
     }
 
     /** A side-effect-free prerequisite report for the actions a plan would run; never mutates the queue. */
@@ -802,11 +843,13 @@ public final class QueueTools implements FeatureToolContributor {
             CompanionEntity companion, PlanDefinition plan, Set<String> availableTools, boolean autoRepair) {
         if (companion == null) return "";
         java.util.List<dev.friendai.execution.queue.PlanRepair.Prerequisite> prerequisites = new ArrayList<>();
-        collectPrerequisites(plan.nodes(), prerequisites);
-        if (prerequisites.isEmpty()) return "";
         try {
             CompanionGuardFacts facts = new CompanionGuardFacts(companion);
             facts.refresh();
+            // The report follows the branch that would actually run now, not a flattened tree of both arms.
+            java.util.List<String> unknownConditions = new ArrayList<>();
+            collectPrerequisites(plan.nodes(), prerequisites, facts, unknownConditions);
+            if (prerequisites.isEmpty() && unknownConditions.isEmpty()) return "";
             var advice = dev.friendai.execution.queue.PlanRepair.advise(
                     prerequisites, facts, availableTools, autoRepair, (int) Math.min(plan.worstCaseActions(), 64));
             if (advice.findings().isEmpty()) return "";
@@ -822,6 +865,8 @@ public final class QueueTools implements FeatureToolContributor {
             for (var step : advice.steps()) {
                 text.append("\n  proposed ").append(step.tool()).append(" ").append(step.args());
             }
+            for (String condition : unknownConditions)
+                text.append("\n- condition unknown, both arms checked: ").append(condition);
             for (String blocker : advice.blockers())
                 text.append("\n  blocked: ").append(blocker);
             if (advice.truncated()) text.append("\n  repair is bounded and was truncated");
@@ -833,16 +878,43 @@ public final class QueueTools implements FeatureToolContributor {
 
     private static void collectPrerequisites(
             List<PlanNode> nodes, java.util.List<dev.friendai.execution.queue.PlanRepair.Prerequisite> out) {
+        collectPrerequisites(nodes, out, null, new ArrayList<>());
+    }
+
+    /**
+     * Collects the prerequisites of the branch that would actually run. A conditional is settled with the live facts
+     * when one is available: TRUE inspects {@code then}, FALSE inspects {@code else}, and UNKNOWN has no honest single
+     * answer, so both arms are inspected conservatively and the condition is named as unknown.
+     */
+    private static void collectPrerequisites(
+            List<PlanNode> nodes,
+            java.util.List<dev.friendai.execution.queue.PlanRepair.Prerequisite> out,
+            dev.friendai.execution.queue.GuardFacts facts,
+            java.util.List<String> unknownConditions) {
         for (PlanNode node : nodes) {
             switch (node) {
                 case PlanNode.Action action ->
                     out.addAll(dev.friendai.execution.queue.PrerequisiteCatalog.forAction(
                             action.step().tool(), action.step().args()));
-                case PlanNode.Conditional conditional ->
-                    // The taken branch is the else only when the condition is currently false; a dry run is not
-                    // evidence for an untaken branch's resources.
-                    collectPrerequisites(conditional.thenNodes(), out);
-                case PlanNode.Repeat repeat -> collectPrerequisites(repeat.body(), out);
+                case PlanNode.Conditional conditional -> {
+                    if (facts == null) {
+                        // Structure-only callers have no world: report both arms instead of guessing one.
+                        collectPrerequisites(conditional.thenNodes(), out, null, unknownConditions);
+                        collectPrerequisites(conditional.elseNodes(), out, null, unknownConditions);
+                        continue;
+                    }
+                    var truth = conditional.condition().evaluate(facts);
+                    if (truth == dev.friendai.execution.queue.Guard.Truth.TRUE) {
+                        collectPrerequisites(conditional.thenNodes(), out, facts, unknownConditions);
+                    } else if (truth == dev.friendai.execution.queue.Guard.Truth.FALSE) {
+                        collectPrerequisites(conditional.elseNodes(), out, facts, unknownConditions);
+                    } else {
+                        unknownConditions.add(conditional.condition().describe());
+                        collectPrerequisites(conditional.thenNodes(), out, facts, unknownConditions);
+                        collectPrerequisites(conditional.elseNodes(), out, facts, unknownConditions);
+                    }
+                }
+                case PlanNode.Repeat repeat -> collectPrerequisites(repeat.body(), out, facts, unknownConditions);
             }
         }
     }
@@ -872,11 +944,15 @@ public final class QueueTools implements FeatureToolContributor {
         return result;
     }
 
-    private static String planHelp() {
+    private static String planHelp(CompanionEntity c) {
+        int maxSteps =
+                c == null ? LIMITS.maxStepsPerAdd() : c.serverSettings().tasks().queueMaxStepsPerAdd();
         return "Plan nodes are actions, conditionals, or repeats. A conditional is {\"when\": condition, \"then\": [nodes], \"else\": [nodes]}; else may be omitted. "
                 + "A repeat is {\"repeat\": {\"steps\": [nodes], \"until\": condition, \"max_iterations\": 1..64}}. "
                 + "Conditions support all_of/any_of (1..8 conditions), not, and the existing guards plus block_in_front, biome, fluid_ahead, distance_travelled, time_elapsed, owner_online, owner_offline, daytime, nighttime, weather (clear|rain|thunder), food_at_least, xp_at_least, station_within, tool_at_least, plan_done and goal_met. Unknown world evidence never satisfies a guard; only explicit false satisfies owner_offline or nighttime. "
-                + "A local pause or defer (queue_edit actions pause, resume, defer) applies to one job or one plan; a defer needs a delay in queue ticks or an until guard, and both must hold before normal guards are checked. Condition and plan nesting is limited to 8; worst-case actions must fit the queue limit (currently 32), each args object is at most 8192 characters, and normalized plan JSON is at most 49152 characters. "
+                + "A local pause or defer (queue_edit actions pause, resume, defer) applies to one job or one plan; a defer needs a delay in queue ticks or an until guard, and both must hold before normal guards are checked. Condition and plan nesting is limited to 8; worst-case actions must fit the queue limit (currently "
+                + maxSteps + "), each args object is at most " + LIMITS.maxArgsChars()
+                + " characters, and normalized plan JSON is at most " + LIMITS.maxAddChars() + " characters. "
                 + "An action when array waits until every listed guard is satisfied. A missing has_item guard is eligible for one bounded obtain_item repair when the plan was added with auto_repair on; the blocked action keeps its place and resumes after the remedy. Plan one verified stage at a time and recheck the world before the next; after a partial outcome keep verified effects and plan only what remains; if the next step needs a capability or fact the inputs do not show, report a blocker instead of claiming a future result. Use plan_validate to check a tree and its declared prerequisites without queue changes.";
     }
 
@@ -1283,11 +1359,18 @@ public final class QueueTools implements FeatureToolContributor {
                             : ".")
                     + " Cancel the plan only if the goal itself changed.";
         }
-        if (job.state() == JobState.FAILED || job.state() == JobState.CANCELLED) {
-            return "job #" + job.id() + " is " + state + "; retry it first, then update its arguments"
+        if (job.state() == JobState.FAILED) {
+            // Retry only resumes a FAILED step; a CANCELLED one must be replaced or queued again.
+            return "job #" + job.id() + " is failed; retry it first, then update its arguments"
                     + (planId > 0
                             ? ", or use queue_edit action=replace in place to fix this job and keep plan #" + planId
                                     + "."
+                            : ", or use queue_edit action=replace in place.");
+        }
+        if (job.state() == JobState.CANCELLED) {
+            return "job #" + job.id() + " is cancelled; it cannot be retried or updated in place. Queue the work again"
+                    + (planId > 0
+                            ? ", or use queue_edit action=replace to fix this step and keep plan #" + planId + "."
                             : ", or use queue_edit action=replace in place.");
         }
         return "job #" + job.id() + " is " + state + "; only a pending job can be updated in place.";

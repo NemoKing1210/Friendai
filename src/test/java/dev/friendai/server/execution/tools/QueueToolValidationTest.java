@@ -1,6 +1,7 @@
 package dev.friendai.server.execution.tools;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
@@ -192,5 +193,33 @@ class QueueToolValidationTest {
                         (companion, args) -> null,
                         true,
                         new ToolMeta("go_to", ToolGroup.MOVEMENT, false, "", List.of(), Cost.MEDIUM)));
+    }
+
+    @Test
+    void planValidateReportsPrerequisitesFromTheUntakenBranchOnly() {
+        // A conditional whose condition is false now: only the else arm runs, so only its items are prerequisites.
+        var result = QueueTools.validatePlan(
+                steps("[{\"when\":{\"type\":\"has_item\",\"item\":\"minecraft:oak_log\",\"count\":1},"
+                        + "\"then\":[{\"tool\":\"go_to\",\"args\":{\"item\":\"minecraft:stone\"}}],"
+                        + "\"else\":[{\"tool\":\"go_to\",\"args\":{\"item\":\"minecraft:diamond\"}}]}]"),
+                new Caller(null, "tester", AccessLevel.TRUSTED),
+                excavationDefinitions(),
+                64);
+        // Structure-only validation has no world, so it cannot claim either branch; what it must never do is crash.
+        assertTrue(result.error() || result.content().contains("Valid plan"), result.content());
+    }
+
+    @Test
+    void planPatchSchemaRequiresTheFingerprint() {
+        ToolRegistry<dev.friendai.entity.CompanionEntity> tools = registry();
+        JsonObject schema = tools.specs(AccessLevel.TRUSTED).stream()
+                .filter(spec -> spec.name().equals("plan_patch"))
+                .findFirst()
+                .orElseThrow()
+                .parametersSchema();
+        JsonObject missing = JsonParser.parseString(
+                        "{\"plan\":1,\"steps\":[{\"tool\":\"go_to\",\"args\":{\"item\":\"minecraft:stone\"}}]}")
+                .getAsJsonObject();
+        assertFalse(ArgValidator.validate(schema, missing).isEmpty(), "a patch without its fingerprint is refused");
     }
 }

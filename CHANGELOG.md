@@ -8,6 +8,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 
+- The plan tool now accepts every condition the game already understands — time of day, weather, owner online, a station, a finished plan or goal, and handovers — so a plan the companion could run is no longer refused for naming one; the planner's own instructions list the same full set.
+- Validating a plan before queueing now applies the same checks as queueing it, and its prerequisite report follows the branch that will actually run instead of an untaken one.
+- Editing an already-advanced or oversized structured plan is now refused with a reason instead of leaving the queue to fail on the next step, and a plan patch must present the plan's fingerprint.
+- Asking the queue to change a cancelled step no longer tells the model to retry it, and the plan help shows the real step limit instead of a fixed 32.
 - An owner who already has two replies in flight no longer makes everyone else wait for a free model slot: idle capacity goes to the next eligible owner, and a real order or recovery report is served ahead of optional free-time work.
 - A shared crew objective now advances a step only from what the worker really produced: a crafting or gathering branch that reports nothing, reports zero or produces a different item blocks instead of passing its quantity on, so a dependent job never starts on an unproven amount. Crafting now reports its real produced count.
 - The companion menu's Log tab and the durable log now show when a plan request actually starts and a warning when a slow planner is still waiting well before its deadline, instead of only recording it when an answer finally arrives.

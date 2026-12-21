@@ -88,6 +88,25 @@ class PlannerPromptTest {
     }
 
     @Test
+    void theConditionVocabularyIsGeneratedFromEveryGuardType() {
+        String system = PlannerPrompt.system();
+        for (var field : dev.friendai.execution.queue.Guard.fieldVocabulary()) {
+            if (field.type().equals("all_of")
+                    || field.type().equals("any_of")
+                    || field.type().equals("not")) {
+                continue;
+            }
+            assertTrue(
+                    system.contains(field.type() + " (") || system.contains(field.type() + ":"),
+                    "the prompt must name every supported guard type: missing " + field.type() + "\n" + system);
+        }
+        for (String type : List.of("owner_online", "daytime", "weather", "station_within", "goal_met", "handed_over")) {
+            assertTrue(system.contains(type), "previously undocumented guard type must appear: " + type);
+        }
+        assertTrue(system.length() < 16_000, "the prompt stays bounded: " + system.length());
+    }
+
+    @Test
     void systemPromptAsksForOneBoundedStageWithATypedResult() {
         String system = PlannerPrompt.system();
         assertTrue(system.contains("Plan one bounded stage of the objective at a time"), system);

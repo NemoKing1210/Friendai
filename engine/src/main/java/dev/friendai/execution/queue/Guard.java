@@ -123,6 +123,113 @@ public sealed interface Guard
         return parse(json, 1);
     }
 
+    /** Every guard type this parser accepts, with the exact fields each one may carry and its required ones. */
+    public static List<GuardField> fieldVocabulary() {
+        return VOCABULARY;
+    }
+
+    /** One guard type: the keys it reads, which are required strings, and which integers are mandatory. */
+    public record GuardField(
+            String type,
+            Set<String> keys,
+            Set<String> requiredStrings,
+            Set<String> requiredIntegers,
+            Set<String> optionalIntegers) {
+
+        /** True when {@code key} is one of the fields a document of this type may carry. */
+        public boolean allows(String key) {
+            return keys.contains(key);
+        }
+
+        /** The fields that hold an integer; a non-integer value in one of them is a shape error. */
+        public Set<String> integerKeys() {
+            Set<String> all = new HashSet<>(requiredIntegers);
+            all.addAll(optionalIntegers);
+            return Set.copyOf(all);
+        }
+    }
+
+    /**
+     * The single source of truth for a guard's JSON shape, kept beside {@link #parse}. {@link QueueParser} validates
+     * plan documents against it and the planner prompt lists the same vocabulary, so a guard the runtime evaluates can
+     * never be refused by a stale hand-written whitelist.
+     */
+    List<GuardField> VOCABULARY = List.of(
+            new GuardField("has_item", Set.of("type", "item", "count"), Set.of("item"), Set.of(), Set.of("count")),
+            new GuardField("inventory_space", Set.of("type", "slots"), Set.of(), Set.of(), Set.of("slots")),
+            new GuardField("health_at_least", Set.of("type", "percent"), Set.of(), Set.of(), Set.of("percent")),
+            new GuardField("owner_within", Set.of("type", "blocks"), Set.of(), Set.of(), Set.of("blocks")),
+            new GuardField(
+                    "block_within",
+                    Set.of("type", "block", "radius", "count"),
+                    Set.of("block"),
+                    Set.of(),
+                    Set.of("radius", "count")),
+            new GuardField("dimension", Set.of("type", "dimension"), Set.of("dimension"), Set.of(), Set.of()),
+            new GuardField("all_of", Set.of("type", "conditions"), Set.of(), Set.of(), Set.of()),
+            new GuardField("any_of", Set.of("type", "conditions"), Set.of(), Set.of(), Set.of()),
+            new GuardField("not", Set.of("type", "condition"), Set.of(), Set.of(), Set.of()),
+            new GuardField(
+                    "block_in_front",
+                    Set.of("type", "block", "distance"),
+                    Set.of("block"),
+                    Set.of(),
+                    Set.of("distance")),
+            new GuardField("biome", Set.of("type", "biome"), Set.of("biome"), Set.of(), Set.of()),
+            new GuardField("fluid_ahead", Set.of("type"), Set.of(), Set.of(), Set.of()),
+            new GuardField("distance_travelled", Set.of("type", "blocks"), Set.of(), Set.of("blocks"), Set.of()),
+            new GuardField("time_elapsed", Set.of("type", "ticks"), Set.of(), Set.of("ticks"), Set.of()),
+            new GuardField("delivered", Set.of("type", "item", "count"), Set.of("item"), Set.of("count"), Set.of()),
+            new GuardField(
+                    "handed_over",
+                    Set.of("type", "item", "count", "after"),
+                    Set.of("item"),
+                    Set.of("count", "after"),
+                    Set.of()),
+            new GuardField(
+                    "picked_up",
+                    Set.of("type", "item", "count", "after"),
+                    Set.of("item"),
+                    Set.of("count", "after"),
+                    Set.of()),
+            new GuardField("possesses", Set.of("type", "item", "count"), Set.of("item"), Set.of("count"), Set.of()),
+            new GuardField(
+                    "block_at",
+                    Set.of("type", "block", "x", "y", "z", "dimension"),
+                    Set.of("block"),
+                    Set.of("x", "y", "z"),
+                    Set.of()),
+            new GuardField("owner_online", Set.of("type"), Set.of(), Set.of(), Set.of()),
+            new GuardField("owner_offline", Set.of("type"), Set.of(), Set.of(), Set.of()),
+            new GuardField("daytime", Set.of("type"), Set.of(), Set.of(), Set.of()),
+            new GuardField("nighttime", Set.of("type"), Set.of(), Set.of(), Set.of()),
+            new GuardField("weather", Set.of("type", "weather"), Set.of("weather"), Set.of(), Set.of()),
+            new GuardField("food_at_least", Set.of("type", "points"), Set.of(), Set.of("points"), Set.of()),
+            new GuardField("xp_at_least", Set.of("type", "levels"), Set.of(), Set.of("levels"), Set.of()),
+            new GuardField(
+                    "station_within",
+                    Set.of("type", "station", "radius"),
+                    Set.of("station"),
+                    Set.of("radius"),
+                    Set.of()),
+            new GuardField("tool_at_least", Set.of("type", "block"), Set.of("block"), Set.of(), Set.of()),
+            new GuardField("plan_done", Set.of("type", "plan"), Set.of(), Set.of("plan"), Set.of()),
+            new GuardField("goal_met", Set.of("type", "goal"), Set.of(), Set.of("goal"), Set.of()),
+            new GuardField(
+                    "committed",
+                    Set.of("type", "kind", "dimension", "x", "y", "z"),
+                    Set.of("kind", "dimension"),
+                    Set.of(),
+                    Set.of("x", "y", "z")));
+
+    /** The field shape of a guard type, or empty for an unknown type. */
+    public static Optional<GuardField> field(String type) {
+        for (GuardField field : VOCABULARY) {
+            if (field.type().equals(type)) return Optional.of(field);
+        }
+        return Optional.empty();
+    }
+
     private static Optional<Guard> parse(JsonObject json, int depth) {
         if (json == null
                 || depth > MAX_DEPTH

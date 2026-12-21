@@ -115,4 +115,23 @@ class TerminalPrerequisiteTest {
         assertEquals("a plan cannot wait for its own completion", refused.text());
         assertEquals(1, queue.plans().getFirst().definition().nodes().size(), "the plan keeps its old tree");
     }
+
+    @Test
+    void aPatchThatPushesTheWorstCasePastTheLimitIsRefusedAndLeavesThePlan() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long id = queue.addStructuredPlan(
+                new PlanDefinition(List.of(new PlanNode.Action(step("a")))), PlanOptions.DEFAULT);
+        int limit = QueueLimits.DEFAULTS.maxStepsPerAdd();
+        // A repeat whose body plus iterations exceeds the add-time step budget must not sneak in through a patch.
+        PlanDefinition tooBig = new PlanDefinition(List.of(new PlanNode.Repeat(
+                List.of(new PlanNode.Action(step("a")), new PlanNode.Action(step("b"))),
+                new Guard.OwnerOnline(),
+                limit)));
+
+        JobQueue.Result refused = queue.updatePlanDefinition(id, tooBig, PlanCursor.start(0, 0));
+
+        assertFalse(refused.ok(), "the worst-case action budget is re-checked on a patch");
+        assertTrue(refused.text().contains("worst-case"), refused.text());
+        assertEquals(1, queue.plan(id).orElseThrow().definition().nodes().size(), "the plan keeps its old tree");
+    }
 }

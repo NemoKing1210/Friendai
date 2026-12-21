@@ -93,10 +93,18 @@ public final class PlanPatchPolicy {
         if (plan == null) return Optional.of("unknown plan #" + planId);
         List<Job> jobs = queue.jobsOfPlan(planId);
         if (jobs.isEmpty()) {
-            // Nothing has started: the whole tree is replaced, which is the one path that works without a job.
-            return plan.definition() != null
-                    ? Optional.empty()
-                    : Optional.of("plan #" + planId + " has no step to repair");
+            // Nothing has started: the whole tree is replaced, which is the one path that works without a job. The
+            // cursor still has to accept the rewrite, so a tree whose conditions already advanced it is refused for
+            // the same reason the patch itself would refuse.
+            if (plan.definition() == null) return Optional.of("plan #" + planId + " has no step to repair");
+            if (plan.cursor() != null) {
+                try {
+                    PlanPatch.cursorFor(plan.cursor(), List.of());
+                } catch (IllegalArgumentException refused) {
+                    return Optional.of(refused.getMessage());
+                }
+            }
+            return Optional.empty();
         }
         if (repairTarget(queue, planId).isPresent()) return Optional.empty();
         for (Job job : jobs) {

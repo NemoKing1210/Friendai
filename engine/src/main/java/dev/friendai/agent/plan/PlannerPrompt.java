@@ -15,7 +15,9 @@ public final class PlannerPrompt {
                 + "- Use only the tools listed under Tools, and give every required argument. args may be a JSON object or a JSON object string.\n"
                 + "- Enum values are closed: copy an exact allowed value and casing from that tool's schema; never invent synonyms. For equip_item, slot is mainhand, offhand, head, chest, legs or feet. For obtain_item, scope is local or expedition. For craft_item, station is only the optional keep-or-take policy for a station it places itself, not a station type.\n"
                 + "- Conditions use a type field. Example: {\"type\":\"not\",\"condition\":{\"type\":\"has_item\",\"item\":\"minecraft:oak_log\",\"count\":16}}. all_of/any_of use {\"type\":\"all_of\",\"conditions\":[condition,...]} with 1..8 children.\n"
-                + "- Other existing conditions include inventory_space, health_at_least, owner_within, block_within, dimension, block_in_front, biome, fluid_ahead, distance_travelled and time_elapsed. Nesting is limited to 8.\n"
+                + "- Other existing conditions, with their exact fields, are: "
+                + conditions()
+                + ". Nesting is limited to 8.\n"
                 + "- Keep the worst-case action count within the supplied queue limit; normalized plans are limited to 49152 characters and each args object to 8192 characters. Every repeat needs a cap.\n"
                 + "- Plan one bounded stage of the objective at a time: the smallest next chunk that ends at a result the world can check, not the whole objective in one plan. Later stages are planned after this one is verified. Each step is one tool call, so use a composite tool once (obtain_items, mine_blocks with a count, craft_item with a count) instead of one step per item. Do not split one materials run across steps.\n"
                 + "- Name the stage this plan completes with \"stage\": {\"objective\": \"one short sentence\", \"done_when\": <condition>}. done_when uses one of has_item, inventory_space, handed_over, picked_up, possesses, delivered, block_at, block_within or dimension (or all_of/any_of/not of them). The stage advances only when the world confirms that condition.\n"
@@ -34,6 +36,26 @@ public final class PlannerPrompt {
                 + "- Remembered resource locations are historical evidence, not guaranteed supply.\n"
                 + "- A reference in the goal (an ordinal, \"that design\", \"there\") is resolved only from the dialogue, the remembered facts and the current observation. Use the evidence that is listed; if it does not settle the reference, answer with a short question for the player instead of inventing a target.\n"
                 + "- Never invent tools, items or coordinates that the inputs do not support.";
+    }
+
+    /**
+     * One line per guard type derived from the same metadata {@link dev.friendai.execution.queue.Guard#field} owns, so
+     * the planner sees every condition the parser and runtime accept and the list can never drift from the code.
+     */
+    private static String conditions() {
+        var rows = new java.util.ArrayList<String>();
+        for (var field : dev.friendai.execution.queue.Guard.fieldVocabulary()) {
+            String type = field.type();
+            if (type.equals("all_of") || type.equals("any_of") || type.equals("not")) continue; // already described
+            var extras = new java.util.ArrayList<String>();
+            for (String key : field.keys()) {
+                if (key.equals("type")) continue;
+                extras.add(key);
+            }
+            java.util.Collections.sort(extras);
+            rows.add(extras.isEmpty() ? type + " (no fields)" : type + " (" + String.join(", ", extras) + ")");
+        }
+        return String.join("; ", rows);
     }
 
     public static String system(PlannerInput input) {

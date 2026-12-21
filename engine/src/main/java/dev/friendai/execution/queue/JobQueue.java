@@ -524,6 +524,21 @@ public final class JobQueue {
         if (definition.referencedPlanIds().contains(planId)) {
             return Result.error("a plan cannot wait for its own completion");
         }
+        // A repeated patch must not grow the plan past the add-time limits: execution would emit actions until the
+        // job table fills and then cancel the plan mid-way after real work.
+        long worstCase = definition.worstCaseActions();
+        if (worstCase > limits.maxStepsPerAdd()) {
+            return Result.error(
+                    "patched plan needs " + worstCase + " worst-case actions; the limit is " + limits.maxStepsPerAdd());
+        }
+        try {
+            validateBudget(definition.executableActions());
+        } catch (IllegalArgumentException overBudget) {
+            return Result.error(overBudget.getMessage());
+        }
+        for (QueuedStep step : definition.executableActions()) {
+            if (step.tool().isBlank()) return Result.error("patched plan has a blank tool");
+        }
         plans.put(
                 planId,
                 new PlanRecord(
