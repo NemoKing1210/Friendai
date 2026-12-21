@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.385.0] - 2026-12-22
 
 ### Fixed
+- A resource search now samples 12 directions around each ring, treats searched ground as fresh for a while instead of closed forever (so an earlier unrelated search cannot block a tree search), and sees a trunk or ore exposed behind leaves instead of counting the foliage as a wall.
 - A spoken order whose item name is a near-miss shared by two items is no longer acted on as the wrong one: the companion notices the ambiguity and picks it up in conversation to clarify, while clear spoken controls stay instant.
 - After a reload, stopping the companion now settles any saved job that was still waiting to resume, so the queue no longer shows phantom active work and a later reload cannot silently start work you stopped.
 - When your own search order would be quietly narrowed because you are standing close, the companion now tells you it can only cover a short distance and asks whether to widen it, instead of silently searching a small area and reporting nothing found.

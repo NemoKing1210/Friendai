@@ -140,7 +140,14 @@ public final class ResourceSight {
                 float height = state.getFluidState().getHeight(level, pos);
                 if (height > 0.0F) shape = Shapes.box(0.0, 0.0, 0.0, 1.0, height, 1.0);
             }
-            if (shape.isEmpty() && (state.is(Blocks.TINTED_GLASS) || state.is(net.minecraft.tags.BlockTags.LEAVES))) {
+            // Leaves are see-through to an aimed ray: a trunk or ore exposed behind foliage is visible to a player,
+            // and blocking the whole ray on a leaf cell would report the target as occluded when it is in plain sight.
+            // A broad sweep (no target) still treats a canopy as opaque, so a forest is not read as one long
+            // see-through
+            // corridor. The leaf cell is recorded as a glimpse on the way through.
+            boolean foliage = state.is(net.minecraft.tags.BlockTags.LEAVES);
+            if (foliage && target != null && !target.equals(pos)) return false;
+            if (shape.isEmpty() && (state.is(Blocks.TINTED_GLASS) || foliage)) {
                 shape = state.getShape(level, pos);
             }
             if (shape.isEmpty()) return false;

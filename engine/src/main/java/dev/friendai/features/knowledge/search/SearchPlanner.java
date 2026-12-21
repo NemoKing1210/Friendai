@@ -8,6 +8,13 @@ import java.util.Optional;
 
 /** Deterministic frontier ranking over observed or trail-derived candidates only. */
 public final class SearchPlanner {
+    /**
+     * How long a searched sector stays suppressed. Coverage is a freshness window, not a permanent record: after this
+     * many ticks the same ground may be searched again, so an unrelated earlier sweep cannot keep a later search out
+     * of a sector forever, and a target that moved in is not missed. Five minutes of simulation at 20 ticks a second.
+     */
+    public static final long COVERAGE_FRESHNESS_TICKS = 6_000;
+
     public enum Heading {
         NORTH,
         EAST,
@@ -137,10 +144,14 @@ public final class SearchPlanner {
                                 request.profile().family(),
                                 frontier.strategy(),
                                 request.tick(),
-                                6_000))
+                                COVERAGE_FRESHNESS_TICKS))
                 .filter(frontier -> !request.coverage()
                         .coveredAcrossFamilies(
-                                request.dimension(), frontier.approach(), frontier.strategy(), request.tick(), 6_000))
+                                request.dimension(),
+                                frontier.approach(),
+                                frontier.strategy(),
+                                request.tick(),
+                                COVERAGE_FRESHNESS_TICKS))
                 .filter(frontier -> !blockedCooldown(request, frontier))
                 .map(frontier -> new Ranked(frontier, score(request, frontier)))
                 .sorted(order)

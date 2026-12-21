@@ -2752,7 +2752,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A two-companion unit/scripted or GameTest scenario where A needs wood with no tree in its radius while sibling B's own recent sight/surroundings holds a spruce tree (not in A's local scan) shows: A asks B, B's reply names the location from B's own evidence, and A's next turn/plan targets it (or A falls back to search when B has no evidence); the answer wakes a waiting asker or is carried into its next decision; the exchange grants no authority, order or transfer and existing conversation limits still close a runaway exchange. Existing teammate/coordination tests stay green; a changed crew prompt updates prompt goldens deliberately, and `MANUAL_CHECKLIST.md` gains a two-companion chat/voice row if the real-client path is not automated.
 
-- [ ] **702. Rework resource search into a vision-grounded, adaptive exploration and navigation system.**
+- [~] **702. Rework resource search into a vision-grounded, adaptive exploration and navigation system.**
   **Progress (2026-12-21):** three slices shipped — (1) `FrontierRing` (8 headings/ring, deduplicated) replaces the
   4-cardinal ring in `ResourceSearchDriver.frontiers()`, so a diagonal target is no longer skipped (`FrontierRingTest`);
   (2) the owner-escort cap now names the area actually searched and how to cover the rest on failure, instead of a bare
@@ -2763,9 +2763,16 @@ Each item reuses the established runtime boundary and must meet the repository's
   quiet cap (`EscortPolicy.Input.explicitOrder`, tested), so a close owner learns the search would cover only ~32
   blocks; (5) adaptive scope escalation — a local `Explore` that fails with `search-exhausted` widens the rest of the
   acquisition to an expedition when the caller is the owner and the server allows expeditions + chunk loading
-  (`SearchEscalation`, wired in `ObtainTask`, tested). Still open: utility scoring over 8-16 headings, target-directed
-  attention rays in `ObservationScheduler` (a `SearchPlanner`/`ObservationScheduler` budget rework), and travel budget
-  from a real `TrailGraph` route (per-candidate pathfinding is too costly in the per-tick frontier ranking).
+  (`SearchEscalation`, wired in `ObtainTask`, tested); (6) `FrontierRing` now samples 12 headings per ring (cardinals,
+  diagonals, half-cardinals) instead of 8; (7) coverage is a bounded freshness window, not a permanent record —
+  `SearchCoverage.covered`/`coveredAcrossFamilies` expire after `SearchPlanner.COVERAGE_FRESHNESS_TICKS`, so an earlier
+  unrelated sweep (cow, stone) cannot keep a tree search out of a sector forever and ground is revisited after the
+  window (`SearchCoverageTest`); (8) an aimed `ResourceSight` ray passes through leaves to an exposed target while a
+  broad sweep and any solid block still occlude it, so foliage no longer hides an exposed trunk
+  (`ResourceObservationTests.leavesDoNotHide…`); (9) the search diagnostic names radius and viewpoints searched, not
+  only ticks/travel. Still open (both flagged as spec-first by the item itself): target-directed attention rays in
+  `ObservationScheduler` (a shared ray/cell budget rework) and a travel budget from a real `TrailGraph` route
+  (per-candidate pathfinding is too costly in the per-tick frontier ranking).
 
   **Priority:** P1. **Depends on:** none. **Related work and integration:** 601 (authorized cross-dimension expeditions), 701 (teammate information); completed search fixes 681-683 and 685-689 define the current baseline and their tests must stay green.
 

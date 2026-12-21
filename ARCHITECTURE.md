@@ -1034,7 +1034,12 @@ Server adapter: `server/instructions/SkillService`; `SkillTurnSession` is the tu
   `TargetKind.identity()` is the coverage key for most kinds and the family plus its exact block set for a block
   family, so two searches for different blocks never share a session. It offers `interruptActive()` (a reload: the
   phase to resume from is kept) beside a deliberate `interrupt()`; `resume(id, owner, dimension, goal, now)` continues
-  exactly that interrupted trip and refuses another goal, owner, or a session stopped on purpose.
+  exactly that interrupted trip and refuses another goal, owner, or a session stopped on purpose. Coverage is a bounded
+  freshness window, not a permanent record: `SearchCoverage.covered`/`coveredAcrossFamilies` suppress a sector only
+  while its last visit is within `SearchPlanner.COVERAGE_FRESHNESS_TICKS`, so an earlier unrelated sweep cannot keep a
+  later search out of a sector forever and the ground is revisited after the window. Sight is honest about foliage: an
+  aimed `ResourceSight` ray passes through leaves to an exposed target, while a broad sweep and any solid block still
+  occlude it.
 
 ### Persistence, places, trading, appearance, conversation and speech
 

@@ -54,30 +54,40 @@ public final class SearchCoverage {
                         .equals(sector(dimension, viewpoint, family, strategy)));
     }
 
+    /**
+     * Whether this viewpoint is still covered for this family, strategy and depth sector. Coverage is a
+     * <em>freshness</em> window, not a permanent record: a visit suppresses the sector only until {@code window}
+     * ticks have passed, after which the ground may be searched again (a target can appear there, or the earlier
+     * sweep may simply have missed it). A {@code BLOCKED} visit uses the same window. The caller sets the window from
+     * its own strategy, so a surface sweep and a mining sweep of the same sector age independently.
+     */
     public boolean covered(
             String dimension,
             Pos viewpoint,
             String family,
             ResourceSearchProfile.Strategy strategy,
             long now,
-            long blockedCooldown) {
+            long window) {
         Visit last = visits.stream()
                 .filter(v -> sector(v.dimension(), v.viewpoint(), v.family(), v.strategy())
                         .equals(sector(dimension, viewpoint, family, strategy)))
                 .max(java.util.Comparator.comparingLong(Visit::tick))
                 .orElse(null);
         if (last == null) return false;
-        if (last.outcome() != Outcome.BLOCKED) return true;
-        return now < last.tick() || now - last.tick() < blockedCooldown;
+        // A clock that went backwards keeps the sector suppressed rather than reopening it on a stale tick.
+        if (now < last.tick()) return true;
+        return now - last.tick() < Math.max(0, window);
     }
 
     /**
-     * Whether this viewpoint was already covered by any resource family under the same dimension, strategy and
-     * depth sector. Exploration effort is shared, so a fresh resource order does not re-walk thoroughly checked
-     * ground unless its strategy or depth is new.
+     * Whether this viewpoint was recently covered by any resource family under the same dimension, strategy and depth
+     * sector. A fresh sweep of shared ground is not repeated for another family, but the suppression is bounded: once
+     * {@code window} ticks have passed the sector is searchable again, so an unrelated earlier search (cow, stone)
+     * cannot keep a tree search out of a sector forever. The strategy, depth and dimension still separate genuinely
+     * different sweeps.
      */
     public boolean coveredAcrossFamilies(
-            String dimension, Pos viewpoint, ResourceSearchProfile.Strategy strategy, long now, long blockedCooldown) {
+            String dimension, Pos viewpoint, ResourceSearchProfile.Strategy strategy, long now, long window) {
         String sector = spatialSector(dimension, viewpoint, strategy);
         Visit last = visits.stream()
                 .filter(v -> spatialSector(v.dimension(), v.viewpoint(), v.strategy())
@@ -85,8 +95,8 @@ public final class SearchCoverage {
                 .max(java.util.Comparator.comparingLong(Visit::tick))
                 .orElse(null);
         if (last == null) return false;
-        if (last.outcome() != Outcome.BLOCKED) return true;
-        return now < last.tick() || now - last.tick() < blockedCooldown;
+        if (now < last.tick()) return true;
+        return now - last.tick() < Math.max(0, window);
     }
 
     public long recentVisits(

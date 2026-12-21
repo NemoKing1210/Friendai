@@ -330,6 +330,32 @@ public class ResourceObservationTests {
         h.succeed();
     }
 
+    /**
+     * Leaves transmit an aimed ray to an exposed target: a coal ore behind a leaf block is seen, because a player sees
+     * the ore through the foliage. A broad sweep (no target) still treats the leaves as an occluder.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void leavesDoNotHideAnExposedTargetButStillOccludeABroadSweep(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 5);
+        BlockPos leaf = h.absolutePos(new BlockPos(5, 3, 5));
+        BlockPos ore = h.absolutePos(new BlockPos(10, 3, 5));
+        h.setBlock(5, 3, 5, Blocks.OAK_LEAVES);
+        h.setBlock(10, 3, 5, Blocks.COAL_ORE);
+        Vec3 eye = companion.getEyePosition();
+
+        ResourceSight.Job aimed = ResourceSight.rayTo(h.getLevel(), eye, Vec3.atCenterOf(ore), ore);
+        h.assertTrue(
+                run(aimed) == ResourceSight.Outcome.VISIBLE,
+                "an aimed ray sees the ore behind the leaves: " + run(aimed));
+
+        // A solid block still occludes both an aimed and a broad ray: only foliage is see-through.
+        h.setBlock(5, 3, 5, Blocks.STONE);
+        ResourceSight.Job aimedStone = ResourceSight.rayTo(h.getLevel(), eye, Vec3.atCenterOf(ore), ore);
+        h.assertTrue(run(aimedStone) != ResourceSight.Outcome.VISIBLE, "a stone wall still occludes the aimed ray");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
     public void partialShapeOccludesOnlyIntersectedSamples(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

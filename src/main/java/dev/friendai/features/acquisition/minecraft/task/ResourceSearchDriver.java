@@ -941,6 +941,7 @@ public final class ResourceSearchDriver implements Task {
         int remainingExcavation = Math.max(0, snapshot.limits().excavationBlocks() - snapshot.excavationBlocks());
         String value = "phase=" + snapshot.phase().name().toLowerCase(Locale.ROOT)
                 + "; strategy=" + strategy().name().toLowerCase(Locale.ROOT)
+                + "; radius=" + effectiveRadius() + " blocks; viewpoints=" + inspected
                 + "; time=" + snapshot.spentTicks() + "/" + snapshot.limits().ticks()
                 + " ticks (" + remainingTicks + " left); travel="
                 + Math.round(snapshot.spentTravelBlocks()) + "/"

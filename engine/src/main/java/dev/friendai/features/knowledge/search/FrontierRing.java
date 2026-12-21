@@ -16,8 +16,8 @@ import java.util.Set;
 public final class FrontierRing {
     /** How far apart consecutive rings sit, matching the local search's 16-block step. */
     public static final int RING_STEP = 16;
-    /** Points on one ring: four cardinals and four diagonals. */
-    public static final int HEADINGS = 8;
+    /** Points on one ring: the four cardinals plus eight compass directions, so a ring is sampled every 30 degrees. */
+    public static final int HEADINGS = 12;
 
     private FrontierRing() {}
 
@@ -31,6 +31,11 @@ public final class FrontierRing {
         // Cardinals, then diagonals. The diagonals lie d blocks out on each axis, so they sit on the ring's square
         // corners rather than its face midpoints; both are real ground a player could see something from.
         List<Pos> offsets = new ArrayList<>(HEADINGS);
+        // Cardinals first, so an unchanged request keeps its old tie-break, then the four diagonals, then the four
+        // half-cardinals. Two thirds of the way round each quadrant, the half-cardinal sits nearer the ring's face than
+        // the diagonal's corner; together the twelve points sample the ring evenly enough that a target visible between
+        // two of them is still close to a searched point.
+        int near = Math.max(1, (int) Math.round(d / 3.0));
         offsets.add(new Pos(0, 0, -d));
         offsets.add(new Pos(d, 0, 0));
         offsets.add(new Pos(0, 0, d));
@@ -39,6 +44,10 @@ public final class FrontierRing {
         offsets.add(new Pos(d, 0, d));
         offsets.add(new Pos(-d, 0, d));
         offsets.add(new Pos(-d, 0, -d));
+        offsets.add(new Pos(near, 0, -d));
+        offsets.add(new Pos(d, 0, near));
+        offsets.add(new Pos(-near, 0, d));
+        offsets.add(new Pos(-d, 0, -near));
         return List.copyOf(offsets);
     }
 

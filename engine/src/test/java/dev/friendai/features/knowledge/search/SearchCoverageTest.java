@@ -49,4 +49,75 @@ class SearchCoverageTest {
         assertEquals(
                 coverage.snapshot(), SearchCoverage.fromJson(coverage.toJson()).snapshot());
     }
+
+    @Test
+    void aSectorIsSuppressedOnlyWhileItsCoverageIsFresh() {
+        SearchCoverage coverage = new SearchCoverage();
+        Pos vp = new Pos(20, 64, 20);
+        coverage.record(
+                "minecraft:overworld",
+                vp,
+                "minecraft:oak_log",
+                ResourceSearchProfile.Strategy.SURFACE,
+                SearchCoverage.Outcome.INSPECTED,
+                100);
+
+        assertTrue(
+                coverage.covered(
+                        "minecraft:overworld",
+                        vp,
+                        "minecraft:oak_log",
+                        ResourceSearchProfile.Strategy.SURFACE,
+                        150,
+                        100),
+                "the sector is covered while the visit is fresh");
+        assertFalse(
+                coverage.covered(
+                        "minecraft:overworld",
+                        vp,
+                        "minecraft:oak_log",
+                        ResourceSearchProfile.Strategy.SURFACE,
+                        250,
+                        100),
+                "after the window the ground may be searched again");
+    }
+
+    @Test
+    void anUnrelatedFamilyNoLongerSuppressesAWoodSearchForever() {
+        SearchCoverage coverage = new SearchCoverage();
+        Pos vp = new Pos(48, 64, 48);
+        // A cow search inspected the sector long ago; a tree search must not be kept out of it forever.
+        coverage.record(
+                "minecraft:overworld",
+                vp,
+                "minecraft:cow",
+                ResourceSearchProfile.Strategy.SURFACE,
+                SearchCoverage.Outcome.INSPECTED,
+                100);
+
+        assertTrue(
+                coverage.coveredAcrossFamilies(
+                        "minecraft:overworld", vp, ResourceSearchProfile.Strategy.SURFACE, 150, 100),
+                "a fresh cross-family sweep still avoids the sector");
+        assertFalse(
+                coverage.coveredAcrossFamilies(
+                        "minecraft:overworld", vp, ResourceSearchProfile.Strategy.SURFACE, 400, 100),
+                "but the suppression is bounded, so the tree search may revisit after the window");
+    }
+
+    @Test
+    void aBackwardsClockKeepsTheSectorSuppressed() {
+        SearchCoverage coverage = new SearchCoverage();
+        Pos vp = new Pos(0, 64, 0);
+        coverage.record(
+                "minecraft:overworld",
+                vp,
+                "wood",
+                ResourceSearchProfile.Strategy.SURFACE,
+                SearchCoverage.Outcome.INSPECTED,
+                100);
+        assertTrue(
+                coverage.covered("minecraft:overworld", vp, "wood", ResourceSearchProfile.Strategy.SURFACE, 50, 10),
+                "a clock that moved backwards must not reopen the sector");
+    }
 }

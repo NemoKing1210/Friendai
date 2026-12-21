@@ -258,7 +258,7 @@ public final class ExploreTask implements Task {
                         new Pos((int) Math.floor(x), (int) Math.floor(origin.y), (int) Math.floor(z)),
                         dev.friendai.features.knowledge.search.ResourceSearchProfile.Strategy.SURFACE,
                         c.level().getGameTime(),
-                        6_000);
+                        dev.friendai.features.knowledge.search.SearchPlanner.COVERAGE_FRESHNESS_TICKS);
     }
 
     private void recordVisited(TaskContext c) {
