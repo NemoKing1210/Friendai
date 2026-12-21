@@ -49,13 +49,41 @@ class CrewReservationsTest {
     }
 
     @Test
-    void aRepetitionOfTheSameClaimAddsRatherThanMissingStock() {
+    void reReservingTheSameClaimReplacesRatherThanMultiplies() {
         CrewReservations book = new CrewReservations();
-        book.reserve(OWNER, "objective:a", "storage", "minecraft:iron_ingot", 8, 1_000L);
-        book.reserve(OWNER, "objective:a", "storage", "minecraft:iron_ingot", 8, 1_000L);
+        book.reserve(OWNER, "objective:a", "storage", "minecraft:iron_ingot", 8, 0L, 1_000L);
+        // Re-planning the same branch asks for the same 8 again; the claim is its current demand, not accumulated
+        // history, so the count stays 8 rather than doubling to 16.
+        book.reserve(OWNER, "objective:a", "storage", "minecraft:iron_ingot", 8, 0L, 1_000L);
 
-        assertEquals(16, book.reservedBySource(OWNER, "storage", 0L).get("minecraft:iron_ingot"));
+        assertEquals(8, book.reservedBySource(OWNER, "storage", 0L).get("minecraft:iron_ingot"));
         assertEquals(1, book.size(OWNER), "one scope claims one row per item");
+    }
+
+    @Test
+    void aFullBookRefusesANewClaimWithoutDroppingLiveOnes() {
+        CrewReservations book = new CrewReservations();
+        for (int i = 0; i < CrewReservations.MAX_PER_OWNER; i++) {
+            book.reserve(OWNER, "objective:" + i, "storage", "minecraft:item_" + i, 1, 0L, 10_000L);
+        }
+        // All live: a 49th claim is refused and none of the live ones is lost.
+        book.reserve(OWNER, "objective:new", "storage", "minecraft:new_item", 1, 0L, 10_000L);
+        assertEquals(CrewReservations.MAX_PER_OWNER, book.size(OWNER), "no live claim was erased");
+        assertEquals(
+                0,
+                book.reservedBySource(OWNER, "storage", 0L).getOrDefault("minecraft:new_item", 0),
+                "the new claim was refused, not promised");
+    }
+
+    @Test
+    void aFullBookDropsOnlyExpiredClaimsForANewOne() {
+        CrewReservations book = new CrewReservations();
+        for (int i = 0; i < CrewReservations.MAX_PER_OWNER; i++) {
+            book.reserve(OWNER, "objective:" + i, "storage", "minecraft:item_" + i, 1, 0L, 10L);
+        }
+        // Every claim has expired at tick 100, so the new one fits after pruning.
+        book.reserve(OWNER, "objective:new", "storage", "minecraft:new_item", 1, 100L, 10_000L);
+        assertEquals(1, book.size(OWNER), "only the new claim remains after expired ones are pruned");
     }
 
     @Test

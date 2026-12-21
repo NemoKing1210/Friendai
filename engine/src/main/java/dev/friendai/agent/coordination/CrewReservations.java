@@ -39,17 +39,21 @@ public final class CrewReservations {
     private final Map<UUID, List<Reservation>> byOwner = new LinkedHashMap<>();
 
     /**
-     * Reserves {@code count} of {@code item} from {@code source} for {@code scope}. A later reservation for the same
-     * scope, source and item adds to the existing count rather than creating a duplicate row, so re-planning a branch
-     * does not multiply its claim.
+     * Reserves {@code count} of {@code item} from {@code source} for {@code scope}. Re-reserving the same scope,
+     * source and item <em>replaces</em> the count rather than adding to it, so re-planning a branch does not multiply
+     * its claim (the reservation is the branch's current demand, not accumulated history); the expiry is extended.
+     * The check prunes only expired claims, never live ones, so a full book refuses a new claim instead of silently
+     * erasing another objective's live claims.
      */
-    public void reserve(UUID owner, String scope, String source, String item, int count, long expiresAt) {
+    public void reserve(UUID owner, String scope, String source, String item, int count, long now, long expiresAt) {
         if (owner == null || item == null || item.isBlank() || count <= 0) return;
         List<Reservation> list = byOwner.computeIfAbsent(owner, ignored -> new ArrayList<>());
+        String normalizedScope = scope == null ? "" : scope;
+        String normalizedSource = source == null ? "" : source;
         for (int i = 0; i < list.size(); i++) {
             Reservation existing = list.get(i);
-            if (existing.scope().equals(scope == null ? "" : scope)
-                    && existing.source().equals(source == null ? "" : source)
+            if (existing.scope().equals(normalizedScope)
+                    && existing.source().equals(normalizedSource)
                     && existing.item().equals(item)) {
                 list.set(
                         i,
@@ -58,17 +62,23 @@ public final class CrewReservations {
                                 existing.scope(),
                                 existing.source(),
                                 item,
-                                existing.count() + count,
+                                count,
                                 Math.max(existing.expiresAt(), expiresAt)));
                 return;
             }
         }
         if (list.size() >= MAX_PER_OWNER) {
-            // Drop the oldest expired claim first; if none is expired, refuse rather than grow unbounded.
-            list.removeIf(entry -> !entry.live(Long.MAX_VALUE));
+            // Only expired claims are droppable: a live claim belongs to an open objective and must not be lost.
+            list.removeIf(entry -> !entry.live(now));
             if (list.size() >= MAX_PER_OWNER) return;
         }
-        list.add(new Reservation(owner, scope, source, item, count, expiresAt));
+        list.add(new Reservation(owner, normalizedScope, normalizedSource, item, count, expiresAt));
+    }
+
+    /** The same reserve with the legacy "no clock" shape: nothing is expired, so a full book refuses. */
+    public void reserve(UUID owner, String scope, String source, String item, int count, long expiresAt) {
+        // No meaningful clock: nothing is expired, so a full book refuses rather than dropping a live claim.
+        reserve(owner, scope, source, item, count, Long.MIN_VALUE, expiresAt);
     }
 
     /** Every live reservation for one owner, expired ones pruned. */

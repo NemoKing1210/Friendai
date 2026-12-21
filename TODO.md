@@ -1874,7 +1874,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A queue-level test with two equal-priority jobs where only one has a near goal deadline selects the deadline job through the real `QueueDriver` path, a legacy `queued = -1` row is not treated as most urgent, ages beyond 4095 ticks still order older-first, and an explicit higher priority is never displaced; `UrgencyPolicyTest`/`QueuePolicyTest` cover these edges and `ARCHITECTURE.md` matches the behaviour.
 
-- [ ] **630. Fix crew reservation pruning, source accounting, renewal and re-reserve semantics.**
+- [x] **630. Fix crew reservation pruning, source accounting, renewal and re-reserve semantics.**
 
   **Priority:** P1. **Depends on:** none.
 

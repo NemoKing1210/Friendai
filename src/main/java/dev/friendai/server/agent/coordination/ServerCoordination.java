@@ -1672,6 +1672,7 @@ public final class ServerCoordination {
 
     /** One shared per-tick admission call per pending owner; each granted assignment starts on its worker's queue. */
     public void tickTeams() {
+        renewObjectiveReservations();
         if (teamRuns.isEmpty()) {
             return;
         }
@@ -2603,6 +2604,55 @@ public final class ServerCoordination {
      * objectives cannot commit the same stack twice. A branch whose item cannot be read or has no quantity claims
      * nothing; the claim expires on the reservation book's own clock if the branch never settles.
      */
+    /**
+     * The source bucket a branch's demand should be booked to: the body that carries the item, so the crew snapshot
+     * reduces that body's free stock, or shared storage when the stock is only observed there. This keeps carried and
+     * storage accounting distinct (a carried claim no longer falsely reduces container stock).
+     */
+    private String objectiveSource(UUID owner, String item) {
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null) continue;
+            int carried = 0;
+            for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
+                var stack = body.inventory().getItem(slot);
+                if (stack != null
+                        && !stack.isEmpty()
+                        && BuiltInRegistries.ITEM
+                                .getKey(stack.getItem())
+                                .toString()
+                                .equals(item)) {
+                    carried += stack.getCount();
+                }
+            }
+            if (carried > 0) return id.toString();
+        }
+        return "storage";
+    }
+
+    /**
+     * Keeps each open objective's stock claim alive: a long objective outlives the initial expiry, so without renewal
+     * its claim would lapse and the same stock could be promised to another order mid-run. Renewal replaces the count
+     * (not adds), so re-issuing a branch's demand never multiplies the claim.
+     */
+    private void renewObjectiveReservations() {
+        if (sharedObjectives.isEmpty()) return;
+        long now = runtime.server().getTickCount();
+        long expiresAt = now + OBJECTIVE_RESERVATION_TICKS;
+        for (var entry : sharedObjectives.entrySet()) {
+            UUID owner = entry.getKey();
+            ObjectiveRun run = entry.getValue();
+            String scope = "objective:" + run.team;
+            for (var branch : run.branches) {
+                if (branch.requested() <= 0) continue;
+                String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
+                if (item.isBlank()) continue;
+                crewReservations.reserve(
+                        owner, scope, objectiveSource(owner, item), item, branch.requested(), now, expiresAt);
+            }
+        }
+    }
+
     private void reserveObjective(UUID owner, ObjectiveRun run, ServerPlayer sender) {
         if (owner == null || run == null) return;
         long now = runtime.server().getTickCount();
@@ -2612,9 +2662,12 @@ public final class ServerCoordination {
             if (branch.requested() <= 0) continue;
             String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
             if (item.isBlank()) continue;
-            // The claim is owner-scoped on shared storage, the one bucket the snapshot subtracts regardless of which
-            // body ends up carrying the items; the actual physical transfer stays on the ordinary handover path.
-            crewReservations.reserve(owner, scope, "storage", item, branch.requested(), expiresAt);
+            // Book the claim against the source that actually holds the stock: a body carrying it first, so the crew
+            // snapshot reduces that body's visible free stock instead of only a storage bucket it does not occupy;
+            // shared storage otherwise. The actual physical transfer stays on the ordinary handover path. The real
+            // tick lets a full book refuse instead of dropping another objective's live claim.
+            crewReservations.reserve(
+                    owner, scope, objectiveSource(owner, item), item, branch.requested(), now, expiresAt);
         }
     }
 
