@@ -498,8 +498,12 @@ public final class ObtainTask implements Task {
             if (status == TaskStatus.SUCCESS) {
                 // The step is credited only after the replan's scan shows it changed the bag or the evidence.
                 settledStep = step;
-                settledVisitPresent =
-                        visitVerification == dev.friendai.perception.resource.ResourceCandidates.Verification.PRESENT;
+                // A successful search (Explore) only reports success when it confirmed the target, so it counts as
+                // verified evidence just as a present resource visit does; otherwise the next plan would mine the
+                // known source but this step was charged as unchanged and retried.
+                settledVisitPresent = step instanceof ObtainStep.Explore
+                        || visitVerification
+                                == dev.friendai.perception.resource.ResourceCandidates.Verification.PRESENT;
                 settledEvidence = stepStart;
             } else {
                 if (step instanceof ObtainStep.VisitResource visit

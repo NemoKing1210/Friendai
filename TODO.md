@@ -2510,7 +2510,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Unit tests with ground Y differing from origin Y and radius 32 show the ring-32 frontier approved and selected after ring-16 coverage; a retry search in the same area explores the outer ring instead of failing at 0 viewpoints; existing budget/coverage tests stay green.
 
-- [ ] **683. Count an Explore success on confirmed target evidence as progress (or plan the known source directly).**
+- [x] **683. Count an Explore success on confirmed target evidence as progress (or plan the known source directly).**
 
   **Priority:** P1. **Depends on:** none.
 

@@ -174,4 +174,20 @@ class StepVerificationTest {
 
         assertFalse(after.betterThan(before));
     }
+
+    @Test
+    void anExploreThatConfirmsAKnownTargetIsProgress() {
+        ObtainStep explore = new ObtainStep.Explore("minecraft:spruce_log", true, 16);
+        Map<String, Integer> products = new LinkedHashMap<>();
+        products.put("minecraft:spruce_log", 0);
+        Evidence same = new Evidence(products, 0, Set.of());
+
+        // The search confirmed the target from existing evidence (0 viewpoints, no new block): verified=true.
+        assertTrue(
+                StepVerification.progressed(explore, StepVerification.between(same, same, true)),
+                "a search that confirmed a known target is progress, so the next plan can mine it");
+        assertFalse(
+                StepVerification.progressed(explore, StepVerification.between(same, same, false)),
+                "an unverified search over the same evidence is still not progress");
+    }
 }
