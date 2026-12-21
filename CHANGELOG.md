@@ -8,7 +8,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [0.376.0] - 2026-12-21
 
-### Changed
+### Fixed
+- A resource search now samples eight directions around each ring instead of four, so a tree or vein a player could plainly see on a diagonal is no longer skipped between the searched points.
 - The Tasks tab now shows why a queued step waits in your own language instead of English sentences, while the companion and the logs keep the same English text.
 - A companion walking, following or going about its own errands now steps around your planted fields and farmland instead of trampling crops and turning soil to dirt; it still walks onto the plot when the work itself is there.
 - The planner prompt now names the tools it had to leave out for length (with a reminder not to invent their arguments) instead of only counting them, so the planner can still target a tool whose full signature did not fit.

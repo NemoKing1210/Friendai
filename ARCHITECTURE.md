@@ -1603,7 +1603,10 @@ surface, cave entrance and mining start — is dispatched only after `SearchSess
 frontier, and a `BUDGET_RESERVE` or radius refusal sends the order home through the ordinary return path instead of
 starting the leg), `SearchTargets` (target resolution, candidate facts and the per-tick found check; a partial
 `ResourceResolver` result carries its note into the resolution and a failed search appends it to its summary),
-`SearchFrontierFacts` (biome edge, water, hazard and trail facts for one frontier).
+`SearchFrontierFacts` (biome edge, water, hazard and trail facts for one frontier); the ring of viewpoints it
+chooses among comes from the pure `FrontierRing` — eight headings per ring (four cardinals, then four diagonals) instead
+of four cardinals, so the diagonals between two searched points are sampled too and a target plainly visible on a
+diagonal is not skipped.
 - `task/plan/` — `SequenceTask` (ordered steps), `PlanSave`, `PlanEntry`, `StepFactory`.
 - `task/structure/` — `StructureSite`, `StructureSnapshotBuilder`, `StructureIndex` (the Minecraft adapters of
 `structure/`).

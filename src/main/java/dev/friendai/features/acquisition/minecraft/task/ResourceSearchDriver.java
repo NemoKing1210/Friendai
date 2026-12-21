@@ -11,6 +11,7 @@ import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.knowledge.ResourceKnowledgeText;
 import dev.friendai.features.knowledge.ResourceQuery;
 import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
+import dev.friendai.features.knowledge.search.FrontierRing;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.SearchCoverage;
 import dev.friendai.features.knowledge.search.SearchFailureText;
@@ -895,14 +896,11 @@ public final class ResourceSearchDriver implements Task {
 
     private List<SearchPlanner.Frontier> frontiers(TaskContext context) {
         List<SearchPlanner.Frontier> result = new ArrayList<>();
-        int steps = Math.max(1, effectiveRadius() / 16);
         var trails = context.ownerKnowledge().trails();
-        for (int step = 1; step <= steps; step++) {
-            int d = step * 16;
-            result.add(frontier(context, trails, origin.x(), origin.y(), origin.z() - d));
-            result.add(frontier(context, trails, origin.x() + d, origin.y(), origin.z()));
-            result.add(frontier(context, trails, origin.x(), origin.y(), origin.z() + d));
-            result.add(frontier(context, trails, origin.x() - d, origin.y(), origin.z()));
+        // Eight headings per ring (cardinals first, then diagonals), so the diagonals between two cardinal search
+        // points are sampled too instead of leaving a visible tree on a diagonal unvisited.
+        for (Pos offset : FrontierRing.points(effectiveRadius())) {
+            result.add(frontier(context, trails, origin.x() + offset.x(), origin.y(), origin.z() + offset.z()));
         }
         return result;
     }
