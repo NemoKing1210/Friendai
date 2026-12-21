@@ -33,6 +33,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- With two companions under one owner and an older goal link that names no companion, only the companion actually holding the goal's plan drives it; before, both could act on the same goal at once.
 - A companion no longer hands a teammate, or shares away, an item its own current task or queued plan has set aside, so a gift cannot break the donor's work.
 - Cancelling a build from its site board now stops only that build and runs its cleanup, leaving other queued orders untouched and removing the build even when it has not started yet.
 - Dismissing or teleporting one companion no longer cancels a sibling's free-time activity or in-flight turn; only the named companion is affected.

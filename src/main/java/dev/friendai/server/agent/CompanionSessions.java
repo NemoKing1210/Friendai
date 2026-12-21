@@ -1355,14 +1355,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                             .isPresent())
                     .orElse(null);
         }
-        if (acting.executionCoordinator().queue().plan(goal.planId()).isPresent()) {
-            return acting;
-        }
-        return CompanionManager.get(server).loadedForOwner(owner).stream()
+        // A legacy link names no body, and plan ids are counted per companion queue: the goal belongs to the unique
+        // loaded holder, or to no one when two siblings carry the same number. Picking the first was a coin toss.
+        java.util.List<CompanionEntity> holders = CompanionManager.get(server).loadedForOwner(owner).stream()
                 .filter(body ->
                         body.executionCoordinator().queue().plan(goal.planId()).isPresent())
-                .findFirst()
-                .orElse(null);
+                .toList();
+        return holders.size() == 1 ? holders.getFirst() : null;
     }
 
     @Override

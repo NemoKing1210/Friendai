@@ -113,19 +113,9 @@ final class AgentIdleTick {
             long linkedPlan = active ? primary.get().planId() : 0L;
             dev.friendai.foundation.companion.CompanionId planOwner =
                     active ? primary.get().planOwner() : null;
-            boolean holdsPlan = linkedPlan > 0
-                    && (planOwner == null
-                            ? companion
-                                    .executionCoordinator()
-                                    .queue()
-                                    .plan(linkedPlan)
-                                    .isPresent()
-                            : planOwner.equals(companion.companionId().orElse(null))
-                                    && companion
-                                            .executionCoordinator()
-                                            .queue()
-                                            .plan(linkedPlan)
-                                            .isPresent());
+            // A legacy link (no planOwner) must resolve to the unique loaded holder: with equal plan numbers on two
+            // companions, only the holder drives the goal, never both.
+            boolean holdsPlan = linkedPlan > 0 && ownerGoalRunsOn(primary.get(), companion);
             CompanionEntity primaryBody =
                     CompanionManager.get(server).find(owner).orElse(null);
             if (!dev.friendai.agent.tick.GoalTickPolicy.drivesGoal(primaryBody == companion, linkedPlan, holdsPlan)) {

@@ -2604,7 +2604,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions loaded, selecting a sibling and toggling slim on an existing skin sends the upload and reads the synced `isSlimSkin`/skin hash; single-companion behavior stays unchanged.
 
-- [ ] **691. Apply the unique-holder rule to legacy goal links in goal ticks and lookup.**
+- [x] **691. Apply the unique-holder rule to legacy goal links in goal ticks and lookup.**
 
   **Priority:** P2. **Depends on:** none.
 
