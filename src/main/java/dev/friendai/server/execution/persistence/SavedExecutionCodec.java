@@ -181,19 +181,29 @@ public final class SavedExecutionCodec {
         if (rows == null || rows.size() > RetryCheckpoints.MAX_ENTRIES) return null;
         Map<Long, RetryCheckpoints.Entry> progress = new LinkedHashMap<>();
         for (var element : rows) {
-            JsonObject row = element.getAsJsonObject();
-            long jobId = row.get("job").getAsLong();
-            if (jobId <= 0) continue;
-            String args = row.get("args").getAsString();
-            if (args.length() > RetryCheckpoints.MAX_ARGS_CHARS) return null;
-            TaskState state = null;
-            if (row.has("type") && row.has("data")) {
-                String type = row.get("type").getAsString();
-                String data = row.get("data").getAsString();
-                if (data.length() > MAX_TASK_STATE_CHARS) return null;
-                state = new TaskState(type, data);
+            // Each row is validated on its own: one malformed or oversized retry row is skipped, never allowed to
+            // bubble to decode's outer catch and discard the whole execution document (queue, plans and checkpoints).
+            try {
+                if (!element.isJsonObject()) continue;
+                JsonObject row = element.getAsJsonObject();
+                if (!row.has("job") || !row.get("job").isJsonPrimitive()) continue;
+                long jobId = row.get("job").getAsLong();
+                if (jobId <= 0) continue;
+                if (!row.has("args") || !row.get("args").isJsonPrimitive()) continue;
+                String args = row.get("args").getAsString();
+                if (args.length() > RetryCheckpoints.MAX_ARGS_CHARS) continue;
+                TaskState state = null;
+                if (row.has("type") && row.has("data")) {
+                    if (!row.get("type").isJsonPrimitive() || !row.get("data").isJsonPrimitive()) continue;
+                    String type = row.get("type").getAsString();
+                    String data = row.get("data").getAsString();
+                    if (data.length() > MAX_TASK_STATE_CHARS) continue;
+                    state = new TaskState(type, data);
+                }
+                progress.put(jobId, new RetryCheckpoints.Entry(args, state));
+            } catch (RuntimeException malformedRow) {
+                // Skip this row only; the rest of the retries and the rest of the document still load.
             }
-            progress.put(jobId, new RetryCheckpoints.Entry(args, state));
         }
         return progress;
     }

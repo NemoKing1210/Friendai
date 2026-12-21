@@ -2244,7 +2244,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `CookingTests`/unit checkpoint test saves a waiting `cook_food`, restores it through `TaskRestoreRegistry`, and continues collecting the same batch without repeating the load; an uncheckpointable state still follows the existing needs-decision rule.
 
-- [ ] **661. Validate each saved retry-progress row independently.**
+- [x] **661. Validate each saved retry-progress row independently.**
 
   **Priority:** P2. **Depends on:** none.
 

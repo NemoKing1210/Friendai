@@ -368,4 +368,36 @@ class SavedExecutionCodecTest {
             }
         }
     }
+
+    @Test
+    void oneMalformedRetryRowIsSkippedAndTheQueueStillLoads() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long plan = queue.addPlan(
+                        "keep me",
+                        List.of(new QueuedStep(
+                                "stay",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .planId();
+        long good = queue.jobsOfPlan(plan).getFirst().id();
+        SavedExecution saved = new SavedExecution(
+                new QueueSave.Decoded(queue, 0),
+                null,
+                false,
+                Map.of(good, new dev.friendai.server.execution.RetryCheckpoints.Entry("{}", null)));
+        // Corrupt one retry row's args into a non-string; the row must be skipped while the queue and the good retry
+        // still load, instead of the whole execution document being discarded.
+        String encoded = SavedExecutionCodec.encode(saved)
+                .replace("\"retries\":[{\"job\":1,\"args\":\"{}\"}]", "\"retries\":[{\"job\":1,\"args\":{}}]");
+        SavedExecution decoded =
+                SavedExecutionCodec.decode(encoded, QueueLimits.DEFAULTS).orElseThrow();
+
+        assertTrue(decoded.queue().queue().plan(plan).isPresent(), "the queue loads despite one bad retry row");
+    }
 }
