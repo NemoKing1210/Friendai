@@ -30,25 +30,70 @@ public final class PlannerToolDigest {
 
     private PlannerToolDigest() {}
 
-    /** Every tool that fits, in the given order, and one line naming how many did not. */
+    /**
+     * Every tool that fits, in the given order, then a compact names-only tail for the tools that did not fit. The
+     * tail names the omitted tools rather than only counting them: the parser still accepts those names, and the model
+     * must be able to plan with a tool it can name, so it keeps a signature-free reference and is pointed at the full
+     * schema. Whole tools are never cut mid-signature, and the digest never exceeds {@link #MAX_CHARS}.
+     */
     public static String build(List<Tool> tools) {
         StringBuilder out = new StringBuilder();
         int budget = MAX_CHARS - TAIL_RESERVE;
-        int omitted = 0;
+        List<Tool> omitted = new ArrayList<>();
         for (Tool tool : tools) {
             String line = describe(tool) + "\n";
             if (out.length() + line.length() > budget) {
-                omitted++;
+                omitted.add(tool);
                 continue;
             }
             out.append(line);
         }
-        if (omitted > 0) {
-            out.append("- ")
-                    .append(omitted)
-                    .append(" more tools are omitted for length; plan only with the tools listed above.\n");
+        if (!omitted.isEmpty()) {
+            // A compact tail keeps each omitted name visible so a plan may still target it, without paying a full
+            // signature the budget cannot afford.
+            String tail = omittedTail(omitted, Math.max(0, MAX_CHARS - out.length()));
+            if (!tail.isEmpty() && out.length() + tail.length() <= MAX_CHARS) {
+                out.append(tail);
+            } else {
+                // Even the names do not fit: fall back to a bounded count. The instruction line is fixed and short so
+                // it can never push the digest past its own bound.
+                out.append("- ")
+                        .append(omitted.size())
+                        .append(" more tools are omitted for length and stay valid by name; do not guess their"
+                                + " arguments.\n");
+            }
         }
         return out.toString();
+    }
+
+    /**
+     * One bounded line naming the omitted tools, or empty when even a compact naming would not fit. The long phrasing
+     * is preferred, and a short one is used when the room left after the kept tools cannot hold it.
+     */
+    private static String omittedTail(List<Tool> omitted, int remaining) {
+        if (remaining <= 0 || omitted.isEmpty()) return "";
+        String[] intros = {
+            "- Also available, without signatures (never invent their arguments): ",
+            "- Also available by name (arguments not shown; do not invent them): ",
+            "- Also valid by name: "
+        };
+        for (String intro : intros) {
+            String outro = omitted.size() > 1 ? ".\n" : ".\n";
+            StringBuilder line = new StringBuilder(intro);
+            int appended = 0;
+            for (Tool tool : omitted) {
+                String piece = (appended == 0 ? "" : ", ") + tool.name();
+                if (line.length() + piece.length() + outro.length() + 24 > remaining) break;
+                line.append(piece);
+                appended++;
+            }
+            if (appended == 0) continue;
+            if (appended < omitted.size())
+                line.append(", and ").append(omitted.size() - appended).append(" more");
+            line.append(outro);
+            if (line.length() <= remaining) return line.toString();
+        }
+        return "";
     }
 
     public static String describe(Tool tool) {

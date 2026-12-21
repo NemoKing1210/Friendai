@@ -217,6 +217,61 @@ public class BuildSiteBoardTests {
         });
     }
 
+    /** Cancelling a build from its board leaves an unrelated queued plan running instead of clearing the whole queue. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
+    public void boardCancelLeavesUnrelatedQueuedWorkAlone(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "board-cancel-scoped-owner", 14, 2, 1, true)
+                .player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint blueprint = platform(2, 2);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        deploy(h, owner, companion, task, blueprint, origin);
+        // Use the companion's own coordinator: the board's cancel acts on it, so a separate test runner would make
+        // the assertion vacuous.
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        runner.start(task, "build_structure");
+        runner.tick();
+        // An unrelated queued plan that the board cancel must not touch.
+        long unrelated = runner.queue()
+                .addPlan(
+                        "gather later",
+                        List.of(new dev.friendai.execution.queue.QueuedStep(
+                                "wait",
+                                new com.google.gson.JsonObject(),
+                                null,
+                                List.of(),
+                                dev.friendai.execution.queue.GuardAction.WAIT,
+                                dev.friendai.execution.queue.FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .planId();
+
+        long tick = h.getLevel().getGameTime();
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick),
+                BuildSiteBoardService.CancelResult.ARMED,
+                "the first board cancel click arms");
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick + 2),
+                BuildSiteBoardService.CancelResult.CANCELLED,
+                "the second board cancel click cancels");
+
+        h.assertTrue(
+                runner.queue().plan(unrelated).isPresent(),
+                "an unrelated queued plan survives a build-board cancel: "
+                        + runner.queue().plans());
+        // The build's board and record are gone, so only the build was cancelled.
+        h.assertTrue(
+                BuildSiteBoardService.view(h.getLevel(), owner, task.buildId()).isEmpty(),
+                "the cancelled board is gone");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
     public void buildStartDeploysBoardAndInteractOwnsControls(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

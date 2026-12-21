@@ -73,6 +73,48 @@ final class QueueMutationService {
         else coordinator.startNextOrDefault();
     }
 
+    /**
+     * Cancels one build's own activation and plan, running its cleanup and leaving the rest of the queue alone. The
+     * board's cancel must not clear unrelated queued work the way a whole-queue stop does; this is the narrow path.
+     */
+    void cancelBuild(String buildId, String reason) {
+        coordinator.inTransition(() -> {
+            ActiveTask active = coordinator.activeTask();
+            ActiveTask target = active != null && isBuild(active.task(), buildId) ? active : null;
+            if (target == null) {
+                for (ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+                    if (isBuild(parked.task().task(), buildId)) {
+                        target = parked.task();
+                        break;
+                    }
+                }
+            }
+            if (target == null) return;
+            Task cleanup = target.task().cleanupAfterCancel(coordinator.context(target));
+            long planId = target.planId();
+            if (target == active) coordinator.cancelCurrent(reason);
+            else {
+                coordinator.stopFrozen(target.jobId(), reason);
+                publishStopped(target, reason);
+            }
+            if (planId > 0) {
+                coordinator.queueDriver().cancelPlan(planId);
+                coordinator.queueDriver().finishPlan(planId, reason, TaskDisposition.CANCELLED);
+            } else if (target.jobId() > 0) {
+                coordinator.queueDriver().cancelJob(target.jobId());
+                coordinator.queueDriver().remove(target.jobId());
+                coordinator.queueDriver().clearFactory(target.jobId());
+            }
+            if (cleanup != null) coordinator.begin(cleanup, "scaffold_cleanup", false, false);
+            else if (coordinator.activeTask() == null) coordinator.startNextOrDefault();
+        });
+    }
+
+    private static boolean isBuild(Task task, String buildId) {
+        return task instanceof dev.friendai.features.construction.minecraft.task.BuildTask build
+                && build.buildId().equals(buildId);
+    }
+
     void stopWithoutCleanup(String reason) {
         coordinator.inTransition(() -> stopWithoutCleanupActive(reason));
     }

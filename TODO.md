@@ -2376,7 +2376,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test/fixture with two companions under one owner can request and approve each companion's `show_only` proposal by id without ambiguity, expired/unknown ids report their own localized messages, and a single-companion flow still works; existing approval and pending-plan tests stay green.
 
-- [ ] **672. Include the donor's reserved stock in teammate item requests and same-owner sharing.**
+- [x] **672. Include the donor's reserved stock in teammate item requests and same-owner sharing.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2388,7 +2388,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A coordinator/coordination test with a donor whose active job or queued plan reserves the requested item refuses the teammate request and the same-owner share with the reserved reason (or the documented override), while unreserved surplus and the existing `TeamResourceRequestTest` cases still pass.
 
-- [ ] **673. Cancel only the matching build when cancelling from the build site board.**
+- [x] **673. Cancel only the matching build when cancelling from the build site board.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2460,7 +2460,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A build order whose build step names `0 0 0` binds its site and proves a matching `block_at` criterion, while a build step with no coordinates stays site-less and existing site tests/saves still decode.
 
-- [ ] **679. Prioritize and report omitted tools in the planner digest.**
+- [x] **679. Prioritize and report omitted tools in the planner digest.**
 
   **Priority:** P2. **Depends on:** none.
 

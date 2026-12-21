@@ -9,10 +9,8 @@ import dev.friendai.features.construction.minecraft.build.BuildSiteBoard;
 import dev.friendai.features.construction.minecraft.build.BuildSiteChest;
 import dev.friendai.features.construction.minecraft.build.Materials;
 import dev.friendai.features.construction.minecraft.build.Placement;
-import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.server.runtime.ServerRuntime;
-import dev.friendai.task.Task;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -251,11 +249,10 @@ public final class BuildSiteBoardService {
         }
         CompanionEntity companion = companion(level, tracked);
         if (companion != null) {
-            Task current = companion.executionCoordinator().current().orElse(null);
-            if (current instanceof BuildTask build && build.buildId().equals(buildId)) {
-                companion.executionCoordinator().setManualPause(false);
-                companion.executionCoordinator().stopWithoutCleanup("cancelled from build site board");
-            }
+            // Cancel only this build's own activation and plan: a whole-queue stop from the board would throw away
+            // unrelated owner work and skip the build's cleanup.
+            companion.executionCoordinator().setManualPause(false);
+            companion.executionCoordinator().cancelBuild(buildId, "cancelled from build site board");
         }
         BlueprintStore.forLevel(level).deleteInProgress(buildId);
         untrack(tracked, true);

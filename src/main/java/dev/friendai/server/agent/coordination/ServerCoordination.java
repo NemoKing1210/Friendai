@@ -291,6 +291,8 @@ public final class ServerCoordination {
                         .orElse(null);
         if (matcher == null) return ToolResult.error("name one exact item, not an item tag");
         int held = InventoryOps.count(donor.inventory(), matcher);
+        // The donor's own active task and queued plan may need this item; handing it away would break that work.
+        int donorReserved = donorReservedFor(donor, matcher);
         boolean room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), matcher, count);
         boolean donorBusy = !canShareNow(donor) || donor.executionCoordinator().hasWork();
         boolean requesterBusy =
@@ -307,7 +309,7 @@ public final class ServerCoordination {
         var decision = dev.friendai.agent.coordination.TeamResourceRequest.decide(
                 request,
                 new dev.friendai.agent.coordination.TeamResourceRequest.Facts(
-                        held, 0, donorBusy, requesterBusy, ownerOnline, room, allowed));
+                        held, donorReserved, donorBusy, requesterBusy, ownerOnline, room, allowed));
         emitTeam(TeamLogEvents.handoff(
                 owner,
                 donor.getUUID(),
@@ -372,6 +374,11 @@ public final class ServerCoordination {
         if (held < count) {
             return ToolResult.error("the giving companion is carrying only " + held + " " + matcher.label());
         }
+        int reserved = donorReservedFor(source, matcher);
+        if (held - reserved < count) {
+            return ToolResult.error("the giving companion has only " + Math.max(0, held - reserved) + " free "
+                    + matcher.label() + "; the rest is reserved for its current work");
+        }
         if (!HandoffValidation.hasRoom(target.inventory(), source.inventory(), matcher, count)) {
             return ToolResult.error("the receiving companion has no room for that quantity");
         }
@@ -392,6 +399,16 @@ public final class ServerCoordination {
                 HandoffRun.forTeammates(owner, matcher.label(), count, source.getUUID(), target.getUUID()));
         return ToolResult.ok("walking over to share " + count + " " + matcher.label() + " with "
                 + target.getName().getString() + "; pickup has not happened yet");
+    }
+
+    /**
+     * How many of this item the donor's active task and remaining plan have set aside. The matcher is always one
+     * exact item here (tags are refused above), so its label is the id the reserve is keyed by.
+     */
+    private static int donorReservedFor(CompanionEntity donor, ItemMatcher matcher) {
+        var reserve = donor.materialReserve();
+        if (reserve == null) return 0;
+        return reserve.reserved(matcher.label());
     }
 
     /** Shared dispatch after either two-owner acceptance or same-owner instruction has been validated. */

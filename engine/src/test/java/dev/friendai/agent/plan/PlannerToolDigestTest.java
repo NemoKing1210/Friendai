@@ -47,7 +47,9 @@ class PlannerToolDigestTest {
 
         assertTrue(digest.length() <= PlannerToolDigest.MAX_CHARS, "digest length " + digest.length());
         assertTrue(digest.contains("tool_0("), "the first tools are kept");
-        assertTrue(digest.contains("more tools are omitted"), digest.substring(digest.length() - 200));
+        assertTrue(
+                digest.contains("Also available, without signatures") || digest.contains("more tools are omitted"),
+                digest.substring(digest.length() - 300));
         assertTrue(
                 digest.indexOf("tool_399(") < 0 || digest.length() <= PlannerToolDigest.MAX_CHARS,
                 "no whole line is cut in half");
@@ -61,5 +63,28 @@ class PlannerToolDigestTest {
     @Test
     void aDigestOfNothingIsEmpty() {
         assertEquals("", PlannerToolDigest.build(List.of()));
+    }
+
+    @Test
+    void anOmittedToolIsStillNamedInTheCompactTail() {
+        List<PlannerToolDigest.Tool> tools = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            tools.add(tool(
+                    "a_long_tool_name_" + i, "{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}}}"));
+        }
+        String digest = PlannerToolDigest.build(tools);
+        // The last tool cannot have a full signature, but its name must still appear in the tail so a plan can target
+        // it; the names-only instruction makes clear no signature was shown.
+        assertTrue(
+                digest.contains("Also available"),
+                "an omitted tool is named in the compact tail: "
+                        + digest.substring(Math.max(0, digest.length() - 400)));
+        // The tail names the first omitted tools and counts the rest, so a name past the full-signature budget is
+        // reachable without inventing a signature.
+        assertTrue(
+                digest.lines()
+                        .anyMatch(line -> line.startsWith("- Also available") && line.contains("a_long_tool_name_")),
+                "the tail names omitted tools: " + digest.substring(Math.max(0, digest.length() - 400)));
+        assertTrue(digest.length() <= PlannerToolDigest.MAX_CHARS, "digest length " + digest.length());
     }
 }

@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.369.0] - 2026-12-21
 
 ### Changed
+- The planner prompt now names the tools it had to leave out for length (with a reminder not to invent their arguments) instead of only counting them, so the planner can still target a tool whose full signature did not fit.
 - A failed step that cannot succeed on a second try — a protected place, an unreachable target, a missing tool — is no longer retried on a timer; a temporary failure backs off longer between attempts instead of repeating every few seconds.
 - The companion's per-tick work no longer rebuilds its task context and rescans the whole queue for repairs it cannot have, so a busy queue runs with less overhead.
 - The companion menu now shows the selected companion's own free-time activity, not a sibling's, and a structured plan's Tasks row shows its real step progress (3 of 5) instead of an empty bar.
@@ -32,6 +33,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A companion no longer hands a teammate, or shares away, an item its own current task or queued plan has set aside, so a gift cannot break the donor's work.
+- Cancelling a build from its site board now stops only that build and runs its cleanup, leaving other queued orders untouched and removing the build even when it has not started yet.
 - Dismissing or teleporting one companion no longer cancels a sibling's free-time activity or in-flight turn; only the named companion is affected.
 - Starting a build while an away companion is selected no longer creates the ghost on a different, loaded sibling; the request is refused instead.
 - A companion paused from the menu, or suspended because you logged out, no longer starts a reflex, an automatic errand (fire-fighting, room entry, drop recovery) or an automatic food quest that the runner would then refuse to tick.

@@ -1394,6 +1394,11 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         mutations.stopWithoutCleanup(reason);
     }
 
+    /** Cancels one build's own activation and plan, running its cleanup and leaving unrelated queued work alone. */
+    public void cancelBuild(String buildId, String reason) {
+        mutations.cancelBuild(buildId, reason);
+    }
+
     /** Cancels stale work during a capability transition without reporting task failures to the brain. */
     public void cancelForCapabilityChange() {
         mutations.cancelForCapabilityChange();
