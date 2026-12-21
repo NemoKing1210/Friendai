@@ -425,6 +425,11 @@ public final class GatheringTools implements FeatureToolContributor {
                 ? a.get("collect").getAsBoolean()
                 : fellCollectDrops.getAsBoolean();
         List<TreeFinder.TreeInfo> all = TreeFinder.findObserved(level, origin, observed, leaves, 1 + 8, true);
+        if (all.isEmpty() && resolvedOrigin.explicit() && searchOrigin(resolvedOrigin, c.blockPosition()) != null) {
+            // The sight cache holds nothing here: check the loaded world once around the named point before calling
+            // the tree gone. A tree in plain view at explicit coordinates must be felled, not refused as stale.
+            all = TreeFinder.find(level, origin, radius, logs, 1 + 8, treesOnly);
+        }
         List<TreeFinder.TreeInfo> found = all.stream()
                 .filter(tree -> !treesOnly || tree.kind() != TreeFinder.Kind.LOG_STRUCTURE)
                 .toList();

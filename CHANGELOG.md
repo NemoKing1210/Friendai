@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- An order to fell a tree at exact coordinates now works when the tree is really there even if the companion has not seen it yet; it still answers at once when the named tree is genuinely gone.
 - In a long conversation the companion keeps earlier decisions, commitments and open questions even after those lines scroll out of the recent window, and silent or automatic turns no longer return as things you said.
 - When a long conversation no longer fits the model's context, the earlier-conversation summary now stays while the oldest live exchanges are dropped, instead of being discarded first.
 - The companion no longer plans to kill or harvest more animals and crops than it can see, switches to a different species or crop after one failed, and treats an item it already carries as supply instead of a gap.

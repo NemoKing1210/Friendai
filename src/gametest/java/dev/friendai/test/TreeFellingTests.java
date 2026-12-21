@@ -962,6 +962,32 @@ public class TreeFellingTests {
         });
     }
 
+    /** An explicit coordinate with a real, never-observed tree is felled rather than refused as gone. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void anExplicitCoordinateWithAnUnobservedTreeStartsTheFelling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(9, y, 9), Blocks.OAK_LOG);
+        }
+        leaf(h, 8, 5, 9);
+        leaf(h, 10, 5, 9);
+        leaf(h, 9, 5, 8);
+        leaf(h, 9, 5, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        BlockPos absolute = h.absolutePos(new BlockPos(9, 2, 9));
+
+        ToolResult started = run(
+                tools(c),
+                new Caller(c.ownerUuid(), "owner", AccessLevel.OWNER),
+                "fell_tree",
+                "{\"x\":" + absolute.getX() + ",\"y\":" + absolute.getY() + ",\"z\":" + absolute.getZ()
+                        + ",\"radius\":6}");
+
+        h.assertTrue(!started.error(), "an unobserved but real tree is not stale: " + started.content());
+        h.assertTrue(c.executionCoordinator().hasWork(), "the felling started");
+        h.succeed();
+    }
+
     /** A reserved tree that is gone fails the job instead of felling the next one. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void anAbsentReservedTreeCannotCauseTheNextTreeToFall(GameTestHelper h) {
