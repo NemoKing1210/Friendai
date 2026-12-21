@@ -2287,7 +2287,10 @@ online, and otherwise waits in the `pendingRestored` list. That list holds one e
 one reinstated directly (the first activation) and parks each on install; its entries start only by a resume that is
 not suspended and, for a task with no queue job of its own, not while the owner is away, one at a time and never ahead
 of a follow or an idle default; each is dropped by `discardPendingRestored` from stop, stop-all, clear and capability
-change (a teleport's `stopWithoutCleanup` deliberately keeps it). The owner's manual pause outlives a restart: it is
+change (a teleport's `stopWithoutCleanup` deliberately keeps it). Dropping a pending-restored entry now also settles the
+queue row it owned — cancelling the RUNNING job and publishing its cancellation — so a stop cannot leave a RUNNING row
+with nothing to run it or a reload requeueing work the owner stopped; a pending activation for a merely waiting save
+(the owner's pause or logout) is untouched, because that path suspends rather than discards. The owner's manual pause outlives a restart: it is
 captured with the save, restored before the pending task is considered, and `setManualPause(false)` — never a
 logout-driven `resume` — is what releases it. The owner's stop outlives it the same way: it is captured even when the
 queue is empty, restored before any activation is installed, holds the restored activations and the goal's nudges, and

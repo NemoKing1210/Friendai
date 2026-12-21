@@ -534,10 +534,26 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private final java.util.List<RestoredActivation> pendingRestored = new java.util.ArrayList<>();
 
     /**
-     * Drops every restored task that waits for the owner, so a stop or dismissal covers it too. None of them started,
-     * so none has a slot of its own in the active or parked tasks and none owns a queue job yet.
+     * Drops every restored task that waits for the owner, so a stop or dismissal covers it too, and settles the queue
+     * rows they owned: their activations never took a slot in the active or parked tasks, but each waited on a RUNNING
+     * queue job. Clearing the list alone left those rows RUNNING with nothing to run them, so the queue reported active
+     * work forever and a later reload requeued and ran work the owner stopped. Each such row is cancelled and its
+     * cancellation published through the ordinary queued-cancellation path (plan and direct both), so the queue is idle
+     * afterwards exactly as a stop of running work leaves it.
      */
     public void discardPendingRestored() {
+        if (pendingRestored.isEmpty()) {
+            pendingRestored.clear();
+            return;
+        }
+        for (RestoredActivation activation : java.util.List.copyOf(pendingRestored)) {
+            long jobId = activation.jobId();
+            if (jobId <= 0) continue;
+            Job job = queueDriver.queue().job(jobId).orElse(null);
+            if (job == null || job.state() != JobState.RUNNING) continue;
+            queueDriver.cancelJob(jobId, "stopped before it started");
+            publishQueuedCancellation(job, "stopped before it started");
+        }
         pendingRestored.clear();
     }
 

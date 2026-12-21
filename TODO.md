@@ -1663,9 +1663,9 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `PlanPatchTest`/`PlanPatchPolicyTest`/`PlanInterpreterTest`: patching an unstarted structured plan whose cursor is Undecided (zero jobs) either succeeds with a cursor that lets the next `advance` emit the expected action or is refused before mutation — never throws; valid root and nested patches still work.
 
-- [ ] **612. Settle the queue jobs of discarded restored activations on stop.**
+- [x] **612. Settle the queue jobs of discarded restored activations on stop.**
 
-  **Raised for the maintainer (2026-12-21).** Implementing this literally — settling a discarded restored activation's queue job in `discardPendingRestored` — breaks `PauseWorkTests.ownerGuardedStepWaitsWhileIndependentStepFinishes`, which deliberately keeps a restored job's queue row while the owner is away so its independent step can finish and its owner-guarded step waits. A safe fix needs a product decision on whether a stop should requeue (not cancel) such a row, or whether the owner-guarded flow should stop tracking it. Not implemented; leaving open.
+  **Resolved (2026-12-21):** the earlier worry that settling in `discardPendingRestored` breaks `PauseWorkTests.ownerGuardedStepWaitsWhileIndependentStepFinishes` does not hold: the owner-away flow calls `suspend()` (never `discardPendingRestored`), so that paused step is untouched. `discardPendingRestored` now cancels and publishes a cancellation for every pending-restored RUNNING row it drops. (The `pause_work_tests_*` GameTest batch is separately flaky on clean HEAD from shared-world ordering; the class passes 17/17 in isolation.)
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2796,3 +2796,199 @@ Each item reuses the established runtime boundary and must meet the repository's
   - Acquisition tests prove the wood-to-tools chain plans a real log family/species, turns a confirmed sighting/site into a Mine/Fell step without Explore loops (681-683, 685), preserves checkpoint/reload resume and older saves, and keeps the 701 teammate-answer path compatible.
   - Performance measurement before/after in the same scene (1 and 4 companions) shows observation ray/cell and search tick work bounded by `ObservationScheduler`/`PathSearch` budgets, no unbounded allocations or coverage/evidence growth, and existing tick-budget tests stay green.
   - All listed unit/GameTest groups pass; docs, localization, changelog, site data, manual checklist, GameTest registration/shard, version bump and refreshed/deployed test jar are updated per Definition of done.
+
+- [ ] **703. Keep unsupported-version goal, free-time and placed stores from crashing the server tick.**
+  **Priority:** P0. **Depends on:** none.
+  **Problem and observable result.** A goal, free-time or placed file from a newer/unsupported version makes `OwnerFileStore.book` throw `UnsupportedStoreVersionException`, crashing the server tick or aborting tasks instead of reading an empty read-only book. `GoalStore`, `FreeTimeStore` and `PlacedStore` use the default `OwnerFilePolicy` (`emptyOnUnsupportedVersion=false`), unlike Memory/Routine/Transcript stores.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/infrastructure/persistence/OwnerFileStore.java:284,314`; `OwnerFilePolicy.java:13`; `GoalStore.java:27-32,84`; `FreeTimeStore.java:25-29,78`; `PlacedStore.java:34-38,48`; `AgentIdleTick.java:90,96,110`; `ServerTickPipeline.java:58`; `FriendaiMod.java` END_SERVER_TICK; `TaskContext.java:470`.
+  **Mini-plan.** Give each store a policy with `emptyOnUnsupportedVersion() = true`; guard idle-tick store reads with one logged catch so one store cannot abort the tick; test a future-version file reads empty, stays untouched and reports `UNSUPPORTED`.
+  **Done when.** Loading a future/malformed-version goal, free-time or placed file leaves the file untouched, serves an empty state, and the server tick and a task read proceed without exception; existing store tests stay green.
+
+- [ ] **704. Pin transcript books held by live sessions across owner-store cache eviction.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** After 64 owner books load, eviction detaches a live session's `TranscriptBook` while its `TranscriptObserver` keeps writing to the orphan; new conversation lines are lost from disk/prompt/menu.
+  **Evidence and entry points.** `OwnerFileStore.java:463-495`; `TranscriptObserver.java:19,43,85`; `CompanionSessions.java:2069-2078`; `TranscriptStore.java:61-64` (no pin); `MemoryStore.java:56-64` (only pin user); `CompanionSessions.java:924-927`.
+  **Mini-plan.** Expose pin/unpin through `TranscriptStore`/`OwnerFileStore`, pin per live owner when a session/brain owns an observer and unpin on removal, and audit other long-lived book handles (e.g. `TradeBook`); test loading 65 books and writing through the first observer.
+  **Done when.** Loading >64 transcript books never detaches the pinned session's book; a line appended through the old observer persists and is visible through `transcripts.book(owner)`; existing store tests stay green.
+
+- [ ] **705. Finish the cross-dimension acquisition round trip, verified Travel step and preflight refusals.** (follow-up to closed item 601)
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** An owner ordering Nether quartz uses the portal outbound but is never brought back; arrival is reported as a failed/unchanged step; disallowed or non-owner trips throw during a tick; some nether-only items bypass the travel branch; the shipped GameTest only checks factory authorization, while CHANGELOG claims the result is brought back.
+  **Evidence and entry points.** `ObtainTask.java:655-676` (inserts Travel only when `plan.steps().isEmpty()`; rebuilds plan non-actionable; no return step); `DimensionSources.java:13-44` (no overworld return mapping; `Requirement.sourceBlock` unused); `StepVerification.java:84-99` (`Travel` falls to `default -> effect.produced()`, always false on arrival); `MinecraftObtainSubtaskFactory.java:124-142` (throws `IllegalArgumentException` from `subtask()` during tick for non-owner or `allowExpeditions=false`); `CHANGELOG.md:33`; `ObtainTests.java:1314-1355` (factory-only test); closed item 601 Done-when.
+  **Mini-plan.** Plan an outbound trip plus a return leg after obtaining the item (or a safe return stage with anchored return portal), seed the destination source from `Requirement.sourceBlock`, authorize and validate portal/kit/settings before planning/starting and return typed refusals rather than throwing, and treat an arrived Travel step as verified progress (dimension check, no fake failed step). Add a real-mission GameTest/scenario for permitted, blocked/missing portal, disconnect/reload, forbidden/non-owner, and nether-only items whose planner currently emits an overworld Explores step. Update CHANGELOG/ARCHITECTURE to the real behavior.
+  **Done when.** From the Overworld an owner's quartz order travels through a real portal, gathers the requested quantity, returns with it and succeeds without an extra false failure; a disallowed/non-owner trip is refused with a typed blocker without leaving or throwing; blocked/missing portal and reload cases pass; existing acquisition/search tests stay green.
+
+- [ ] **706. Preserve and honor fact supersession and provenance across memory book, prompt, retrieval, compaction and audit.** (follow-up to closed item 592)
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Remembering the text of a superseded fact returns it inactive; editing a fact resets its source/supersession; clearing a subject leaves superseded history and the cap ignores it; owner prompts/retrieval still show superseded preferences; conversation-extracted facts (authorUuid=owner) never decay in auto-compaction; compaction promotes inferred facts to direct; the owner audit counts superseded facts inconsistently.
+  **Evidence and entry points.** `MemoryBook.java:480-510,541-567,613-624,525-532`; `MemoryAudit.java:156-166,211`; `MemoryPromptRenderer.java:64-75`; `MemoryRetrieval.java:173`; `MemoryCompactor.java:187-200,226`; `FactProvenance.java:49-60`; `MemoryActions.java:104-118`; `Fact.java:7-73`.
+  **Mini-plan.** Duplicate lookup should ignore superseded facts or reactivate a matching one; preserve `source`/`supersededBy` through `editFact` and compaction; clear all facts for a subject and count/cap all stored facts (or explicitly bound history); make owner visible/retrieval use active facts only; base decay decisions on `Fact.source` (not authorUuid alone); guard `supersede` against inferred→direct replacement; add focused book/prompt/retrieval/compaction tests.
+  **Done when.** Re-remembering a retired preference makes it active, editing preserves provenance, clearing removes all subject facts, prompts/retrieval show only active facts, stale inferred conversation facts decay under auto-compaction while direct owner facts stay, and 592's tests remain green.
+
+- [ ] **707. Refuse explicit-coordinate `fell_tree` targets only when a previously known tree is actually gone.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** An explicit coordinate, `near me` or remembered-place `fell_tree` call fails fast with "the tree ... is gone" whenever the tree is not already in the observation cache, even if a real tree is in loaded sight; the `FellTreeSearchTask` bounded search is skipped. Contradicts the tool description.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/mining/minecraft/tool/GatheringTools.java:446-455` (uses `recentOrRememberedBlockIds` at `:401-422`), `:153-158` tool description, `FellTreeSearchTask.java:1-140` (search grace); `NearResolver.java:29-50` (explicit includes coordinates/place/speaker).
+  **Mini-plan.** Only fail fast when the origin held a remembered/observed tree that is confirmed absent (or perform a fresh bounded world check for the explicit position/radius); otherwise let `FellTreeSearchTask` search; add a test with explicit coords and an unobserved tree within radius.
+  **Done when.** A tree that exists within the requested radius at explicit coordinates is felled (or searched) instead of refused; a genuinely removed remembered tree still fails with the stale/gone message; default near-self behavior stays unchanged.
+
+- [ ] **708. Isolate malformed goal/free-time rows and keep finished/retained state and limit changes across reloads.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** One malformed committed event, retained id, nextId or site row discards the entire goal board; one bad free-time history/cooldown/shift row discards the whole free-time state; saving a board with no active goals writes `payload=null`, losing finished/retained ids (and `goal_met` becomes UNKNOWN); changed `agent.maxReplans` is ignored for loaded boards.
+  **Evidence and entry points.** `GoalSave.java:187-189,227,247,250,252-253`; `GoalStore.java:35-45`; `FreeTimeSave.java:77-100,150-188`; `GoalBoard.java:30,495`; `GoalSaveTest`, `GoalStoreTest`, `FreeTimeSaveTest` gaps.
+  **Mini-plan.** Wrap each committed/retained/nextId/site/free-time row in its own guarded primitive parse and skip only the bad row; encode whenever any active or finished/retained state exists; apply current limits to cached boards; add malformed-row, finished-only round-trip and maxReplans-change tests.
+  **Done when.** A corrupt row drops only itself while all valid goals/events/free-time state survive; a finished-only board with retained ids round-trips and answers `goal_met`; changing maxReplans affects an already-loaded board; existing goal tests (including item 675) stay green.
+
+- [ ] **709. Fix goal proof math, inline-blueprint site binding, committed-event order and goal scoping.** (follow-ups to items 638/676/678)
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** `any_of` combines per-side maxima from different arms and can falsely prove both an owner delivery and retained stock; an inline blueprint JSON string is stored as the structure name so the build site never binds and any `block_at` anywhere proves it; `SessionEvents` advances a stage before recording the task's committed events; auto-close/unmet/finish_goal evaluate committed facts without scoping to the goal.
+  **Evidence and entry points.** `GoalCoverage.java:222-231,450-463,315-340`; `OrderIntent.java:157-180`; `SessionEvents.java:129-151,241-255`; `AgentIdleTick.java:159-166`; `GoalTools.java:231-233 (uncommitted)`; `GoalBoard.java:461-470`; tests `GoalCoverageTest.java:838-847`.
+  **Mini-plan.** Make `anyOfProof` arm-consistent (one arm must satisfy the requirement pair or combine per-arm proofs properly); extract the blueprint/generator/saved structure name for `sitesOf` and bind single unnamed builds; move `recordCommittedEvents` before stage-facts refresh/advance with scope; call `scopeCommittedTo(goal.id())` before all completion/unmet checks; add two-arm, inline-blueprint/wrong-location, two-goal committed and stage-advance tests.
+  **Done when.** `any_of(handed_over 5, has_item 2)` cannot prove a delivery+retain requirement from one arm; a build with inline blueprint at a site requires a matching BlockAt at that site; a Committed stage advances on the producing task; another goal's event never satisfies the checked goal.
+
+- [ ] **710. Treat the empty attempt time as allowed in `ShiftBudget` backoff.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** `lastAttemptMillis = Long.MIN_VALUE` causes `now - lastAttemptMillis` to overflow negative; after an owner-wish planner failure calls `.failed()` without `record()`, `backoffAllows` stays false permanently and director turns silently stop until the owner speaks.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/ShiftBudget.java:15,41-43,58-64`; `ShiftPlanRequester.java:316,385,426,497,533`; `FreeTimeDriver.java:435-465,1198`; `ShiftPolicy.java:158-160`.
+  **Mini-plan.** Return true when `lastAttemptMillis == Long.MIN_VALUE` (or set it in `failed(now)`/record initial attempts), and add a test calling `failed()` before `record()` then asserting the backoff allows after the base interval.
+  **Done when.** A failure before any recorded attempt never permanently blocks the director; a real recorded failure still backs off and exhausts normally.
+
+- [ ] **711. Release a stale team-admission rotation head when its request times out or stops.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** A waiting owner at the head of `TeamAdmission` whose pending batch times out or whose team run is stopped never asks again; every other owner's team dispatch is refused forever on a multi-owner server.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/TeamAdmission.java:33-73` (only `reset`, no single-owner release); `ServerCoordination.java:1699-1702` (timeout clears pending), `:1484-1488` (stop removes run).
+  **Mini-plan.** Add `cancel(UUID)`/release and call it on pending timeout and run stop; treat a head that was not re-asked on a new tick as withdrawn; add a test with A waiting then timing out/stopping and B admitted.
+  **Done when.** A timed-out/stopped owner is removed from the rotation and the next owner is admitted on the next tick; an actively waiting owner keeps its place.
+
+- [ ] **712. Compute structured-plan progress from the path-aware interpreter and retain action-step guard references.** (follow-up to item 626)
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Live structured plans with any emitted job lose their synthetic progress row, so headers count materialized jobs; totals count both conditional arms and repeat body; UNKNOWN lower bounds inflate completed counts. Guards on `PlanNode.Action` are invisible to plan/goal retention and self-reference validation.
+  **Evidence and entry points.** `QueueRows.java:92-120`; `PlanInterpreter.java:61-150`; `PlanNode.java:19-24`; `PlanDefinition.java:14-26`; `JobQueue.java:1382-1421`; `TerminalPrerequisiteTest.java:78-108`.
+  **Mini-plan.** Attach a path-aware exact progress ratio to every live plan row/header (or keep the synthetic row when jobs exist), derive numerator/denominator from the selected interpreter path and repeat arithmetic, expose exactness; implement `referencedPlanIds`/`referencedGoalIds` for `Action` by unioning its step guards; test two-arm conditional with jobs, repeat, UNKNOWN, action-guard retention/self-reference.
+  **Done when.** Tasks tab shows the correct selected-path ratio for conditional/repeat/UNKNOWN plans and plans with jobs; a self-referencing action guard is refused and an archive/goal referenced by an action guard stays alive until settled.
+
+- [ ] **713. Finish queue-note localization without hiding follow-up or failure lines.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** A structured queue note replaces the whole row note in `TasksTab`, hiding `last attempt:` failures and plan undecided/progress suffixes; running holds and undecided plan text remain raw English under locale frames; the plan fallback lacks the "plan " prefix and arguments pass English guard prose.
+  **Evidence and entry points.** `QueueRows.java:46-55,58-73,94-133`; `TasksTab.java:479-498`; `QueuePolicy.java:233-268`; `QueueHold.java:86-101`; `QueueRowsTest.java:196-212`.
+  **Mini-plan.** Keep structured note and untranslated suffix as separate fields/components (render both), supply structured parameters/keys for running holds, undecided reasons and guard descriptions instead of English prose in args, fix the plan fallback; add UI/row tests for backoff row, plan hold + undecided, running hold, and a non-English locale.
+  **Done when.** Every wait/failure/progress line in a row stays visible and fully translated in supported locales; fallback for an old client still matches the English note; existing queue tests stay green.
+
+- [ ] **714. Fix selected-companion state in the Memory, Appearance and Feeling tabs and companion skin clearing.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Memory sidebar group rows run the wrong action; Appearance slim choice is reset every tick when no custom hash exists; Feeling shows the first owned companion's mood instead of the selected sibling; clearing a companion skin can resurrect the legacy owner skin.
+  **Evidence and entry points.** `MemoryTab.java:216-218,916-918,955-975`; `AppearanceTab.java:254-275,359-415,423-427`; `FeelingTab.java:110-123`; `SkinStore.java:97-126`; `SkinHandler.java:166-172,218-220`.
+  **Mini-plan.** Capture the whole sidebar index (or `groupIndex+2`) for every group `FocusRow`; keep pending slim choice until a custom hash/picked image exists; resolve mood by selected synced companion id (and cache per tick or add mood to snapshot); persist a reset marker for companion keys and honor it before legacy fallback; add widget/unit tests and a two-companion manual/screen check.
+  **Done when.** Each Memory group row opens its own group; Slim then picking an image uses Slim; Feeling shows the selected companion's mood; resetting a companion skin no longer shows the old owner PNG.
+
+- [ ] **715. Fix configuration transfer/validation and client request/error feedback.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Settings import drops logging sections; profile name field keeps its old value after create/duplicate/rename/delete; null `social` config passes validation and NPEs rendering/settings; a failed skill request still shows "Sent"; a local skin file error is reported as a network error; stale wake-capture failure suspends the current session; trader rows show raw English/status enums; local voice readiness ignores unsaved draft edits.
+  **Evidence and entry points.** `FriendaiConfigScreen.java:139,457-463,511-516,620-632,714-715,820-839`; `SettingsDraftSession.java:97-109`; `ClientConfig.java:130-150`; `CompanionRenderer.java:186`; `SkillEditorScreen.java:265-267,309-310,318,338-339`; `CompanionRequests.java:92-140`; `SkillEditorModel.java:12-20`; `SkinSources.java:42,65-86`; `WakeWordHandler.java:360-375`; `TradersTab.java:283-313`; `VoiceSettingsCategory.java:376-402`.
+  **Mini-plan.** Copy `client.logging`/`server.logging` on import and validate; clear profile name after `applyPending` via a flag/option; default missing `social` in `ClientConfig.validate`; capture request ids and only await/say sent on id>0 (otherwise error); map local file I/O to local errors; compare `WakeCaptureSession` identity before acting on a late open failure; localize trader status/age/current-stale; pass draft `stt` into readiness; add screen/model tests and `LangFilesTest`.
+  **Done when.** Round-trip export/import preserves logging; repeated profile create works; null social config loads without NPE; failed requests show an error and do not hang; file/local errors and trader text are localized/accurate; stale wake failure leaves the new session running; draft voice language/model updates readiness.
+
+- [ ] **716. Enforce reach and protection at the moment of every world interaction.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Path steps open protected doors/gates without `canInteract`/`PlaceGuard`; `tend_farm` deposits into chests up to 16 blocks away without walking or normal open checks; UseBlock/Replant can act after protection/occupancy changes mid-approach; `attack` accepts targets at 4.5 blocks instead of vanilla reach.
+  **Evidence and entry points.** `PathExecutor.java:594-611`; `CompanionHands.java:81-86,253,485-498`; `TendFarmTask.java:27,138-192`; `UseBlockTask.java:104-137,240-263`; `ReplantSaplingTask.java:141-172`; `FightDragonTask.java:58,289,331-343`; `CombatController.java:2001-2007`.
+  **Mini-plan.** Recheck `hands().canInteract(pos)` and autonomous `PlaceGuard.protects` immediately before door/gate/block use and every placement; route farm storage through an approach/container session with reach and `openStorage`/`canOpen` checks; derive attack reach from vanilla player reach (`isWithinMeleeAttackRange` or equipment/attribute helper) and align dragon melee; add GameTests for protected door, distant/locked chest, mid-approach protection change, and just-outside-reach attack.
+  **Done when.** A protected door/chest/block is not opened, deposited into or placed over from any path; farm deposits require being in reach and pass the normal open checks; attacks cannot hit beyond vanilla reach; ordinary routes still open unprotected doors and farm/task tests stay green.
+
+- [ ] **717. Fix creeper-wall placement failure handling and cleanup ownership.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** A refused/cancelled placement is recorded as a wall and leaves the companion exposed; a carried block is consumed and lost when support is invalid; a partial feet placement is never recorded for cleanup; cleanup breaks any non-air block a player puts in those cells and does not collect drops.
+  **Evidence and entry points.** `CombatController.java:843-876,896-921`; `CompanionHands.place` (`:129-177`); `CompanionHands.breakBlock` (`:345-356`); MANUAL_CHECKLIST creeper row.
+  **Mini-plan.** Check support before taking the block, verify the block state placed, return/roll back the stack on failure or keep a single `CreeperWall` with both cells' material, record only cells actually placed, and clean up only matching material while collecting/reporting drops; add GameTests for refused placement, player replacing a wall cell, and drops.
+  **Done when.** A refused placement never leaves a phantom wall or loses the item; a player's block in the wall cell is untouched; the companion's own wall blocks are broken and drops collected when calm.
+
+- [ ] **718. Honor owner pause, logout suspension and manual pause in every automatic system and reflex.** (follow-up to closed item 692)
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** `ExecutionCoordinator.paused()` excludes `suspended` and `manualPause`; automatic bed rest, station recovery, hunger food quest, sleep-together, automatic errands and trader refresh call `paused()` (or only `hasWork()`) and start/alter work while the owner has paused or the runner is suspended.
+  **Evidence and entry points.** `ExecutionCoordinator.java:436-446,493-531`; `CompanionEntity.java:663-670,809,832`; `HungerWatcher.java:117`; `SleepTogetherReflex.java:49`; `TraderRefreshService.java:55`.
+  **Mini-plan.** Use `automaticWorkBlocked()` at every automatic worker/reflex site (or make `paused()` include manualPause/suspended consistently), keep `stoppedByOrder()` semantics, and add pause/suspend tests for each cited site.
+  **Done when.** With menu pause or logout suspension active, none of those systems starts a task or mutates the task slot; resuming allows normal automatic work again.
+
+- [ ] **719. Fix acquisition, storage and construction planner/policy defects.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Tool replacement is oversized after using carried charges; trade simulation keeps phantom offer output; identical sort moves are dropped; strip-mining width>1 duplicates cells; special structures skip trigger-item preflight; bamboo/quartz/purpur roof ridges and generator auto-wood are wrong; malformed generator/blueprint JSON throws.
+  **Evidence and entry points.** `ObtainPlanner.java:684-690,786-794`; `ChestSortGroups.java:237-242`; `ExcavationGeometry.java:166-175`; `StructurePlanner.java:35-39` + `StructureBook.java:54,74`; `BlueprintParser.java:756-763`; `Generators.java:65-75,115-117,145-148`; `BlueprintResolver.java:34-59`; `BlueprintJson.java:73`; `WorkAllowance.java:68`; `OwnerGiftRetries.java:49`.
+  **Mini-plan.** Size replacements from `wanted - taken`; add only `output - supplied` to the trade sim; coalesce identical moves; deduplicate excavation cells and validate dimensions; include trigger items in structure preflight; prefer planks/block ridges and wire `LocalPalette` into resolution; catch malformed generator/blueprint shapes and bound copies; return `hasRoom` for first gift; add unit tests for each named case.
+  **Done when.** Each cited planner/policy test proves the expected quantity, cells, block id, preflight refusal or parse failure; existing acquisition/construction/storage tests stay green.
+
+- [ ] **720. Fix interaction, animal, navigation and retrieval policy contract defects.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Outside companion with an inside threat never enters; `replant_sapling` without `wood` cannot find carried saplings; bait matching accepts bone meal/cooked fish; bridge plan has an extra cell; `logs` does not fold to `log`; taste weight can break all-or-nothing social save decode; first gift ignores bag room; long astral trade line drops the summary; failed site growth loses the old sighting.
+  **Evidence and entry points.** `RoomPolicy.java:116-117`; `ChoreRules.java:78-95` + `ReplantSaplingTask.java:188-194`; `PetBonds.java:108-119`; `LavaBridgePolicy.java:77`; `TokenNorm.java:28-36`; `TopicTaste.java:29` + `SocialMemorySave.java:145-147`; `OwnerGiftRetries.java:49`; `TradePromptSummary.java:262`; `ResourceKnowledge.java:168-174`.
+  **Mini-plan.** Reorder `RoomPolicy` entry/goal check; normalize prefixed ids in `ReplantSaplingTask`; match exact taming items; iterate `x < gapWidth`; relax stem thresholds with tests; clamp taste weights; return `hasRoom`; bound code points; check site room before removing; add focused unit tests.
+  **Done when.** Each cited pure-policy test passes for the bad/good pair (outside+inside threat enters; unprefixed sapling resolves; bone_meal rejected; `logs` folds to `log`; bridge cells==cost; cap round-trips; zero-room gift deferred; astral line truncated; failed growth preserves old sighting).
+
+- [ ] **721. Preserve durable conversation threads and exclude synthetic/internal lines from rolling summaries and budget compaction.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Re-merging a summary drops existing thread lines when their original line leaves recency; event/internal instruction lines become `- Player:` facts and silent turns `- Companion: [silent]`; an over-budget request drops the rolling summary before old exchanges.
+  **Evidence and entry points.** `ConversationSummary.java:26-32,56-109`; `CompanionBrain.java:1592-1618,2767`; `BrainEvent.java:59-62,325`; `RequestBudget.java:151-171`; `CompanionBrain.java:1218-1227,2205-2220`.
+  **Mini-plan.** Parse existing thread lines into `ConversationThreads.Thread` entries and merge/dedupe them; mark internal/event prompt messages (or clear their origin) so `digestLine` only records real player text and non-silent delivered replies; keep/compact the leading summary as context before dropping live exchanges; add double-merge, event-eviction, silent-reply and tight-budget tests.
+  **Done when.** A thread survives repeated merges; no `[event]`/`Internal instruction`/`[silent]` text appears in restored summaries; a tight request keeps the summary while dropping the oldest live exchange.
+
+- [ ] **722. Make Anthropic extended thinking and provider refusals valid and typed.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Enabling medium/high reasoning on Anthropic sends invalid `temperature`/`max_tokens` with thinking budget (provider error, no fallback); provider refusals/filters are treated as normal empty/partial replies instead of typed failures.
+  **Evidence and entry points.** `ReasoningPolicy.java:71-86,184-189`; `AnthropicMessagesProtocol.java:68-71,135,183-189`; `OpenAiChatProtocol.java:243-249`; `OpenAiResponsesProtocol.java:119-168`; `ServerConfig.java:101-102`; `AnthropicMessagesProtocolTest` (wire body).
+  **Mini-plan.** Omit temperature (or set 1 where required) and ensure `max_tokens > budget_tokens` for Anthropic thinking or skip incompatible thinking; map Anthropic `refusal`/`pause_turn`, OpenAI `content_filter` and Responses refusal items to a typed provider failure; add wire tests for each effort and refusal response.
+  **Done when.** Valid Anthropic request bodies for every reasoning effort pass the protocol tests; a provider refusal surfaces as a provider-error failure rather than being spoken or silently retried.
+
+- [ ] **723. Fix plan-approval failure reporting and agent turn control edge cases.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** `/friendai plan approve` reports "approved and started" when `PlannerPort.apply` failed because the failure text shares the success prefix; a paused recovery reply is suppressed; crew rejection permits two corrective requests; stream fallback drops nameless/empty-arg tool calls and cache usage.
+  **Evidence and entry points.** `CompanionBrain.java:1660-1677,2879-2886,1452-1453,1575,2733-2745`; `FriendaiCommands.java:888-900`; `CompanionSpeechPolicy.java:56-58`; `StreamAccumulator.java:74-109`; `StreamAssembly.java:115-129`; tests `CompanionBrainTest.java:1878`.
+  **Mini-plan.** Return a structured approval outcome or distinct failure text and have the command report the real refusal; allow paused-recovery speech; enforce the documented one corrective crew request; align `StreamAccumulator.toolCalls/response` with `StreamAssembly` (UNNAMED, `{}` for blank args, unmatched id, cache tokens); update/add tests.
+  **Done when.** An apply failure sends the refusal, not "approved and started"; a paused recovery blocker is spoken; a rejected crew line ends after one corrective request; streamed nameless/empty-arg calls and usage match the non-stream path.
+
+- [ ] **724. Scope named requests to the addressed companion/owner; fix extraction retry scheduling.**
+  **Priority:** P0. **Depends on:** none.
+  **Problem and observable result.** A named teleport from any client stops/cancels another owner's loaded companion before validation; `end_free_time` stops the owner-wide shift; `stopOne` invalidates owner-wide lookahead; clearing transcript leaves lookahead/free-time plans; spoken yes/no skips activity offers; the extraction retry ignores its delay and recurses/spins until stack overflow or wall-clock expiry.
+  **Evidence and entry points.** `CompanionRosterActions.java:126-131`; `CompanionRosterRequests.java:178-190`; `CompanionSessions.java:1052,1074-1082,1093-1102`; `FreeTimeTools.java:71-81`; `FreeTimeDriver.java:478-485`; `VoiceTranscriptHandler.java:29-55` vs `ChatRouter.java:37-48`; `ConversationExtractionCoordinator.java:221-227,268-277,328-337`; tests `ConversationExtractionCoordinatorTest.java:232-268`.
+  **Mini-plan.** Resolve/validate the target before any stop/cancel/planning side effect and scope `CompanionSessions.cancel` by owner; use body-scoped free-time/lookahead invalidation; on transcript clear invalidate lookahead/free-time planning; mirror `activityOffers().answer` in voice; schedule extraction retry after `delayMs` on the tick/delayed scheduler with one timer per owner; add cross-owner teleport, scoped free-time/lookahead, voice-offer and delayed-failure tests.
+  **Done when.** A request naming a foreign/retired companion has no side effects; ending one companion's free time/stop/clear leaves siblings and owner-wide plans intact; a transcript clear cannot revive a prepared plan; spoken and typed yes/no resolve offers identically; a failed extraction schedules one retry after the delay with no recursion/spin.
+
+- [ ] **725. Bound remaining server per-tick costs and state leaks.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Every active job tick builds guard facts then discards them; plan activations leak `requestByExecution` entries; `TerrainSampler` visits the whole square when cells are unloaded despite `maxCells`; transcript maintenance scans all loaded books every tick.
+  **Evidence and entry points.** `ExecutionCoordinator.java:2284-2289` + `QueueDriver.java:590-593`; `CompanionSessions.java:2228,2301-2338,2480-2483`; `TerrainSampler.java:45-100` + `TerrainSamplerService.java:155-160`; `TranscriptStore.java:90` + `TranscriptBook.java:137-156` + `ServerTickPipeline.java:86`.
+  **Mini-plan.** Skip `facts()` when activeJob; remove `requestByExecution` in `onJobFinished` (or bound it); stop `TerrainSampler` after `maxCells` visited columns or charge skipped columns; run `TranscriptStore.maintain` on a tick cadence or fast-path when no retention deadline is due; add unit/perf tests.
+  **Done when.** No facts allocation on active job ticks; the map returns to zero after plan jobs finish; one sampler call does not exceed its cell budget when chunks are unloaded; transcript maintenance work is bounded to a cadence/when needed.
+
+- [ ] **726. Isolate GameTests that change shared server config with their own environment.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** Four GameTests mutate shared `runtime.config()` (defaults/flags/quotas) without `environment`, so effects leak into parallel/sharded tests on the shared world.
+  **Evidence and entry points.** `PauseWorkTests.java:271-303`; `ToolCatalogTests.java:145-217`; `RoutineTests.java:402-431`; `TeamBenchmarkTests.java:228-264`; `GameTestConfigEnvironment.java:27-37`.
+  **Mini-plan.** Add `friendai-gametest:config` test environments, set `environment` on each test, clone the current config instead of using `ServerConfig.defaults()`, and keep restore/teardown; register any shard/resource additions and run the affected classes.
+  **Done when.** Each test runs with its own config environment, restores nothing shared, and passes both filtered and alongside sibling tests in its shard.
+
+- [ ] **727. Replace vacuous test assertions, honor `GatewayPort.of`'s contract, and cover every supported config schema.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** A planner-failure chat test can pass with no message at all; the `GatewayPort.of` test is a tautology and `of(port)` loses the port's purpose routing; migration tests miss server versions 19/20/23/25 and client versions 3/7/8.
+  **Evidence and entry points.** `FreeTimeTests.java:2873-2884`; `GatewayPortTest.java:49-54`; `GatewayPort.java:36-43`; `ConfigStoresTest.java:286,404-583`; `ConfigStores.java:13-53`.
+  **Mini-plan.** Assert the model-authored line is present and wait for it before negative checks/remove early `succeed()`; return an existing `GatewayPort` unchanged from `of()` and assert it directly plus purpose routing; extend server loop to `ServerConfig.VERSION`/add missing client versions 3/7/8 and specific expectations.
+  **Done when.** A silent planner failure makes the FreeTime test fail; `GatewayPort.of(existingPort)` returns the same instance and routes `CHAT`; every supported server/client schema has an upgrade test and stays green.
+
+- [ ] **728. Make the teammate answer path evidence-backed and actionable across turns.** (follow-up to closed item 701)
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Closed item 701's GameTest stubs a location string without any tree/evidence and only checks prompt text; nothing verifies the reply came from B's observations or that A's plan targets the place, the answer never wakes a waiting asker, and it expires after 60 seconds.
+  **Evidence and entry points.** `TeamDelegationTests.java:1778-1814`; `CompanionBrain.java:424-427,975-991,2668-2677`; `ServerCoordination.java:954-986`; `README`/`CHANGELOG` claims; item 701 text.
+  **Mini-plan.** Extend the GameTest with a real tree only in B's sight, assert B's grounded reply names it and A's next plan selects it, add a no-evidence refusal/fallback case; keep or wake the asker's decision via a bounded event or verified place fact, with a tested expiry/verification policy; keep no-authority/no-transfer semantics.
+  **Done when.** The scripted world test proves grounded naming from B's own sight, A's planning on the named target (or honest fallback), and bounded exchange; the test fails when the reply is invented without evidence.
+
+- [ ] **729. Reconcile guides, capability site and changelog with the shipped code.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Docs tell operators expeditions default off while the code defaults true; CLAUDE.md paths/schema are stale; ARCHITECTURE has wrong schema/lines/flows; site shows schema 23/10 and 132 GameTests; PACKAGE_MAP has missing classes and wrong skills/test paths; GLOSSARY/index say one companion per owner; CHANGELOG has a merged bullet and duplicate Fixed headings; settings inventory misses fields.
+  **Evidence and entry points.** `README.md:231` + all `README.*.md:206` + `MANUAL_CHECKLIST.md:507` vs `ServerConfig.java:232`; `CLAUDE.md:42-47`; `ARCHITECTURE.md:197,1886,2003,2787,3063`; `site/app.js:626,647,859-860,1251` + `site/i18n.ru.js:882,915,1304-1307`; `architecture/PACKAGE_MAP.md:59,321-325,361`; `GLOSSARY.md:5`; `index.html:41`; `CHANGELOG.md:33,46`; `architecture/settings-inventory.md:110-150`.
+  **Mini-plan.** Update the docs/site to the actual paths, defaults and schema 27/11/135/one-or-more companions; either implement the promised `request_too_large` line/`isPlanApproval`/sherpa guard or narrow the claims; split the CHANGELOG bullet and merge Fixed headings; add missing settings-inventory rows (or narrow its header/README claim); run `scripts/check-docs.sh` and any site check.
+  **Done when.** No guide/site claim contradicts the code; `scripts/check-docs.sh` and the docs/site checks pass; CHANGELOG renders cleanly through `scripts/release-notes.sh` for the current version.
+
+- [ ] **730. Bound client per-frame layout, preview and outline work.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** The Tasks tab re-parses/rewraps every queue/history row every frame; a distant ghost preview iterates all cached cells every frame; the companion outline raycasts before the distance short-circuit.
+  **Evidence and entry points.** `TasksTab.java:214-260,567-655`; `GhostPlacementRenderer.java:66-79`; `CompanionRenderer.java:107-126`; `CompanionOutline.shouldDraw` (`:31-33`).
+  **Mini-plan.** Cache laid-out blocks/history rows keyed by snapshot instance + width (cache `TaskChips`/folded rows); bound ghost cell examination or maintain a distance-filtered list refreshed on view/movement; skip `hasLineOfSight` beyond `FAR_BLOCKS^2` (pass a supplier or pre-check); add layout/cache tests and a frame-cost check.
+  **Done when.** Neither screen redoes parsing/wrapping or scans all ghost cells while nothing changed and the companion is far; with the same snapshot/width rendering does no repeated layout; behavior and visuals stay unchanged.

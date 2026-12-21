@@ -161,6 +161,13 @@ public class ActiveTaskLifecycleTests {
         }
 
         @Override
+        public void onJobFinished(
+                long jobId, long planId, String toolName, TaskDisposition disposition, String summary, long execution) {
+            // A queued row that never became a task (a restored one stopped before it started) settles here.
+            jobs.add(new Row(jobId, planId, toolName, disposition, summary, execution));
+        }
+
+        @Override
         public void onPlanBlocked(
                 long planId,
                 String goal,
@@ -1014,6 +1021,98 @@ public class ActiveTaskLifecycleTests {
             h.assertTrue(runner.queue().job(jobId).isEmpty(), "the unusable job leaves the queue");
             runner.stop("test cleanup");
         });
+    }
+
+    /**
+     * A saved RUNNING job that waits for the owner as a restored activation owns no task, but it must not survive an
+     * owner Stop as a RUNNING row with nothing to run it: the stop settles it, the queue ends idle, and a reload does
+     * not run the work the owner stopped.
+     */
+    @GameTest(maxTicks = 120)
+    public void stopSettlesTheQueueRowsOfRestoredActivations(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity first = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator before = new ExecutionCoordinator(first, () -> 300, () -> false);
+        var plan = before.queue()
+                .addPlan(
+                        "hold then wait",
+                        java.util.List.of(
+                                new QueuedStep(
+                                        "hold",
+                                        new JsonObject(),
+                                        null,
+                                        java.util.List.of(),
+                                        GuardAction.WAIT,
+                                        FailurePolicy.ASK,
+                                        1,
+                                        java.util.List.of()),
+                                new QueuedStep(
+                                        "wait",
+                                        new JsonObject(),
+                                        null,
+                                        java.util.List.of(),
+                                        GuardAction.WAIT,
+                                        FailurePolicy.ASK,
+                                        1,
+                                        java.util.List.of(1))),
+                        PlanOptions.DEFAULT);
+        java.util.List<Long> jobs = before.queue().jobsOfPlan(plan.planId()).stream()
+                .map(dev.friendai.execution.queue.Job::id)
+                .toList();
+        before.queue().markRunning(jobs.get(0));
+        before.queue().markRunning(jobs.get(1));
+        // The save names the first job as the active one; the second waits as an extra restored activation.
+        QueueSave.Decoded saved = QueueSave.decode(QueueSave.encode(before.queue(), jobs.get(0)), QueueLimits.DEFAULTS)
+                .orElseThrow();
+
+        // Reload into a suspended coordinator, so both restored activations wait in pendingRestored.
+        CompanionEntity second = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        ExecutionCoordinator runner = new ExecutionCoordinator(second, () -> 300, () -> false);
+        ActivationOutcomes outcomes = new ActivationOutcomes();
+        runner.setEventSink(outcomes);
+        runner.suspend();
+        runner.installRestoredState(saved, java.util.Map.of(), java.util.Map.of(), new WaitTask(1000));
+        runner.installAdditionalActivations(
+                java.util.List.of(new ExecutionCoordinator.RestoredActivation(new WaitTask(1000), jobs.get(1), 0, 0)),
+                java.util.Map.of());
+
+        h.assertTrue(
+                runner.queue().jobs().stream()
+                        .anyMatch(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING),
+                "precondition: the restored rows are RUNNING before the stop: "
+                        + runner.queue().jobs());
+        // The owner stops: the restored rows must not stay RUNNING with no task behind them.
+        runner.stop("owner stop");
+
+        h.assertFalse(
+                runner.queue().jobs().stream()
+                        .anyMatch(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING),
+                "no row is left RUNNING with nothing to run it: "
+                        + runner.queue().jobs());
+        h.assertValueEqual(
+                outcomes.jobs.stream()
+                        .filter(row -> row.disposition == TaskDisposition.CANCELLED)
+                        .count(),
+                2L,
+                "both stopped rows settle through the ordinary cancel path: " + outcomes.jobs);
+
+        // A reload of the now-empty queue runs nothing.
+        QueueSave.Decoded empty = QueueSave.decode(QueueSave.encode(runner.queue(), 0), QueueLimits.DEFAULTS)
+                .orElseThrow();
+        CompanionEntity third = h.spawn(FriendaiEntities.COMPANION, 7, 2, 7);
+        ExecutionCoordinator again = new ExecutionCoordinator(third, () -> 300, () -> false);
+        again.installRestoredState(empty, java.util.Map.of(), java.util.Map.of(), null);
+        for (int i = 0; i < 5; i++) again.tick();
+        h.assertFalse(
+                again.queue().jobs().stream()
+                        .anyMatch(job -> job.state() == dev.friendai.execution.queue.JobState.RUNNING),
+                "the stopped work is not left RUNNING after a reload: "
+                        + again.queue().jobs());
+        h.assertFalse(
+                again.queue().jobs().stream().anyMatch(job -> !dev.friendai.execution.queue.JobQueue.terminal(job)),
+                "the stopped work stays cancelled after a reload, never pending again: "
+                        + again.queue().jobs());
+        h.succeed();
     }
 
     @GameTest(maxTicks = 80)
