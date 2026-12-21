@@ -2651,3 +2651,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Use the companion-scoped stop/invalidate/cancel APIs for named roster actions (add a scoped `sessions.cancel(owner, id)` if missing); keep owner-wide behavior only for legacy actions with no selection. Add a two-companion test where a sibling's free-time shift and in-flight turn survive named dismiss/teleport of the other companion.
 
   **Done when.** With two companions, dismissing or teleporting the selected one leaves the sibling's free-time shift, pending planning and in-flight turn untouched; legacy no-selection dismiss/teleport behavior and existing roster tests stay green.
+
+- [ ] **695. Scope owner stop/follow tool orders and the named dismiss command to the addressed companion's free time.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `CompanionSessions.endsFreeTime` calls owner-wide `freeTime.stop(owner, ...)` when the owner orders one companion to `stop` or `follow_player`, ending every sibling's free-time shift; `FriendaiCommands.dismissNamed` calls owner-wide `freeTime().stop(owner, "dismissed")` before dismissing the named companion (and before knowing if dismissal succeeds). `stopOne` already uses the scoped API, so behavior depends on which path issued the stop.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1571-1625`; `src/main/java/dev/friendai/command/FriendaiCommands.java:302-318`; `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:509-548`; `engine/src/main/java/dev/friendai/agent/autonomy/FreeTimeService.java:60-105`.
+
+  **Mini-plan.** Use the companion-scoped stop (and scoped planning invalidation) in the per-companion tool executor; in `dismissNamed` stop only the target's shift after `dismissTarget` succeeds (or let the manager's dismissal path do it). Add two-companion tests for owner `stop`/`follow_player` tool orders and `/friendai dismiss <name>` success/refusal.
+
+  **Done when.** With two companions, a stop/follow order to one companion and a successful/refused named dismiss leave sibling free-time shifts and pending planning untouched; the addressed companion's own shift ends as before and existing command/free-time tests stay green.
