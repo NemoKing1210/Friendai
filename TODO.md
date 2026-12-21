@@ -1776,7 +1776,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `QueueSaveTest` decodes a save with any of those corruptions without throwing, isolates only the affected plan with a visible notice, and still loads/runs the other plans; a valid structured plan with an active frame round-trips unchanged.
 
-- [ ] **622. Classify failures before retrying a queue job and use bounded backoff.**
+- [x] **622. Classify failures before retrying a queue job and use bounded backoff.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1788,7 +1788,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Engine tests (`JobQueueTest`/`RetryPolicyTest` and a new failure-class case): a permanent refusal with `max_attempts=3` settles without repeating the attempt; a transient failure retries with growing delays and stops at `max_attempts`; the persisted row/round-trip still decodes; existing retry, resume-from-checkpoint and GameTest cases stay green.
 
-- [ ] **623. Cut per-tick queue allocations and the quadratic automatic-repair reconcile.**
+- [x] **623. Cut per-tick queue allocations and the quadratic automatic-repair reconcile.**
 
   **Priority:** P1. **Depends on:** none.
 

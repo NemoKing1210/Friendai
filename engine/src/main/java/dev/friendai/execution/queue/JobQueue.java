@@ -33,6 +33,40 @@ public final class JobQueue {
 
     public record FailureOutcome(Job job, boolean retried) {}
 
+    /**
+     * Whether a failure is worth another attempt. A permanent refusal (protected, unreachable, missing tool, invalid
+     * target) repeats identically, so retrying it only wastes attempts and time; a transient one may clear.
+     */
+    public enum RetryCause {
+        TRANSIENT(true),
+        PERMANENT(false);
+
+        private final boolean retryable;
+
+        RetryCause(boolean retryable) {
+            this.retryable = retryable;
+        }
+
+        public boolean retryable() {
+            return retryable;
+        }
+
+        /**
+         * Classify a failure by its {@link dev.friendai.agent.recover.FailureKind}: a missing prerequisite or an
+         * unknown cause may clear, while a forbidden, unreachable or tool-less refusal will not.
+         */
+        public static RetryCause of(dev.friendai.agent.recover.FailureKind kind) {
+            if (kind == null) return TRANSIENT;
+            return switch (kind) {
+                case FORBIDDEN, UNREACHABLE, NO_TOOL -> PERMANENT;
+                default -> TRANSIENT;
+            };
+        }
+    }
+
+    /** Bounded ceiling for a transient retry delay, well under a plan's usual idle poll. */
+    public static final long MAX_RETRY_DELAY_TICKS = 1_200L;
+
     private QueueLimits limits;
     private final LinkedHashMap<Long, Job> jobs = new LinkedHashMap<>();
     private final LinkedHashMap<Long, PlanRecord> plans = new LinkedHashMap<>();
@@ -214,6 +248,28 @@ public final class JobQueue {
     /** True when at least one job carries a dependency edge, the prerequisite of an automatic repair. */
     public boolean hasLinkedJobs() {
         return linkedJobs > 0;
+    }
+
+    /** True when at least one structured plan has a live cursor, so the tick loop refreshes its guard facts. */
+    public boolean hasStructuredPlan() {
+        for (PlanRecord plan : plans.values()) {
+            PlanCursor cursor = plan.cursor();
+            if (cursor != null && !cursor.stack().isEmpty()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * True when a remedy could exist: some live job is pending with a non-empty after list, i.e. a candidate blocked
+     * step that an automatic repair could still name. This is the cheap gate that keeps the O(n²) repair reconcile
+     * from running for ordinary plans that never insert a remedy.
+     */
+    public boolean mayHaveLinkedPendingJob() {
+        if (linkedJobs <= 0) return false;
+        for (Job job : jobs.values()) {
+            if (job.state() == JobState.PENDING && !job.after().isEmpty()) return true;
+        }
+        return false;
     }
 
     private void putJob(long id, Job next) {
@@ -663,10 +719,21 @@ public final class JobQueue {
     }
 
     public FailureOutcome fail(long id, String reason) {
+        return fail(id, reason, null);
+    }
+
+    /**
+     * As above, but a typed retryability cause decides whether a retry can help at all, and a transient failure backs
+     * off exponentially within a bound rather than a fixed linear delay. A permanent or owner-decision failure is
+     * settled at once even when {@code max_attempts} allows more attempts. An explicit one-attempt job is unchanged.
+     */
+    public FailureOutcome fail(long id, String reason, RetryCause cause) {
         Job job = require(id);
         int attempts = job.attempts() + 1;
-        if (attempts < job.maxAttempts()) {
-            replace(job, JobState.PENDING, bound(reason), attempts, clock + 20L * attempts);
+        boolean canRetry = attempts < job.maxAttempts() && (cause == null || cause.retryable());
+        if (canRetry) {
+            long delay = retryDelayTicks(attempts);
+            replace(job, JobState.PENDING, bound(reason), attempts, clock + delay);
             return new FailureOutcome(jobs.get(id), true);
         }
         JobState state = job.onFailure() == FailurePolicy.SKIP ? JobState.SKIPPED : JobState.FAILED;
@@ -674,6 +741,13 @@ public final class JobQueue {
         dropJobHold(id);
         if (job.onFailure() == FailurePolicy.STOP_PLAN && job.planId() != 0) cancelPlan(job.planId());
         return new FailureOutcome(jobs.get(id), false);
+    }
+
+    /** Exponential, bounded backoff for a transient retry: 20 ticks, then 40, 80, and so on up to {@link #MAX_RETRY_DELAY}. */
+    static long retryDelayTicks(int attempts) {
+        int exponent = Math.max(0, Math.min(attempts - 1, 10));
+        long delay = 20L << exponent;
+        return Math.min(delay, MAX_RETRY_DELAY_TICKS);
     }
 
     /** Ends a job at its enclosing plan deadline without entering its retry or skip policy. */

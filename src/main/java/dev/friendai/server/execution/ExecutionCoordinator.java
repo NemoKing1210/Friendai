@@ -1675,6 +1675,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return companion.level() == null ? 0L : companion.level().getGameTime();
     }
 
+    private TaskContext cachedContext;
+    private long cachedContextTask = Long.MIN_VALUE;
+
     private void tickActive() {
         syncSettings();
         revalidateCreativeHover();
@@ -1690,13 +1693,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         queueDriver.advanceClock();
         reconcileRepairs();
         expireDeadlines();
-        boolean hasStructuredPlan = false;
-        for (PlanRecord plan : queueDriver.queue().plans())
-            if (plan.cursor() != null && !plan.cursor().stack().isEmpty()) {
-                hasStructuredPlan = true;
-                break;
-            }
-        if (hasStructuredPlan) {
+        if (queueDriver.queue().hasStructuredPlan()) {
             queueDriver.refreshFacts(companion);
         }
         // A save may carry more than one activation; as the body frees, the next one starts with its own budget.
@@ -1732,7 +1729,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             cancelForCapabilityChange();
             return;
         }
-        Optional<ActiveTaskController.Completion> completion = activeTasks.tick(context(active));
+        // One TaskContext per active task instead of a fresh one per tick: the world, settings and action context are
+        // the activation's own. A new activation (different id) or a changed log context builds a new one.
+        TaskContext activeContext = cachedContext;
+        if (activeContext == null || cachedContextTask != active.id()) {
+            activeContext = context(active);
+            cachedContext = activeContext;
+            cachedContextTask = active.id();
+        }
+        Optional<ActiveTaskController.Completion> completion = activeTasks.tick(activeContext);
         if (completion.isPresent()) {
             ActiveTaskController.Completion result = completion.get();
             completeActive(
@@ -2526,7 +2531,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         // The link is read from the queue itself, so a queue restored from a save keeps it even though only the
         // holds were persisted; the engine derives the same pairs the live tracking holds. An idle queue with no
         // dependency edges and no tracked repairs does no scanning or allocation at all.
-        if (repairs.isEmpty() && !queueDriver.queue().hasLinkedJobs()) return;
+        if (repairs.isEmpty() && !queueDriver.queue().mayHaveLinkedPendingJob()) return;
         java.util.List<dev.friendai.execution.queue.AutomaticRepairs.Repair> live =
                 dev.friendai.execution.queue.AutomaticRepairs.of(queueDriver.queue());
         if (live.isEmpty() && repairs.isEmpty()) return;

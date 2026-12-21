@@ -75,4 +75,36 @@ class AutomaticRepairsTest {
                 AutomaticRepairs.of(queue),
                 "a cancelled step is exactly when its remedy must be settled too");
     }
+
+    @Test
+    void aPlanWithOrdinaryAfterDependenciesHasNoRemedyCandidate() {
+        // A flat plan whose steps depend on each other has non-empty after lists, but no plan-less remedy row, so the
+        // tick-path gate must not let the O(n²) scan run.
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        QueuedStep first = step("mine_blocks");
+        QueuedStep second =
+                new QueuedStep("craft_item", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of(1));
+        queue.addPlan("p", List.of(first, second), PlanOptions.DEFAULT);
+
+        assertTrue(queue.hasLinkedJobs(), "the dependency edge exists");
+        assertTrue(
+                AutomaticRepairs.of(queue).isEmpty(),
+                "no link shapes a remedy unless a plan-less row names exactly one dependent");
+    }
+
+    @Test
+    void anInsertedRemedyMakesTheTicketGateOpen() {
+        JobQueue queue = blockedQueue();
+        assertTrue(
+                queue.mayHaveLinkedPendingJob(),
+                "a pending dependent plus its plan-less remedy is exactly what the gate admits");
+    }
+
+    @Test
+    void aQueueWithoutDependenciesKeepsTheGateClosed() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        queue.addPlan("p", List.of(step("mine_blocks")), PlanOptions.DEFAULT);
+        assertTrue(!queue.mayHaveLinkedPendingJob(), "no dependency edge means no remedy can exist");
+        assertTrue(!queue.hasStructuredPlan());
+    }
 }

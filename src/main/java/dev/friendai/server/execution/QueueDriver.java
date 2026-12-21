@@ -66,7 +66,10 @@ public final class QueueDriver {
     }
 
     JobQueue.FailureOutcome fail(long id, String reason) {
-        return queue.fail(id, reason);
+        // The cause is classified from the same failure text the recovery advisor reads, so a permanent refusal is
+        // settled at once instead of consuming its attempts on identical retries.
+        var diagnosis = new dev.friendai.agent.recover.RecoveryAdvisor().diagnose("", reason, java.util.Set.of());
+        return queue.fail(id, reason, JobQueue.RetryCause.of(diagnosis.kind()));
     }
 
     JobQueue.FailureOutcome failPermanently(long id, String reason) {

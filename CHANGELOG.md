@@ -7,6 +7,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Changed
+- A failed step that cannot succeed on a second try — a protected place, an unreachable target, a missing tool — is no longer retried on a timer; a temporary failure backs off longer between attempts instead of repeating every few seconds.
+- The companion's per-tick work no longer rebuilds its task context and rescans the whole queue for repairs it cannot have, so a busy queue runs with less overhead.
 - The companion menu now shows the selected companion's own free-time activity, not a sibling's, and a structured plan's Tasks row shows its real step progress (3 of 5) instead of an empty bar.
 - A plan preview of a conditional or a loop now says so — "if … then … else …" and "repeat until … (max N)" — instead of reading as a straight list of guaranteed actions.
 
