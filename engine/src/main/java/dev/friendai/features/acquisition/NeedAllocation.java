@@ -61,7 +61,8 @@ public final class NeedAllocation {
      */
     public static boolean anyLocal(List<Candidate> candidates) {
         for (Candidate candidate : candidates) {
-            if (candidate.plan().actionable() && evidence(candidate.plan()) == 0) {
+            // A zero-step complete plan means the item is already at hand: that is as local as it gets.
+            if (candidate.plan().ok() || (candidate.plan().actionable() && evidence(candidate.plan()) == 0)) {
                 return true;
             }
         }
@@ -97,7 +98,8 @@ public final class NeedAllocation {
         if (plan.limited()) {
             return 3;
         }
-        if (plan.actionable()) {
+        // A complete plan with no steps is still complete: the item is already carried, so it is not partial supply.
+        if (plan.ok() || plan.actionable()) {
             return 0;
         }
         return plan.hasSupply() ? 1 : 2;

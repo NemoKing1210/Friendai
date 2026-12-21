@@ -7,6 +7,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- The companion no longer plans to kill or harvest more animals and crops than it can see, switches to a different species or crop after one failed, and treats an item it already carries as supply instead of a gap.
+- A planning pass stopped by the server's work budget is reported as a budget stop again, not as a missing material.
 - The companion now comes inside when the threat it must deal with is in the house, instead of waiting outside; its lava bridge uses exactly the blocks the gap needs; and it no longer walks to your thrown gift when its bag has no room.
 - It no longer offers bone meal to a dog or cooked fish to a cat, and it finds a carried sapling for a replant order that did not name the wood.
 - Remembered facts match "logs" with "log" again, and one odd learned topic weight no longer wipes the whole social memory.

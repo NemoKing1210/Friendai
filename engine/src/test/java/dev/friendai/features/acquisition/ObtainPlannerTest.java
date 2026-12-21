@@ -641,6 +641,61 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void aFractionalHuntNeverAsksForMoreAnimalsThanAreThere() {
+        FakeSourceBook sources = new FakeSourceBook().add("minecraft:leather", new Source.Hunt("minecraft:cow", 0.5));
+        WorldFacts facts = world(Map.of(), Map.of("minecraft:cow", 1), Map.of(), false);
+
+        ObtainPlan plan = ObtainPlanner.plan("minecraft:leather", 1, Map.of(), book(), sources, facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertEquals(
+                1,
+                ((ObtainStep.Hunt) plan.steps().get(0)).count(),
+                "one cow cannot be killed twice for a half-leather yield");
+    }
+
+    @Test
+    void aFailedMobSourceLosesToAnotherSpecies() {
+        FakeSourceBook sources = new FakeSourceBook()
+                .add("minecraft:leather", new Source.Hunt("minecraft:cow", 1))
+                .add("minecraft:leather", new Source.Hunt("minecraft:horse", 1));
+        WorldFacts facts = world(Map.of(), Map.of("minecraft:cow", 2, "minecraft:horse", 2), Map.of(), false)
+                .withAttemptedSources(Map.of("minecraft:cow", 1));
+
+        ObtainPlan plan = ObtainPlanner.plan("minecraft:leather", 1, Map.of(), book(), sources, facts);
+
+        assertEquals(
+                "minecraft:horse",
+                ((ObtainStep.Hunt) plan.steps().get(0)).mob(),
+                "the untried species is preferred over the one that already failed");
+    }
+
+    @Test
+    void aPassCutAtItsBudgetReportsTheBudgetNotOneMore() {
+        java.util.List<String> members = new java.util.ArrayList<>();
+        for (int i = 0; i < 500; i++) members.add("test:missing_" + i);
+        Ingredient many = new Ingredient(new java.util.LinkedHashSet<>(members), "#test:many");
+        FakeRecipeBook manyBook = new FakeRecipeBook()
+                .add(new Recipe("test:many_recipe", "test:target", 1, List.of(many), Station.INVENTORY));
+
+        ObtainPlan plan = ObtainPlanner.plan(
+                "test:target",
+                1,
+                Map.of(),
+                manyBook,
+                new FakeSourceBook(),
+                world(Map.of(), false),
+                null,
+                WorkAllowance.of(0, 0));
+
+        assertTrue(plan.limited(), "the tiny allowance must cut the pass");
+        assertEquals(
+                WorkAllowance.MINIMUM_EVALUATIONS,
+                plan.work().evaluations(),
+                "a pass cut at the minimum reports the minimum, not one more");
+    }
+
+    @Test
     void huntForLeather() {
         ObtainPlan plan =
                 plan("minecraft:leather", 1, Map.of(), world(Map.of(), Map.of("minecraft:cow", 2), Map.of(), false));

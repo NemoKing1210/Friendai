@@ -46,6 +46,14 @@ class SpiralTest {
         assertTrue(count > 5, "only " + count + " waypoints");
     }
 
+    @Test
+    void anOutOfRadiusWaypointEndsTheWalkForGood() {
+        Spiral spiral = new Spiral(0, 0, 16, 20);
+        assertTrue(spiral.next().isPresent(), "the first leg fits the radius");
+        assertTrue(spiral.next().isEmpty(), "the second leg leaves it");
+        assertTrue(spiral.next().isEmpty(), "a later leg must not re-enter the radius after the walk ended");
+    }
+
     private static void assertPoint(double[] point, double x, double z) {
         assertEquals(x, point[0], 0.0001);
         assertEquals(z, point[1], 0.0001);

@@ -142,7 +142,7 @@ public final class ObtainText {
         if (item == null) {
             return false;
         }
-        if (inventory != null && inventory.getOrDefault(item, 0) > 0) {
+        if (carriesSatisfyingTool(tool, inventory)) {
             return false;
         }
         for (ObtainStep step : steps) {
@@ -151,5 +151,54 @@ public final class ObtainText {
             }
         }
         return true;
+    }
+
+    /** True when the inventory holds a tool of the needed kind at the needed tier or better. */
+    private static boolean carriesSatisfyingTool(ToolNeed need, Map<String, Integer> inventory) {
+        if (inventory == null || inventory.isEmpty()) {
+            return false;
+        }
+        for (var entry : inventory.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue() <= 0) {
+                continue;
+            }
+            ToolNeed carried = toolOfItem(entry.getKey());
+            if (carried != null && need.satisfiedBy(carried)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The kind and tier of a vanilla tool id; null for anything that is not a plain tool. */
+    static ToolNeed toolOfItem(String itemId) {
+        String id = itemId.startsWith("minecraft:") ? itemId.substring("minecraft:".length()) : itemId;
+        if (id.equals("shears")) {
+            return new ToolNeed(ToolKind.SHEARS, dev.friendai.foundation.item.Tier.NONE);
+        }
+        int underscore = id.indexOf('_');
+        if (underscore < 0) {
+            return null;
+        }
+        dev.friendai.foundation.item.Tier tier = switch (id.substring(0, underscore)) {
+            case "wooden", "golden" -> dev.friendai.foundation.item.Tier.WOOD;
+            case "stone" -> dev.friendai.foundation.item.Tier.STONE;
+            case "iron" -> dev.friendai.foundation.item.Tier.IRON;
+            case "diamond" -> dev.friendai.foundation.item.Tier.DIAMOND;
+            case "netherite" -> dev.friendai.foundation.item.Tier.NETHERITE;
+            default -> null;
+        };
+        if (tier == null) {
+            return null;
+        }
+        ToolKind kind = switch (id.substring(underscore + 1)) {
+            case "pickaxe" -> ToolKind.PICKAXE;
+            case "axe" -> ToolKind.AXE;
+            case "shovel" -> ToolKind.SHOVEL;
+            case "hoe" -> ToolKind.HOE;
+            case "sword" -> ToolKind.SWORD;
+            default -> null;
+        };
+        return kind == null ? null : new ToolNeed(kind, tier);
     }
 }

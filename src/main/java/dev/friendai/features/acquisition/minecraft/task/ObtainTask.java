@@ -1129,6 +1129,13 @@ public final class ObtainTask implements Task {
             case ObtainStep.Mine mine -> attempts.recordFailure(item, mine.block(), cause);
             case ObtainStep.Explore explore -> attempts.recordFailure(item, explore.block(), cause);
             case ObtainStep.VisitResource visit -> attempts.recordFailure(item, visit.block(), cause);
+            case ObtainStep.Hunt hunt -> attempts.recordFailure(item, hunt.mob(), cause);
+            case ObtainStep.Harvest harvest -> attempts.recordFailure(item, harvest.crop(), cause);
+            case ObtainStep.Shear shear ->
+                attempts.recordFailure(
+                        item, shear.variant() == null ? shear.mob() : shear.mob() + "|" + shear.variant(), cause);
+            case ObtainStep.Milk ignored -> attempts.recordFailure(item, "milk", cause);
+            case ObtainStep.Trade trade -> attempts.recordFailure(item, trade.offerRef(), cause);
             default -> {}
         }
     }

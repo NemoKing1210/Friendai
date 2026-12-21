@@ -399,10 +399,11 @@ public final class ObtainPlanner {
          * is spent: the caller stops exploring further candidates instead of paying for the copy.
          */
         private Sim copyFor(Sim sim) {
-            if (++copies > maxCopies) {
+            if (copies >= maxCopies) {
                 limited = true;
                 return null;
             }
+            copies++;
             return sim.copy();
         }
 
@@ -420,11 +421,12 @@ public final class ObtainPlanner {
             if (qty <= 0) {
                 return total;
             }
-            if (++evaluations > maxEvaluations) {
+            if (evaluations >= maxEvaluations) {
                 limited = true;
                 total.missing.merge(item, qty, Integer::sum);
                 return total;
             }
+            evaluations++;
             if (depth > MAX_DEPTH || path.contains(item)) {
                 total.missing.merge(item, qty, Integer::sum);
                 return total;
@@ -696,6 +698,8 @@ public final class ObtainPlanner {
                 attempt.add(new ObtainStep.Trade(
                         fill.trader(), fill.offerRef(), fill.revision(), repeats, trading.scopeId()));
                 attempt.cost = 10 + repeats;
+                attempt.cost +=
+                        world.attemptedSources().getOrDefault(offer.ref(), 0) * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, working, Math.min(want, output));
             }
         }
@@ -832,7 +836,7 @@ public final class ObtainPlanner {
                 return true;
             }
             Attempt planned = craftable(item, 1, 0, path, sim, allowExplore);
-            if (!planned.ok()) {
+            if (!planned.ok() && !planned.conditional) {
                 return false;
             }
             attempt.merge(planned);
@@ -872,7 +876,7 @@ public final class ObtainPlanner {
                 Candidate candidate =
                         new CraftProvider(recipe, allowExplore).take(this, copy, qty, depth, nextPath, true);
                 if (candidate != null
-                        && candidate.supplied() > 0
+                        && (candidate.supplied() > 0 || candidate.attempt().conditional)
                         && (best == null || candidate.attempt().cost < best.cost)) {
                     best = candidate.attempt();
                     bestSim = copy;
@@ -937,7 +941,7 @@ public final class ObtainPlanner {
                     break;
                 }
                 Attempt planned = need(fuel, count, depth + 1, path, copy, true, allowExplore);
-                if (planned.ok() && (best == null || planned.cost < best.cost)) {
+                if ((planned.ok() || planned.conditional) && (best == null || planned.cost < best.cost)) {
                     best = planned;
                     bestSim = copy;
                 }
@@ -1398,10 +1402,15 @@ public final class ObtainPlanner {
 
             @Override
             public Candidate take(Search search, Sim sim, int want, int depth, Set<String> path, boolean emitCraft) {
-                int kills = Math.max(1, (int) Math.ceil(want / source.perKill()));
+                int mobs = world.mobsNearby().getOrDefault(source.mob(), 0);
+                // Never hunt more animals than the scan saw: a fractional yield rounds up to one animal, not the
+                // two a naive ceil(want / perKill) would ask for.
+                int kills = Math.min(Math.max(1, mobs), Math.max(1, (int) Math.ceil(want / source.perKill())));
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.Hunt(source.mob(), kills));
                 attempt.cost += 6 * kills;
+                attempt.cost += world.attemptedSources().getOrDefault(source.mob(), 0)
+                        * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);
             }
         }
@@ -1424,11 +1433,14 @@ public final class ObtainPlanner {
 
             @Override
             public Candidate take(Search search, Sim sim, int want, int depth, Set<String> path, boolean emitCraft) {
-                int blocks = Math.max(1, (int) Math.ceil(want / source.perBlock()));
+                int crops = world.matureCrops().getOrDefault(source.crop(), 0);
+                int blocks = Math.min(Math.max(1, crops), Math.max(1, (int) Math.ceil(want / source.perBlock())));
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.Harvest(blocks, source.crop()));
                 // A crop is cut faster than stone: use the hand rate for the plant.
                 attempt.cost += RouteCost.SOURCE_START_TICKS + blocks * RouteCost.breakTicks(null);
+                attempt.cost += world.attemptedSources().getOrDefault(source.crop(), 0)
+                        * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);
             }
         }
@@ -1478,7 +1490,8 @@ public final class ObtainPlanner {
 
             @Override
             public Candidate take(Search search, Sim sim, int want, int depth, Set<String> path, boolean emitCraft) {
-                int animals = Math.max(1, (int) Math.ceil(want / source.perAnimal()));
+                int ready = shearable();
+                int animals = Math.min(Math.max(1, ready), Math.max(1, (int) Math.ceil(want / source.perAnimal())));
                 Attempt attempt = new Attempt();
                 ToolNeed shears = new ToolNeed(ToolKind.SHEARS, Tier.NONE);
                 if (!ensureTool(shears, animals, depth, path, sim, attempt, allowExplore)) {
@@ -1487,6 +1500,8 @@ public final class ObtainPlanner {
                 }
                 attempt.add(new ObtainStep.Shear(source.mob(), animals, source.variant()));
                 attempt.cost += 4 * animals;
+                String key = source.variant() == null ? source.mob() : source.mob() + "|" + source.variant();
+                attempt.cost += world.attemptedSources().getOrDefault(key, 0) * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);
             }
         }
@@ -1515,12 +1530,14 @@ public final class ObtainPlanner {
             public Candidate take(Search search, Sim sim, int want, int depth, Set<String> path, boolean emitCraft) {
                 Attempt attempt = new Attempt();
                 Attempt buckets = need("minecraft:bucket", want, depth + 1, path, sim, true, allowExplore);
-                if (!buckets.ok()) {
+                if (!buckets.ok() && !buckets.conditional) {
                     return null;
                 }
                 attempt.merge(buckets);
                 attempt.add(new ObtainStep.Milk(want));
                 attempt.cost += 4 * want;
+                attempt.cost +=
+                        world.attemptedSources().getOrDefault("milk", 0) * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);
             }
         }

@@ -63,6 +63,27 @@ class NeedAllocationTest {
         return new ObtainPlan(List.of(), Map.of(STONE, 1), 0);
     }
 
+    private static ObtainPlan alreadyCarried(int count) {
+        return new ObtainPlan(List.of(), Map.of(), 0, false, new ObtainPlan.Work(1, 1), false, count);
+    }
+
+    @Test
+    void aZeroStepCompletePlanCountsAsLocalSupply() {
+        assertTrue(
+                NeedAllocation.anyLocal(List.of(new NeedAllocation.Candidate(COBBLESTONE, alreadyCarried(1), 0))),
+                "an item already carried is local supply, not a partial plan");
+        List<NeedAllocation.Leg> legs = NeedAllocation.allocate(
+                3,
+                List.of(
+                        new NeedAllocation.Candidate(BLACKSTONE, partial(BLACKSTONE, 3, 3), 0),
+                        new NeedAllocation.Candidate(COBBLESTONE, alreadyCarried(3), 1)));
+
+        assertEquals(
+                List.of(new NeedAllocation.Leg(COBBLESTONE, 3)),
+                legs,
+                "a complete zero-step plan outranks the partial one even when it is listed second");
+    }
+
     @Test
     void localSupplyBeatsARememberedSiteWhichBeatsExploration() {
         List<NeedAllocation.Leg> legs = NeedAllocation.allocate(

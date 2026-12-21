@@ -18,6 +18,7 @@ public final class Spiral {
     private double x;
     private double z;
     private int leg;
+    private boolean exhausted;
 
     public Spiral(double originX, double originZ, int legLength, int maxRadius) {
         if (legLength <= 0) {
@@ -34,15 +35,19 @@ public final class Spiral {
         this.maxRadius = maxRadius;
     }
 
-    /** The next waypoint, or empty when the next leg would leave the radius. */
+    /** The next waypoint, or empty once a leg would leave the radius; the walk stays exhausted from then on. */
     public Optional<double[]> next() {
+        if (exhausted) {
+            return Optional.empty();
+        }
         int length = legLength * (leg / 2 + 1);
         double nextX = x + DX[leg % 4] * length;
         double nextZ = z + DZ[leg % 4] * length;
-        leg++;
         if (Math.hypot(nextX - originX, nextZ - originZ) > maxRadius) {
+            exhausted = true;
             return Optional.empty();
         }
+        leg++;
         x = nextX;
         z = nextZ;
         return Optional.of(new double[] {x, z});

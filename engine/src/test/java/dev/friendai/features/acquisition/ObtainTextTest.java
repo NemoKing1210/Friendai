@@ -11,6 +11,22 @@ import org.junit.jupiter.api.Test;
 
 class ObtainTextTest {
     @Test
+    void aHigherTierCarriedToolNeedsNoCraftAnnotation() {
+        ObtainPlan plan = new ObtainPlan(
+                List.of(new ObtainStep.Mine("minecraft:stone", 1, new ToolNeed(ToolKind.PICKAXE, Tier.WOOD))),
+                Map.of(),
+                1,
+                false,
+                new ObtainPlan.Work(1, 1),
+                false,
+                1);
+
+        String text = ObtainText.planText(plan, "minecraft:stone", 1, Map.of("minecraft:iron_pickaxe", 1));
+
+        assertFalse(text.contains("will craft one"), text);
+    }
+
+    @Test
     void planTextIronPickaxe() {
         ObtainPlan plan = new ObtainPlan(
                 List.of(
