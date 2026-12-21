@@ -2952,7 +2952,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Omit temperature (or set 1 where required) and ensure `max_tokens > budget_tokens` for Anthropic thinking or skip incompatible thinking; map Anthropic `refusal`/`pause_turn`, OpenAI `content_filter` and Responses refusal items to a typed provider failure; add wire tests for each effort and refusal response.
   **Done when.** Valid Anthropic request bodies for every reasoning effort pass the protocol tests; a provider refusal surfaces as a provider-error failure rather than being spoken or silently retried.
 
-- [ ] **723. Fix plan-approval failure reporting and agent turn control edge cases.**
+- [x] **723. Fix plan-approval failure reporting and agent turn control edge cases.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `/friendai plan approve` reports "approved and started" when `PlannerPort.apply` failed because the failure text shares the success prefix; a paused recovery reply is suppressed; crew rejection permits two corrective requests; stream fallback drops nameless/empty-arg tool calls and cache usage.
   **Evidence and entry points.** `CompanionBrain.java:1660-1677,2879-2886,1452-1453,1575,2733-2745`; `FriendaiCommands.java:888-900`; `CompanionSpeechPolicy.java:56-58`; `StreamAccumulator.java:74-109`; `StreamAssembly.java:115-129`; tests `CompanionBrainTest.java:1878`.

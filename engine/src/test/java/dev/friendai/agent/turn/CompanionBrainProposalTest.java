@@ -307,6 +307,25 @@ class CompanionBrainProposalTest {
     }
 
     @Test
+    void anApprovalOutcomeTellsTheCommandWhetherWorkStarted() {
+        showProposal("Here is the plan.");
+        long refusedId = brain.pendingPlanId(OWNER).orElseThrow();
+        port.applyResult = ToolResult.error("Invalid plan: with the companion's current state every condition skips");
+
+        CompanionBrain.ApprovalOutcome refused = brain.approvePendingPlanOutcome(owner(), refusedId);
+
+        assertFalse(refused.started(), "a refused apply is never reported as started");
+        assertTrue(refused.note().contains("could not start"), refused.note());
+
+        showProposal("Here is the plan.");
+        long startedId = brain.pendingPlanId(OWNER).orElseThrow();
+        port.applyResult = ToolResult.ok("plan #9 added: 1 jobs");
+        CompanionBrain.ApprovalOutcome started = brain.approvePendingPlanOutcome(owner(), startedId);
+
+        assertTrue(started.started(), started.note());
+    }
+
+    @Test
     void aPlanTheQueueRefusesAtApprovalIsReportedNotStarted() {
         showProposal("Here is the plan.");
         long id = brain.pendingPlanId(OWNER).orElseThrow();

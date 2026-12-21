@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Approving a plan proposal that the queue then refuses now says it could not start instead of claiming it started; a rejected message to a teammate gets exactly one corrective retry; and a recovery reply about a paused companion is spoken again.
 - A giving companion that keeps walking toward the meeting point no longer gives up mid-approach after a fixed time, and the receiving companion waits with it instead of failing on the same tick; a body that is truly stuck still stops promptly.
 - On a server with many players, a live conversation is no longer detached from its saved transcript when the owner-book cache fills: new lines keep reaching the file and the menu instead of disappearing.
 - An order to fell a tree at exact coordinates now works when the tree is really there even if the companion has not seen it yet; it still answers at once when the named tree is genuinely gone.

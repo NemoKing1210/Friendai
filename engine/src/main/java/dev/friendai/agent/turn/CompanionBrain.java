@@ -1574,8 +1574,9 @@ public final class CompanionBrain {
         }
         socialTurn = isChatterOnly(batch);
         boolean owesPlayerReply = !turnPlayerTexts.isEmpty();
-        turnSpeechAllowed = CompanionSpeechPolicy.maySpeak(batch, owesPlayerReply, true);
-        turnSpeechAllowedWhileQuiet = CompanionSpeechPolicy.maySpeak(batch, owesPlayerReply, false);
+        boolean pausedRecovery = recoveryTurn && recoveryPaused;
+        turnSpeechAllowed = pausedRecovery || CompanionSpeechPolicy.maySpeak(batch, owesPlayerReply, true);
+        turnSpeechAllowedWhileQuiet = pausedRecovery || CompanionSpeechPolicy.maySpeak(batch, owesPlayerReply, false);
         visibleGroups.clear();
         visibleGroups.addAll(decision.groups());
         offeredTools = Set.of();
@@ -1662,7 +1663,7 @@ public final class CompanionBrain {
      * gone stale while it waited — the queue, the goal or the principal's access can change — so the queueing call
      * is the final check and a refusal is reported instead of started work.
      */
-    private String approvePlan(PendingPlan pending, Caller caller) {
+    private ApprovalOutcome approvePlan(PendingPlan pending, Caller caller) {
         ToolResult applied;
         try {
             applied = plannerPort.apply(caller, pending.order(), pending.proposal());
@@ -1672,13 +1673,17 @@ public final class CompanionBrain {
         }
         if (applied.error()) {
             observe(o -> o.onPlannerAttempt(new PlannerAttempt(pending.order(), 1, "fallback", "rejected", 0L, 0L)));
-            return "The owner approved what you proposed, but it could not start (" + applied.content()
-                    + "). Check the current work, then tell them what is blocking it.";
+            return new ApprovalOutcome(
+                    false,
+                    "The owner approved what you proposed, but it could not start (" + applied.content()
+                            + "). Check the current work, then tell them what is blocking it.");
         }
         long planId = planIdIn(applied.content());
         observe(o -> o.onPlannerAttempt(new PlannerAttempt(pending.order(), 1, "delivered", "", 0L, planId)));
-        return "The owner approved what you proposed (" + applied.content()
-                + "). It is starting and will run. Tell them it has started, and do not add anything else.";
+        return new ApprovalOutcome(
+                true,
+                "The owner approved what you proposed (" + applied.content()
+                        + "). It is starting and will run. Tell them it has started, and do not add anything else.");
     }
 
     /**
@@ -2110,16 +2115,26 @@ public final class CompanionBrain {
      * by a newer one is refused without queueing anything. Words in chat or voice never reach this method.
      */
     public String approvePendingPlan(Caller caller, long proposalId) {
+        return approvePendingPlanOutcome(caller, proposalId).note();
+    }
+
+    /** Whether an approval actually started work, plus the note the model answers from. */
+    public record ApprovalOutcome(boolean started, String note) {}
+
+    /** Approves one proposal and reports the real outcome, so a refused apply is never read as a start. */
+    public ApprovalOutcome approvePendingPlanOutcome(Caller caller, long proposalId) {
         if (caller == null || caller.access() != AccessLevel.OWNER) {
-            return "Only the owner can approve a plan proposal.";
+            return new ApprovalOutcome(false, "Only the owner can approve a plan proposal.");
         }
         PendingPlan pending = pendingPlans.get(caller.uuid());
         if (pending == null || pending.id() != proposalId) {
-            return "There is no plan proposal #" + proposalId + " waiting for your approval.";
+            return new ApprovalOutcome(
+                    false, "There is no plan proposal #" + proposalId + " waiting for your approval.");
         }
         pendingPlans.remove(caller.uuid());
         if (pendingPlanExpired(pending)) {
-            return "Plan proposal #" + proposalId + " has expired; ask to see the plan again.";
+            return new ApprovalOutcome(
+                    false, "Plan proposal #" + proposalId + " has expired; ask to see the plan again.");
         }
         return approvePlan(pending, caller);
     }
@@ -2897,7 +2912,9 @@ public final class CompanionBrain {
                 endTurn();
                 return;
             }
-            if (corrective && step >= 2) {
+            if (corrective) {
+                // One corrective request is the documented budget; counting it at every step keeps a second
+                // rejection from earning another provider round trip.
                 crewCorrections++;
             }
         }

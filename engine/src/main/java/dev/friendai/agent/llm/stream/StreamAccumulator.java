@@ -1,11 +1,11 @@
 package dev.friendai.agent.llm.stream;
 
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.llm.protocol.ProtocolSupport;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +22,8 @@ public final class StreamAccumulator {
     private final TreeMap<Integer, Builder> calls = new TreeMap<>();
     private int inputTokens = -1;
     private int outputTokens = -1;
+    private int cacheReadTokens = -1;
+    private int cacheWriteTokens = -1;
     private boolean done;
     private boolean stopped;
 
@@ -37,6 +39,8 @@ public final class StreamAccumulator {
             case StreamDelta.Usage value -> {
                 if (value.inputTokens() != null) inputTokens = value.inputTokens();
                 if (value.outputTokens() != null) outputTokens = value.outputTokens();
+                if (value.cacheReadTokens() != null) cacheReadTokens = value.cacheReadTokens();
+                if (value.cacheWriteTokens() != null) cacheWriteTokens = value.cacheWriteTokens();
             }
             case StreamDelta.Done ignored -> done = true;
         }
@@ -74,22 +78,15 @@ public final class StreamAccumulator {
     public synchronized List<ToolCall> toolCalls() {
         List<ToolCall> assembled = new ArrayList<>(calls.size());
         for (Map.Entry<Integer, Builder> entry : calls.entrySet()) {
+            int index = entry.getKey();
             Builder builder = entry.getValue();
-            if (builder.name.isBlank()) {
-                continue;
-            }
             String raw = builder.arguments.toString();
-            JsonObject arguments = null;
-            if (!builder.malformed) {
-                try {
-                    if (!raw.isBlank()) {
-                        arguments = JsonParser.parseString(raw).getAsJsonObject();
-                    }
-                } catch (RuntimeException malformed) {
-                    arguments = null;
-                }
-            }
-            assembled.add(new ToolCall(builder.id, builder.name, arguments, raw, ""));
+            // Match the non-stream assembly: a call with no id or name still names itself through the protocol
+            // fallbacks, and present-but-blank arguments are an empty object rather than a missing one.
+            String id = builder.id.isBlank() ? ProtocolSupport.unmatchedCallId(index) : builder.id;
+            String name = builder.name.isBlank() ? ToolCall.UNNAMED : builder.name;
+            JsonObject arguments = builder.malformed ? null : ProtocolSupport.parseArguments(raw);
+            assembled.add(new ToolCall(id, name, arguments, raw, ""));
         }
         return List.copyOf(assembled);
     }
@@ -105,7 +102,11 @@ public final class StreamAccumulator {
                 fallback == StopReason.MAX_TOKENS ? fallback : toolCalls.isEmpty() ? fallback : StopReason.TOOL_USE;
         Usage usage = inputTokens < 0 && outputTokens < 0
                 ? null
-                : new Usage(Math.max(0, inputTokens), Math.max(0, outputTokens));
+                : new Usage(
+                        Math.max(0, inputTokens),
+                        Math.max(0, outputTokens),
+                        Math.max(0, cacheReadTokens),
+                        Math.max(0, cacheWriteTokens));
         return new LlmResponse(text.toString(), toolCalls, reason, usage);
     }
 

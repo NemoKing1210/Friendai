@@ -1875,8 +1875,8 @@ class CompanionBrainTest {
         brain.post(new BrainEvent.TeammateSaid(
                 new dev.friendai.foundation.companion.CompanionId(GUEST), "Ada", "Do you have logs?", 42, true));
 
-        assertEquals(3, gateway.requests.size(), "the corrective step is spent at most once");
-        assertEquals(List.of("tell_teammate", "tell_teammate", "tell_teammate"), tools.executed);
+        assertEquals(2, gateway.requests.size(), "the corrective step is spent at most once");
+        assertEquals(List.of("tell_teammate", "tell_teammate"), tools.executed);
         assertFalse(brain.isThinking(), "the crew turn ended");
         assertTrue(brain.activeTeammateQuestion().isEmpty(), "no valid answer was delivered");
         assertTrue(speaker.said.isEmpty(), "crew talk cannot narrate to the owner");

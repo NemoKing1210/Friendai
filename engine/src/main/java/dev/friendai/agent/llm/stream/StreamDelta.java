@@ -26,7 +26,12 @@ public sealed interface StreamDelta
         }
     }
 
-    record Usage(Integer inputTokens, Integer outputTokens) implements StreamDelta {}
+    record Usage(Integer inputTokens, Integer outputTokens, Integer cacheReadTokens, Integer cacheWriteTokens)
+            implements StreamDelta {
+        public Usage(Integer inputTokens, Integer outputTokens) {
+            this(inputTokens, outputTokens, null, null);
+        }
+    }
 
     record Done() implements StreamDelta {}
 }

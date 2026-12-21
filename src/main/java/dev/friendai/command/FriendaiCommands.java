@@ -884,14 +884,11 @@ public final class FriendaiCommands {
             ctx.getSource().sendFailure(Component.translatable("friendai.plan.not_pending", id));
             return 0;
         }
-        String result = holder.approvePendingPlan(caller, id);
-        if (!result.startsWith("The owner approved what you proposed")) {
+        var outcome = holder.approvePendingPlanOutcome(caller, id);
+        if (!outcome.started()) {
             // The proposal existed but could not be applied (expired between the check and the approval, or refused
-            // by admission). The reason is already a player-facing line; report the generic pending line only when it
-            // is the "nothing waiting" case, else the expiry/refusal key.
-            String key = result.contains("expired")
-                    ? "friendai.plan.expired"
-                    : result.contains("approved") ? "friendai.plan.approved" : "friendai.plan.unavailable";
+            // by admission). Report the real refusal, never "approved and started".
+            String key = outcome.note().contains("expired") ? "friendai.plan.expired" : "friendai.plan.unavailable";
             ctx.getSource().sendFailure(Component.translatable(key, id));
             return 0;
         }

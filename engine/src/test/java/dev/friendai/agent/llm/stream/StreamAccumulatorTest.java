@@ -2,7 +2,9 @@ package dev.friendai.agent.llm.stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
@@ -54,6 +56,23 @@ class StreamAccumulatorTest {
         accumulator.accept(new StreamDelta.ToolCall(0, "c", "mine", "{}"));
         assertEquals("Before.", accumulator.text());
         assertFalse(accumulator.toolCalls().size() > 0);
+    }
+
+    @Test
+    void anUnnamedCallAndBlankArgumentsMatchTheNonStreamAssembly() {
+        StreamAccumulator accumulator = new StreamAccumulator();
+        accumulator.accept(new StreamDelta.ToolCall(3, "", "", ""));
+        accumulator.accept(new StreamDelta.Usage(5, 2, 11, 3));
+
+        ToolCall call = accumulator.toolCalls().getFirst();
+        assertEquals(ToolCall.UNNAMED, call.name(), "a nameless call is kept, not silently dropped");
+        assertEquals(dev.friendai.agent.llm.protocol.ProtocolSupport.unmatchedCallId(3), call.id());
+        assertNotNull(call.arguments());
+        assertTrue(call.arguments().isEmpty(), "blank arguments are an empty object, not a missing one");
+
+        LlmResponse response = accumulator.response(StopReason.TOOL_USE);
+        assertEquals(11, response.usage().cacheReadTokens());
+        assertEquals(3, response.usage().cacheWriteTokens());
     }
 
     @Test
