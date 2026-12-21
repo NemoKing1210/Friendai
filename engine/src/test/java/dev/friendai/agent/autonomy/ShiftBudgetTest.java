@@ -48,6 +48,19 @@ class ShiftBudgetTest {
     }
 
     @Test
+    void aFailureBeforeAnyAttemptDoesNotBlockForever() {
+        ShiftBudget budget = new ShiftBudget();
+        // The owner-wish planner can fail without a recorded attempt.
+        budget.failed();
+        assertTrue(budget.backoffAllows(1_000, 30));
+        assertTrue(budget.backoffAllows(Long.MAX_VALUE / 2, 30));
+        // Once a real attempt is recorded, the normal backoff applies.
+        budget.record(1_000);
+        assertFalse(budget.backoffAllows(1_001, 30));
+        assertTrue(budget.backoffAllows(61_000, 30));
+    }
+
+    @Test
     void ownerSpeakingClearsTheStreak() {
         ShiftBudget budget = new ShiftBudget();
         for (int i = 0; i < NudgeBackoff.MAX_STREAK; i++) {

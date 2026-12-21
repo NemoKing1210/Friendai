@@ -2861,7 +2861,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Make `anyOfProof` arm-consistent (one arm must satisfy the requirement pair or combine per-arm proofs properly); extract the blueprint/generator/saved structure name for `sitesOf` and bind single unnamed builds; move `recordCommittedEvents` before stage-facts refresh/advance with scope; call `scopeCommittedTo(goal.id())` before all completion/unmet checks; add two-arm, inline-blueprint/wrong-location, two-goal committed and stage-advance tests.
   **Done when.** `any_of(handed_over 5, has_item 2)` cannot prove a delivery+retain requirement from one arm; a build with inline blueprint at a site requires a matching BlockAt at that site; a Committed stage advances on the producing task; another goal's event never satisfies the checked goal.
 
-- [ ] **710. Treat the empty attempt time as allowed in `ShiftBudget` backoff.**
+- [x] **710. Treat the empty attempt time as allowed in `ShiftBudget` backoff.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `lastAttemptMillis = Long.MIN_VALUE` causes `now - lastAttemptMillis` to overflow negative; after an owner-wish planner failure calls `.failed()` without `record()`, `backoffAllows` stays false permanently and director turns silently stop until the owner speaks.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/ShiftBudget.java:15,41-43,58-64`; `ShiftPlanRequester.java:316,385,426,497,533`; `FreeTimeDriver.java:435-465,1198`; `ShiftPolicy.java:158-160`.

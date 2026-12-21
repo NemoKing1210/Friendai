@@ -62,6 +62,11 @@ public final class ShiftBudget {
         if (NudgeBackoff.exhausted(failStreak)) {
             return false;
         }
+        if (lastAttemptMillis == Long.MIN_VALUE) {
+            // A failure was recorded before any attempt (a planner failure on the first turn):
+            // there is no attempt time to wait from, so the turn is allowed rather than blocked forever.
+            return true;
+        }
         return nowMillis - lastAttemptMillis >= NudgeBackoff.intervalSec(baseSec, failStreak) * 1000L;
     }
 }

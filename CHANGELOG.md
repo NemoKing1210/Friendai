@@ -6,6 +6,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Fixed
+- Free-time work no longer stops for good when the first attempt fails: the companion retries after its normal pause instead of staying silent until you speak.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
