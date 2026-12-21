@@ -11,14 +11,60 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.skeleton.Skeleton;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Blocks;
 
 /** Melee spacing, weapon choice and action-time permission rechecks. */
 public class CombatTacticsTests {
+
+    /**
+     * In a roofed tunnel with no safe step away and carried blocks, a lit creeper is sealed off behind a two-block
+     * wall the companion placed. The creeper cannot reach it, the companion survives, and the wall is its own material.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aLitCreeperInATunnelIsSealedBehindACarriedWall(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        // A straight corridor along z at x=6: floor y=1, walls at x=5 and x=7, roof at y=4. Companion at z=8 faces a
+        // lit creeper at z=5; the only free cell between them is z=6 or z=7, so a wall there seals the passage.
+        for (int z = 2; z <= 10; z++) {
+            h.setBlock(5, 1, z, Blocks.STONE);
+            h.setBlock(7, 1, z, Blocks.STONE);
+            h.setBlock(5, 2, z, Blocks.STONE);
+            h.setBlock(7, 2, z, Blocks.STONE);
+            h.setBlock(5, 3, z, Blocks.STONE);
+            h.setBlock(7, 3, z, Blocks.STONE);
+            h.setBlock(4, 4, z, Blocks.STONE);
+            h.setBlock(6, 4, z, Blocks.STONE);
+            h.setBlock(8, 4, z, Blocks.STONE);
+        }
+        // Seal both corridor ends so no safe step away exists.
+        for (int y = 2; y <= 3; y++) {
+            h.setBlock(6, y, 2, Blocks.STONE);
+            h.setBlock(6, y, 10, Blocks.STONE);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 8);
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 8));
+        Creeper creeper = h.spawn(EntityTypes.CREEPER, 6, 2, 5);
+        creeper.setNoAi(true);
+        creeper.setSwellDir(1);
+        h.succeedWhen(() -> {
+            int placed = 0;
+            for (int y = 2; y <= 3; y++) {
+                if (h.getBlockState(new net.minecraft.core.BlockPos(6, y, 7)).is(Blocks.COBBLESTONE)
+                        || h.getBlockState(new net.minecraft.core.BlockPos(6, y, 6))
+                                .is(Blocks.COBBLESTONE)) {
+                    placed++;
+                }
+            }
+            h.assertTrue(placed >= 1, "the companion did not seal the passage with a carried block");
+            h.assertTrue(c.isAlive(), "the companion did not survive the fuse");
+        });
+    }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void axeOnlyCombatUsesAxe(GameTestHelper h) {

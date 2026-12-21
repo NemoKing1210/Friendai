@@ -1584,7 +1584,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 604.
 
-- [ ] **606. Block off a lit creeper in a tunnel with carried blocks.**
+- [x] **606. Block off a lit creeper in a tunnel with carried blocks.**
 
   **Priority:** P2. **Depends on:** none.
 

@@ -196,6 +196,22 @@ public final class CombatController implements EatingController {
     /** True only when the last fight's target died to the companion's own melee, arrow or potion. */
     private boolean lastFightKilled;
 
+    /**
+     * A two-cell wall the companion placed between itself and a swelling creeper. The cells are this companion's own
+     * blocks: once the fuse is out and the area is calm it breaks and collects them again, but only while they still
+     * hold its own material and nothing else occupies them.
+     */
+    private record CreeperWall(
+            net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension,
+            BlockPos feet,
+            BlockPos head,
+            long placedTick) {}
+
+    private CreeperWall creeperWall;
+    private long creeperWallCleanupAt;
+    private static final int WALL_CLEANUP_COOLDOWN_TICKS = 60;
+    private static final int WALL_CLEANUP_WINDOW_TICKS = 20 * 20;
+
     private FightOutcome lastFightOutcome = FightOutcome.NONE;
 
     private boolean eatingPotion;
@@ -363,6 +379,8 @@ public final class CombatController implements EatingController {
         int now = companion.tickCount;
         tickArmor();
         tickCarry();
+        // Once a wall is no longer needed and the area is calm, take it back down; never while a creeper is swelling.
+        if (state == State.IDLE && swellingCreeper(level) == null) tickCreeperWallCleanup(level, now);
         if (companion.creativeMode() && !taskDriven) {
             if (state == State.FIGHTING) {
                 abandonFight();
@@ -669,8 +687,18 @@ public final class CombatController implements EatingController {
         boolean bowReady = Equipment.hasBowAndArrows(companion) && allyInLaneSafe(creeper);
         boolean safeAway = canStepAway(level, creeper.getX(), creeper.getZ());
         boolean facing = companion.hasLineOfSight(creeper) && facingPoint(creeper.getX(), creeper.getZ());
-        CreeperPolicy.Action action = CreeperPolicy.decide(
-                new CreeperPolicy.Input(true, distance, bowReady, safeAway, shieldAvailable(), facing));
+        WallPlan wall = planCreeperWall(level, creeper);
+        CreeperPolicy.Action action = CreeperPolicy.decide(new CreeperPolicy.Input(
+                true,
+                distance,
+                bowReady,
+                safeAway,
+                shieldAvailable(),
+                facing,
+                wall.enclosed(),
+                wall.blocks(),
+                wall.bystander()));
+        if (action != CreeperPolicy.Action.WALL) creeperWallCleanupAt = 0L;
         switch (action) {
             case KITE_SHOOT -> {
                 if (state == State.FIGHTING && target != creeper) {
@@ -703,6 +731,23 @@ public final class CombatController implements EatingController {
                 decision = new CombatDecision(CombatDecision.Action.SHIELD, CombatDecision.Reason.IMMINENT_DANGER);
                 return true;
             }
+            case WALL -> {
+                if (state == State.FIGHTING || state == State.RETREATING || state == State.EATING) {
+                    abandonFight();
+                }
+                if (tickCreeperWall(level, creeper, now)) {
+                    return true;
+                }
+                // No usable wall this tick: fall back to the cornered-melee rule rather than standing still.
+                if (state == State.IDLE) {
+                    beginFight(level, new Selection(creeper, Kind.SELF), false);
+                }
+                if (state == State.FIGHTING && target == creeper) {
+                    tickFight(level, now);
+                    return true;
+                }
+                return false;
+            }
             case MELEE -> {
                 if (state == State.IDLE) {
                     beginFight(level, new Selection(creeper, Kind.SELF), false);
@@ -718,6 +763,173 @@ public final class CombatController implements EatingController {
             }
         }
         return false;
+    }
+
+    /** The wall tactic's facts for the pure policy: whether a usable wall exists, how many blocks, a bystander risk. */
+    private record WallPlan(boolean enclosed, int blocks, boolean bystander) {
+        static final WallPlan NONE = new WallPlan(false, 0, false);
+    }
+
+    /**
+     * Cheap facts for {@link CreeperPolicy}: the companion is in a roofed, closed space, carries usable solid blocks,
+     * and neither the wall cells nor the far side hold the owner, a sibling or a player. This only reads the four
+     * cardinal neighbours and the column above; it never scans a region.
+     */
+    private WallPlan planCreeperWall(ServerLevel level, Creeper creeper) {
+        int blocks = countWallBlocks();
+        if (blocks < 2) return WallPlan.NONE;
+        BlockPos feet = companion.blockPosition();
+        BlockPos head = feet.above();
+        boolean roofed = !level.canSeeSky(feet.above(2));
+        if (!roofed) return WallPlan.NONE;
+        // The wall stands on the cardinal cell between the companion and the creeper; both feet and head must be free.
+        int dx = Integer.signum((int) Math.round(creeper.getX() - companion.getX()));
+        int dz = Integer.signum((int) Math.round(creeper.getZ() - companion.getZ()));
+        if ((dx == 0) == (dz == 0)) return WallPlan.NONE; // diagonal or on top: no cardinal axis
+        BlockPos wallFeet = feet.offset(dx, 0, dz);
+        BlockPos wallHead = wallFeet.above();
+        if (!replaceable(level, wallFeet) || !replaceable(level, wallHead)) return WallPlan.NONE;
+        // A wall with a gap beside it does not seal: both flanks and the far side must be solid or the creeper could
+        // path around. Keep this to the two adjacent flanks of the wall column.
+        BlockPos flankA = wallFeet.offset(dz, 0, dx);
+        BlockPos flankB = wallFeet.offset(-dz, 0, -dx);
+        if (passable(level, flankA) && passable(level, flankB.above())) return WallPlan.NONE;
+        boolean bystander = occupied(level, wallFeet)
+                || occupied(level, wallHead)
+                || occupied(level, wallFeet.offset(dx, 0, dz))
+                || occupied(level, wallFeet.offset(dx, 1, dz));
+        return new WallPlan(true, blocks, bystander);
+    }
+
+    /** The count of carried blocks a wall could use: a solid, non-falling, placeable block. */
+    private int countWallBlocks() {
+        int total = 0;
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (!stack.isEmpty() && wallBlock(stack)) total += stack.getCount();
+        }
+        return total;
+    }
+
+    private static boolean wallBlock(ItemStack stack) {
+        if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) return false;
+        var block = item.getBlock();
+        var state = block.defaultBlockState();
+        return state.isSolidRender() && !(block instanceof net.minecraft.world.level.block.FallingBlock);
+    }
+
+    private static boolean replaceable(ServerLevel level, BlockPos pos) {
+        var state = level.getBlockState(pos);
+        return state.isAir() || state.canBeReplaced();
+    }
+
+    private static boolean passable(ServerLevel level, BlockPos pos) {
+        var state = level.getBlockState(pos);
+        return state.isAir() || state.canBeReplaced();
+    }
+
+    private boolean occupied(ServerLevel level, BlockPos pos) {
+        var box = new net.minecraft.world.phys.AABB(pos);
+        for (var entity : level.getEntities(companion, box.inflate(0.1))) {
+            if (entity.isAlive() && !(entity instanceof Creeper)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Places one carried block per tick to seal the passage between the companion and a swelling creeper, then holds
+     * behind it. Returns false when no placement is possible this tick, so the caller falls back to melee.
+     */
+    private boolean tickCreeperWall(ServerLevel level, Creeper creeper, int now) {
+        companion.getNavigation().stop();
+        companion.facing().lookAt(creeper, 2);
+        decision = new CombatDecision(CombatDecision.Action.SHIELD, CombatDecision.Reason.IMMINENT_DANGER);
+        BlockPos feet = companion.blockPosition();
+        int dx = Integer.signum((int) Math.round(creeper.getX() - companion.getX()));
+        int dz = Integer.signum((int) Math.round(creeper.getZ() - companion.getZ()));
+        if ((dx == 0) == (dz == 0)) return false;
+        BlockPos wallFeet = feet.offset(dx, 0, dz);
+        BlockPos wallHead = wallFeet.above();
+        if (creeperWall == null || !creeperWall.dimension().equals(level.dimension())) {
+            // Only a completed two-cell wall is remembered for later cleanup; a partial attempt just retries.
+            boolean placedFeet = placeWallBlock(level, wallFeet);
+            boolean placedHead = placedFeet && placeWallBlock(level, wallHead);
+            if (placedFeet && placedHead) {
+                creeperWall = new CreeperWall(level.dimension(), wallFeet.immutable(), wallHead.immutable(), now);
+            }
+            return true;
+        }
+        // The wall is up: the creeper cannot see or reach the companion. Keep it there until the fuse is out.
+        return true;
+    }
+
+    private boolean placeWallBlock(ServerLevel level, BlockPos pos) {
+        if (!level.getBlockState(pos).canBeReplaced()
+                && !level.getBlockState(pos).isAir()) return false;
+        if (!companion.hands().canInteract(pos)) return false;
+        ItemStack block = takeWallBlock();
+        if (block.isEmpty()) return false;
+        var below = level.getBlockState(pos.below());
+        if (!below.isSolidRender()) return false;
+        companion.hands().place(block, pos.below(), net.minecraft.core.Direction.UP);
+        return true;
+    }
+
+    private ItemStack takeWallBlock() {
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (!stack.isEmpty() && wallBlock(stack)) {
+                ItemStack taken = stack.copyWithCount(1);
+                stack.shrink(1);
+                if (stack.isEmpty()) companion.inventory().setItem(i, ItemStack.EMPTY);
+                return taken;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /**
+     * Once the creeper is gone and the area is calm, break the companion's own wall blocks and collect the drops.
+     * Bounded to one block per call and abandoned if the wall is no longer the companion's own or another entity is
+     * in the way. Called once per combat tick while idle, never while a swelling creeper is near.
+     */
+    private void tickCreeperWallCleanup(ServerLevel level, int now) {
+        if (creeperWall == null) return;
+        if (!creeperWall.dimension().equals(level.dimension())) {
+            creeperWall = null;
+            return;
+        }
+        if (now < creeperWallCleanupAt) return;
+        if (!calmForWallCleanup(level)) {
+            creeperWallCleanupAt = now + WALL_CLEANUP_WINDOW_TICKS;
+            return;
+        }
+        if (now - creeperWall.placedTick() < WALL_CLEANUP_COOLDOWN_TICKS) return;
+        for (BlockPos pos : List.of(creeperWall.feet(), creeperWall.head())) {
+            if (!(level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.Block)
+                    || level.getBlockState(pos).isAir()) {
+                continue;
+            }
+            if (!companion.hands().canInteract(pos)) continue;
+            if (occupied(level, pos)) return;
+            if (companion.hands().breakBlock(pos)) {
+                creeperWallCleanupAt = now + WALL_CLEANUP_COOLDOWN_TICKS;
+                return;
+            }
+        }
+        creeperWall = null;
+    }
+
+    private boolean calmForWallCleanup(ServerLevel level) {
+        BlockPos feet = creeperWall.feet();
+        var box = new net.minecraft.world.phys.AABB(feet).inflate(8.0);
+        for (var entity : level.getEntities(companion, box)) {
+            if (entity instanceof Creeper creeper && creeper.getSwellDir() > 0) return false;
+            if (entity instanceof net.minecraft.world.entity.monster.Monster monster
+                    && monster.isAlive()
+                    && companion.distanceTo(monster) <= 6.0) return false;
+        }
+        return true;
     }
 
     /** True when the companion's horizontal look vector points at the given position. */

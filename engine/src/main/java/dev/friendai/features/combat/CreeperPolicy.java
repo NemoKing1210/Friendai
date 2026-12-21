@@ -22,7 +22,9 @@ public final class CreeperPolicy {
         /** Face it and hold the shield up for the blast. */
         SHIELD,
         /** No ranged or escape option: finish it in melee before the fuse ends. */
-        MELEE
+        MELEE,
+        /** In a roofed space with no supported escape and carried blocks: seal the creeper off behind a wall. */
+        WALL
     }
 
     /**
@@ -33,13 +35,32 @@ public final class CreeperPolicy {
      * @param shieldAvailable a shield is carried
      * @param facing the companion faces the creeper closely enough to block
      */
+    /**
+     * @param enclosed a roofed/closed space with a clear cardinal axis to the creeper and a free two-cell wall location
+     * @param carriedBlocks how many solid placeable blocks the companion carries, usable for a wall
+     * @param bystanderInWall true when the owner, a sibling or a player occupies the wall cells or the far side
+     */
     public record Input(
             boolean swelling,
             double distance,
             boolean bowReady,
             boolean safeAway,
             boolean shieldAvailable,
-            boolean facing) {}
+            boolean facing,
+            boolean enclosed,
+            int carriedBlocks,
+            boolean bystanderInWall) {
+        /** The historical shape: no wall tactic considered. */
+        public Input(
+                boolean swelling,
+                double distance,
+                boolean bowReady,
+                boolean safeAway,
+                boolean shieldAvailable,
+                boolean facing) {
+            this(swelling, distance, bowReady, safeAway, shieldAvailable, facing, false, 0, false);
+        }
+    }
 
     public static Action decide(Input input) {
         if (!input.swelling()) {
@@ -56,6 +77,11 @@ public final class CreeperPolicy {
         }
         if (input.shieldAvailable() && input.facing()) {
             return Action.SHIELD;
+        }
+        // A player cornered in a tunnel seals the passage rather than eating the blast: a roofed space, no supported
+        // escape, and two carried blocks. It never walls in the owner or a sibling.
+        if (input.enclosed() && !input.safeAway() && !input.bystanderInWall() && input.carriedBlocks() >= 2) {
+            return Action.WALL;
         }
         if (input.safeAway()) {
             return Action.RETREAT;

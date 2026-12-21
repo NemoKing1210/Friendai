@@ -24,6 +24,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The companion menu's Log tab and the durable log now show when a plan request actually starts and a warning when a slow planner is still waiting well before its deadline, instead of only recording it when an answer finally arrives.
 
 ### Added
+- A companion caught by a lit creeper in a tunnel, stairwell or small room with nowhere to run now seals the passage with two of its carried blocks, waits the blast out behind them, and later breaks and collects its own blocks when the area is calm.
 
 - A clear mining, crafting or building order now already carries the tools it names, so the companion stops spending an extra exchange unlocking a family it could infer; questions, advice, negated and complex orders keep the plain catalogue, and the request never grows past the usual size.
 - A long conversation keeps its decisions, promises and open questions through trimming and a restart, so a later "the second one" still points at the right earlier choice.
