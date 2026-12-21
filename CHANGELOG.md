@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.376.0] - 2026-12-21
+## [0.377.0] - 2026-12-21
 
 ### Fixed
 - A resource search now samples eight directions around each ring instead of four, so a tree or vein a player could plainly see on a diagonal is no longer skipped between the searched points.
