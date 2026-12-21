@@ -96,8 +96,21 @@ public final class VoiceTranscriptHandler {
         // A spoken line reaches the brain for model interpretation exactly like an addressed chat line; explicit
         // controls (the companion menu and commands) remain available without a provider.
         Optional<CompanionId> target = picked.id();
-        if (LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
+        // A near-miss on an item name is not acted on locally: it is recorded and handed to the brain, which asks which
+        // item was meant before an expensive order runs. A clear line keeps its immediate local-control fast path.
+        var ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousItem(heard, itemRegistryIds());
+        if (ambiguity.isEmpty()
+                && LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
             return;
+        }
+        if (ambiguity.isPresent()) {
+            runtime.sessions()
+                    .debug()
+                    .logOf(owner.get())
+                    .add(
+                            dev.friendai.foundation.diagnostics.LogKind.MANUAL,
+                            "voice ambiguity: '" + ambiguity.get().word() + "' could be "
+                                    + String.join(" or ", ambiguity.get().candidates()));
         }
         CompanionRouting.deliver(
                 runtime,
@@ -107,6 +120,15 @@ public final class VoiceTranscriptHandler {
                 heard,
                 BrainEvent.Source.VOICE,
                 AudienceOrigin.of(true));
+    }
+
+    /** Every registered item id, read once from the world registry for the spoken-name resolver. */
+    private static java.util.Set<String> itemRegistryIds() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (var key : net.minecraft.core.registries.BuiltInRegistries.ITEM.keySet()) {
+            ids.add(key.toString());
+        }
+        return ids;
     }
 
     private static void acknowledge(AuthenticatedRequestContext context, SpeechAcknowledgement.Outcome outcome) {

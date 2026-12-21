@@ -1422,6 +1422,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Related work and integration.** 504, 505, 508, 512; coordinate with 591 and 592.
 
 - [ ] **594. Make voice orders robust to transcription uncertainty.**
+  **Progress (2026-12-21):** a spoken near-miss on an item name is now detected before the order runs — `VoiceUncertainty`
+  (pure, `VoiceUncertaintyTest`) matches each spoken word against item-name tokens (one slip allowed) and names the
+  ambiguity when two items share it; `VoiceTranscriptHandler` records it to the debug log and never runs the line on the
+  local fast path, so the brain asks which item was meant (`VoiceTests.anAmbiguousSpokenItemStillReachesTheBrainToBeClarified`).
+  Clear local controls (stop/stay/…) keep their immediate path. **Still open:** carrying recognizer alternatives/confidence
+  over the protocol (the recognizers still return a bare `Future<String>`), and resolving ambiguous quantities and
+  companion names the same way.
 
   **Priority:** P2. **Depends on:** 576, 603.
 

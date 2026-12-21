@@ -1,0 +1,57 @@
+package dev.friendai.features.speech;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class VoiceUncertaintyTest {
+    private static final Set<String> IDS = Set.of(
+            "minecraft:iron_ore", "minecraft:iron_ingot", "minecraft:gold_ore", "minecraft:coal", "minecraft:oak_log");
+
+    @Test
+    void aWordThatCouldBeTwoItemsIsAmbiguous() {
+        // "iro" is one edit from neither exactly, but "iron" is a prefix shared by iron_ore and iron_ingot via the
+        // fuzzy rule only when the words match; use a real ambiguity: "ore" names no item, but "gold" vs "coal" are
+        // distinct items — a genuine ambiguity is a word one edit from two different names.
+        // "irn" is one edit ("o" deleted) from "iron" (both iron items)
+        var ambiguity = VoiceUncertainty.ambiguousItem("mine one irn ingot now", IDS);
+        assertTrue(ambiguity.isPresent(), "a near-miss shared by two items is ambiguous");
+        assertTrue(ambiguity.get().candidates().size() >= 2, ambiguity.toString());
+    }
+
+    @Test
+    void aWordThatNamesExactlyOneItemIsNotAmbiguous() {
+        // "coal" and "oak" each belong to exactly one item here.
+        assertFalse(VoiceUncertainty.ambiguousItem("get some coal please", IDS).isPresent());
+        assertFalse(VoiceUncertainty.ambiguousItem("mine oak log", IDS).isPresent());
+    }
+
+    @Test
+    void aLineWithNoItemWordIsNeverAmbiguous() {
+        assertFalse(VoiceUncertainty.ambiguousItem("come here now", IDS).isPresent());
+        assertFalse(VoiceUncertainty.ambiguousItem("", IDS).isPresent());
+        assertFalse(VoiceUncertainty.ambiguousItem(null, IDS).isPresent());
+        assertFalse(VoiceUncertainty.ambiguousItem("mine coal", Set.of()).isPresent());
+    }
+
+    @Test
+    void theQuestionOffersTheTwoShortNamesAndAWayOut() {
+        var ambiguity =
+                new VoiceUncertainty.Ambiguity("irn", java.util.List.of("minecraft:iron_ore", "minecraft:iron_ingot"));
+        String question = VoiceUncertainty.question(ambiguity);
+        assertTrue(question.contains("iron ore"), question);
+        assertTrue(question.contains("iron ingot"), question);
+        assertTrue(question.contains("type it"), question);
+    }
+
+    @Test
+    void oneEditMatchesOnlyASingleSlippedLetter() {
+        assertTrue(VoiceUncertainty.oneEdit("iron", "irn"), "one deletion");
+        assertTrue(VoiceUncertainty.oneEdit("coal", "coa"), "one deletion at the end");
+        assertTrue(VoiceUncertainty.oneEdit("gold", "gild"), "one substitution");
+        assertFalse(VoiceUncertainty.oneEdit("iron", "gold"), "unrelated words do not match");
+        assertTrue(VoiceUncertainty.oneEdit("coal", "coals"), "one insertion is allowed");
+    }
+}

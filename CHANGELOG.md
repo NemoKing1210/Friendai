@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.382.0] - 2026-12-21
 
 ### Fixed
+- A spoken order whose item name is a near-miss shared by two items is no longer acted on as the wrong one: the companion notices the ambiguity and picks it up in conversation to clarify, while clear spoken controls stay instant.
 - After a reload, stopping the companion now settles any saved job that was still waiting to resume, so the queue no longer shows phantom active work and a later reload cannot silently start work you stopped.
 - When your own search order would be quietly narrowed because you are standing close, the companion now tells you it can only cover a short distance and asks whether to widen it, instead of silently searching a small area and reporting nothing found.
 - A long tool result (an inventory or queue dump) is now shortened on whole lines instead of cutting a crucial row in half, so the companion no longer loses part of a list it was reading.

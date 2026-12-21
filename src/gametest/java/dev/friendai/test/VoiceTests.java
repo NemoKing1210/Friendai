@@ -189,6 +189,28 @@ public class VoiceTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anAmbiguousSpokenItemStillReachesTheBrainToBeClarified(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 78, 16);
+        var online = GameTestSupport.onlinePlayer(h, "voice-ambiguous", 2, 79, 2, true);
+        ServerPlayer owner = online.player();
+        var server = h.getLevel().getServer();
+        Recorder recorder = new Recorder();
+        GameTestSupport.runtime(server).sessions().setGatewayOverride(owner.getUUID(), recorder);
+        CompanionManager.get(server).summon(owner);
+        // "irn" is one slip from "iron", shared by iron_ore and iron_ingot: ambiguous, so it is clarified by the brain,
+        // never run locally as a wrong order and never silently dropped.
+        TestMenuRequests.voice(owner, "bring me an irn ingot");
+        h.succeedWhen(() -> {
+            h.assertTrue(!recorder.requests.isEmpty(), "an ambiguous line still reaches the brain to be clarified");
+            List<Message> first = recorder.requests.get(0);
+            h.assertTrue(
+                    first.get(first.size() - 1).text().contains("bring me an irn ingot"),
+                    "the spoken line is preserved for clarification: "
+                            + first.get(first.size() - 1).text());
+        });
+    }
+
     @GameTest(maxTicks = 100)
     public void emptyAndOversizedTranscriptsAreIgnored(GameTestHelper h) {
         ServerPlayer player = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
