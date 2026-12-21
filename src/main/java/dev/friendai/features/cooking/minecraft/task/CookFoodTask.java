@@ -87,8 +87,37 @@ public final class CookFoodTask implements Task {
         return false;
     }
 
+    /** Restores a waiting batch around the already-decoded inner smelt, its inputs already in the stations. */
+    static CookFoodTask restored(
+            int count,
+            CookingWait wait,
+            StationPolicy policy,
+            int waitLimitTicks,
+            CraftingTaskFactory factory,
+            SmeltTask inner) {
+        CookFoodTask task = new CookFoodTask(count, wait, policy, waitLimitTicks, factory);
+        task.current = inner;
+        return task;
+    }
+
+    @Override
+    public String saveData() {
+        // Only the waiting inner batch is durable (its inputs are committed); delegate its own checkpoint with a
+        // cook_food version tag so a reload resumes the same batch instead of asking the owner.
+        if (current == null) return null;
+        String inner = current.saveData();
+        if (inner == null || inner.isBlank()) return null;
+        return "cook_food-v1|" + count + "|" + waitRequest.name() + "|" + policy.name() + "|" + waitLimitTicks + "|"
+                + inner;
+    }
+
     @Override
     public void start(TaskContext c) {
+        if (current != null) {
+            // A restored waiting batch must not re-plan or reload; the inner task continues where it left off.
+            current.start(c);
+            return;
+        }
         try {
             RecipeIndex index = RecipeIndex.of(c.level());
             Set<String> ids = rawFood(c.companion(), index);

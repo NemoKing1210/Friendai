@@ -2,6 +2,7 @@ package dev.friendai.agent.coordination;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.foundation.companion.CompanionId;
@@ -93,5 +94,35 @@ class TeamObjectiveTest {
         assertEquals(
                 TeamObjective.State.ADMITTED,
                 objective.admit(build.id(), builder, 3L).state());
+    }
+
+    @Test
+    void malformedPrerequisitesAreRefusedInsteadOfLeavingABlockedBranch() {
+        TeamObjective objective = new TeamObjective(UUID.randomUUID(), "build a shelter");
+        var gather = objective.add(TeamObjective.Role.GATHER, "gather", null, 8);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> objective.add(
+                        TeamObjective.Role.BUILD, "build", null, 4, java.util.Arrays.asList(gather.id(), null)),
+                "a null prerequisite would block the branch forever");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> objective.add(
+                        TeamObjective.Role.BUILD, "build", null, 4, java.util.List.of(gather.id(), gather.id())),
+                "a duplicate prerequisite is refused");
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> objective.add(TeamObjective.Role.BUILD, "build", null, 4, java.util.List.of(UUID.randomUUID())),
+                "an unknown prerequisite is refused");
+    }
+
+    @Test
+    void aValidMultiJoinIsAccepted() {
+        TeamObjective objective = new TeamObjective(UUID.randomUUID(), "assemble");
+        var gather = objective.add(TeamObjective.Role.GATHER, "gather", null, 8);
+        var craft = objective.add(TeamObjective.Role.CRAFT, "craft", null, 2);
+        var build =
+                objective.add(TeamObjective.Role.BUILD, "build", null, 1, java.util.List.of(gather.id(), craft.id()));
+        assertEquals(java.util.List.of(gather.id(), craft.id()), build.prerequisites());
     }
 }

@@ -2526,10 +2526,13 @@ public final class ServerCoordination {
             UUID prerequisite = null;
             java.util.List<UUID> joins = new java.util.ArrayList<>();
             for (int join : spec.prerequisites()) {
-                if (join < 0) continue;
-                if (join >= i) return false;
+                // A negative or forward index is malformed, not "no prerequisite": accepting it would produce a branch
+                // the owner never asked for. The whole objective is refused with no partial board stored.
+                if (join < 0 || join >= i) return false;
                 UUID resolved = run.branchIds.get(join);
-                if (resolved != null) joins.add(resolved);
+                if (resolved == null) return false;
+                if (joins.contains(resolved)) return false;
+                joins.add(resolved);
             }
             if (spec.prerequisites().isEmpty() && spec.prerequisite() >= 0) {
                 if (spec.prerequisite() >= i) return false;

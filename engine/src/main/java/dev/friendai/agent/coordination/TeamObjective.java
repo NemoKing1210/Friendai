@@ -118,8 +118,14 @@ public final class TeamObjective {
             throw new IllegalArgumentException("unknown prerequisite branch");
         }
         if (prerequisites != null) {
+            // A null entry, a duplicate or an unknown id is a malformed objective: accepting it would leave the branch
+            // BLOCKED forever (a null source) or silently point at nothing. A self-reference cannot exist yet (the id
+            // is created below), and a join to a later branch is impossible because only earlier ids exist.
+            java.util.Set<UUID> seen = new java.util.HashSet<>();
             for (UUID join : prerequisites) {
-                if (join != null && !branches.containsKey(join)) {
+                if (join == null) throw new IllegalArgumentException("a prerequisite branch must not be null");
+                if (!seen.add(join)) throw new IllegalArgumentException("duplicate prerequisite branch");
+                if (!branches.containsKey(join)) {
                     throw new IllegalArgumentException("unknown prerequisite branch");
                 }
             }

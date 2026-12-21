@@ -108,7 +108,10 @@ public final class CookingTools implements FeatureToolContributor {
                         true,
                         TaskToolDefinition.QueueTraits.DEFAULT,
                         metadata("cook_food"))
-                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS)
+                .withCheckpoint(
+                        "cook_food",
+                        (state, context) -> CookingCheckpoints.cookFood(state, context, craftingTaskFactory)));
         registry.registerTask(new TaskToolDefinition(
                         "collect_smelted",
                         "Collect finished items from furnaces the companion loaded, or from the furnace at the given coordinates. Furnaces this companion loaded are waited for: the task collects them when they finish, or reports the named blocker (removed, out of fuel, out of sight, or still cooking at the deadline).",

@@ -53,6 +53,32 @@ public final class CookingCheckpoints {
         return smelt(state, context, CraftingTaskFactory.UNAVAILABLE);
     }
 
+    /**
+     * A {@code cook_food} checkpoint wraps the same waiting smelt data. The inner batch is restored exactly as a
+     * standalone smelt would be, then wrapped so the outer task continues collecting the same batch.
+     */
+    public static Optional<Task> cookFood(TaskState state, TaskContext context, CraftingTaskFactory factory) {
+        String data = state == null ? "" : state.data();
+        String prefix = "cook_food-v1|";
+        if (data == null || !data.startsWith(prefix)) return Optional.empty();
+        String[] head = data.substring(prefix.length()).split("\\|", 5);
+        if (head.length != 5) return Optional.empty();
+        try {
+            int count = Integer.parseInt(head[0]);
+            CookingWait wait = CookingWait.valueOf(head[1]);
+            StationPolicy policy = StationPolicy.valueOf(head[2]);
+            int waitLimit = Integer.parseInt(head[3]);
+            String inner = head[4];
+            if (count < 1) return Optional.empty();
+            Task innerTask =
+                    smelt(new TaskState("smelt_items", inner), context, factory).orElse(null);
+            if (!(innerTask instanceof SmeltTask smelt)) return Optional.empty();
+            return Optional.of(CookFoodTask.restored(count, wait, policy, waitLimit, factory, smelt));
+        } catch (RuntimeException malformed) {
+            return Optional.empty();
+        }
+    }
+
     public static Optional<Task> smelt(TaskState state, TaskContext context, CraftingTaskFactory factory) {
         try {
             String[] parts = state.data().split("\\|", -1);

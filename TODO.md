@@ -1884,7 +1884,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `CrewReservationsTest`/`CrewStockTest` cover 48 live claims plus a 49th (no live claim lost, new claim refused), live+expired pruning, re-reserving one scope (documented count), carried-vs-storage source accounting, and claim expiry/renewal during an objective; a two-objective stock snapshot never advertises the same unit twice.
 
-- [ ] **631. Validate objective branch prerequisites and join indices.**
+- [x] **631. Validate objective branch prerequisites and join indices.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2232,7 +2232,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test task whose `progressStamp`/`resultSummary` throws fails or is contained without escaping the runner tick, emits one diagnostic and leaves the runner healthy; normal task hooks behave unchanged.
 
-- [ ] **660. Add a `cook_food` checkpoint so waiting cooking resumes after a reload.**
+- [x] **660. Add a `cook_food` checkpoint so waiting cooking resumes after a reload.**
 
   **Priority:** P2. **Depends on:** none.
 
