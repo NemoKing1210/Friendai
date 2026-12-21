@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.375.0] - 2026-12-21
+## [0.376.0] - 2026-12-21
 
 ### Changed
 - The Tasks tab now shows why a queued step waits in your own language instead of English sentences, while the companion and the logs keep the same English text.
