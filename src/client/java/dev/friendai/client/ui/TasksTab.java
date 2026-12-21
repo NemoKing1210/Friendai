@@ -57,6 +57,16 @@ final class TasksTab extends StatefulMenuTab {
     private FlatButton crewStop;
     private boolean crewStopWanted;
 
+    /** The laid-out content and the inputs it was built from; a frame with nothing new reuses it. */
+    private List<Block> layout = List.of();
+
+    private CompanionSnapshot layoutFor;
+    private int layoutWidth = -1;
+    private boolean layoutCrew;
+    private int layoutOpen = Integer.MIN_VALUE;
+    private String layoutNotice = "";
+    private Block layoutCrewBlock;
+
     /** One block of the scrolling content: its height, how to draw it and, for a history row, the row it shows. */
     private record Block(int height, Painter painter, TaskRecord history) {
         Block(int height, Painter painter) {
@@ -219,12 +229,33 @@ final class TasksTab extends StatefulMenuTab {
         }
         CompanionSnapshot s = snapshot.get();
         int contentWidth = width - 6;
-        List<Block> blocks = new ArrayList<>();
-        Block crew = CompanionRequests.crewSupported() ? crewBlock(font, contentWidth) : null;
-        if (crew != null) blocks.add(crew);
-        blocks.add(summaryBlock(font, s, contentWidth));
-        addChain(blocks, font, s.queue(), contentWidth);
-        addHistory(blocks, font, s.history(), contentWidth);
+        boolean crewAvailable = CompanionRequests.crewSupported();
+        String noticeKey = state.menuNotice()
+                .map(notice -> notice.jobId() + ":" + notice.message())
+                .orElse("");
+        if (s != layoutFor
+                || contentWidth != layoutWidth
+                || crewAvailable != layoutCrew
+                || openHistoryId != layoutOpen
+                || !noticeKey.equals(layoutNotice)) {
+            // Parsing, wrapping and chipping every queue and history row is the expensive part of this page; it is
+            // rebuilt only when the snapshot, width, crew support, opened row or notice actually changed.
+            List<Block> built = new ArrayList<>();
+            Block crewBlock = crewAvailable ? crewBlock(font, contentWidth) : null;
+            if (crewBlock != null) built.add(crewBlock);
+            built.add(summaryBlock(font, s, contentWidth));
+            addChain(built, font, s.queue(), contentWidth);
+            addHistory(built, font, s.history(), contentWidth);
+            layout = List.copyOf(built);
+            layoutCrewBlock = crewBlock;
+            layoutFor = s;
+            layoutWidth = contentWidth;
+            layoutCrew = crewAvailable;
+            layoutOpen = openHistoryId;
+            layoutNotice = noticeKey;
+        }
+        List<Block> blocks = layout;
+        Block crew = layoutCrewBlock;
         drawnHistory = s.history();
         openLeft = left;
         openWidth = contentWidth;

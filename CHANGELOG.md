@@ -40,6 +40,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - A busy companion no longer scans its queue every tick for a notice it could not post, a stale conversation transcript is swept once a second instead of every tick, and terrain mapping stays inside its per-tick cell budget even where chunks are unloaded.
 
+### Changed
+- The Tasks tab, a distant build ghost and the companion outline do their per-frame work only when the snapshot, the view or the player position actually changes, so a busy menu and a far preview cost far less each frame.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

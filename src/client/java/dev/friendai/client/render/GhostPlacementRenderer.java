@@ -29,6 +29,10 @@ public final class GhostPlacementRenderer {
 
     private static BuildGhostView cachedView;
     private static List<Cell> cachedCells = List.of();
+    /** Cells within draw distance, rebuilt only when the view or the player's block changes. */
+    private static List<Cell> nearCells = List.of();
+
+    private static BlockPos cachedEye;
     private static long lastFailureLogNanos;
 
     private record Cell(BlockPos pos, BlockState state) {}
@@ -59,17 +63,31 @@ public final class GhostPlacementRenderer {
         if (cachedView != view) {
             cachedView = view;
             cachedCells = parse(view);
+            cachedEye = null;
+            nearCells = List.of();
         }
         Vec3 eye = minecraft.player.getEyePosition();
-        double maxDistanceSquared = MAX_RENDER_DISTANCE * MAX_RENDER_DISTANCE;
+        BlockPos eyeCell = minecraft.player.blockPosition();
+        if (!eyeCell.equals(cachedEye)) {
+            // One pass over the cached cells per movement step, not per frame: a distant preview no longer scans
+            // every cached cell on every rendered frame.
+            cachedEye = eyeCell;
+            double maxDistanceSquared = MAX_RENDER_DISTANCE * MAX_RENDER_DISTANCE;
+            List<Cell> near = new ArrayList<>();
+            for (Cell cell : cachedCells) {
+                if (eye.distanceToSqr(
+                                cell.pos().getX() + 0.5,
+                                cell.pos().getY() + 0.5,
+                                cell.pos().getZ() + 0.5)
+                        <= maxDistanceSquared) {
+                    near.add(cell);
+                }
+            }
+            nearCells = List.copyOf(near);
+        }
         int drawn = 0;
-        for (Cell cell : cachedCells) {
+        for (Cell cell : nearCells) {
             if (drawn >= MAX_RENDER_CELLS) break;
-            if (eye.distanceToSqr(
-                            cell.pos().getX() + 0.5,
-                            cell.pos().getY() + 0.5,
-                            cell.pos().getZ() + 0.5)
-                    > maxDistanceSquared) continue;
             if (cell.state() != null
                     && minecraft.level.getBlockState(cell.pos()).equals(cell.state())) continue;
             int rgb = cell.state() == null

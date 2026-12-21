@@ -116,6 +116,10 @@ public class CompanionRenderer
             return false;
         }
         double distanceSquared = player.distanceToSqr(companion);
+        // The far rule already decides the outline: do not cast a sight ray when distance alone answers it.
+        if (CompanionOutline.shouldDraw(enabled, ownerViewing, distanceSquared, true)) {
+            return true;
+        }
         try {
             return CompanionOutline.shouldDraw(
                     enabled, ownerViewing, distanceSquared, player.hasLineOfSight(companion));

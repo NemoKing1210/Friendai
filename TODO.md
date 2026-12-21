@@ -3001,7 +3001,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Update the docs/site to the actual paths, defaults and schema 27/11/135/one-or-more companions; either implement the promised `request_too_large` line/`isPlanApproval`/sherpa guard or narrow the claims; split the CHANGELOG bullet and merge Fixed headings; add missing settings-inventory rows (or narrow its header/README claim); run `scripts/check-docs.sh` and any site check.
   **Done when.** No guide/site claim contradicts the code; `scripts/check-docs.sh` and the docs/site checks pass; CHANGELOG renders cleanly through `scripts/release-notes.sh` for the current version.
 
-- [ ] **730. Bound client per-frame layout, preview and outline work.**
+- [x] **730. Bound client per-frame layout, preview and outline work.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** The Tasks tab re-parses/rewraps every queue/history row every frame; a distant ghost preview iterates all cached cells every frame; the companion outline raycasts before the distance short-circuit.
   **Evidence and entry points.** `TasksTab.java:214-260,567-655`; `GhostPlacementRenderer.java:66-79`; `CompanionRenderer.java:107-126`; `CompanionOutline.shouldDraw` (`:31-33`).

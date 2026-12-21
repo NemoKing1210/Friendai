@@ -136,6 +136,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Finish a job the goal required: the criteria line changes from "not proven" to met without reopening the menu.
 - [ ] Join as a guest: the tab shows the mood only, never the bond, the reasons or the goal.
 - [ ] With two companions of one owner loaded, select the second in the roster strip: the Feeling tab shows that sibling's own mood (not the first companion's), each Memory sidebar group row opens its own group, and choosing Slim before picking an image stays selected between frames and after the next upload. Reset a sibling's skin and confirm the owner's old legacy skin does not reappear on it or on the owner's own companion.
+- [ ] Open Tasks with a long queue and history, scroll it and open one row: the page looks and scrolls exactly as before, and a distant build ghost draws the same preview without frame stutter while nothing moves.
 
 ## Companion display
 
