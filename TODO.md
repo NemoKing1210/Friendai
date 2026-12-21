@@ -2522,7 +2522,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `StepVerification`/`ObtainTask` unit or scripted test with a known nearby spruce log reaches a mining step instead of repeated unverified Explore; a genuinely absent target still blocks as before; existing acquisition tests stay green.
 
-- [ ] **684. Skip active-goal planner requests when another companion holds the goal's live plan.**
+- [x] **684. Skip active-goal planner requests when another companion holds the goal's live plan.**
 
   **Priority:** P2. **Depends on:** none.
 

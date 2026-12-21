@@ -33,6 +33,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A companion no longer asks the planner to plan a goal whose plan is already live on a sibling, so an expensive planner call is no longer spent on a proposal that is then rejected.
 - A companion no longer gives up on an item it can already see or remember: a search that confirms a nearby known resource now counts as progress, so the next step gathers it instead of repeating the search.
 - A plan step that names an item or block the game does not have (for example a mob name where an item belongs) is now refused when the plan is added instead of queueing and blocking later.
 - Approving a plan a sibling companion showed you with "/friendai plan approve" now reaches that companion instead of only the primary, and an expired or unstartable proposal reports its own reason.

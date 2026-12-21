@@ -2112,7 +2112,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                     .replace('_', ' ')
                             + (otherBody ? " on companion " + holder.getName().getString() : "");
                     tools = queued.map(CompanionSessions::toolsOf).orElse(List.of());
-                    planQueued = queued.isPresent() && !queue.jobsOfPlan(planId).isEmpty();
+                    // A structured plan materializes jobs lazily and may hold none yet, but it is still live work: the
+                    // goal must not be re-planned by a sibling just because the holder's plan has no job rows.
+                    planQueued = queued.isPresent();
                 } else if (goal.planOwner() != null
                         && CompanionManager.get(server)
                                 .findById(goal.planOwner())
