@@ -1607,3 +1607,255 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add a pure, low-overhead sensitivity signal to path cells (an added boolean/flag or a dedicated cell attribute populated by `LevelCellView` from `FarmlandBlock`/`CropBlock`/stem blocks; keep existing `Cell` constructors/defaults and fixtures compiling) and a cost weight in the existing `CostModel`/pathing settings rather than a second planner. In `MoveGenerator`, apply a large penalty when a walk/ascend/diagonal/descend/bridge step enters or lands on sensitive cells, and do not generate jumps/falls whose landing is sensitive; if the destination node itself is a sensitive cell (or the task opts in, e.g. farming tasks and explicit farm-cell moves), allow it with normal cost. Keep a bounded fallback so an enclosed farm boxed in by walls does not make a non-farm destination unreachable when no other route exists (cost, not hard wall). Do not scan extra blocks in the hot path: classify from the block state already read in `LevelCellView`; keep search budgets and cache behavior intact.
 
   **Done when.** Pure `MoveGenerator`/`PathSearch` tests show a follower or `go_to` takes a slightly longer path around a farmland strip and around planted crops instead of crossing them, never jumps/falls onto farmland, still reaches a destination inside the field when that is the target, still routes through an enclosed field when no alternative exists, and does not change costs for non-farm cells. A focused GameTest or `PathingTests` case walks past a planted plot with crops intact and farmland not turned to dirt, while `FarmTask`/`TendFarmTask` still work crop cells normally. Existing pathing/farming tests stay green; changelog/site updated if the route preference is player-visible.
+
+- [ ] **608. Accept every implemented guard type when parsing plans.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `queue_add`, `plan_validate`, `plan_patch` and planner proposals use `QueueParser`, whose `validGuardFields` whitelist knows only 16 guard names and returns `null` for the rest. `Guard.parse` implements and `plan_help` advertises `owner_online`, `owner_offline`, `daytime`, `nighttime`, `weather`, `food_at_least`, `xp_at_least`, `station_within`, `tool_at_least`, `plan_done`, `goal_met` (plus `handed_over`, `picked_up`, `possesses`, `committed`), so any plan step guard, conditional `when` or repeat `until` using one is refused with `invalid fields for condition '<type>'` even though the runtime can evaluate it.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/tool/QueueParser.java:410-484` (`parseGuard` calls `validGuardFields` on every node; `default -> null` at 483); `engine/src/main/java/dev/friendai/execution/queue/Guard.java:137-233` implements the missing types; `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:878` advertises many of them in `plan_help`. `engine/src/test/java/dev/friendai/execution/tool/QueueParserTest.java` has no cases for these names.
+
+  **Mini-plan.** Replace the duplicated hand-written whitelist with field metadata owned beside `Guard.parse` (or a helper that returns each guard's allowed keys and required value kinds), keeping rejection of unknown fields and strict type checks. Keep `plan_help` aligned with the same list. Add one round-trip test per guard type that parses `Guard.toJson()` through `QueueParser.parsePlan` and rejects an unknown field.
+
+  **Done when.** `QueueParserTest` covers every guard type `Guard.parse` accepts (including nested `all_of`/`any_of`/`not` and a plan with `weather`, `daytime`, `station_within`, `plan_done`, `goal_met` and `handed_over` validating), while unknown fields, missing required fields and unknown item/block ids still fail. Existing parser and plan tests stay green.
+
+- [ ] **609. Keep `plan_validate` in step with `queue_add` admission and evaluate conditional prerequisites.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `plan_validate` only parses the tree and runs the prerequisite reporter, while `queue_add` also validates guard item/block ids, refuses a tree whose conditions skip every step right now, and checks creative-mode authorization. The dry run therefore reports “Valid plan” for inputs that `queue_add` then rejects. Its prerequisite walk also always inspects `conditional.thenNodes()` without evaluating the condition, despite its comment about the untaken branch, so it reports missing resources for a branch that will not run and ignores the `else` branch that will.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:779-800` (`validatePlan` calls only `parsePlan` and `repairAdvice`), `:544-574` (`queue_add` adds `validatePlanGuards`, `finishesIdle`, creative and order checks), `:834-846` (`collectPrerequisites` always collects `thenNodes` for `PlanNode.Conditional`). `CompanionGuardFacts` and `Guard.evaluate` are already available to `repairAdvice`.
+
+  **Mini-plan.** Extract the shared admission checks into one helper used by `queue_add` and `plan_validate` (where the validator has a companion; keep structure-only behaviour for callers without a world). Evaluate each conditional and repeat condition with live `GuardFacts`/`CompanionGuardFacts`: take `then` on TRUE, `else` on FALSE, and on UNKNOWN report the condition and inspect both arms conservatively or name it as unknown. Keep the tool side-effect-free.
+
+  **Done when.** Tests show `plan_validate` rejects the same unknown guard item/block, nested guard problem and idle-finishing tree as `queue_add`; a conditional whose condition is currently false reports prerequisites from its `else` arm only, and an unknown condition is reported as unknown without being treated as true or false. Nothing is added to the queue.
+
+- [ ] **610. Harden `plan_patch` and plan-definition updates against stale edits and queue-limit bypass.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `plan_patch` marks `expected` optional and `PlanPatch.apply` skips the fingerprint check when it is blank, so a planner or owner can rewrite a plan changed since it was read. It validates guards with the shallow `validateGuards` helper (only top-level `HasItem`/`BlockWithin`; misses `BlockInFront`, `AllOf`, `AnyOf`, `Not`), skips the creative-mode authorization check, and `JobQueue.updatePlanDefinition` does not re-check the worst-case action limit, blank tools or the argument budget. Repeated patches can grow a plan beyond `queueMaxStepsPerAdd`; execution later emits actions until the job table is full and cancels the plan mid-way after partial work.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:184-201` (`plan_patch` schema without `required("expected")`), `:715-757` (`patch`), `:1395-1405` (`validateGuards`), `:544-574` (the `queue_add` checks it skips); `engine/src/main/java/dev/friendai/execution/queue/PlanPatch.java:39-49`; `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:513-540` (`updatePlanDefinition`).
+
+  **Mini-plan.** Make `expected` required for `plan_patch` and refuse a blank fingerprint in the tool path while keeping the legacy internal overload if needed. Reuse the recursive `validatePlanGuards`, `bindCaller`, creative check and any applicable order/admission check from `queue_add`. In `JobQueue.updatePlanDefinition`, refuse with `Result.error` when `worstCaseActions() > limits.maxStepsPerAdd()`, a tool is blank, or `validateBudget(executableActions())` fails, leaving the plan unchanged.
+
+  **Done when.** Tests in `QueueToolsTest`/`PlanPatchTest`/`JobQueueTest`/`PlanPatchPolicyTest`: omitted or stale `expected` is refused; an unknown block in a nested or `block_in_front` guard is refused; a creative-sensitive step is refused without authorization; a patch that pushes worst-case actions or argument size past the queue limit is refused and leaves the queue untouched; a valid patch still applies.
+
+- [ ] **611. Never apply a structured-plan patch behind an advanced cursor.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `PlanPatchPolicy.rejectPlan` treats a structured plan with no materialized jobs as “nothing started”, but such a plan can already have a cursor advanced through a satisfied condition or an `Undecided` condition (stack pushed, `nextIndex` advanced, no job emitted). `PlanPatch.apply` passes that cursor unchanged behind the new tree, so the next `QueueDriver.advanceStructuredPlan` calls `PlanInterpreter.resolveSequence` with a route that no longer fits and throws `IllegalStateException("invalid cursor route")` or `IndexOutOfBoundsException` in the queue tick loop.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/PlanPatch.java:44-49`; `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:513-523`; `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java:90-107`; `engine/src/main/java/dev/friendai/execution/queue/PlanInterpreter.java:243-255` (`resolveSequence` throws on a route mismatch); `PlanCursorRemap` already exists for bounded shifts.
+
+  **Mini-plan.** Before installing a patch, compare the cursor with the new definition: for a root replacement reset to `PlanCursor.start(cursor.startTick(), cursor.startDistance())`; for a nested edit remap with `PlanCursorRemap.afterInsert` only when the affected frame still matches, otherwise refuse with an actionable reason (use `queue_edit`/recreate the plan). Validate the pending action path as well. Keep `PlanPatchPolicy` preflight aligned so a planner consultation is refused for the same condition.
+
+  **Done when.** `PlanPatchTest`/`PlanPatchPolicyTest`/`PlanInterpreterTest`: patching an unstarted structured plan whose cursor is Undecided (zero jobs) either succeeds with a cursor that lets the next `advance` emit the expected action or is refused before mutation — never throws; valid root and nested patches still work.
+
+- [ ] **612. Settle the queue jobs of discarded restored activations on stop.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** After a reload with the owner paused or a stop order saved, restored activations for `RUNNING` queue jobs wait in `pendingRestored`. An owner Stop calls `stopActive`, which calls `discardPendingRestored()`; that only clears the list, leaving those queue jobs `RUNNING` with no task. The queue then reports active work indefinitely and blocks idle/free time, and on the next reload `settleUnclaimedRunningRows` requeues and runs work the owner stopped.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueMutationService.java:44-49` (`stopActive`), `:80-99` (`stopWithoutCleanupActive`); `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:525-533` (`pendingRestored`, `discardPendingRestored`), `:2840-2872` (`ownsActivation`, `installRestoredActivation` adding a `RUNNING` job to `pendingRestored`), `:2830-2845` (`settleUnclaimedRunningRows`).
+
+  **Mini-plan.** Before clearing `pendingRestored` on stop/clear/dismiss, settle every activation with `jobId() > 0`: cancel or requeue its queue job through `QueueDriver` and publish the matching cancellation/finish event, keeping plan links consistent (a plan job belongs to its plan's terminal handling). Keep resume/start-pending behaviour for activations that are merely waiting; no second state list.
+
+  **Done when.** A focused `ActiveTaskLifecycleTests` or `QueueTests` GameTest restores a saved `RUNNING` job under a hold, calls Stop, asserts no queue job remains `RUNNING`, the queue is idle/default, and a reload does not run the stopped work. Existing restore, pause and resume tests stay green.
+
+- [ ] **613. Attribute plan failures only to the goal whose companion owns the plan.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `FailureHandler.goalOfPlan` finds the first goal whose `planId` matches, ignoring `Goal.planOwner()`, although plan ids are counted per companion queue and `GoalBoard.linkPlan`/`releasePlan` deliberately store the owning companion. On an owner board shared by siblings, a failure of companion B's plan #N can charge replans to, teach lessons to and eventually block companion A's goal #N, while B's own goal keeps its budget.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/recover/FailureHandler.java:222-227` (`goalOfPlan`), `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:365-398` (`linkPlan`/`releasePlan` with `planOwner`), `engine/src/main/java/dev/friendai/agent/goal/Goal.java:13-31`. Callers of `onFailure`/`onTerminal`/`onSuccess` sit at the brain/session boundary and currently pass only `planId`.
+
+  **Mini-plan.** Pass the acting companion's identity (`CompanionId`, or `null` when unknown) into the terminal/success hooks and make `goalOfPlan` require `g.planOwner() == null || g.planOwner().equals(owner)`; keep legacy links without an owner matching as before. Leave the `recordReplan`/lesson logic unchanged.
+
+  **Done when.** `FailureHandlerTest`/`GoalTests` cover two sibling goals on one board with the same `planId` but different `planOwner`: a failure from A only updates A's replan count, lessons and blocker; a legacy goal with `planOwner == null` still matches; single-companion behaviour is unchanged.
+
+- [ ] **614. Resolve a free-time shift for the companion being planned.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `PlannerInputFactory.shift` reads the owner record's `state.shift()` (the newest shift started for the owner) and requires its id to equal `subject.shiftId()`. With two or more companions under one owner, planning the non-newest companion's shift finds the newest sibling's shift, returns empty, and `ShiftPlanRequester` logs `no-input` without requesting a plan or fallback, leaving that companion's shift unplanned.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:216-229`; `engine/src/main/java/dev/friendai/agent/autonomy/FreeTimeService.java:189-233` (`beginShift` stores the newest shift on the owner record); `engine/src/main/java/dev/friendai/agent/autonomy/FreeTime.java:165` (`shiftFor(CompanionId)`), `:216` (`activeShifts()`); other free-time paths already use `shiftFor`/`forCompanion`.
+
+  **Mini-plan.** Look up the shift by `subject.shiftId()` among the state's active shifts (or carry the companion id on `PlanSubject.FreeTimeShift` and use `state.shiftFor(companion)`), then build lessons and criteria from that same shift. Do not change the single-companion path.
+
+  **Done when.** A planner factory test with two companions and two active shifts builds a `PlannerInput` for each shift owning its own goal/criteria (no `no-input` for the older one); a stale/unknown shift id still returns empty; existing free-time and planner tests stay green.
+
+- [ ] **615. Time out every parked activation of an expired plan.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `expireDeadlines` checks only `frozenTask()` (the most recently parked activation) and the active task. If an expired plan has an older parked activation (or two parked plans expire), that activation is not timed out; `cancelPlanAndFinish` archives the plan and removes its jobs, but the frozen task stays parked, keeps its block claims in `workClaims()` and never receives `cleanupAfterCancel`, so the body and claims can remain stuck.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:2235-2258`; `src/main/java/dev/friendai/server/execution/ActiveTaskController.java:320-323` (`timeoutFrozen` takes one job id), `:471-473` (`frozenActive` returns the last parked entry), `:480-483` (`allParked`).
+
+  **Mini-plan.** For each expired plan id, collect every parked activation whose `planId() == id` from `allParked()` (not just the last), call `timeoutFrozen` on each, publish each timeout, and combine their `cleanupAfterCancel` the way stop/cancel does before `cancelPlanAndFinish`. Leave other plans' parked activations untouched.
+
+  **Done when.** An `ActiveTaskLifecycleTests`/`QueueTests` case parks two activations (same plan and different plans), expires one deadline, and asserts every parked activation of that plan is stopped and timed out with cleanup started, while the other plan's activation keeps running/parked; one parked job (`deadlineSettlesAFrozenJobOnce`) still passes.
+
+- [ ] **616. Give direct task history rows a retry identity separate from queue job ids.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** Retry in the Tasks tab sends `retryRow.id()`. For a direct task started through `ExecutionCoordinator.start(...)` that id is the activation id from `ActiveTaskController.allocateId()`, an independent small counter that can equal a live queue job id. `retryActive` looks up `queue.job(jobId)` first, so clicking Retry on a failed direct history row can requeue an unrelated failed queued job (or report `LIVE`/`SUCCEEDED` for it) instead of refusing the row.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/ui/TasksTab.java:202-205` (`retryOpen` sends `retryRow.id()`), `engine/src/main/java/dev/friendai/execution/history/TaskRecord.java:8`; `src/main/java/dev/friendai/server/agent/CompanionSessions.java:2186` builds the record from the event `id`; `src/main/java/dev/friendai/server/execution/ActiveTaskController.java:133-135` (`allocateId`); `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:937-1000` (`retryActive` prefers a listed queue job).
+
+  **Mini-plan.** Carry the queue job id (0 for activations without one) separately from the history row id through the snapshot/retry request and `retryLast`/`RetryPolicy.Request`, or make targeted retry verify that the listed job is the row's job (tool and id) before requeueing. Disable/hide Retry in the tab for rows that cannot be replayed; keep the existing untargeted fallback for old clients.
+
+  **Done when.** A focused test with a failed direct `start()` activation whose id equals a failed queued job id shows that targeted Retry on the direct row does not requeue or answer for the queue job, while a queued row's Retry still retries its own job and a legacy untargeted request keeps working. `RetryPolicyTest` and existing queue retry tests stay green.
+
+- [ ] **617. Make a free-time OBTAIN wish acquire the requested item.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `WishPlans` treats any wish whose words name the `OBTAIN` group as a request for the ladder's missing gear: `plan` calls `gear(f)` and never reads the requested item or count, while `matches` accepts any `obtain_item`. An owner free-time wish such as “get me 4 iron ingots” or “get 10 coal” therefore queues `obtain_item` for a missing tool/material tier and reports the wish as answered; if all gear is present the wish ends in an empty plan even though the item is absent.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/WishPlans.java:76-98` (`groups.contains(ToolGroup.OBTAIN) -> gear(f)`), `:106-114` (`matches`), `:148-154` (`gear`); the wish text is not passed to `plan`. `OrderIntent`/`IntentVocabulary` already parse item/count from orders elsewhere.
+
+  **Mini-plan.** Pass the wish text (or a parsed need) into the planning step, extract the named item and count with the existing order/intent parsing or a small bounded item-word lookup, and emit `obtain_item` for that item and count. If no measurable item can be read, return empty so the shift uses the existing honest refusal line; never fall back to unrelated gear when an item was named. Keep the building-refusal and group-matching checks.
+
+  **Done when.** `WishPlansTest` covers “get me 4 iron ingots” → `obtain_item minecraft:iron_ingot count 4`, “get 10 coal” → coal ×10, a wish naming only gear still using the ladder fallback or an explicit refusal, and an unparseable wish returning empty; the shift no longer reports a named-item wish as answered by a different `obtain_item`.
+
+- [ ] **618. Request only the missing shortfall in idle prerequisite repair.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** When a pending job's `has_item count=N` guard is unmet, `IdleRepairPolicy` builds the remedy with the full guard count rather than the difference between `N` and what the bag already holds. With 9 of 10 items carried, auto-repair queues `obtain_item count=10`, gathering nine extra items each time. The duplicate check also calls `job.args()` (a deep copy) for every live job on every candidate scan.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/IdleRepairPolicy.java:78-87` (`new PlanRepair.Item(item.item(), item.count(), REMEDY_TOOL)`), `:127-133` (`alreadyRepairing` using `job.args()`); `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:2420-2431` (`tryIdleRepair` uses the selected repair's prerequisite to build arguments).
+
+  **Mini-plan.** Build the prerequisite with `Math.max(1, item.count() - facts.countItems(item.item()))` (the guard evaluation already proved a shortfall) and word the reason as the remaining need. Use `job.argsView()` in `alreadyRepairing` for the read-only check. Keep existing admission, one-remedy-per-blocker and duplicate-suppression rules.
+
+  **Done when.** `IdleRepairPolicyTest` covers 9 carried of 10 → remedy count 1, 0 carried → count 10, and the inserted remedy job carries the shortfall in its `obtain_item` arguments; a satisfied guard still triggers no repair; existing repair tests stay green.
+
+- [ ] **619. Evict one replan budget entry instead of clearing every plan's count.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `ReplanBudget.attempt` calls `attempts.clear()` when it already tracks `MAX_TRACKED_PLANS` plans and a new plan id arrives. Starting the 65th planless plan therefore erases the replan counts of all tracked plans, including ones that already exhausted `maxReplans`, letting them be replanned again (extra provider calls) and breaking the per-plan bound.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/ReplanBudget.java:10-25`; `engine/src/test/java/dev/friendai/agent/plan/ReplanBudgetTest.java:37-44` currently only asserts the tracked size stays bounded.
+
+  **Mini-plan.** Back the map with `LinkedHashMap` in insertion/access order and, when full and a new id arrives, remove only the oldest entry; keep `settled` removing the plan and `exhausted`/`attempt` semantics unchanged. Extend the test to prove an older exhausted plan stays exhausted after eviction and a settled one resets.
+
+  **Done when.** `ReplanBudgetTest` shows: after 200 distinct plan attempts the map stays within `MAX_TRACKED_PLANS`; an exhausted older plan is still exhausted once the limit forces eviction; a fresh plan can still spend its own budget; `tracked()` stays bounded.
+
+- [ ] **620. Redact and observe the planner's corrective repair turn.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `LlmPlanner.repair` receives the redacted `clean` text but sends `response.text()` back to the provider as the corrective assistant message (the parameter is unused), so a configured secret pattern that the provider echoed is sent a second time unredacted. `attemptCorrected` also never calls `scheduleWarning()`, unlike the first attempt, so a slow corrective send produces no long-wait warning and looks like a silent stall until the deadline.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:276-341` (`finish` passes `clean` into `repair`; `repair` at 322-329 uses raw `response.text()`), `:344-384` (`attemptCorrected` sends without `scheduleWarning()`); `:203-244` is the first-attempt path.
+
+  **Mini-plan.** Send the already redacted/capped `clean` text in the corrective assistant message; call `scheduleWarning()` after the corrected request is installed (the one-per-consultation `warned` latch already prevents duplicates). Keep the existing deadline, retry and single-repair rules unchanged.
+
+  **Done when.** `LlmPlannerTest` shows that a repairable response containing a secret pattern is sent back redacted and validated normally, and that a corrective send exceeding the warning threshold emits one `timeout-warning` signal while a quick one emits none; the existing malformed-plan repair, cancellation and timeout tests stay green.
+
+- [ ] **621. Validate a saved plan cursor against its definition before using it.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `QueueSave.readCursor` decodes frame routes, `nextIndex`, branch selections and pending paths without checking them against the plan definition. A corrupted or partially migrated save passes `decode` and then throws `IllegalStateException("invalid cursor route")` or `IndexOutOfBoundsException` inside `PlanInterpreter.resolveSequence` on the next advance, repeating the crash every tick instead of using the existing single-plan isolation path.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/QueueSave.java:404-440` (`readCursor`), `engine/src/main/java/dev/friendai/execution/queue/PlanInterpreter.java:243-255` (`resolveSequence`); the decode path already isolates a plan whose continuation tool no longer matches its job.
+
+  **Mini-plan.** Add a pure cursor-vs-definition validation walk after decoding (every frame route has valid node indices and node kinds, `nextIndex` is within its sequence, a pending action path resolves to an action, repeat/branch keys correspond to real nodes). On mismatch, apply the same single-plan isolation as an incompatible continuation (cancel/archive that plan with a notice) while loading the rest of the queue. Add `QueueSaveTest` cases for a bad route, an out-of-range `nextIndex` and a dangling pending path.
+
+  **Done when.** `QueueSaveTest` decodes a save with any of those corruptions without throwing, isolates only the affected plan with a visible notice, and still loads/runs the other plans; a valid structured plan with an active frame round-trips unchanged.
+
+- [ ] **622. Classify failures before retrying a queue job and use bounded backoff.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `JobQueue.fail` retries any job whose `maxAttempts` is above one with a fixed linear delay (`20 * attempts` ticks), regardless of why it failed. Permanent refusals (protected place, unreachable target, missing tool, invalid target) are retried identically and waste attempts/time, while transient failures get only a short fixed backoff that does not grow with repeated failures. Recovery diagnosis (`RecoveryAdvisor`/`FailureKind`) is only computed after the queue decision.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:650-661` (`fail`), `engine/src/main/java/dev/friendai/agent/recover/RecoveryAdvisor.java`/`FailureKind` (cause classification), `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1801-1808` (`queueDriver.fail(active.jobId(), result)`); `RetryPolicy` handles owner-triggered retries, not queue attempts.
+
+  **Mini-plan.** Carry a typed retryability cause (or note) from the failure path into `JobQueue.fail` using the existing failure-kind vocabulary (permanent/owner-decision failures do not auto-retry; transient/world-state failures do), keep explicit `max_attempts=1` behaviour unchanged, and schedule retries with exponential bounded delay in ticks (deterministic, no wall clock). Keep saved rows compatible; a job's checkpoint/resume path stays as it is.
+
+  **Done when.** Engine tests (`JobQueueTest`/`RetryPolicyTest` and a new failure-class case): a permanent refusal with `max_attempts=3` settles without repeating the attempt; a transient failure retries with growing delays and stops at `max_attempts`; the persisted row/round-trip still decodes; existing retry, resume-from-checkpoint and GameTest cases stay green.
+
+- [ ] **623. Cut per-tick queue allocations and the quadratic automatic-repair reconcile.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `reconcileRepairs` runs every server tick and calls `AutomaticRepairs.of` (which scans every nonterminal direct job against every job) whenever any live job has a non-empty `after` list — true for ordinary flat plans with dependencies and for one inserted remedy. `tickActive` allocates a new `TaskContext` every tick and copies `queue.plans()` on every tick even with an empty plan list; `QueuePolicy.next`/`statuses` and `QueueDriver.nextReady` build maps and list copies on every poll. This is continuous GC pressure in the execution hot path and contradicts rule 12.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1678-1735` (`tickActive`, `context(active)` at 1735 and 2959-2965, `queue().plans()` at 1694), `:2525-2537` (`reconcileRepairs`); `engine/src/main/java/dev/friendai/execution/queue/AutomaticRepairs.java:33-50`; `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:215-216, 229-232` (`hasLinkedJobs`/`linkedJobs`), `:239-241` (`plans()` copy); `engine/src/main/java/dev/friendai/execution/queue/QueuePolicy.java:109-148`; `src/main/java/dev/friendai/server/execution/QueueDriver.java:361-370`; benchmark harness `engine/src/test/java/dev/friendai/execution/queue/QueueCostBenchmark.java`.
+
+  **Mini-plan.** Track a cheap actionable-remedy flag/count (pending job with unmet guard candidate plus dependency) so `reconcileRepairs` can skip the O(n²) scan when no remedy can exist; keep adopting restored remedies on reload. Reuse the activation's `TaskContext` (or cache its immutable parts) instead of constructing one per tick. Replace per-tick `plans()`/`jobs()` copies with `plansView()`/`jobsView()` or a `planCount()==0` early return, and compute plan statuses once per poll or lazily by plan. Measure with `QueueCostBenchmark` before and after under the same conditions.
+
+  **Done when.** Unit tests prove no O(n²) repair scan runs when no remedy candidate exists (including a plan with ordinary `after` dependencies), and that restored remedies are still adopted/cancelled correctly; the benchmark's bytes/op and p95 for `next`/`statuses`/tick path drop measurably and tick-related allocations are gone or bounded. Existing queue, repair and execution GameTests stay green.
+
+- [ ] **624. Report a failed task start instead of “started” from an urgent tool call.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** When an urgent tool call builds a `Task` and calls `ExecutionCoordinator.interrupt`, the runner's `begin` catches a `RuntimeException` thrown by `task.start(...)`, logs it and emits a failed finish event, but still returns the activation id; `TaskToolRuntime` then unconditionally returns `task #N started`. The model believes the action is underway after it already failed and was cancelled.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/TaskToolRuntime.java:77-88`; `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1926-1941` (`begin` catch) and the `interrupt` wrapper.
+
+  **Mini-plan.** Let `begin`/`interrupt` report success (or the failure summary) to the caller — for example return an outcome record or a nullable id — and have `TaskToolRuntime` return `ToolResult.error` with the bounded failure text when `start` threw; keep the queued-job path on its existing `queueDriver.fail`/`refuseActivation` handling. Do not emit two finish events.
+
+  **Done when.** A test with a task whose `start()` throws through an urgent tool returns an error containing the failure reason (not “started”), records one failed finish, and restores the frozen task/body correctly; a successful urgent call is unchanged.
+
+- [ ] **625. Show the selected companion's own free-time activity in the menu snapshot.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** The menu snapshot fills its free-time goal from `freeTime.shift()` (the owner's newest shift) even when the snapshot is for a selected sibling companion. With two companions under one owner, selecting the older sibling shows the other companion's activity (or a goal while the selected one is idle) instead of its own.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/net/SnapshotBuilder.java:167` (`freeTime.shift() == null ? "" : freeTime.shift().goal()`); `engine/src/main/java/dev/friendai/agent/autonomy/FreeTime.java:165,216` (`shiftFor`, `activeShifts`); `FreeTimeDriver.tick` and other server paths already resolve by companion.
+
+  **Mini-plan.** Resolve the displayed shift through the shown companion (`shownId`/`companion` entity's `CompanionId`, using `freeTime.shiftFor(id)`), falling back to the owner-wide shift only when no companion is selected; build the goal text from that shift. Keep the payload field and translations unchanged.
+
+  **Done when.** A snapshot test (or `CompanionRosterTests`/`OwnerViewTests` fixture) with two companions in different free-time shifts shows each companion's own goal and empty text for an idle selected companion; the single-companion/owner fallback still works.
+
+- [ ] **626. Show real cursor progress for a structured-plan row in the Tasks tab.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** A structured plan with no materialized job is emitted by `QueueRows` as one synthetic row (id 0, state `active`) whose note carries `QueueText.planProgress`. The Tasks tab group header counts `done`/`skipped` rows over `group.size()`, so a conditional plan at step 3 of 5 shows `0/1` and an empty progress bar, and a completed one keeps an empty bar until it leaves the list.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/ui/TasksTab.java:401-470` (`addChain`, `groupHeader`), `engine/src/main/java/dev/friendai/presentation/companion/QueueRows.java:85-114` (synthetic plan row), `engine/src/main/java/dev/friendai/execution/queue/QueueText.java` (`planProgress`).
+
+  **Mini-plan.** Carry a bounded structured-plan progress count/ratio on `QueueRow` (derived from the plan cursor/executed steps in `QueueRows.build`, staged to the client with the existing snapshot) and render the header from it for structured plans, keeping the done/total job count for flat plans. Reuse existing localized progress/more keys where possible; add keys in every locale only if needed and run `LangFilesTest`.
+
+  **Done when.** A pure row/view test or client check shows a structured plan at 3/5 renders `3/5` with a 60% bar, a completed plan renders full, and flat plans keep their current counts; `QueueRowsTest`/menu tests stay green.
+
+- [ ] **627. Render conditional and repeat structure in the owner-facing plan preview.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `PlanPreview.summarize` iterates `proposal.plan().executableActions()`, which flattens both arms of every conditional and the body of every repeat, and emits no `if/else/until` markers. A preview of an alternative or loop reads as a straight-line list of guaranteed actions, so the model describing it to the owner overstates what will run.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/PlanPreview.java:17-35`; `engine/src/main/java/dev/friendai/execution/queue/PlanDefinition.java:28-50` (`executableActions` documents that it includes both arms and repeat bodies); `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2049` (preview appended to the show-only reply); `engine/src/test/java/dev/friendai/agent/plan/PlanPreviewTest.java`.
+
+  **Mini-plan.** Walk `proposal.plan().nodes()` recursively with a bounded depth/step budget: keep the current action `describe` wording, wrap conditional arms as `if <condition> then ... else ...`, and repeats as `repeat until <condition> (max N) ...`. Share the existing 480-character and 12-step caps (truncating with an ellipsis); plain action-only plans should keep their current output.
+
+  **Done when.** `PlanPreviewTest` adds a conditional with both arms and a repeat, asserting the branch labels, `until`/`max_iterations` text, and the character bound, alongside the existing build/site/chest preview assertions; an action-only preview remains unchanged.
+
+- [ ] **628. Correct the planner retry and AUTO-mode documentation drift.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `README.md` says a plan the planner rejects is never sent again, but `LlmPlanner` now performs one bounded corrective send with the exact validation error. `PlannerMode`'s javadoc says AUTO plans a “complex or explicitly requested order”, while `PlanningPolicy.automaticDecision` never plans a player order in AUTO (only an unmet goal, a troubled plan and a free-time shift; `ALWAYS` forces owner orders). A maintainer or agent trusting either statement expects behaviour the code does not have.
+
+  **Evidence and entry points.** `README.md:254` (`plannerRetries` row) versus `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:301-341` (`repair`); `engine/src/main/java/dev/friendai/agent/route/PlannerMode.java:6-11` versus `engine/src/main/java/dev/friendai/agent/route/PlanningPolicy.java:32-62`. The same retry row may appear in localized `README.*.md` files.
+
+  **Mini-plan.** Rewrite the `plannerRetries`/planner description so it names the one bounded corrective send for a rejected plan and the transport re-send separately; update the matching localized README rows where present. Fix the `PlannerMode` and `PlanningPolicy` javadoc to state the actual AUTO rules and that only `ALWAYS` pre-plans every owner order. Check `scripts/check-docs.sh` afterwards.
+
+  **Done when.** README and its localized copies no longer claim rejected plans are never resent, the `PlannerMode`/`PlanningPolicy` comments match the decision code, and `scripts/check-docs.sh` passes; docs-only, no version bump needed.
