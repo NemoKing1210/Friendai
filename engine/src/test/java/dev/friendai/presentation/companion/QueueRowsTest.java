@@ -91,6 +91,58 @@ class QueueRowsTest {
     }
 
     @Test
+    void aBlockedJobCarriesAStructuredNoteWithItsKeyAndArgs() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        List<Long> ids = q.addPlan(
+                        "build",
+                        List.of(
+                                step("mine_blocks", List.of(), List.of()),
+                                step("place_block", List.of(new Guard.HasItem("minecraft:stone", 3)), List.of(1))),
+                        PlanOptions.DEFAULT)
+                .jobIds();
+
+        List<QueueRow> rows = QueueRows.build(q, FACTS, null);
+        QueueRow blocked =
+                rows.stream().filter(r -> r.id() == ids.get(1)).findFirst().orElseThrow();
+        QueueNote message = blocked.noteMessage();
+        assertTrue(message.present(), "a blocked row carries a structured note");
+        assertEquals("friendai.queue.note.depends", message.key(), message.toString());
+        assertEquals(Long.toString(ids.get(0)), message.args().getFirst(), "the dependency id is an argument");
+        assertTrue(message.fallback().contains("depends on #" + ids.get(0)), message.fallback());
+        assertEquals(blocked.note(), message.text(), "the English note matches the model-facing sentence");
+    }
+
+    @Test
+    void aReadyJobCarriesNoNote() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        q.addDirect(step("go_to", List.of(), List.of()));
+        QueueRow row = QueueRows.build(q, FACTS, null).getFirst();
+        assertEquals("ready", row.state());
+        assertTrue(!row.noteMessage().present(), "a ready job has no waiting reason: " + row.noteMessage());
+    }
+
+    @Test
+    void aPlanHoldNamesATranslatableKey() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        q.addStructuredPlan(
+                new PlanDefinition(List.of(new PlanNode.Action(step("go_to", List.of(), List.of())))),
+                PlanOptions.DEFAULT);
+        q.setHold(HoldKey.plan(1), QueueHold.pause("owner"));
+
+        QueueRow planRow = QueueRows.build(q, FACTS, null).stream()
+                .filter(r -> r.planId() == 1)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(
+                "friendai.queue.note.plan_hold",
+                planRow.noteMessage().key(),
+                planRow.noteMessage().toString());
+        assertTrue(
+                planRow.noteMessage().fallback().contains("paused (owner)"),
+                planRow.noteMessage().fallback());
+    }
+
+    @Test
     void rowCountIsBounded() {
         JobQueue q = new JobQueue(new QueueLimits(QueueRows.MAX_ROWS + 20, 4, 8, 4096, 4));
         for (int i = 0; i < QueueRows.MAX_ROWS + 20; i++) {

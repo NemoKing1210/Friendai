@@ -464,7 +464,51 @@ public record CompanionSnapshotView(
             int maxAttempts,
             int priority,
             Integer progressDone,
-            Integer progressTotal) {
+            Integer progressTotal,
+            NoteKey noteMessage) {
+        /** A structured, translatable reason; a peer that predates it sends null and the client falls back to note. */
+        public record NoteKey(String key, List<String> args, String fallback) {
+            public NoteKey {
+                key = key == null ? "" : key;
+                args = args == null ? List.of() : List.copyOf(args);
+                fallback = fallback == null ? "" : fallback;
+            }
+        }
+
+        /** The same row without a structured note. */
+        public QueueItem(
+                long id,
+                long planId,
+                String planGoal,
+                String planStatus,
+                String tool,
+                String args,
+                String state,
+                String note,
+                List<Long> after,
+                int attempts,
+                int maxAttempts,
+                int priority,
+                Integer progressDone,
+                Integer progressTotal) {
+            this(
+                    id,
+                    planId,
+                    planGoal,
+                    planStatus,
+                    tool,
+                    args,
+                    state,
+                    note,
+                    after,
+                    attempts,
+                    maxAttempts,
+                    priority,
+                    progressDone,
+                    progressTotal,
+                    null);
+        }
+
         /**
          * A row from a peer that predates the progress fields: a boxed Integer decodes a missing JSON field as null,
          * so an old client and an old server keep talking while a measured plan still carries its real ratio.

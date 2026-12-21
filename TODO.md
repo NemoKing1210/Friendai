@@ -2162,7 +2162,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests cover the cancelled refusal text, a non-default step limit in `planHelp`, a nested/`block_in_front` unknown id refused by `replace`, and `queue_show` on an archived plan without a bogus fingerprint.
 
-- [ ] **654. Localize queue and plan notes shown in the Tasks tab.**
+- [x] **654. Localize queue and plan notes shown in the Tasks tab.**
 
   **Priority:** P2. **Depends on:** none.
 

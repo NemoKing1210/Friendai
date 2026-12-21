@@ -3,6 +3,7 @@ package dev.friendai.transport.protocol;
 import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
+import dev.friendai.presentation.companion.QueueNote;
 import dev.friendai.presentation.companion.QueueRow;
 import dev.friendai.protocol.control.CompanionSnapshotView;
 import java.util.List;
@@ -31,7 +32,8 @@ public final class CompanionSnapshotProtocolAdapter {
                         row.maxAttempts(),
                         row.priority(),
                         row.progressDone(),
-                        row.progressTotal()))
+                        row.progressTotal(),
+                        toNote(row.noteMessage())))
                 .toList();
         CompanionVitals vitals = snapshot.vitals();
         return new CompanionSnapshotView(
@@ -103,7 +105,8 @@ public final class CompanionSnapshotProtocolAdapter {
                         row.maxAttempts(),
                         row.priority(),
                         row.done(),
-                        row.total()))
+                        row.total(),
+                        fromNote(row.noteMessage())))
                 .toList();
         CompanionSnapshotView.Vitals vitals = view.vitals();
         return new CompanionSnapshot(
@@ -156,5 +159,15 @@ public final class CompanionSnapshotProtocolAdapter {
                 view.outline(),
                 view.holdReason(),
                 TurnPhase.fromToken(view.turnPhase()));
+    }
+
+    private static CompanionSnapshotView.QueueItem.NoteKey toNote(QueueNote note) {
+        if (note == null || !note.present()) return null;
+        return new CompanionSnapshotView.QueueItem.NoteKey(note.key(), note.args(), note.fallback());
+    }
+
+    private static QueueNote fromNote(CompanionSnapshotView.QueueItem.NoteKey note) {
+        if (note == null) return QueueNote.EMPTY;
+        return new QueueNote(note.key(), note.args(), note.fallback());
     }
 }

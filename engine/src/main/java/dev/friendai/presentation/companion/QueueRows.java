@@ -7,6 +7,7 @@ import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.queue.JobState;
 import dev.friendai.execution.queue.PlanInterpreter;
 import dev.friendai.execution.queue.PlanStatus;
+import dev.friendai.execution.queue.QueueHold;
 import dev.friendai.execution.queue.QueuePolicy;
 import dev.friendai.execution.queue.QueueSnapshot;
 import dev.friendai.execution.queue.QueueText;
@@ -40,12 +41,14 @@ public final class QueueRows {
             }
             String state = job.state().name().toLowerCase(java.util.Locale.ROOT);
             String note = job.result();
+            QueueNote noteMessage = QueueNote.EMPTY;
             if (job.state() == JobState.PENDING) {
                 boolean ready = readyIds.contains(job.id());
                 state = ready ? "ready" : "blocked";
                 // A job that already failed keeps that failure beside the reason it waits now: the countdown alone
                 // says when the next attempt comes, never what went wrong, and it is gone once the retry is ready.
                 String wait = ready ? "" : snapshot.waitingReasons().getOrDefault(job.id(), "");
+                if (!ready) noteMessage = QueuePolicy.notReadyNote(queue, job, facts);
                 note = append(wait, lastAttempt(job));
             } else if (job.state() == JobState.RUNNING && runningDescription != null && !runningDescription.isBlank()) {
                 note = runningDescription;
@@ -81,15 +84,17 @@ public final class QueueRows {
                     job.after(),
                     job.attempts(),
                     job.maxAttempts(),
-                    job.priority()));
+                    job.priority(),
+                    0,
+                    0,
+                    noteMessage));
         }
         for (var plan : queue.plans()) {
             if (rows.size() >= MAX_ROWS) break;
             if (plan.cursor() == null || !queue.jobsOfPlan(plan.id()).isEmpty()) continue;
             PlanStatus status = statuses.get(plan.id());
-            String note = queue.hold(HoldKey.plan(plan.id()))
-                    .map(hold -> hold.describe(queue.clock()))
-                    .orElse("");
+            QueueHold planHold = queue.hold(HoldKey.plan(plan.id())).orElse(null);
+            String note = planHold == null ? "" : planHold.describe(queue.clock());
             // A plan waiting for evidence it cannot read yet names the fact, so the owner knows why nothing moves.
             if (facts != null) {
                 note = append(
@@ -104,6 +109,12 @@ public final class QueueRows {
             int total = plan.definition().executableActions().size();
             PlanInterpreter.Remaining remaining = PlanInterpreter.remaining(plan, 0, facts);
             int done = Math.max(0, total - remaining.actions());
+            QueueNote planNote = planHold == null
+                    ? QueueNote.EMPTY
+                    : QueueNote.of(
+                            "friendai.queue.note.plan_hold",
+                            planHold.describe(queue.clock()),
+                            planHold.describe(queue.clock()));
             rows.add(new QueueRow(
                     0,
                     plan.id(),
@@ -118,7 +129,8 @@ public final class QueueRows {
                     0,
                     plan.priority(),
                     done,
-                    total));
+                    total,
+                    planNote));
         }
         return rows;
     }

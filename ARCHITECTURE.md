@@ -1139,7 +1139,10 @@ SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProt
   - `engine/.../execution/history/` owns `TaskHistory`/`TaskRecord`.
   - `engine/.../presentation/companion/` owns the menu's immutable snapshot/view state, log buffer, queue rows and
     memory/place tab models, plus `TaskRecordText`, which splits a history row's plain sentence from the work receipt
-    (`reason`, `blocker`, `next`) so the Tasks tab can lead with what stopped the task;
+    (`reason`, `blocker`, `next`) so the Tasks tab can lead with what stopped the task. A row's waiting reason is a
+    `QueueNote` — a translation key plus plain arguments and the exact English sentence — built by
+    `QueuePolicy.notReadyNote` and carried over the wire, so a non-English client renders the note in its own language
+    with the English text as the fallback for the model, the log and an older client;
     `engine/.../presentation/layout/` owns shared inventory geometry, pause-row placement, side navigation geometry
     and the pure menu theme, whose colours are measured with `presentation/UiContrast` (WCAG relative luminance and
     contrast, plus the compositing that makes a translucent wash measurable).

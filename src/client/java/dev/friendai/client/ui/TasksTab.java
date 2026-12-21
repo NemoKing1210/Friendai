@@ -479,12 +479,29 @@ final class TasksTab extends StatefulMenuTab {
         });
     }
 
+    /**
+     * The row's note as a translatable component when the server sent a structured note, so a non-English client reads
+     * it in its own language; otherwise the English sentence, humanized. Null when there is nothing to show.
+     */
+    private static Component noteComponent(QueueRow row) {
+        dev.friendai.presentation.companion.QueueNote message = row.noteMessage();
+        if (message != null && message.present() && !message.key().isBlank()) {
+            Object[] args = message.args().toArray();
+            // If the client has no translation for the key, Component falls back to the key itself; prefer the English
+            // fallback in that case so an older or partial locale still reads a sentence.
+            String translated = Component.translatable(message.key(), args).getString();
+            if (!translated.equals(message.key())) return Component.literal(translated);
+            if (!message.fallback().isBlank()) return Component.literal(TaskChips.humanize(message.fallback()));
+        }
+        return row.note().isBlank() ? null : Component.literal(TaskChips.humanize(row.note()));
+    }
+
     private static Block node(Font font, QueueRow row, boolean first, boolean last, int width) {
         int cardX = RAIL;
         int textWidth = width - cardX - 2 * PAD;
-        List<FormattedCharSequence> note = row.note().isBlank()
-                ? List.of()
-                : limit(font.split(Component.literal(TaskChips.humanize(row.note())), textWidth), MAX_NOTE_LINES);
+        Component noteText = noteComponent(row);
+        List<FormattedCharSequence> note =
+                noteText == null ? List.of() : limit(font.split(noteText, textWidth), MAX_NOTE_LINES);
         String meta = meta(row);
         TaskChips chips = TaskChips.of(font, row.args(), textWidth);
         int chipsHeight = chips.height() == 0 ? 0 : chips.height() + 3;

@@ -194,6 +194,14 @@ public final class CompanionSnapshotProtocolCodec {
             text(row.note(), 2_000);
             if (row.progressDone() < 0 || row.progressTotal() < 0 || row.progressDone() > row.progressTotal())
                 throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+            var noteMessage = row.noteMessage();
+            if (noteMessage != null) {
+                if (noteMessage.args() == null || noteMessage.args().size() > MAX_LIST_COUNT)
+                    throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+                text(noteMessage.key(), 256);
+                text(noteMessage.fallback(), 2_000);
+                for (String arg : noteMessage.args()) text(arg, 2_000);
+            }
         }
         text(snapshot.freeTimeActivity(), 800);
         text(snapshot.freeTimeNext(), 640);

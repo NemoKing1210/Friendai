@@ -8,6 +8,7 @@ import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
+import dev.friendai.presentation.companion.QueueNote;
 import dev.friendai.presentation.companion.QueueRow;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,22 @@ final class CompanionSnapshotProtocolAdapterTest {
                 "perception",
                 List.of("mine_blocks"),
                 new CompanionVitals(18, 20, 16, 3, 36, "owner", "steady", "follow", "nearby", "slow", 12, 0.5f),
-                List.of(new QueueRow(4, 2, "goal", "running", "mine", "{}", "ready", "note", List.of(3L), 1, 3, 5)),
+                List.of(new QueueRow(
+                        4,
+                        2,
+                        "goal",
+                        "running",
+                        "mine",
+                        "{}",
+                        "ready",
+                        "note",
+                        List.of(3L),
+                        1,
+                        3,
+                        5,
+                        0,
+                        0,
+                        QueueNote.of("friendai.queue.note.depends", "depends on #3, which failed", "3", "failed"))),
                 true,
                 true,
                 false,
@@ -65,5 +81,9 @@ final class CompanionSnapshotProtocolAdapterTest {
         assertEquals(List.of("gather wood", "put the roof on"), back.goalCriteria());
         assertEquals(List.of("put the roof on"), back.goalUnmet());
         assertEquals(TurnPhase.PLANNING, back.turnPhase(), "the wait the owner is shown survives the wire");
+        QueueNote note = back.queue().getFirst().noteMessage();
+        assertEquals("friendai.queue.note.depends", note.key(), "the structured note survives the wire");
+        assertEquals(List.of("3", "failed"), note.args(), "its arguments survive the wire");
+        assertEquals("depends on #3, which failed", note.text(), "the English fallback survives the wire");
     }
 }

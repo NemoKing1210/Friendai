@@ -1366,5 +1366,14 @@
   "key.friendai.build_raise": "Raise ghost",
   "key.friendai.build_rotate": "Rotate build ghost",
   "key.friendai.build_south": "Nudge ghost south",
-  "key.friendai.build_west": "Nudge ghost west"
+  "key.friendai.build_west": "Nudge ghost west",
+  "friendai.queue.note.needs_decision": "Plan wartet auf deine Entscheidung",
+  "friendai.queue.note.plan_hold": "Plan %s",
+  "friendai.queue.note.job_hold": "%s",
+  "friendai.queue.note.retry_in": "neuer Versuch in %s Ticks",
+  "friendai.queue.note.cannot_tell": "noch unklar, ob %s",
+  "friendai.queue.note.waits_for": "wartet auf %s",
+  "friendai.queue.note.pending": "ausstehend",
+  "friendai.queue.note.depends": "hängt von #%s ab, das %s",
+  "friendai.queue.note.depends_missing": "hängt von #%s ab, das fehlt"
 }

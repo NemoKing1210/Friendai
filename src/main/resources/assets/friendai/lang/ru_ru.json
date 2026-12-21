@@ -1366,5 +1366,14 @@
   "key.friendai.build_raise": "Поднять призрака",
   "key.friendai.build_rotate": "Повернуть призрака постройки",
   "key.friendai.build_south": "Сдвинуть призрака на юг",
-  "key.friendai.build_west": "Сдвинуть призрака на запад"
+  "key.friendai.build_west": "Сдвинуть призрака на запад",
+  "friendai.queue.note.needs_decision": "план ждёт вашего решения",
+  "friendai.queue.note.plan_hold": "план %s",
+  "friendai.queue.note.job_hold": "%s",
+  "friendai.queue.note.retry_in": "повтор через %s тиков",
+  "friendai.queue.note.cannot_tell": "пока неясно, %s",
+  "friendai.queue.note.waits_for": "ждёт %s",
+  "friendai.queue.note.pending": "в ожидании",
+  "friendai.queue.note.depends": "зависит от #%s, который %s",
+  "friendai.queue.note.depends_missing": "зависит от #%s, которого нет"
 }

@@ -1,5 +1,6 @@
 package dev.friendai.execution.queue;
 
+import dev.friendai.presentation.companion.QueueNote;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -219,31 +220,73 @@ public final class QueuePolicy {
         return PlanStatus.ACTIVE;
     }
 
+    /** The English sentence the model and log read; the structured form is {@link #notReadyNote}. */
     public static String notReadyReason(JobQueue queue, Job job, GuardFacts facts) {
+        return notReadyNote(queue, job, facts).text();
+    }
+
+    /**
+     * Why a job waits now, as a translatable note: the frame (a plan needs a decision, a dependency failed, a retry is
+     * counting down, a guard is unmet) is a key the client renders in the player's language, and a guard's or hold's own
+     * detail rides as a plain argument. The English text is the exact sentence the queue text has always shown.
+     */
+    public static QueueNote notReadyNote(JobQueue queue, Job job, GuardFacts facts) {
         // A prerequisite that failed, was cancelled or is missing is the concrete blocker, so it is named before the
         // plan's own "waiting for your decision", which would hide it.
-        String dependency = dependencyReason(queue, job);
+        QueueNote dependency = dependencyNote(queue, job);
         if (dependency != null) return dependency;
         if (job.planId() != 0 && planStatus(queue, job.planId()) == PlanStatus.NEEDS_DECISION)
-            return "plan waits for your decision";
+            return QueueNote.of("friendai.queue.note.needs_decision", "plan waits for your decision");
         QueueHold planHold = job.planId() == 0
                 ? null
                 : queue.hold(HoldKey.plan(job.planId())).orElse(null);
         long startTick = progressStartTick(queue, job), startDistance = progressStartDistance(queue, job);
         // The hold is judged against the same progress frame as the guards, so a pause and its condition agree.
         if (planHold != null && !planHold.satisfied(queue.clock(), facts, startTick, startDistance))
-            return "plan " + planHold.describe(queue.clock());
+            return QueueNote.of(
+                    "friendai.queue.note.plan_hold",
+                    "plan " + planHold.describe(queue.clock()),
+                    planHold.describe(queue.clock()));
         QueueHold jobHold = queue.hold(HoldKey.job(job.id())).orElse(null);
         if (jobHold != null && !jobHold.satisfied(queue.clock(), facts, startTick, startDistance))
-            return jobHold.describe(queue.clock());
-        if (job.retryAtTick() > queue.clock()) return "retries in " + (job.retryAtTick() - queue.clock()) + " ticks";
+            return QueueNote.of(
+                    "friendai.queue.note.job_hold", jobHold.describe(queue.clock()), jobHold.describe(queue.clock()));
+        if (job.retryAtTick() > queue.clock()) {
+            long remaining = job.retryAtTick() - queue.clock();
+            return QueueNote.of(
+                    "friendai.queue.note.retry_in", "retries in " + remaining + " ticks", Long.toString(remaining));
+        }
         return job.guards().stream()
                 .filter(g -> g.evaluate(facts, startTick, startDistance) != Guard.Truth.TRUE)
                 .findFirst()
                 .map(g -> g.evaluate(facts, startTick, startDistance) == Guard.Truth.UNKNOWN
-                        ? "cannot tell yet whether " + g.describe()
-                        : "waits for " + g.describe())
-                .orElse("pending");
+                        ? QueueNote.of(
+                                "friendai.queue.note.cannot_tell",
+                                "cannot tell yet whether " + g.describe(),
+                                g.describe())
+                        : QueueNote.of("friendai.queue.note.waits_for", "waits for " + g.describe(), g.describe()))
+                .orElseGet(() -> QueueNote.of("friendai.queue.note.pending", "pending"));
+    }
+
+    /** The dependency note that stops this job, or null when every one of them has been decided in its favour. */
+    private static QueueNote dependencyNote(JobQueue queue, Job job) {
+        for (long id : job.after()) {
+            Job other = queue.job(id).orElse(null);
+            if (other == null) {
+                return QueueNote.of(
+                        "friendai.queue.note.depends_missing",
+                        "depends on #" + id + ", which is missing",
+                        Long.toString(id));
+            }
+            if (other.state() != JobState.DONE && other.state() != JobState.SKIPPED) {
+                return QueueNote.of(
+                        "friendai.queue.note.depends",
+                        "depends on #" + id + ", which " + stateWord(other),
+                        Long.toString(id),
+                        stateWord(other));
+            }
+        }
+        return null;
     }
 
     /** The dependency that stops this job, or null when every one of them has been decided in its favour. */
