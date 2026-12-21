@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Tool-call markup is no longer read aloud or shown in chat when a provider spells it with doubled fullwidth bars, and the companion's ordinary sentence beside it still comes through.
 - Free-time work no longer stops for good when the first attempt fails: the companion retries after its normal pause instead of staying silent until you speak.
 
 ## [0.386.0] - 2026-12-22

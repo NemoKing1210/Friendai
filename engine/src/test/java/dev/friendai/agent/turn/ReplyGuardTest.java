@@ -236,6 +236,29 @@ class ReplyGuardTest {
     }
 
     @Test
+    void doublePipeDeepSeekDsmlFromTheLogIsSilence() {
+        // The provider emitted a second spelling with two fullwidth pipes on each side of the marker and a space
+        // before the tag name; both payloads below reached the owner's chat and speech before this guard change.
+        String marker = "\uFF5C\uFF5C" + "DSML" + "\uFF5C\uFF5C";
+        String inventory = "\n\n<" + marker + " calls>\n<" + marker + " invoke name=\"get_inventory\">\n\n</" + marker
+                + " invoke>\n</" + marker + " calls>";
+        String giveItems = "\n\n<" + marker + " calls>\n<" + marker
+                + " invoke name=\"give_items\">\n<" + marker
+                + "parameter name=\"item\">stick</" + marker
+                + "parameter>\n</" + marker + " invoke>\n</" + marker + " calls>";
+        String greeted = "Here you go."
+                + "\n<" + marker + " calls>\n<" + marker + " invoke name=\"give_items\">\n</"
+                + marker + " invoke>\n</" + marker + " calls>";
+        ReplyGuard.Filtered first = detailed(inventory, false, null);
+        assertEquals(ReplyGuard.Silence.TOOL_MARKUP, first.silence());
+        assertTrue(first.text().isEmpty());
+        ReplyGuard.Filtered second = detailed(giveItems, false, null);
+        assertEquals(ReplyGuard.Silence.TOOL_MARKUP, second.silence());
+        assertTrue(second.text().isEmpty());
+        assertEquals("Here you go.", filter(greeted, false, null));
+    }
+
+    @Test
     void textBesideDeepSeekDsmlMarkupSurvives() {
         String dsml = "\uFF5C" + "DSML" + "\uFF5C";
         String leaked = "I'll look for trees.\n<" + dsml + " calls>\n<" + dsml + " invoke name=\"find_trees\">\n<"

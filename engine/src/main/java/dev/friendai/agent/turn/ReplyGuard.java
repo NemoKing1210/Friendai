@@ -43,8 +43,12 @@ public final class ReplyGuard {
             "(?:tool_calls?|function_calls?|function|tool_use|tool_result|invoke|parameter|antml:invoke|antml:parameter)";
     /** The fullwidth vertical line (U+FF5C) DeepSeek DSML uses around its marker and control tokens. */
     private static final String FULLWIDTH_PIPE = String.valueOf((char) 0xFF5C);
-    /** The DSML marker wrapping a tag name, as in a fullwidth-pipe DSML {@code invoke} element. */
-    private static final String DSML_MARKER = FULLWIDTH_PIPE + "DSML" + FULLWIDTH_PIPE + "\\s*";
+    /**
+     * The DSML marker wrapping a tag name, as in a fullwidth-pipe DSML {@code invoke} element. DeepSeek has emitted
+     * it with one or two fullwidth pipes on each side, so any run of pipes is accepted; a space may follow the
+     * marker before the tag name.
+     */
+    private static final String DSML_MARKER = FULLWIDTH_PIPE + "+DSML" + FULLWIDTH_PIPE + "+\\s*";
     /** DSML tag names: the DSML {@code calls} wrapper plus the generic call dialect names. */
     private static final String DSML_TAG = "(?:calls|" + TOOL_TAG + ")";
     /** A complete leaked call: the outer element and everything it wraps. */
