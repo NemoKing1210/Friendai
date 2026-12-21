@@ -69,6 +69,13 @@ public final class TeamAdmission {
         return List.copyOf(counts);
     }
 
+    /** Forgets one owner's waiting request, when it timed out or its team run was stopped. */
+    public void cancel(UUID owner) {
+        if (owner == null) return;
+        waiting.remove(owner);
+        rotation.remove(owner);
+    }
+
     /** Forgets waiting requests, for a shutdown or a test. */
     public void reset() {
         tick = Long.MIN_VALUE;

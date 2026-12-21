@@ -2868,7 +2868,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Return true when `lastAttemptMillis == Long.MIN_VALUE` (or set it in `failed(now)`/record initial attempts), and add a test calling `failed()` before `record()` then asserting the backoff allows after the base interval.
   **Done when.** A failure before any recorded attempt never permanently blocks the director; a real recorded failure still backs off and exhausts normally.
 
-- [ ] **711. Release a stale team-admission rotation head when its request times out or stops.**
+- [x] **711. Release a stale team-admission rotation head when its request times out or stops.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** A waiting owner at the head of `TeamAdmission` whose pending batch times out or whose team run is stopped never asks again; every other owner's team dispatch is refused forever on a multi-owner server.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/TeamAdmission.java:33-73` (only `reset`, no single-owner release); `ServerCoordination.java:1699-1702` (timeout clears pending), `:1484-1488` (stop removes run).

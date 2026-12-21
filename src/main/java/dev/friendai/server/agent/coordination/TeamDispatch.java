@@ -23,6 +23,11 @@ public final class TeamDispatch {
         return TeamAssignment.resumeOf(job, receipts);
     }
 
+    /** Forgets one owner's waiting request after its pending batch timed out or its team run was stopped. */
+    public void cancel(java.util.UUID owner) {
+        admission.cancel(owner);
+    }
+
     /** Forgets waiting requests; used when the server stops and by tests. */
     public void reset() {
         admission.reset();

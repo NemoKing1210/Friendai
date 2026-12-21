@@ -1161,6 +1161,7 @@ public final class ServerCoordination {
             leaderNodes.add(new PlanNode.Action(updated));
         }
         if (leaderNodes.isEmpty()) {
+            teamDispatch.cancel(owner);
             teamRuns.remove(owner);
             for (QueuedTeammateSlice slice : queued) {
                 slice.target().body().executionCoordinator().cancelPlan(slice.planId(), "leader split cancelled");
@@ -1254,6 +1255,7 @@ public final class ServerCoordination {
                     runtime.sessions().runTool(worker, call, new Caller(owner, playerName(owner), AccessLevel.OWNER));
             if (result.error()) {
                 if (created && run.refs.isEmpty()) {
+                    teamDispatch.cancel(owner);
                     teamRuns.remove(owner);
                 }
                 return result;
@@ -1261,13 +1263,17 @@ public final class ServerCoordination {
             Job job = newJob(worker, before, name);
             if (job == null) {
                 if (created && run.refs.isEmpty()) {
+                    teamDispatch.cancel(owner);
                     teamRuns.remove(owner);
                 }
                 return ToolResult.error("that tool did not queue a job");
             }
             // A task which failed admission was never admitted as team work.
             if (JobQueue.terminal(job)) {
-                if (created) teamRuns.remove(owner);
+                if (created) {
+                    teamDispatch.cancel(owner);
+                    teamRuns.remove(owner);
+                }
                 return ToolResult.error(job.result());
             }
             worker.executionCoordinator().queue().tagTeam(job.id(), run.team);
@@ -1481,6 +1487,8 @@ public final class ServerCoordination {
         if (owner == null) {
             return false;
         }
+        // A stopped run no longer re-asks, so its place in the shared rotation must not outlive it.
+        teamDispatch.cancel(owner);
         boolean stopped = stopSharedObjective(owner);
         TeamRun run = teamRuns.remove(owner);
         if (run != null) {
@@ -1699,6 +1707,8 @@ public final class ServerCoordination {
             if (!run.pending.isEmpty() && tick - run.startedTick >= TEAM_PENDING_TICKS) {
                 run.blockedWithoutJob += run.pending.size();
                 run.pending.clear();
+                // The owner will not ask again for this batch: release its place so the next owner is served.
+                teamDispatch.cancel(run.owner);
             }
             if (!run.refs.isEmpty() && tick - run.startedTick >= TEAM_RUN_TICKS) {
                 for (TeamAssignment.AssignmentRef ref : run.refs.values()) {

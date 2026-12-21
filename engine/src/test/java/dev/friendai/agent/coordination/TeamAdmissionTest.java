@@ -57,6 +57,19 @@ final class TeamAdmissionTest {
         assertEquals(List.of(1), admission.waitingCounts(), "C's remainder still waits");
     }
 
+    @Test
+    void aCancelledHeadReleasesTheLineForTheNextOwner() {
+        TeamAdmission admission = new TeamAdmission();
+        assertEquals(4, admission.admit(A, 4, 1), "A spends this tick");
+        assertEquals(0, admission.admit(B, 2, 1), "B heads the line");
+        assertEquals(0, admission.admit(C, 1, 1), "C waits behind B");
+        admission.cancel(B);
+        assertEquals(List.of(1), admission.waitingCounts(), "only C still waits");
+        assertEquals(1, admission.admit(C, 1, 2), "the next owner is admitted once the stale head is gone");
+        admission.cancel(B);
+        assertEquals(List.of(), admission.waitingCounts(), "cancelling an absent owner is harmless");
+    }
+
     /** The head keeps an accurate remainder when a partial grant happens, so the next tick serves only what is left. */
     @Test
     void aPartiallyServedHeadKeepsOnlyItsRemainder() {
