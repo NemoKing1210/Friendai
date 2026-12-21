@@ -2639,3 +2639,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Fall back to the primary only when there is no explicit selection (`viewedCompanion`/selectedCompanion empty). When an explicit selected companion has no loaded body, return a typed refusal (NO_COMPANION or away/unavailable) and create no session; keep the stored UUID validation at confirm. Add a root/protocol test with one loaded primary and one selected unloaded sibling.
 
   **Done when.** With two companions and the selected sibling unloaded, GhostStart returns a refusal and no build preview/session exists; selecting the loaded sibling or having no selection behaves as before; existing build tests stay green.
+
+- [ ] **694. Scope named dismiss and teleport roster actions to the selected companion's free time and turns.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `CompanionRosterActions.dismiss` calls owner-wide `freeTime().stop(owner, "dismissed")` after dismissing the named target, ending every sibling's shift and clearing all pending planning; `CompanionRosterActions.teleport` calls owner-wide `sessions().cancel(owner)` and `freeTime().invalidatePlanning(owner)` for a named target, cancelling all siblings' in-flight turns and planning. The scoped `FreeTimeDriver.stop(owner, companion, ...)` exists for exactly this case.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/net/CompanionRosterActions.java:35-41,114-124`; `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:509-548`; `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1076-1081`; `engine/src/main/java/dev/friendai/agent/autonomy/FreeTimeService.java:60-105`.
+
+  **Mini-plan.** Use the companion-scoped stop/invalidate/cancel APIs for named roster actions (add a scoped `sessions.cancel(owner, id)` if missing); keep owner-wide behavior only for legacy actions with no selection. Add a two-companion test where a sibling's free-time shift and in-flight turn survive named dismiss/teleport of the other companion.
+
+  **Done when.** With two companions, dismissing or teleporting the selected one leaves the sibling's free-time shift, pending planning and in-flight turn untouched; legacy no-selection dismiss/teleport behavior and existing roster tests stay green.
