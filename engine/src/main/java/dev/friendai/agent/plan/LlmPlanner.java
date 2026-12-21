@@ -321,7 +321,9 @@ public final class LlmPlanner implements Planner {
          */
         private void repair(PlanFailure failure, LlmResponse response, String clean, int number) {
             var corrective = new java.util.ArrayList<Message>(messages);
-            corrective.add(Message.assistant(cap(response.text() == null ? "" : response.text(), 8192), List.of()));
+            // The corrective turn sends the already redacted, capped text, never the raw provider echo: a configured
+            // secret the model repeated must not travel back to the provider a second time.
+            corrective.add(Message.assistant(clean == null ? "" : clean, List.of()));
             corrective.add(Message.user("That plan could not be used: " + failure.detail()
                     + "\nAnswer with one corrected JSON object only, in the same shape and with the same tools."));
             emit(new Event(number, "", failure, "repair", durationMs(), response.usage(), requestId));
@@ -367,6 +369,8 @@ public final class LlmPlanner implements Planner {
                 transportFailed(error, number);
                 return;
             }
+            // The corrected send is observable on a slow provider too; the one-per-consultation latch keeps it unique.
+            scheduleWarning();
             request.copy().orTimeout(remainingNanos, TimeUnit.NANOSECONDS).whenComplete((response, error) -> {
                 Throwable cause = PlanFailure.unwrap(error);
                 if (cause instanceof TimeoutException) request.cancel(true);

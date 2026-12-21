@@ -29,6 +29,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A malformed saved plan now loads without its broken plan while the rest of the queue resumes, instead of one bad cursor replayed-throwing every tick or discarding the whole queue.
+- A corrected planner reply is no longer sent back with a secret the model repeated, and a slow corrective send is now visible in the log before the deadline.
 - Stopping or dismissing one companion now ends only its own free-time activity; a sibling's keeps running instead of silently ending with it.
 - A known free-time failure (full storage, no food, a needed block, a protected place) is now delivered to you on your return instead of only being written to the log.
 

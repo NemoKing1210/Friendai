@@ -384,4 +384,42 @@ class LlmPlannerTest {
         assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
         assertEquals(0, idle.jsonRequests.size(), "a stopped turn sends nothing");
     }
+
+    @Test
+    void aCorrectiveSendCarriesTheRedactedTextNotTheRawEcho() throws Exception {
+        // A configured secret pattern is redacted before it leaves; the corrective assistant turn must resend the
+        // redacted text, never a second copy of the provider's raw echo.
+        var scripted = new ScriptedGateway();
+        scripted.enqueue("{\"steps\":[{\"tool\":\"missing\",\"secret\":\"sk-leak-1\"}]}");
+        scripted.enqueue(GOOD);
+        LlmPlanner redacting =
+                new LlmPlanner(() -> scripted, text -> text.replace("sk-leak-1", "***"), 30, 12, 8192, 49152);
+
+        redacting.propose(input()).get(5, TimeUnit.SECONDS);
+
+        assertEquals(2, scripted.jsonRequests.size());
+        String correctiveText = scripted.jsonRequests.get(1).get(1).text();
+        assertTrue(correctiveText.contains("***"), "the corrective turn is redacted: " + correctiveText);
+        assertTrue(!correctiveText.contains("sk-leak-1"), "the secret is not sent back: " + correctiveText);
+    }
+
+    @Test
+    void aSlowCorrectiveSendWarnsOnce() throws Exception {
+        var scripted = new ScriptedGateway();
+        scripted.enqueue("prose instead of json");
+        CompletableFuture<LlmResponse> slow = scripted.pending();
+        List<LlmPlanner.Signal> signals = new ArrayList<>();
+        LlmPlanner planner =
+                new LlmPlanner(() -> scripted, text -> text, 2, 12, 8192, 49152, 1, event -> {}, signals::add);
+
+        CompletableFuture<PlanProposal> future = planner.propose(input());
+        Thread.sleep(1_500L);
+        slow.complete(FakeGateway.text(GOOD));
+        future.get(5, TimeUnit.SECONDS);
+
+        long warnings = signals.stream()
+                .filter(signal -> LlmPlanner.STAGE_TIMEOUT_WARNING.equals(signal.stage()))
+                .count();
+        assertEquals(1, warnings, "a slow corrective send warns exactly once: " + signals);
+    }
 }

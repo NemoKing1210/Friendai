@@ -1752,7 +1752,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ReplanBudgetTest` shows: after 200 distinct plan attempts the map stays within `MAX_TRACKED_PLANS`; an exhausted older plan is still exhausted once the limit forces eviction; a fresh plan can still spend its own budget; `tracked()` stays bounded.
 
-- [ ] **620. Redact and observe the planner's corrective repair turn.**
+- [x] **620. Redact and observe the planner's corrective repair turn.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1764,7 +1764,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `LlmPlannerTest` shows that a repairable response containing a secret pattern is sent back redacted and validated normally, and that a corrective send exceeding the warning threshold emits one `timeout-warning` signal while a quick one emits none; the existing malformed-plan repair, cancellation and timeout tests stay green.
 
-- [ ] **621. Validate a saved plan cursor against its definition before using it.**
+- [x] **621. Validate a saved plan cursor against its definition before using it.**
 
   **Priority:** P2. **Depends on:** none.
 

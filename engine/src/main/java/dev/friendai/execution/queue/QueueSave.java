@@ -152,15 +152,30 @@ public final class QueueSave {
                 jobs.add(readJob(j));
             }
             List<PlanRecord> plans = new ArrayList<>();
+            Set<Long> plannedPoisoned = new LinkedHashSet<>();
             for (JsonObject p : planObjects) {
                 long id = p.get("id").getAsLong();
                 PlanDefinition definition =
                         p.has("definition") ? PlanCodec.fromJson(p.getAsJsonArray("definition")) : null;
                 PlanCursor cursor = null;
+                boolean poisoned = false;
                 if (p.has("cursor")) {
                     if (definition == null) return Optional.empty();
-                    cursor = readCursor(p.getAsJsonObject("cursor"));
+                    try {
+                        cursor = readCursor(p.getAsJsonObject("cursor"));
+                        // A decoded cursor must describe the tree it continues: a corrupted or half-migrated save
+                        // would otherwise throw inside the interpreter on every tick. The plan is isolated below.
+                        String invalid = PlanCursorValidator.problem(definition, cursor);
+                        if (invalid != null) {
+                            poisoned = true;
+                            cursor = null;
+                        }
+                    } catch (RuntimeException malformed) {
+                        poisoned = true;
+                        cursor = null;
+                    }
                 }
+                if (poisoned) plannedPoisoned.add(id);
                 plans.add(new PlanRecord(
                         id,
                         field(p, "goal"),
@@ -323,12 +338,15 @@ public final class QueueSave {
                     archives,
                     holds,
                     root.has("travelled") ? root.get("travelled").getAsLong() : 0);
+            for (long planId : plannedPoisoned) blockedPlans.add(planId);
             for (long planId : blockedPlans) {
                 // Only the poisoned plan and its own steps are withdrawn; every other job and plan stays.
                 q.cancelPlan(planId);
                 q.archivePlan(planId, false, "saved continuation did not match its job");
                 holdNotices.add("saved plan #" + planId
-                        + " could not be continued: its saved step no longer matched the job it pointed at;"
+                        + (plannedPoisoned.contains(planId)
+                                ? " could not be continued: its saved cursor did not fit its definition;"
+                                : " could not be continued: its saved step no longer matched the job it pointed at;")
                         + " other queued work was kept");
             }
             // A poisoned plan may have withdrawn the row that carried an activation; the list names only live rows.

@@ -649,4 +649,66 @@ class QueueSaveTest {
             return fluidAhead;
         }
     }
+
+    /** A two-plan save whose first plan's cursor is then corrupted, so the second must still load. */
+    private static String corruptCursor(JsonObject root, long planId, String field, int value) {
+        for (var e : root.getAsJsonArray("plans")) {
+            JsonObject plan = e.getAsJsonObject();
+            if (plan.get("id").getAsLong() != planId) continue;
+            JsonObject cursor = plan.getAsJsonObject("cursor");
+            JsonArray stack = cursor.getAsJsonArray("stack");
+            stack.get(0).getAsJsonObject().addProperty(field, value);
+        }
+        return root.toString();
+    }
+
+    @Test
+    void aCorruptCursorIsolatesOnlyItsPlanAndTheRestOfTheQueueLoads() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        PlanDefinition first = new PlanDefinition(List.of(new PlanNode.Action(
+                new QueuedStep("jump", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))));
+        PlanDefinition second = new PlanDefinition(List.of(new PlanNode.Action(
+                new QueuedStep("stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))));
+        long firstId = queue.addStructuredPlan(first, PlanOptions.DEFAULT);
+        long secondId = queue.addStructuredPlan(second, PlanOptions.DEFAULT);
+        JsonObject root = QueueSave.encode(queue, 0);
+        // A nextIndex past the sequence end is a shape no real interpreter produces.
+        String corrupted = corruptCursor(root, firstId, "nextIndex", 99);
+
+        QueueSave.Decoded decoded = QueueSave.decode(
+                        com.google.gson.JsonParser.parseString(corrupted).getAsJsonObject(), QueueLimits.DEFAULTS)
+                .orElseThrow();
+
+        assertTrue(decoded.queue().plan(secondId).isPresent(), "the untouched plan still loads");
+        assertTrue(decoded.queue().plan(firstId).isEmpty(), "the poisoned plan is withdrawn");
+        assertTrue(
+                decoded.queue().holdNotices().stream().anyMatch(notice -> notice.contains("#" + firstId)),
+                "the owner is told which plan was dropped: " + decoded.queue().holdNotices());
+    }
+
+    @Test
+    void aBadFrameRouteInASavedCursorNeverThrows() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        PlanDefinition definition = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.OwnerOnline(),
+                List.of(new PlanNode.Action(new QueuedStep(
+                        "jump", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))),
+                List.of())));
+        long planId = queue.addStructuredPlan(definition, PlanOptions.DEFAULT);
+        JsonObject root = QueueSave.encode(queue, 0);
+        for (var e : root.getAsJsonArray("plans")) {
+            JsonObject plan = e.getAsJsonObject();
+            if (plan.get("id").getAsLong() != planId) continue;
+            JsonArray route = plan.getAsJsonObject("cursor")
+                    .getAsJsonArray("stack")
+                    .get(0)
+                    .getAsJsonObject()
+                    .getAsJsonArray("route");
+            route.add(7);
+            route.add(1);
+        }
+
+        QueueSave.Decoded decoded = QueueSave.decode(root, QueueLimits.DEFAULTS).orElseThrow();
+        assertTrue(decoded.queue().plan(planId).isEmpty(), "a route outside the tree isolates the plan");
+    }
 }
