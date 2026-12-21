@@ -2534,7 +2534,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A two-companion test with the goal plan live on companion B shows companion A's goal-unmet turn makes no planner request/attempt and no rejected fallback, while B's plan keeps driving; existing planner/goal tests stay green.
 
-- [ ] **685. Invalidate shared remembered trees when a sibling mines or fells them.**
+- [x] **685. Invalidate shared remembered trees when a sibling mines or fells them.**
 
   **Priority:** P2. **Depends on:** none.
 

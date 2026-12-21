@@ -380,7 +380,8 @@ public final class GatheringTools implements FeatureToolContributor {
         if (isAssignedFell(a)) {
             return createAssignedFellTask(c, a);
         }
-        BlockPos origin = NearResolver.resolve(places, c, caller, a).pos();
+        NearResolver.Origin resolvedOrigin = NearResolver.resolve(places, c, caller, a);
+        BlockPos origin = resolvedOrigin.pos();
         int radius = a.has("radius") ? a.get("radius").getAsInt() : treeRadius.getAsInt();
         BlockMatcher matcher = a.has("type") && !a.get("type").isJsonNull()
                 ? parseBlockMatcher(a.get("type").getAsString())
@@ -441,6 +442,16 @@ public final class GatheringTools implements FeatureToolContributor {
                             + s.base().getY() + " " + s.base().getZ()
                             + "; use mine_blocks to take named blocks");
                 }
+            }
+            // A targeted request at an explicit tree whose remembered block is gone must fail fast with a stale reason
+            // instead of waiting out the search grace: the sibling already felled it, and the owner's order named that
+            // tree, so a fresh search elsewhere would be a different job.
+            if (resolvedOrigin.explicit() && searchOrigin(resolvedOrigin, c.blockPosition()) != null) {
+                String where = origin.getX() + " " + origin.getY() + " " + origin.getZ();
+                throw new IllegalArgumentException("the " + (logs.label().startsWith("#") ? "tree" : logs.label())
+                        + " at " + where + " is gone; nothing matches it within " + radius
+                        + " blocks. Search for another"
+                        + " with search_resource or name a different tree.");
             }
             return new FellTreeSearchTask(matcher, origin, radius, limit, collect, treesOnly);
         }
