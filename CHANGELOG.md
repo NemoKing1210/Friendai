@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.383.0] - 2026-12-21
+## [0.384.0] - 2026-12-21
 
 ### Fixed
 - A spoken order whose item name is a near-miss shared by two items is no longer acted on as the wrong one: the companion notices the ambiguity and picks it up in conversation to clarify, while clear spoken controls stay instant.
