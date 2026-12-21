@@ -217,7 +217,7 @@ public final class RoomGuard {
             return;
         }
         TaskExecutionPort runner = companion.taskExecution();
-        if (runner.paused() || TOOL.equals(runner.currentToolName())) {
+        if (runner.automaticBlocked() || TOOL.equals(runner.currentToolName())) {
             return;
         }
         autoCooldown = AUTO_ENTER_COOLDOWN;

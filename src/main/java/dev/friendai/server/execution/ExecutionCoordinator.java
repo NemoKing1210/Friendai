@@ -438,6 +438,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     }
 
     /**
+     * Whether automatic work (reflexes, idle scheduling) must not start or pre-empt anything right now. This includes
+     * the owner's Menu Pause and logout suspension, which the tick loop already honours: a reflex that only asked
+     * {@link #paused()} started work the runner then refused to tick.
+     */
+    public boolean automaticWorkBlocked() {
+        return paused || suspended || held();
+    }
+
+    /**
      * Whether the last thing that happened to the work was an explicit stop order ("stop, that's enough") and no new
      * work has been given since. An unfinished goal does not restart the work on its own while this holds: after
      * "stop" the goal nudge woke the planner a minute later and the companion went back to chopping.

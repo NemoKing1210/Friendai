@@ -57,7 +57,7 @@ public final class FireReflex {
             return;
         }
         TaskExecutionPort runner = companion.taskExecution();
-        if (runner.paused() || runner.currentToolName().equals(TOOL) || cooldown > 0) {
+        if (runner.automaticBlocked() || runner.currentToolName().equals(TOOL) || cooldown > 0) {
             return;
         }
         if (selfBurning) {

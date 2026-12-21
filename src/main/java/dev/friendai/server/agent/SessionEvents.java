@@ -234,6 +234,9 @@ final class SessionEvents {
             if (owning != null && owning.stage() != null) {
                 // The stage advances only on a live-fact confirmation; a failed or unknown check keeps it in place.
                 var stageFacts = new CompanionGuardFacts(companion);
+                // A committed proof belongs to this goal: another active goal's event at the same place must not
+                // satisfy this stage's done_when.
+                stageFacts.scopeCommittedTo(owning.id());
                 stageFacts.refresh();
                 if (board.advanceStage(owning.id(), stageFacts)) {
                     stageLine = "stage verified: " + owning.stage().objective();

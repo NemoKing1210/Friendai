@@ -47,7 +47,7 @@ public final class RecoveryReflex {
             return;
         }
         TaskExecutionPort runner = companion.taskExecution();
-        if (runner.paused() || runner.currentToolName().equals(TOOL) || !freeForErrand(runner)) {
+        if (runner.automaticBlocked() || runner.currentToolName().equals(TOOL) || !freeForErrand(runner)) {
             return;
         }
         CompanionCarryData store = CompanionCarryData.get(companion.level().getServer());

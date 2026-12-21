@@ -61,6 +61,17 @@ public final class CompanionGuardFacts implements GuardFacts {
         this.companion = companion;
     }
 
+    /** The goal whose stage/criterion is being evaluated, so committed proofs do not leak across goals. */
+    private Long committedGoalId;
+
+    /**
+     * Scopes the following committed-event lookups to one goal. A board-wide event recorded for goal A must not
+     * prove goal B's criterion or stage at the same coordinates.
+     */
+    public void scopeCommittedTo(Long goalId) {
+        this.committedGoalId = goalId;
+    }
+
     @Override
     public boolean committedEvent(String kind, String dimension, int x, int y, int z) {
         java.util.UUID owner = companion.ownerUuid();
@@ -73,7 +84,11 @@ public final class CompanionGuardFacts implements GuardFacts {
             var runtime = ServerRuntimeRegistry.find(level.getServer()).orElse(null);
             if (runtime == null) return false;
             var board = runtime.goals().board(owner);
-            if (board.hasCommitted(parsed, dimension, x, y, z)) return true;
+            if (committedGoalId != null) {
+                if (board.hasCommittedForGoal(committedGoalId, parsed, dimension, x, y, z)) return true;
+            } else if (board.hasCommitted(parsed, dimension, x, y, z)) {
+                return true;
+            }
             if (parsed == dev.friendai.execution.queue.CommittedEvent.Kind.DRAGON_DEFEATED
                     && "minecraft:the_end".equals(dimension)
                     && x == 0

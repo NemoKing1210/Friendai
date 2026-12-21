@@ -527,4 +527,29 @@ class GoalBoardTest {
                 "once recorded before the stage check, the very task's event proves it");
         assertNull(board.find(id).orElseThrow().stage());
     }
+
+    @Test
+    void aCommittedEventProvesOnlyTheGoalThatRecordedIt() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long a = board.set("open A", List.of(), false, 1).value().id();
+        long b = board.set("open B", List.of(), true, 2).value().id();
+        var event = new dev.friendai.execution.queue.CommittedEvent(
+                dev.friendai.execution.queue.CommittedEvent.Kind.PORTAL_ACTIVATED,
+                "minecraft:overworld",
+                10,
+                64,
+                -3,
+                0L);
+        assertTrue(board.recordCommitted(a, event));
+
+        assertTrue(
+                board.hasCommittedForGoal(a, event.kind(), event.dimension(), event.x(), event.y(), event.z()),
+                "A's own event proves A");
+        assertFalse(
+                board.hasCommittedForGoal(b, event.kind(), event.dimension(), event.x(), event.y(), event.z()),
+                "A's event must not prove B");
+        assertTrue(
+                board.hasCommitted(event.kind(), event.dimension(), event.x(), event.y(), event.z()),
+                "the board-wide lookup still finds it for a caller that knows no goal");
+    }
 }

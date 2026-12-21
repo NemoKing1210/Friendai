@@ -114,6 +114,7 @@ public final class HungerWatcher {
                 && !hasFood
                 && now - waitStartTick >= autoDelayTicks
                 && now >= readyAtTick
+                && !runner.paused()
                 && !peaceful()) {
             pending = false;
             questRunning = true;

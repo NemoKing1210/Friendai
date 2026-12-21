@@ -122,6 +122,23 @@ public final class GoalBoard {
         return true;
     }
 
+    /**
+     * Whether the named goal (and no other) carries this committed event. A stage or criterion is proved by its own
+     * goal's events: another goal's irreversible action at the same place must not satisfy it.
+     */
+    public boolean hasCommittedForGoal(
+            long goalId, dev.friendai.execution.queue.CommittedEvent.Kind kind, String dimension, int x, int y, int z) {
+        if (kind == null || dimension == null) return false;
+        pruneCommitted();
+        String normalized = dimension.strip().toLowerCase(java.util.Locale.ROOT);
+        List<dev.friendai.execution.queue.CommittedEvent> events = committed.get(goalId);
+        if (events == null) return false;
+        for (dev.friendai.execution.queue.CommittedEvent event : events) {
+            if (event.matches(kind, normalized, x, y, z)) return true;
+        }
+        return false;
+    }
+
     /** Whether an active goal carries this exact committed event, in this exact dimension and position. */
     public boolean hasCommitted(
             dev.friendai.execution.queue.CommittedEvent.Kind kind, String dimension, int x, int y, int z) {

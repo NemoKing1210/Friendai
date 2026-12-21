@@ -1997,7 +1997,7 @@ public class CompanionEntity extends PathfinderMob {
             return;
         }
         // An owner's pause, stop or a hold releases nothing: the gift stays on the ground until they order work again.
-        if (executionCoordinator.paused() || executionCoordinator.stoppedByOrder() || executionCoordinator.held()) {
+        if (executionCoordinator.automaticWorkBlocked() || executionCoordinator.stoppedByOrder()) {
             return;
         }
         if (getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE) {

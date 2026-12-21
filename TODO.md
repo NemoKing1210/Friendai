@@ -2424,7 +2424,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `GoalSaveTest` decodes a board containing one malformed goal/site and still keeps the valid goals and events, while a completely unreadable or oversized document still returns empty.
 
-- [ ] **676. Scope committed-event proofs to the goal that owns the criterion or stage.**
+- [x] **676. Scope committed-event proofs to the goal that owns the criterion or stage.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2616,7 +2616,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With `planOwner == null` and two companions holding equal plan ids, only the unique holder (or none when ambiguous) drives the goal and appears in `goalSource`/`planQueued`; explicit `planOwner` behavior stays unchanged.
 
-- [ ] **692. Honor the owner's pause and suspension in every automatic system and reflex.**
+- [x] **692. Honor the owner's pause and suspension in every automatic system and reflex.**
 
   **Priority:** P1. **Depends on:** none.
 

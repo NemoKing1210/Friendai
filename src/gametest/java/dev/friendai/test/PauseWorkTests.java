@@ -302,6 +302,34 @@ public class PauseWorkTests {
         h.succeed();
     }
 
+    /**
+     * Every automatic path asks {@code automaticWorkBlocked()}, which includes the owner's Menu Pause and a logout
+     * suspension, not only the plain {@code paused()} flag.
+     */
+    @GameTest(maxTicks = 40)
+    public void automaticWorkIsBlockedWhilePausedOrSuspended(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var coordinator = companion.executionCoordinator();
+
+        h.assertTrue(!coordinator.automaticWorkBlocked(), "a running body admits automatic work");
+
+        coordinator.setManualPause(true);
+        h.assertTrue(coordinator.automaticWorkBlocked(), "the owner's Menu Pause blocks automatic work");
+
+        coordinator.setManualPause(false);
+        h.assertTrue(!coordinator.automaticWorkBlocked(), "resuming admits automatic work again");
+
+        coordinator.suspend();
+        h.assertTrue(coordinator.automaticWorkBlocked(), "a logout suspension blocks automatic work");
+
+        coordinator.resume();
+        h.assertTrue(!coordinator.automaticWorkBlocked(), "a resume releases the block");
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 40)
     public void aRestoredStandaloneTaskWaitsForItsOwner(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

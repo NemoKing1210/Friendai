@@ -32,6 +32,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- A companion paused from the menu, or suspended because you logged out, no longer starts a reflex, an automatic errand (fire-fighting, room entry, drop recovery) or an automatic food quest that the runner would then refuse to tick.
+- An irreversible action recorded for one goal no longer satisfies another goal's stage at the same place, so a background goal cannot be closed by a sibling's portal or dragon work.
 - A resource search now approves its outermost ring even when the ground there is higher or lower than the start, instead of failing at zero viewpoints after the inner ring is covered.
 - Pausing a search for the owner and resuming it continues the search instead of failing with "no frontier inside the search radius".
 - A target spotted while the companion is already walking home now counts as found instead of ending the search as exhausted.

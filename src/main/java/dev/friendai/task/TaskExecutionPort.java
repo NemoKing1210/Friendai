@@ -8,6 +8,15 @@ public interface TaskExecutionPort {
 
     boolean suspended();
 
+    /**
+     * Whether automatic work (a reflex, an errand) must not start or pre-empt anything: the runner is paused, held,
+     * or the body is suspended by the owner's Menu Pause or logout. A reflex that only consulted {@link #paused()}
+     * started work the runner then refused to tick.
+     */
+    default boolean automaticBlocked() {
+        return paused() || suspended();
+    }
+
     String currentToolName();
 
     Optional<Task> current();
