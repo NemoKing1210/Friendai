@@ -87,7 +87,13 @@ public final class TaskPersistenceCoordinator {
         for (SavedExecution.Activation activation : activations) {
             if (activation.jobId() > 0 && !activeJobs.contains(activation.jobId())) activeJobs.add(activation.jobId());
         }
-        if (activeJobs.isEmpty() && activeJob > 0) activeJobs.add(activeJob);
+        // A RUNNING job whose activation has no readable checkpoint is not listed by an activation, but it is still
+        // active work: without its id here, settleUnclaimedRunningRows would requeue it and replay a furnace load or an
+        // expedition effect. The active and frozen ids are always carried, whatever the activations say.
+        if (activeJob > 0 && !activeJobs.contains(activeJob)) activeJobs.add(activeJob);
+        for (Long frozen : runner.persistenceFrozenJobIds()) {
+            if (frozen > 0 && !activeJobs.contains(frozen)) activeJobs.add(frozen);
+        }
         return Optional.of(new SavedExecution(
                 SavedExecution.CURRENT_VERSION,
                 new QueueSave.Decoded(queue, activeJobs),
@@ -316,7 +322,20 @@ public final class TaskPersistenceCoordinator {
             Job job = queue.job(activation.jobId()).orElse(null);
             if (job == null || job.state() != JobState.RUNNING) continue;
             if (activation.state().type().equals(SearchResourceTask.TYPE)) {
-                // A resource search keeps its own recovery path above; a second copy here would restart it twice.
+                // A resource search keeps its own recovery path for the active job; an extra saved search is restored
+                // the same way here and its ledger marked interrupted once, so its session budget survives the reload
+                // instead of the job being requeued and restarted from a fresh session.
+                Task restoredSearch =
+                        registry.restore(activation.state(), companion).orElse(null);
+                if (restoredSearch == null) {
+                    rejected.add("job #" + activation.jobId() + ": saved progress could not be read, needs a decision");
+                    queue.markNeedsDecision(activation.jobId(), Job.UNREADABLE_PROGRESS_RESULT);
+                    continue;
+                }
+                searchLedger.apply(owner).interruptActive();
+                restored.add("job #" + activation.jobId() + ": resource search resumed after restart");
+                extra.add(new ExecutionCoordinator.RestoredActivation(
+                        restoredSearch, activation.jobId(), activation.elapsedTicks(), activation.timeoutSec()));
                 continue;
             }
             Task task = registry.restore(activation.state(), companion).orElse(null);

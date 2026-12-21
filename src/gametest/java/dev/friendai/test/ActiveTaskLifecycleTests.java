@@ -1807,6 +1807,75 @@ public class ActiveTaskLifecycleTests {
         h.succeed();
     }
 
+    /**
+     * A restored RUNNING row with no activation and no readable checkpoint is not blindly requeued: a committing tool
+     * may already have applied its effect, so it asks the owner to decide instead.
+     */
+    @GameTest(maxTicks = 100)
+    public void aBareRunningCommittingRowAsksTheOwnerInsteadOfRequeueing(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        Events events = new Events();
+        runner.setEventSink(events);
+        // This tool commits world effects, so repeating it after an unreadable save is unsafe.
+        runner.setCommitsWorldEffects("cook_food"::equals);
+        long job = runner.queue()
+                .addPlan(
+                        "cook",
+                        List.of(new dev.friendai.execution.queue.QueuedStep(
+                                "cook_food",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        runner.queue().markRunning(job);
+
+        runner.settleUnclaimedRunningRows();
+
+        var state = runner.queue()
+                .job(job)
+                .map(dev.friendai.execution.queue.Job::state)
+                .orElse(null);
+        h.assertTrue(
+                state == JobState.CANCELLED || state == null,
+                "a committing bare row is not requeued to run again: " + state);
+        h.succeed();
+    }
+
+    /**
+     * A restored RUNNING row with no activation for a repeatable tool is requeued, not held: repeating it is safe.
+     */
+    @GameTest(maxTicks = 100)
+    public void aBareRunningRepeatableRowIsRequeued(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setCommitsWorldEffects("cook_food"::equals);
+        long job = runner.queue()
+                .addDirect(new dev.friendai.execution.queue.QueuedStep(
+                        "go_to", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of()))
+                .id();
+        runner.queue().markRunning(job);
+
+        runner.settleUnclaimedRunningRows();
+
+        h.assertValueEqual(
+                runner.queue()
+                        .job(job)
+                        .map(dev.friendai.execution.queue.Job::state)
+                        .orElse(null),
+                JobState.PENDING,
+                "a repeatable row is requeued");
+        h.succeed();
+    }
+
     /** An urgent task whose own start throws is reported as not started, not as "started". */
     @GameTest
     public void anUrgentTaskWhoseStartThrowsReportsThatItDidNotStart(GameTestHelper h) {

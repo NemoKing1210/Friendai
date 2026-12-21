@@ -2198,7 +2198,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests/GameTest: a cleanup-bearing task started directly and via an interrupt tool is cancelled by stop/urgent interrupt/replacement and its cleanup runs once; parked/held tasks still resume without spurious cleanup; existing cancellation tests stay green.
 
-- [ ] **657. Keep reload recovery safe for every RUNNING job without a readable checkpoint.**
+- [x] **657. Keep reload recovery safe for every RUNNING job without a readable checkpoint.**
 
   **Priority:** P1. **Depends on:** none.
 

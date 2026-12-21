@@ -2751,6 +2751,18 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return activeTasks.elapsedActiveTicks();
     }
 
+    /**
+     * The job ids of the parked activations, so a save carries them even when no readable checkpoint names them. A
+     * restored save then knows these RUNNING rows were active work and does not requeue and replay them.
+     */
+    public java.util.List<Long> persistenceFrozenJobIds() {
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        for (ActiveTaskController.Parked parked : activeTasks.allParked()) {
+            if (parked.task().jobId() > 0) ids.add(parked.task().jobId());
+        }
+        return ids;
+    }
+
     /** The timeout the activation named by {@link #persistenceTaskState()} runs under, so a reload keeps its contract. */
     public int persistenceActiveTimeoutSec() {
         if (!pendingRestored.isEmpty()) return pendingRestored.getFirst().timeoutSec();
@@ -2914,8 +2926,21 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     public void settleUnclaimedRunningRows() {
         inTransition(() -> {
-            for (Job job : List.copyOf(queueDriver.queue().jobs()))
-                if (job.state() == JobState.RUNNING && !ownsActivation(job.id())) queueDriver.requeue(job.id());
+            for (Job job : List.copyOf(queueDriver.queue().jobs())) {
+                if (job.state() != JobState.RUNNING || ownsActivation(job.id())) continue;
+                // A RUNNING row with no activation has no readable checkpoint. A tool that commits world effects may
+                // already have applied them, so repeating it blindly would double an effect; only a repeatable tool is
+                // requeued, and the rest ask the owner to decide.
+                if (RetryResume.unreadable(commitsWorldEffects.test(job.tool())) == RetryResume.Action.ASK) {
+                    queueDriver.cancelJob(job.id(), Job.UNREADABLE_PROGRESS_RESULT);
+                    refuseActivation(job, Job.UNREADABLE_PROGRESS_RESULT, TaskDisposition.CANCELLED);
+                    if (isStructuredPlan(job.planId()))
+                        handleStructuredActionFailure(
+                                job.planId(), job.id(), Job.UNREADABLE_PROGRESS_RESULT, TaskDisposition.CANCELLED);
+                    continue;
+                }
+                queueDriver.requeue(job.id());
+            }
         });
     }
 
