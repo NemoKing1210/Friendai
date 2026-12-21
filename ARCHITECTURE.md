@@ -508,7 +508,11 @@ craftable from obtainable materials, so the pass tries the next recipe route or 
 adapters: `features/crafting/minecraft/RecipeIndex`, `Stations`, `task/CraftTask`, and the `CraftingTools`
 contributor.
 - `features/acquisition/` — acquisition planning: `ObtainPlanner` (inventory → ground drops → containers →
-  craft/smelt/mine/hunt/harvest/shear/milk/explore, depth ≤ 8), `ObtainStep` (sealed; 10 kinds), `ObtainCapacity` (the
+  craft/smelt/mine/hunt/harvest/shear/milk/explore, depth ≤ 8), `ObtainStep` (sealed; 11 kinds, including a `Travel` step that carries an acquisition to another dimension
+  through a real portal), `DimensionSources` (the small table of nether- and end-only materials, so an order for an item
+  the current dimension cannot yield prepends a `Travel` step and replans from the new dimension's facts; a trip is
+  refused before leaving unless the caller is the owner, expeditions are enabled and the destination is one the game
+  can deliver), `ObtainCapacity` (the
   empty slots one step needs, from what it produces and consumes, against the live room, stack limits and freed stacks
   the caller measures), `Source`/`SourceBook`, `WorldFacts`, `AcquisitionAttempts` (a bounded 16-entry ledger of
   failed material family, source and short cause; `WorldFacts.attemptedSources` carries its counts into the planner),

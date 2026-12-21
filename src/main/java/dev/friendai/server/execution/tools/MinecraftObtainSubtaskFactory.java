@@ -107,11 +107,39 @@ public final class MinecraftObtainSubtaskFactory
                                 explore.block(), "auto", options.searchScope(), null, options.caller(), this);
             case ObtainStep.Trade trade -> tradeTask(context, trade, options.caller(), options.tradingContext());
             case ObtainStep.InspectTrader inspect -> new InspectTraderTask(inspect.trader());
+            case ObtainStep.Travel travel -> travelTask(context, travel, options.caller());
         };
         if (step instanceof ObtainStep.VisitResource visit && task instanceof VisitResourceTask visitTask) {
             return Created.visitResource(task, visitTask::result);
         }
         return Created.task(task);
+    }
+
+    /**
+     * The portal trip that carries the acquisition into another dimension. It refuses before leaving when the trip is
+     * not authorized (only an owner's explicit order may travel), the destination is not one the game can deliver, or
+     * the source dimension has no portal support — the same rules {@code MovementTools.portal} applies to a direct
+     * order, so a refused trip leaves the companion where it stands.
+     */
+    private static Task travelTask(
+            TaskContext context, ObtainStep.Travel travel, dev.friendai.execution.tool.Caller caller) {
+        String destination = travel.dimension();
+        if (!dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask.isSupportedDestination(
+                destination)) {
+            throw new IllegalArgumentException("cannot travel to " + destination
+                    + ": only the nether, the end and the overworld are destinations");
+        }
+        if (caller == null || caller.access() != dev.friendai.execution.tool.AccessLevel.OWNER) {
+            throw new IllegalArgumentException("only the owner may send the companion to another dimension");
+        }
+        if (!context.resourceSearchSettings().allowExpeditions()) {
+            throw new IllegalArgumentException("expeditions to another dimension are switched off in the settings");
+        }
+        String source = context.level().dimension().identifier().toString();
+        if (!dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask.isSupportedSource(source)) {
+            throw new IllegalArgumentException("portal travel is not supported from " + source);
+        }
+        return new dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask(destination);
     }
 
     @Override

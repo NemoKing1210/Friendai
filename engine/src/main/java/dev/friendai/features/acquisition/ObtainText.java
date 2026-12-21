@@ -122,7 +122,14 @@ public final class ObtainText {
                         : "explore for " + explore.block();
             case ObtainStep.Trade trade -> "trade " + trade.count() + " fill(s) with merchant " + trade.trader();
             case ObtainStep.InspectTrader inspect -> "inspect merchant " + inspect.trader() + " before trading";
+            case ObtainStep.Travel travel -> "travel to " + shortDimension(travel.dimension());
         };
+    }
+
+    /** A dimension id without its namespace, for a step sentence. */
+    private static String shortDimension(String dimension) {
+        int separator = dimension.indexOf(':');
+        return separator < 0 ? dimension : dimension.substring(separator + 1);
     }
 
     /**

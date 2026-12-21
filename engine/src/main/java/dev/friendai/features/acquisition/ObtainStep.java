@@ -114,6 +114,19 @@ public sealed interface ObtainStep {
         }
     }
 
+    /**
+     * Travel to another dimension through a real portal before the next step: the acquisition needs a resource the
+     * current dimension does not yield. The task checks the destination is supported and the trip is authorized before
+     * it leaves, and the next step plans from the facts of the new dimension after arrival.
+     */
+    record Travel(String dimension) implements ObtainStep {
+        public Travel {
+            if (dimension == null || dimension.isBlank()) {
+                throw new IllegalArgumentException("a travel step needs a destination dimension");
+            }
+        }
+    }
+
     /** The candidate quote is stale or ambiguous; inspect before planning a trade. */
     record InspectTrader(UUID trader) implements ObtainStep {
         public InspectTrader {

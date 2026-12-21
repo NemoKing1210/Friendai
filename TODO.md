@@ -1521,7 +1521,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 469, 486; prerequisite for 579.
 
-- [ ] **601. Plan authorized cross-dimension expeditions end to end.**
+- [x] **601. Plan authorized cross-dimension expeditions end to end.**
 
   **Priority:** P2. **Depends on:** 581, 589, 597.
 

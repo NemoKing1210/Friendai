@@ -1311,6 +1311,48 @@ public class ObtainTests {
         return work;
     }
 
+    /**
+     * An owner's travel step becomes a real portal trip; a guest's is refused before it leaves, so an acquisition can
+     * never carry a non-owner into another dimension and a refused trip changes nothing.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void aTravelStepIsAuthorizedForTheOwnerAndRefusedForAGuest(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 3, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        var factory = new MinecraftObtainSubtaskFactory();
+        var options = new dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory.Options(
+                "local",
+                new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER),
+                null,
+                16,
+                64,
+                200);
+
+        var ownerTrip = factory.create(
+                context, new dev.friendai.features.acquisition.ObtainStep.Travel("minecraft:the_nether"), options);
+        h.assertTrue(
+                ownerTrip.task() instanceof dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask,
+                "an owner's travel step is a real portal trip: "
+                        + ownerTrip.task().type());
+
+        var guestOptions = new dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory.Options(
+                "local", new Caller(java.util.UUID.randomUUID(), "guest", AccessLevel.GUEST), null, 16, 64, 200);
+        boolean refused = false;
+        try {
+            factory.create(
+                    context,
+                    new dev.friendai.features.acquisition.ObtainStep.Travel("minecraft:the_nether"),
+                    guestOptions);
+        } catch (IllegalArgumentException e) {
+            refused = e.getMessage().contains("only the owner");
+        }
+        h.assertTrue(refused, "a guest's travel step is refused with a clear reason");
+        h.succeed();
+    }
+
     private static final class Result implements TaskEventSink {
         TaskStatus status;
         String summary;

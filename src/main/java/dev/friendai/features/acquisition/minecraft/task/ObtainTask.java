@@ -8,6 +8,7 @@ import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.log.TaskLogSpan;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.acquisition.AcquisitionAttempts;
+import dev.friendai.features.acquisition.DimensionSources;
 import dev.friendai.features.acquisition.ObtainCapacity;
 import dev.friendai.features.acquisition.ObtainPlan;
 import dev.friendai.features.acquisition.ObtainPlanner;
@@ -652,7 +653,27 @@ public final class ObtainTask implements Task {
             }
         }
         if (!plan.actionable()) {
-            return fail(ObtainText.failureText(plan, item, count, !explore));
+            // The item is only found in another dimension and the current one cannot supply it: plan the trip first.
+            // The Travel step re-checks authorization and portal support before leaving; after arrival the plan is
+            // rebuilt from the new dimension's facts, so a genuinely absent resource still fails with a real blocker.
+            var requirement = explore
+                    ? DimensionSources.forItem(
+                            item, level.dimension().identifier().toString())
+                    : java.util.Optional.<DimensionSources.Requirement>empty();
+            if (requirement.isPresent() && plan.steps().isEmpty()) {
+                List<ObtainStep> withTravel = new ArrayList<>();
+                withTravel.add(new ObtainStep.Travel(requirement.get().dimension()));
+                plan = new ObtainPlan(
+                        withTravel,
+                        plan.missing(),
+                        withTravel.size(),
+                        false,
+                        plan.work(),
+                        plan.limited(),
+                        plan.supplied());
+            } else {
+                return fail(ObtainText.failureText(plan, item, count, !explore));
+            }
         }
         if (plan.steps().isEmpty()) {
             return fail("can't get " + count + " " + item + " here: nothing to do");
@@ -881,6 +902,8 @@ public final class ObtainTask implements Task {
             case ObtainStep.VisitResource ignored -> {}
             case ObtainStep.Explore ignored -> {}
             case ObtainStep.InspectTrader ignored -> {}
+            // A dimension trip carries the bag across; it produces and consumes no item.
+            case ObtainStep.Travel ignored -> {}
         }
         keep.addAll(produced.keySet());
         keep.addAll(consumed.keySet());
@@ -999,6 +1022,7 @@ public final class ObtainTask implements Task {
                 case ObtainStep.Explore ignored -> {}
                 case ObtainStep.Trade ignored -> {}
                 case ObtainStep.InspectTrader ignored -> {}
+                case ObtainStep.Travel ignored -> {}
             }
         }
         return used;
@@ -1116,6 +1140,7 @@ public final class ObtainTask implements Task {
             case ObtainStep.Explore explore -> "explore:" + explore.block();
             case ObtainStep.Trade trade -> "trade:" + trade.trader() + ":" + trade.offerRef();
             case ObtainStep.InspectTrader inspect -> "inspect:" + inspect.trader();
+            case ObtainStep.Travel travel -> "travel:" + travel.dimension();
         };
     }
 
@@ -1135,6 +1160,7 @@ public final class ObtainTask implements Task {
             case ObtainStep.Explore explore -> "explored for " + explore.block();
             case ObtainStep.Trade trade -> "traded " + trade.count() + " fill(s) with " + trade.trader();
             case ObtainStep.InspectTrader inspect -> "inspected " + inspect.trader();
+            case ObtainStep.Travel travel -> "travelled to " + travel.dimension();
         };
     }
 
