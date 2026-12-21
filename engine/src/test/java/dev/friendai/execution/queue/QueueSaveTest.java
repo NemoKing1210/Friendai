@@ -663,6 +663,62 @@ class QueueSaveTest {
     }
 
     @Test
+    void aMalformedPlanRowDoesNotDiscardTheRest() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        PlanDefinition first = new PlanDefinition(List.of(new PlanNode.Action(
+                new QueuedStep("jump", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))));
+        PlanDefinition second = new PlanDefinition(List.of(new PlanNode.Action(
+                new QueuedStep("stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))));
+        long firstId = queue.addStructuredPlan(first, PlanOptions.DEFAULT);
+        long secondId = queue.addStructuredPlan(second, PlanOptions.DEFAULT);
+        JsonObject root = QueueSave.encode(queue, 0);
+        for (var e : root.getAsJsonArray("plans")) {
+            JsonObject plan = e.getAsJsonObject();
+            if (plan.get("id").getAsLong() == firstId) plan.addProperty("priority", "high");
+        }
+
+        QueueSave.Decoded decoded = QueueSave.decode(root, QueueLimits.DEFAULTS).orElseThrow();
+
+        assertTrue(decoded.queue().plan(firstId).isEmpty(), "the corrupt row is dropped alone");
+        assertTrue(decoded.queue().plan(secondId).isPresent(), "the other plan still loads");
+    }
+
+    @Test
+    void aDanglingBranchOrRepeatKeyIsolatesOnlyItsPlan() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        PlanDefinition conditional = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.OwnerOnline(),
+                List.of(new PlanNode.Action(new QueuedStep(
+                        "jump", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))),
+                List.of())));
+        PlanDefinition repeat = new PlanDefinition(List.of(new PlanNode.Repeat(
+                List.of(new PlanNode.Action(new QueuedStep(
+                        "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))),
+                new Guard.OwnerOnline(),
+                3)));
+        long conditionalId = queue.addStructuredPlan(conditional, PlanOptions.DEFAULT);
+        long repeatId = queue.addStructuredPlan(repeat, PlanOptions.DEFAULT);
+        JsonObject root = QueueSave.encode(queue, 0);
+        for (var e : root.getAsJsonArray("plans")) {
+            JsonObject plan = e.getAsJsonObject();
+            JsonObject cursor = plan.getAsJsonObject("cursor");
+            if (plan.get("id").getAsLong() == conditionalId) {
+                cursor.getAsJsonObject("branches").addProperty("garbage", true);
+            } else if (plan.get("id").getAsLong() == repeatId) {
+                cursor.getAsJsonObject("repeats").addProperty("step 1", 9);
+            }
+        }
+
+        QueueSave.Decoded decoded = QueueSave.decode(root, QueueLimits.DEFAULTS).orElseThrow();
+
+        assertTrue(decoded.queue().plan(conditionalId).isEmpty(), "a dangling branch key drops its plan only");
+        assertTrue(decoded.queue().plan(repeatId).isEmpty(), "a repeat count past its bound drops its plan only");
+        assertTrue(
+                decoded.queue().holdNotices().stream().anyMatch(notice -> notice.contains("#" + conditionalId)),
+                "the owner is told which plan was dropped: " + decoded.queue().holdNotices());
+    }
+
+    @Test
     void aCorruptCursorIsolatesOnlyItsPlanAndTheRestOfTheQueueLoads() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         PlanDefinition first = new PlanDefinition(List.of(new PlanNode.Action(

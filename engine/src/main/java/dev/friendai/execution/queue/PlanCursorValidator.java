@@ -2,6 +2,7 @@ package dev.friendai.execution.queue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Pure check that a decoded {@link PlanCursor} describes the tree it continues. A save written by an older version, a
@@ -21,15 +22,64 @@ public final class PlanCursorValidator {
             if (problem != null) return problem;
         }
         for (Map.Entry<String, Boolean> branch : cursor.selectedBranches().entrySet()) {
-            if (branch.getKey().isBlank()) return "a saved branch selection names no path";
+            Optional<PlanPath.Target> target = PlanPath.parse(branch.getKey());
+            if (target.isEmpty()) return "a saved branch selection is not a plan path";
+            PlanNode node = nodeAt(definition.nodes(), target.get());
+            if (!(node instanceof PlanNode.Conditional)) {
+                return "a saved branch selection names a node that is not a conditional";
+            }
         }
         for (Map.Entry<String, Integer> repeat : cursor.repeatIterations().entrySet()) {
-            if (repeat.getKey().isBlank() || repeat.getValue() < 0) return "a saved repeat count is invalid";
+            Optional<PlanPath.Target> target = PlanPath.parse(repeat.getKey());
+            if (target.isEmpty()) return "a saved repeat count is not a plan path";
+            PlanNode node = nodeAt(definition.nodes(), target.get());
+            if (!(node instanceof PlanNode.Repeat loop)) {
+                return "a saved repeat count names a node that is not a repeat";
+            }
+            if (repeat.getValue() < 0 || repeat.getValue() > loop.maxIterations()) {
+                return "a saved repeat count is outside its loop's bound";
+            }
         }
         if (!cursor.pendingActionPath().isEmpty() && cursor.pendingAction() == null) {
             return "a saved pending step has no action";
         }
+        if (!cursor.pendingActionPath().isEmpty()) {
+            Optional<PlanPath.Target> target = PlanPath.parse(cursor.pendingActionPath());
+            if (target.isEmpty()) return "a saved pending step is not a plan path";
+            PlanNode node = nodeAt(definition.nodes(), target.get());
+            if (!(node instanceof PlanNode.Action)) {
+                return "a saved pending step names a node that is not an action";
+            }
+        }
         return null;
+    }
+
+    /** The node a parsed path names, or null when the path does not fit the tree. */
+    private static PlanNode nodeAt(List<PlanNode> root, PlanPath.Target target) {
+        List<PlanNode> sequence = root;
+        for (int i = 0; i < target.route().size(); i += 2) {
+            int nodeIndex = target.route().get(i);
+            int kind = target.route().get(i + 1);
+            if (nodeIndex < 0 || nodeIndex >= sequence.size()) return null;
+            sequence = childSequence(sequence.get(nodeIndex), kind);
+            if (sequence == null) return null;
+        }
+        int index = target.index();
+        if (index < 0 || index >= sequence.size()) return null;
+        return sequence.get(index);
+    }
+
+    private static List<PlanNode> childSequence(PlanNode parent, int kind) {
+        return switch (parent) {
+            case PlanNode.Conditional conditional ->
+                switch (kind) {
+                    case 1 -> conditional.thenNodes();
+                    case 2 -> conditional.elseNodes();
+                    default -> null;
+                };
+            case PlanNode.Repeat repeat -> kind == 3 ? repeat.body() : null;
+            case PlanNode.Action action -> null;
+        };
     }
 
     private static String frameProblem(List<PlanNode> root, PlanCursor.Frame frame) {

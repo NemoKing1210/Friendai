@@ -144,48 +144,59 @@ public final class QueueSave {
                     archiveRows = root.getAsJsonArray("archives");
             if (planRows == null || jobRows == null || archiveRows == null) return Optional.empty();
             List<JsonObject> planObjects = new ArrayList<>();
-            for (var e : planRows) planObjects.add(e.getAsJsonObject());
+            for (var e : planRows) {
+                // One non-object or corrupt plan row must not discard the whole queue document.
+                if (e != null && e.isJsonObject()) planObjects.add(e.getAsJsonObject());
+            }
             Set<Long> blockedPlans = new LinkedHashSet<>();
             List<Job> jobs = new ArrayList<>();
             for (var e : jobRows) {
-                JsonObject j = e.getAsJsonObject();
-                jobs.add(readJob(j));
+                try {
+                    if (e == null || !e.isJsonObject()) continue;
+                    jobs.add(readJob(e.getAsJsonObject()));
+                } catch (RuntimeException badJobRow) {
+                    // Skip only that job; a plan continuing it is poisoned below when its link is missing.
+                }
             }
             List<PlanRecord> plans = new ArrayList<>();
             Set<Long> plannedPoisoned = new LinkedHashSet<>();
             for (JsonObject p : planObjects) {
-                long id = p.get("id").getAsLong();
-                PlanDefinition definition =
-                        p.has("definition") ? PlanCodec.fromJson(p.getAsJsonArray("definition")) : null;
-                PlanCursor cursor = null;
-                boolean poisoned = false;
-                if (p.has("cursor")) {
-                    if (definition == null) return Optional.empty();
-                    try {
-                        cursor = readCursor(p.getAsJsonObject("cursor"));
-                        // A decoded cursor must describe the tree it continues: a corrupted or half-migrated save
-                        // would otherwise throw inside the interpreter on every tick. The plan is isolated below.
-                        String invalid = PlanCursorValidator.problem(definition, cursor);
-                        if (invalid != null) {
+                try {
+                    long id = p.get("id").getAsLong();
+                    PlanDefinition definition =
+                            p.has("definition") ? PlanCodec.fromJson(p.getAsJsonArray("definition")) : null;
+                    PlanCursor cursor = null;
+                    boolean poisoned = false;
+                    if (p.has("cursor")) {
+                        if (definition == null) throw new IllegalArgumentException("a saved cursor has no definition");
+                        try {
+                            cursor = readCursor(p.getAsJsonObject("cursor"));
+                            // A decoded cursor must describe the tree it continues: a corrupted or half-migrated save
+                            // would otherwise throw inside the interpreter on every tick. The plan is isolated below.
+                            String invalid = PlanCursorValidator.problem(definition, cursor);
+                            if (invalid != null) {
+                                poisoned = true;
+                                cursor = null;
+                            }
+                        } catch (RuntimeException malformed) {
                             poisoned = true;
                             cursor = null;
                         }
-                    } catch (RuntimeException malformed) {
-                        poisoned = true;
-                        cursor = null;
                     }
+                    if (poisoned) plannedPoisoned.add(id);
+                    plans.add(new PlanRecord(
+                            id,
+                            field(p, "goal"),
+                            p.get("priority").getAsInt(),
+                            p.get("added").getAsLong(),
+                            p.get("deadline").getAsLong(),
+                            FailurePolicy.valueOf(p.get("onFailure").getAsString()),
+                            definition,
+                            cursor,
+                            !p.has("autoRepair") || p.get("autoRepair").getAsBoolean()));
+                } catch (RuntimeException badPlanRow) {
+                    // Skip only this plan row; every other plan, job and archive stays loadable.
                 }
-                if (poisoned) plannedPoisoned.add(id);
-                plans.add(new PlanRecord(
-                        id,
-                        field(p, "goal"),
-                        p.get("priority").getAsInt(),
-                        p.get("added").getAsLong(),
-                        p.get("deadline").getAsLong(),
-                        FailurePolicy.valueOf(p.get("onFailure").getAsString()),
-                        definition,
-                        cursor,
-                        !p.has("autoRepair") || p.get("autoRepair").getAsBoolean()));
             }
             for (int planIndex = 0; planIndex < plans.size(); planIndex++) {
                 PlanRecord plan = plans.get(planIndex);
@@ -195,7 +206,11 @@ public final class QueueSave {
                         .filter(job -> job.id() == cursor.pendingJobId() && job.planId() == plan.id())
                         .findFirst()
                         .orElse(null);
-                if (linked == null) return Optional.empty();
+                if (linked == null) {
+                    // The pending step's job is gone: isolate this plan instead of discarding the whole queue.
+                    blockedPlans.add(plan.id());
+                    continue;
+                }
                 QueuedStep pending = cursor.pendingAction();
                 if (!linked.tool().equals(pending.tool())) {
                     // The continuation no longer describes the job it points at; no supported edit path produces
@@ -232,14 +247,19 @@ public final class QueueSave {
             }
             List<PlanArchive> archives = new ArrayList<>();
             for (var e : archiveRows) {
-                JsonObject a = e.getAsJsonObject();
-                archives.add(new PlanArchive(
-                        a.get("id").getAsLong(),
-                        field(a, "goal"),
-                        a.get("success").getAsBoolean(),
-                        a.get("steps").getAsInt(),
-                        field(a, "summary"),
-                        a.get("finished").getAsLong()));
+                try {
+                    if (e == null || !e.isJsonObject()) continue;
+                    JsonObject a = e.getAsJsonObject();
+                    archives.add(new PlanArchive(
+                            a.get("id").getAsLong(),
+                            field(a, "goal"),
+                            a.get("success").getAsBoolean(),
+                            a.get("steps").getAsInt(),
+                            field(a, "summary"),
+                            a.get("finished").getAsLong()));
+                } catch (RuntimeException badArchiveRow) {
+                    // Skip only that history row.
+                }
             }
             int argumentChars =
                     jobs.stream().mapToInt(j -> j.argsJson().length()).sum();

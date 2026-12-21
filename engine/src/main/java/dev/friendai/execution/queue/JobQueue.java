@@ -587,12 +587,16 @@ public final class JobQueue {
             return Result.error(
                     "patched plan needs " + worstCase + " worst-case actions; the limit is " + limits.maxStepsPerAdd());
         }
+        List<QueuedStep> worstCaseSteps = new ArrayList<>();
+        collectWorstCase(definition.nodes(), worstCaseSteps);
         try {
-            validateBudget(definition.executableActions());
+            // The worst-case expansion is what execution can emit: validating only the currently path-selected
+            // actions lets a conditional or loop pass the add-time budget and then overflow at run time.
+            validateBudget(worstCaseSteps);
         } catch (IllegalArgumentException overBudget) {
             return Result.error(overBudget.getMessage());
         }
-        for (QueuedStep step : definition.executableActions()) {
+        for (QueuedStep step : worstCaseSteps) {
             if (step.tool().isBlank()) return Result.error("patched plan has a blank tool");
         }
         plans.put(
@@ -1080,6 +1084,18 @@ public final class JobQueue {
             patched = PlanPatch.replace(definition, List.of(), index, 1, replacement);
         } catch (IllegalArgumentException invalid) {
             return Result.error(invalid.getMessage());
+        }
+        // The replacement is admitted through the same worst-case budget as any other plan edit.
+        List<QueuedStep> replacementWorstCase = new ArrayList<>();
+        collectWorstCase(patched.nodes(), replacementWorstCase);
+        if (replacementWorstCase.size() > limits.maxStepsPerAdd()) {
+            return Result.error("replacement needs " + replacementWorstCase.size()
+                    + " worst-case actions; the limit is " + limits.maxStepsPerAdd());
+        }
+        try {
+            validateBudget(replacementWorstCase, old.id());
+        } catch (IllegalArgumentException overBudget) {
+            return Result.error(overBudget.getMessage());
         }
         PlanCursor rewound = new PlanCursor(
                 List.of(new PlanCursor.Frame(

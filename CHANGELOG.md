@@ -56,6 +56,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A crafting or cooking station is reported as taken back only once its drop is actually in the bag, and the companion no longer breaks a furnace or stonecutter without the right tool (which would destroy it). A pickup round that leaves eligible drops on the ground now says how many were left instead of reporting full success.
 
+### Fixed
+- One corrupted saved plan, job or history row no longer clears the whole queue after a reload: only the bad plan is set aside with a notice, and every other queued task loads. An edited or replaced plan is now checked against its full worst-case step budget before it is accepted.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
