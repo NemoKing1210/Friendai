@@ -2555,3 +2555,63 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add an item/block id existence check for tool-argument fields at plan admission/planner validation (reusing `ItemMatcher` or registry lookup through the existing tool definitions/`ArgValidator`), returning the unknown-item refusal before queueing; keep the activation check as a backstop.
 
   **Done when.** `QueueParser`/`QueueTools`/`PlannerFacade` tests reject plans whose `obtain_item`/`obtain_items`/`fell_tree` args name an unknown item id at validate/add and queue no job; valid ids still pass and existing tests stay green.
+
+- [ ] **687. Reset the search session phase when the owner hold stops an active leg.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ResourceSearchDriver.holdForOwner` stops the journey/mining child, clears `activeFrontier` and sets `waiting`, but leaves `SearchSession` in `TRAVEL`; after `resumeAfterOwner` the driver cannot approve a frontier in `TRAVEL`, so a SURFACE search fails/returns home with `no local frontier ...` and a CAVE/MINE search fails with `no observed entrance or safe local route for ...`. The pause is not reversible.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/ResourceSearchDriver.java:331-352,636-644`; `engine/src/main/java/dev/friendai/features/knowledge/search/SearchSession.java:231-237`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:323-341,457-459`. No test drives hold/resume through the driver.
+
+  **Mini-plan.** Keep the interrupted frontier/leg on hold (or reset the session to `CHOOSE_FRONTIER` on hold), resume the same frontier or restart a MINE leg on `resumeAfterOwner`, and never leave `TRAVEL` without a journey. Cover SURFACE and MINE hold/resume in a unit/scripted test.
+
+  **Done when.** A test starts a SURFACE and a MINE search, triggers `holdForOwner` mid-leg, resumes, and completes the frontier/mine leg without the false failure; existing search tests stay green.
+
+- [ ] **688. Count a target observed while returning home as a find.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ResourceSearchDriver.advance` checks `targetFound` only when `!returning`; a target seen on the walk home is discarded and `finishReturn` reports search-exhausted failure even though confirmed evidence was observed during the return sweep.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/ResourceSearchDriver.java:434-458,818-836` (`!returning` guards; `finishReturn` checks only cached `found`).
+
+  **Mini-plan.** Evaluate `targetFound` during the return leg (and before `finishReturn`), set `found`, finish on evidence for local searches and keep the success for expeditions. Add a scripted test where the return leg passes a visible target.
+
+  **Done when.** A return leg that observes the target ends `found ...`/success instead of `why=search-exhausted`; a return leg with no target still fails as before.
+
+- [ ] **689. Apply the owner-escort radius cap before a cave or mine search leg starts.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `SearchResourceTask.start()` calls `driver.start()` with the uncapped `localRadius` (64) before the first tick applies `EscortPolicy`; a CAVE/MINE leg is approved and its mining child created with radius 64, then `clampRadius(32)` shrinks only the session, leaving the active leg uncapped and unsynchronized.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:223-268,318-341,461-471`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ResourceSearchDriver.java:240-328`; `engine/src/main/java/dev/friendai/features/knowledge/search/EscortPolicy.java:70-115`.
+
+  **Mini-plan.** Compute the initial escort decision/cap before `driver.start()` (pass the capped radius/limits to the driver and mining child), and if the cap tightens while a cave/mine leg runs, stop or re-plan it. Add a test for owner near/far at task start with `mine`/`cave` strategy.
+
+  **Done when.** With the owner within escort range (or far enough to trigger ask-once), the cave frontier and mining child are created with the capped radius; SURFACE behavior and existing escort tests stay green.
+
+- [ ] **690. Resolve the appearance tab's selected companion from synced data.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `AppearanceTab.selectedBody` compares `companion.companionId()` on the client entity, but `companionId`/`ownerUuid` are server-only fields not in `SynchedEntityData`; on the client they are null and `companionId()` returns empty. With a non-null roster selection `selectedBody` returns null, so slim/shape edits for an existing skin are skipped or cleared as unchanged and the pane never reads the synced body.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/ui/AppearanceTab.java:254-285,341-355,358-414`; `src/main/java/dev/friendai/entity/CompanionEntity.java:226,300-335,1289-1312`; rule 11 (client reads synced data only).
+
+  **Mini-plan.** Sync the companion identity (new `EntityDataAccessor` or roster/snapshot mapping of entity network id to `CompanionId`) and make `selectedBody` use only synced/snapshot data. Add a client test or `MANUAL_CHECKLIST.md` row for a two-companion world.
+
+  **Done when.** With two companions loaded, selecting a sibling and toggling slim on an existing skin sends the upload and reads the synced `isSlimSkin`/skin hash; single-companion behavior stays unchanged.
+
+- [ ] **691. Apply the unique-holder rule to legacy goal links in goal ticks and lookup.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** For `planOwner == null`, `AgentIdleTick.holdsPlan` accepts every loaded sibling whose queue has a plan with the same per-queue number, and `CompanionSessions.goalPlanHolder` picks `findFirst`; `goalMatchesPlan`/`ownerGoalRunsOn` already require the unique loaded holder. Two companions with equal plan #N both receive goal ticks/request planners for one legacy goal.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:112-133,203-223`; `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1235-1248,1331-1353`; `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:351-400`.
+
+  **Mini-plan.** Extract one owner-aware/unique-holder helper and use it in `AgentIdleTick.holdsPlan`, `goalPlanHolder` and legacy `goalMatchesPlan` paths, or migrate a legacy link to its unique holder when resolved. Add a two-companion legacy-link test.
+
+  **Done when.** With `planOwner == null` and two companions holding equal plan ids, only the unique holder (or none when ambiguous) drives the goal and appears in `goalSource`/`planQueued`; explicit `planOwner` behavior stays unchanged.
