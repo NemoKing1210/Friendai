@@ -154,6 +154,27 @@ public final class CoordinationTools implements FeatureToolContributor {
                         this::assignTask),
                 metadata("assign_task"));
         registry.registerTool(
+                tool(
+                        "start_shared_objective",
+                        "As the owner's leader, commission one shared objective of 1 to 8 branches, each an independent or "
+                                + "prerequisite-linked queueable task handed to a live teammate through that teammate's "
+                                + "normal queue. A dependent branch starts only after its prerequisite's verified evidence; "
+                                + "stock each quantity needs is reserved up front, so a second order sees the remainder. A "
+                                + "refused call changes nothing. Prefer assign_task for a single hand-off and this for "
+                                + "several parts of one order.",
+                        SchemaBuilder.object()
+                                .string("objective", "One short sentence naming the shared objective")
+                                .array(
+                                        "branches",
+                                        "Independent or prerequisite-linked branches; at most 8",
+                                        branchSchema(),
+                                        1,
+                                        8)
+                                .required("objective", "branches")
+                                .build(),
+                        (companion, args) -> startSharedObjective(companion, args)),
+                metadata("start_shared_objective"));
+        registry.registerTool(
                 ownerTool(
                         "share_items",
                         "Give an exact quantity of carried items to a named teammate of the same owner when the owner "
@@ -289,6 +310,15 @@ public final class CoordinationTools implements FeatureToolContributor {
                 args.has("expects_reply") && args.get("expects_reply").getAsBoolean());
     }
 
+    private ToolResult startSharedObjective(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        String branches = args.has("branches") && args.get("branches").isJsonArray()
+                ? args.getAsJsonArray("branches").toString()
+                : "[]";
+        return access.startSharedObjective(companion, args.get("objective").getAsString(), branches);
+    }
+
     private ToolResult assignTask(CompanionEntity companion, JsonObject args) {
         Context context = context(companion);
         if (context.error != null) return ToolResult.error(context.error);
@@ -408,6 +438,30 @@ public final class CoordinationTools implements FeatureToolContributor {
         return new Context(access, server, companion.ownerUuid(), server.getTickCount());
     }
 
+    /** The JSON schema of one integer array item, for a branch's prerequisite index list. */
+    private static com.google.gson.JsonObject intItemSchema() {
+        com.google.gson.JsonObject item = new com.google.gson.JsonObject();
+        item.addProperty("type", "integer");
+        return item;
+    }
+
+    /** One shared-objective branch: role, tool, arguments and optional worker, description and prerequisite links. */
+    private static com.google.gson.JsonObject branchSchema() {
+        return SchemaBuilder.object()
+                .string("role", "One of GATHER, CRAFT, DELIVER, BUILD, PROTECT")
+                .string("tool", "A queueable task tool name, such as obtain_item")
+                .string("arguments", "The task tool's arguments as a JSON object")
+                .string("worker", "Optional teammate name; empty lets the leader pick")
+                .string("description", "Optional short branch description")
+                .array(
+                        "prerequisites",
+                        "Optional earlier branch indexes (0-based) this branch waits for",
+                        intItemSchema(),
+                        0,
+                        7)
+                .build();
+    }
+
     private static ToolMeta metadata(String name) {
         return switch (name) {
             case "request_help" ->
@@ -464,6 +518,14 @@ public final class CoordinationTools implements FeatureToolContributor {
                         ToolGroup.TEAM,
                         false,
                         "- Use request_team_item when you need a carried item from a named teammate: reserved stock, full bags or busy bodies refuse honestly; treat success only after the actual pickup.",
+                        java.util.List.of(),
+                        Cost.MEDIUM);
+            case "start_shared_objective" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use start_shared_objective as the owner's leader to commission several parts of one order as branches: independent branches run in parallel and a dependent one waits for its prerequisite's verified evidence. It reserves shared stock up front and queues every branch through a teammate's normal queue; a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.MEDIUM);
             case "share_items" ->

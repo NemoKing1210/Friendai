@@ -407,6 +407,7 @@ const RU = {
   "Merge duplicate or stale facts safely, dry run first (owner only).": "Безопасно слить дубликаты или устаревшие факты, сначала пробный запуск (только владелец).",
   "Talk to a named nearby teammate and ask a question when a reply is useful.": "Обратиться к товарищу поблизости по имени и задать вопрос, когда нужен ответ.",
   "Pass carried items to a nearby teammate through a real drop and pickup.": "Бросить предметы из сумки ближайшему товарищу, чтобы он их подобрал.",
+  "As the leader, commission one shared objective of independent or prerequisite-linked branches; stock is reserved up front and each branch runs on a teammate's normal queue.": "Как лидер, поручить одну общую задачу из независимых или связанных по зависимости веток; запас резервируется заранее, и каждая ветка идёт через обычную очередь товарища.",
   "Ask a named teammate for carried surplus; the donor walks over and tosses the stack, and the requester must pick it up.": "Попросить названного напарника поделиться переносимым излишком; даритель подходит и бросает стопку, а проситель должен её подобрать.",
   "Ask the whole crew to stay quiet or chat again.": "Попросить всю команду помолчать или снова общаться.",
   "Drop a manner the owner dislikes and never drift back into it (owner only).": "Убрать манеру, которая не нравится владельцу, и не возвращаться к ней (только владелец).",

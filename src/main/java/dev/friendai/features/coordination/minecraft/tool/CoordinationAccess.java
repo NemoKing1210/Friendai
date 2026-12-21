@@ -125,6 +125,15 @@ public interface CoordinationAccess {
     /** Starts a physical handoff of the giver's own carried items to a live sibling. */
     ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count);
 
+    /**
+     * The owner's leader commissions one shared objective: independent or prerequisite-linked branches, each handed to a
+     * live teammate through that teammate's ordinary queue, with stock reserved up front. One branch entry is
+     * {@code {role, description, worker, tool, arguments, prerequisites?: [index,...], requested?: id}}.
+     */
+    default ToolResult startSharedObjective(CompanionEntity sender, String objective, String branchesJson) {
+        return ToolResult.error("the server runtime is not available");
+    }
+
     /** Asks a named teammate to hand over carried surplus to the speaking companion through the normal handoff path. */
     default ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
         return ToolResult.error("the server runtime is not available");

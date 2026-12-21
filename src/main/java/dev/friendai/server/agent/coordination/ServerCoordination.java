@@ -2574,6 +2574,109 @@ public final class ServerCoordination {
         return true;
     }
 
+    /**
+     * The leader tool's entry to {@link #startSharedObjective}: only a live leader of the owner may commission one, the
+     * branches arrive as JSON and are validated (roles, tools, prerequisite indexes) before any board is stored, and a
+     * malformed or unauthorized call changes nothing.
+     */
+    public ToolResult startSharedObjectiveFromTool(CompanionEntity sender, String objective, String branchesJson) {
+        if (sender == null || sender.ownerUuid() == null) return ToolResult.error("that companion has no owner");
+        UUID owner = sender.ownerUuid();
+        CompanionId leader = sender.companionId().orElse(null);
+        if (!isLiveBody(sender, leader)) return ToolResult.error("the assigning companion is not available");
+        CompanionRoster roster = runtime.companions().roster().roster();
+        if (!leader.equals(roster.primaryId(owner).orElse(null))) {
+            return ToolResult.error("only the owner's leader can commission a shared objective");
+        }
+        String text = objective == null ? "" : objective.strip();
+        if (text.isEmpty() || text.length() > 200) return ToolResult.error("the objective must be one short sentence");
+        ServerPlayer player = runtime.server().getPlayerList().getPlayer(owner);
+        if (player == null) return ToolResult.error("the owner is not online");
+        List<ObjectiveBranch> branches;
+        try {
+            branches = parseObjectiveBranches(owner, branchesJson);
+        } catch (IllegalArgumentException malformed) {
+            return ToolResult.error(malformed.getMessage());
+        }
+        if (!startSharedObjective(player, text, branches)) {
+            return ToolResult.error("that objective could not be started: it is malformed, already running, or a branch"
+                    + " names an unavailable teammate");
+        }
+        return ToolResult.ok("commissioned a shared objective with " + branches.size() + " branch(es): " + text);
+    }
+
+    /** Parses and validates the tool's branch JSON into objective branches; a bad field is a typed refusal. */
+    private List<ObjectiveBranch> parseObjectiveBranches(UUID owner, String branchesJson) {
+        com.google.gson.JsonArray array;
+        try {
+            var parsed = com.google.gson.JsonParser.parseString(branchesJson == null ? "" : branchesJson);
+            if (!parsed.isJsonArray()) throw new IllegalArgumentException("branches must be a JSON array");
+            array = parsed.getAsJsonArray();
+        } catch (RuntimeException bad) {
+            throw new IllegalArgumentException("branches must be a JSON array");
+        }
+        if (array.isEmpty() || array.size() > 8) {
+            throw new IllegalArgumentException("a shared objective needs 1 to 8 branches");
+        }
+        List<ObjectiveBranch> out = new java.util.ArrayList<>();
+        for (var entry : array) {
+            if (!entry.isJsonObject()) throw new IllegalArgumentException("each branch must be a JSON object");
+            var row = entry.getAsJsonObject();
+            var roleName = row.get("role");
+            dev.friendai.agent.coordination.TeamObjective.Role role;
+            try {
+                role = dev.friendai.agent.coordination.TeamObjective.Role.valueOf(
+                        roleName == null ? "" : roleName.getAsString().toUpperCase(java.util.Locale.ROOT));
+            } catch (RuntimeException bad) {
+                throw new IllegalArgumentException(
+                        "a branch role must be one of GATHER, CRAFT, DELIVER, BUILD, PROTECT");
+            }
+            String tool = row.has("tool") ? row.get("tool").getAsString().strip() : "";
+            if (tool.isEmpty() || !runtime.sessions().assignableTool(tool)) {
+                throw new IllegalArgumentException("a branch needs a queueable task tool");
+            }
+            String workerName =
+                    row.has("worker") ? row.get("worker").getAsString().strip() : "";
+            if (!workerName.isEmpty()
+                    && runtime.companions()
+                            .roster()
+                            .roster()
+                            .findByName(owner, workerName)
+                            .isEmpty()) {
+                throw new IllegalArgumentException("a branch names a teammate of another owner");
+            }
+            com.google.gson.JsonObject args;
+            var argsElement = row.get("arguments");
+            if (argsElement == null || argsElement.isJsonNull()) {
+                args = new com.google.gson.JsonObject();
+            } else if (argsElement.isJsonObject()) {
+                args = argsElement.getAsJsonObject().deepCopy();
+            } else if (argsElement.isJsonPrimitive()
+                    && argsElement.getAsJsonPrimitive().isString()) {
+                // The tool passes arguments as a JSON-encoded string, matching assign_task; a nested object is also
+                // accepted for a caller that builds the array directly.
+                try {
+                    var parsedArgs = com.google.gson.JsonParser.parseString(argsElement.getAsString());
+                    if (!parsedArgs.isJsonObject()) throw new IllegalArgumentException("not an object");
+                    args = parsedArgs.getAsJsonObject();
+                } catch (RuntimeException bad) {
+                    throw new IllegalArgumentException("a branch's arguments must be a JSON object");
+                }
+            } else {
+                throw new IllegalArgumentException("a branch's arguments must be a JSON object");
+            }
+            int prerequisite = row.has("prerequisite") ? row.get("prerequisite").getAsInt() : -1;
+            int requested = row.has("requested") ? row.get("requested").getAsInt() : 0;
+            java.util.List<Integer> joins = new java.util.ArrayList<>();
+            if (row.has("prerequisites") && row.get("prerequisites").isJsonArray()) {
+                for (var p : row.getAsJsonArray("prerequisites")) joins.add(p.getAsInt());
+            }
+            String description = row.has("description") ? row.get("description").getAsString() : "";
+            out.add(new ObjectiveBranch(role, description, workerName, tool, args, prerequisite, requested, joins));
+        }
+        return List.copyOf(out);
+    }
+
     /** Snapshot of the shared objective's branches for the leader menu and tests. */
     public List<dev.friendai.agent.coordination.TeamObjective.Branch> sharedObjectiveBranches(UUID owner) {
         ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);

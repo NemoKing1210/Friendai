@@ -1898,7 +1898,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `TeamObjectiveTest` covers null join, unknown join, duplicate join and a valid multi-join; a malformed `ObjectiveBranch.prerequisites` list makes `startSharedObjective` return false with no partial board stored.
 
-- [ ] **632. Give the shared team objective an ordinary-play caller and close out items 585/586.**
+- [x] **632. Give the shared team objective an ordinary-play caller and close out items 585/586.**
 
   **Priority:** P1. **Depends on:** 630.
 

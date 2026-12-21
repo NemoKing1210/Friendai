@@ -1692,6 +1692,11 @@ menus and server adapters. Feature services live with their feature; server-faci
     `CompanionSpeaker.teammateLine`, records the pending reply, posts `AssignmentGiven`, emits the existing
     `team.assignment` `announced` phase, and releases the hold so the job activates on a later coordinator tick;
     later calls in the same response receive an ordered tool-result error to continue next step.
+  - `start_shared_objective` is the ordinary entry to the multi-branch crew objective: only the owner's leader may call
+    it, `ServerCoordination.startSharedObjectiveFromTool` validates the role/tool/prerequisite JSON and admits the
+    branches through `startSharedObjective` — each branch on one worker's ordinary queue, stock reserved up front by
+    `reserveObjective`, two branches on equal per-queue plan numbers disambiguated by the branch ids and the team token.
+    A malformed or unauthorized call stores no board.
   - `ServerCoordination.teamBlockers` renders bounded `TeamAssignment.blockerLine` facts from the team outcomes for
     goal reminders.
   - Every teammate line is relayed to all players near the speaker in its dimension (chat, plus positional speech for

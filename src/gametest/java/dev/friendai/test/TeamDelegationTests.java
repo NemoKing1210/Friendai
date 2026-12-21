@@ -1710,6 +1710,65 @@ public class TeamDelegationTests {
         return args;
     }
 
+    /**
+     * The shared objective is reachable through the ordinary leader tool, not only a direct call: the tool admits the
+     * branches, a non-leader is refused, and a malformed branch array changes nothing.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void theLeaderToolCommissionsASharedObjective(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-shared-tool", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Worker").body().orElseThrow();
+
+        JsonObject branch = new JsonObject();
+        branch.addProperty("role", "GATHER");
+        branch.addProperty("tool", "mine_blocks");
+        branch.addProperty("worker", "Worker");
+        JsonObject inner = new JsonObject();
+        inner.addProperty("block", "minecraft:birch_log");
+        inner.addProperty("count", 1);
+        branch.addProperty("arguments", inner.toString());
+        JsonArray branches = new JsonArray();
+        branches.add(branch);
+        JsonObject args = new JsonObject();
+        args.addProperty("objective", "gather one birch log as a crew");
+        args.add("branches", branches);
+
+        ToolResult started = run(runtime, leader, "start_shared_objective", args, owner);
+        h.assertTrue(!started.error(), "the leader tool commissions the objective: " + started.content());
+        h.assertValueEqual(
+                runtime.coordination().sharedObjectiveBranches(owner.getUUID()).size(),
+                1,
+                "the tool admitted one branch");
+
+        // A non-leader cannot commission a shared objective.
+        ToolResult notLeader = run(runtime, worker, "start_shared_objective", args, owner);
+        h.assertTrue(notLeader.error(), "only the leader commissions a shared objective: " + notLeader.content());
+
+        // A malformed branch array is refused and changes nothing.
+        runtime.coordination().stopSharedObjective(owner.getUUID());
+        JsonObject broken = new JsonObject();
+        broken.addProperty("objective", "broken");
+        JsonArray badBranches = new JsonArray();
+        JsonObject badBranch = new JsonObject();
+        badBranch.addProperty("role", "NOT_A_ROLE");
+        badBranch.addProperty("tool", "mine_blocks");
+        badBranch.addProperty("arguments", "{}");
+        badBranches.add(badBranch);
+        broken.add("branches", badBranches);
+        ToolResult refused = run(runtime, leader, "start_shared_objective", broken, owner);
+        h.assertTrue(refused.error(), "a malformed branch is refused: " + refused.content());
+        h.assertValueEqual(
+                runtime.coordination().sharedObjectiveBranches(owner.getUUID()).size(),
+                0,
+                "a refused objective stores no board");
+        h.succeed();
+    }
+
     private static JsonObject assignArgs(String name, String tool, JsonObject inner) {
         JsonObject args = new JsonObject();
         args.addProperty("name", name);
