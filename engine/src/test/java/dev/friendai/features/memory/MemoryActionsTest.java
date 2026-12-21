@@ -185,6 +185,17 @@ class MemoryActionsTest {
     }
 
     @Test
+    void rememberWithReplacesSupersedesTheOlderPreference() {
+        actions(ownerCaller).remember("me", "PREFERENCE", "Likes birch");
+        String corrected = actions(ownerCaller).remember("me", "PREFERENCE", "Prefers oak", 1);
+        assertTrue(corrected.contains("supersedes [1]"), corrected);
+        assertEquals(
+                "About Steve (PREFERENCE):\n [2] PREFERENCE: Prefers oak",
+                actions(ownerCaller).recall("me", "", "PREFERENCE"),
+                "only the current preference is listed");
+    }
+
+    @Test
     void recallFiltersByTextAndCategory() {
         actions(ownerCaller).remember("me", "PREFERENCE", "Likes redstone");
         actions(ownerCaller).remember("me", "PREFERENCE", "Likes cats");

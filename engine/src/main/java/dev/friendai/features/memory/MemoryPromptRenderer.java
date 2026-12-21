@@ -251,7 +251,7 @@ public final class MemoryPromptRenderer {
 
     private static void addIndex(List<Section> sections, MemoryBook book, UUID owner) {
         Map<UUID, Integer> counts = new LinkedHashMap<>();
-        for (Fact fact : book.allFacts()) {
+        for (Fact fact : book.activeFacts()) {
             if (fact.subject() instanceof Subject.Player player
                     && !player.uuid().equals(owner)) {
                 counts.merge(player.uuid(), 1, Integer::sum);

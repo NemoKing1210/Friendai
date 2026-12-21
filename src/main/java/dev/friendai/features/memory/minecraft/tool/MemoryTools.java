@@ -41,13 +41,22 @@ public final class MemoryTools implements FeatureToolContributor {
                                         "PROMISE",
                                         "NOTE")
                                 .string("text", "One short sentence")
+                                .integer(
+                                        "replaces",
+                                        "Optional id of an older fact this one supersedes (a changed preference or a "
+                                                + "corrected promise); the older fact is kept in history but no longer current",
+                                        1,
+                                        Integer.MAX_VALUE)
                                 .required("subject", "category", "text")
                                 .build(),
                         memory,
                         (actions, args) -> actions.remember(
                                 args.get("subject").getAsString(),
                                 args.get("category").getAsString(),
-                                args.get("text").getAsString())),
+                                args.get("text").getAsString(),
+                                args.has("replaces") && !args.get("replaces").isJsonNull()
+                                        ? args.get("replaces").getAsInt()
+                                        : 0)),
                 metadata("remember"));
         registry.registerTool(
                 callerTool(

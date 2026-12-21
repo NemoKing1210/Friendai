@@ -50,7 +50,7 @@ class MemoryToolsTest {
                 registry.catalogMetadata().stream().map(meta -> meta.name()).collect(Collectors.toSet()));
         assertEquals(
                 JsonParser.parseString(
-                        "{\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\",\"description\":\"'me' (the current speaker), 'owner', 'world', or a player name\"},\"category\":{\"type\":\"string\",\"description\":\"Fact category\",\"enum\":[\"PROFILE\",\"PREFERENCE\",\"PLACE\",\"PROMISE\",\"NOTE\"]},\"text\":{\"type\":\"string\",\"description\":\"One short sentence\"}},\"required\":[\"subject\",\"category\",\"text\"]}"),
+                        "{\"type\":\"object\",\"properties\":{\"subject\":{\"type\":\"string\",\"description\":\"'me' (the current speaker), 'owner', 'world', or a player name\"},\"category\":{\"type\":\"string\",\"description\":\"Fact category\",\"enum\":[\"PROFILE\",\"PREFERENCE\",\"PLACE\",\"PROMISE\",\"NOTE\"]},\"text\":{\"type\":\"string\",\"description\":\"One short sentence\"},\"replaces\":{\"type\":\"integer\",\"description\":\"Optional id of an older fact this one supersedes (a changed preference or a corrected promise); the older fact is kept in history but no longer current\",\"minimum\":1,\"maximum\":2147483647}},\"required\":[\"subject\",\"category\",\"text\"]}"),
                 schema(tools, "remember"));
         assertEquals(
                 JsonParser.parseString(

@@ -73,6 +73,45 @@ class ConversationExtractionCoordinatorTest {
     }
 
     @Test
+    void condensationCannotDowngradeADirectPreference() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner")
+                    .withClock(() -> 1_000L);
+            CompanionSession session = new CompanionSession(CompanionId.legacy(owner), owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            // The owner stated the preference directly first.
+            memory.book(owner)
+                    .addFact(
+                            Subject.player(owner),
+                            dev.friendai.features.memory.Category.PREFERENCE,
+                            "The owner likes spruce wood.",
+                            owner,
+                            "Owner",
+                            1_000L,
+                            dev.friendai.features.memory.MemoryLimits.DEFAULTS,
+                            dev.friendai.features.memory.Fact.Source.DIRECT);
+
+            gateway.set((system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                    "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes spruce wood.\"}]}",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(1, 1))));
+            coordinator.observePlayer(session, owner, "I really like spruce wood.");
+
+            var fact = memory.book(owner).facts(Subject.player(owner)).getFirst();
+            assertEquals(
+                    dev.friendai.features.memory.Fact.Source.DIRECT,
+                    fact.source(),
+                    "condensation restating a direct fact keeps its direct provenance");
+        }
+    }
+
+    @Test
     void anInterleavedCompanionNeverLendsItsWordsToTheOtherOnesFacts() {
         // Two bodies talk to the same owner; the first body's lines and the second body's lines must never share a
         // transcript, or one companion's speech becomes evidence for the owner's preference.

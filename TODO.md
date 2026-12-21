@@ -1393,7 +1393,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 508–510, 513, 540; coordinate with 592.
 
-- [ ] **592. Resolve changed preferences and contradictory memories.**
+- [x] **592. Resolve changed preferences and contradictory memories.**
 
   **Priority:** P2. **Depends on:** 570, 571, 572.
 

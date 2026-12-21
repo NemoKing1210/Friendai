@@ -472,4 +472,71 @@ class MemoryBookTest {
                 dev.friendai.features.memory.retrieval.RetrievalDigest.of(java.util.List.of()),
                 entries);
     }
+
+    @Test
+    void anOwnerCorrectionSupersedesTheOldPreferenceAndKeepsItsHistory() {
+        var b = new MemoryBook();
+        var older = b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch", A, "Alice", 1, L);
+        var newer = b.addFact(Subject.player(A), Category.PREFERENCE, "prefers oak", A, "Alice", 2, L);
+
+        assertTrue(b.supersede(older.id(), newer.id()), "the owner confirmed the newer preference replaces the older");
+
+        assertEquals(1, b.facts(Subject.player(A)).size(), "only the current preference is active");
+        assertEquals("prefers oak", b.facts(Subject.player(A)).getFirst().text());
+        assertEquals(1, b.history(Subject.player(A)).size(), "the older preference is kept for history");
+        assertEquals("likes birch", b.history(Subject.player(A)).getFirst().text());
+        assertEquals(newer.id(), b.fact(older.id()).orElseThrow().supersededBy());
+
+        // The supersession survives a save and reload.
+        var copy = MemoryBook.fromFile(b.toFile());
+        assertEquals(1, copy.facts(Subject.player(A)).size(), "still superseded after reload");
+        assertEquals(newer.id(), copy.fact(older.id()).orElseThrow().supersededBy());
+    }
+
+    @Test
+    void anInferredDuplicateCannotDowngradeDirectProvenance() {
+        var b = new MemoryBook();
+        var direct = b.addFact(
+                Subject.player(A), Category.PREFERENCE, "likes redstone", A, "Alice", 1, L, Fact.Source.DIRECT);
+        // A later conversation condensation restates the same text.
+        var inferred = b.addFact(
+                Subject.player(A),
+                Category.PREFERENCE,
+                "likes redstone",
+                null,
+                "conversation",
+                2,
+                L,
+                Fact.Source.INFERRED);
+        assertEquals(direct.id(), inferred.id(), "the same text keeps its id");
+        assertEquals(Fact.Source.DIRECT, b.fact(direct.id()).orElseThrow().source(), "the direct provenance is kept");
+    }
+
+    @Test
+    void aFileFromBeforeProvenanceReadsAsADirectActiveFact() {
+        var file = new MemoryFile();
+        file.nextId = 2;
+        var entry = new MemoryFile.FactEntry();
+        entry.id = 1;
+        entry.subject = "world";
+        entry.category = "PLACE";
+        entry.text = "farm at spawn";
+        // source and supersededBy left at their defaults, as a format-7 file would.
+        file.facts.add(entry);
+
+        var loaded = MemoryBook.fromFile(file);
+        var fact = loaded.fact(1).orElseThrow();
+        assertEquals(Fact.Source.DIRECT, fact.source(), "an old file's fact reads as a direct statement");
+        assertTrue(fact.active(), "and stays active, never silently superseded");
+    }
+
+    @Test
+    void supersedeRefusesAFactOfAnotherSubjectOrItself() {
+        var b = new MemoryBook();
+        var a = b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch", A, "Alice", 1, L);
+        var other = b.addFact(Subject.player(B), Category.PREFERENCE, "likes oak", B, "Bob", 2, L);
+        assertFalse(b.supersede(a.id(), other.id()), "a fact of another subject is not superseded");
+        assertFalse(b.supersede(a.id(), a.id()), "a fact does not supersede itself");
+        assertTrue(b.fact(a.id()).orElseThrow().active());
+    }
 }

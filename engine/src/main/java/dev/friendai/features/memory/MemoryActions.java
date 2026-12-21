@@ -65,6 +65,16 @@ public final class MemoryActions {
     }
 
     public String remember(String subjectName, String categoryName, String text) {
+        return remember(subjectName, categoryName, text, 0);
+    }
+
+    /**
+     * Stores a fact, and when {@code replacesId} is positive marks that older fact of the same subject as superseded by
+     * the new one: the owner confirmed a changed preference or corrected promise, so the older stays in history but is
+     * no longer current. A {@code replacesId} that names a fact of another subject, or no fact, is refused, and the new
+     * fact is still stored so the statement is not lost.
+     */
+    public String remember(String subjectName, String categoryName, String text, int replacesId) {
         Category category = Category.parse(categoryName)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown category " + categoryName
                         + ". Use one of: PROFILE, PREFERENCE, PLACE, PROMISE, NOTE."));
@@ -82,8 +92,12 @@ public final class MemoryActions {
         autoCompactIfDue();
         Fact fact =
                 book.addFact(resolved.subject(), category, redactor.apply(text), authorUuid, authorName, now, limits);
+        String replaced = "";
+        if (replacesId > 0 && book.supersede(replacesId, fact.id())) {
+            replaced = " (supersedes [" + replacesId + "])";
+        }
         return "Remembered [" + fact.id() + "] about " + label(fact.subject()) + ": "
-                + fact.category().name() + ": " + fact.text();
+                + fact.category().name() + ": " + fact.text() + replaced;
     }
 
     /** Stores one fact condensed from ordinary conversation, with the conversation provenance. */
@@ -92,8 +106,15 @@ public final class MemoryActions {
             throw new IllegalArgumentException("category and text are required");
         }
         autoCompactIfDue();
-        Fact fact =
-                book.addFact(Subject.player(owner), category, redactor.apply(text), owner, "conversation", now, limits);
+        Fact fact = book.addFact(
+                Subject.player(owner),
+                category,
+                redactor.apply(text),
+                owner,
+                "conversation",
+                now,
+                limits,
+                Fact.Source.INFERRED);
         return "Remembered [" + fact.id() + "] from conversation: "
                 + fact.category().name() + ": " + fact.text();
     }
@@ -111,7 +132,14 @@ public final class MemoryActions {
         }
         autoCompactIfDue();
         Fact fact = book.addFact(
-                Subject.player(owner), Category.NOTE, redactor.apply(clean), owner, "own-topic", now, limits);
+                Subject.player(owner),
+                Category.NOTE,
+                redactor.apply(clean),
+                owner,
+                "own-topic",
+                now,
+                limits,
+                Fact.Source.INFERRED);
         return "Learned topic [" + fact.id() + "].";
     }
 

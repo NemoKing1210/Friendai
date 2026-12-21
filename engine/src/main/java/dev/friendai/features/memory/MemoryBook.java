@@ -419,14 +419,28 @@ public final class MemoryBook {
         return Optional.ofNullable(facts.get(id));
     }
 
-    /** Facts about one subject, ascending id. */
+    /** Active facts about one subject, ascending id; superseded preferences are excluded unless history is asked for. */
     public List<Fact> facts(Subject subject) {
-        return facts.values().stream().filter(f -> f.subject().equals(subject)).toList();
+        return facts.values().stream()
+                .filter(f -> f.subject().equals(subject) && f.active())
+                .toList();
     }
 
-    /** Every fact, ascending id. */
+    /** Every active fact, ascending id. */
+    public List<Fact> activeFacts() {
+        return facts.values().stream().filter(Fact::active).toList();
+    }
+
+    /** Every fact, active or superseded, ascending id: for forget, compaction and history, never for a prompt. */
     public List<Fact> allFacts() {
         return List.copyOf(facts.values());
+    }
+
+    /** The superseded facts about one subject, oldest first, for the audit and "you used to prefer" answers. */
+    public List<Fact> history(Subject subject) {
+        return facts.values().stream()
+                .filter(f -> f.subject().equals(subject) && !f.active())
+                .toList();
     }
 
     /**
@@ -441,8 +455,27 @@ public final class MemoryBook {
             String authorName,
             long now,
             MemoryLimits limits) {
+        return addFact(subject, category, text, authorUuid, authorName, now, limits, Fact.Source.DIRECT);
+    }
+
+    /**
+     * Adds a fact with its provenance. An exact duplicate is refreshed in place; a fact naming the same text keeps its
+     * id. When a newer PREFERENCE supersedes an older active one of the same subject, the older is marked superseded by
+     * the new one and stays for history: a direct statement is never overwritten by an inferred duplicate, and an
+     * inferred preference never displaces a direct one it only rephrases.
+     */
+    public Fact addFact(
+            Subject subject,
+            Category category,
+            String text,
+            UUID authorUuid,
+            String authorName,
+            long now,
+            MemoryLimits limits,
+            Fact.Source source) {
         String normalized = normalize(text);
         checkText(normalized, limits);
+        Fact.Source effectiveSource = source == null ? Fact.Source.DIRECT : source;
         String key = duplicateKey(normalized);
         Optional<Fact> duplicate = facts.values().stream()
                 .filter(f ->
@@ -450,7 +483,19 @@ public final class MemoryBook {
                 .findFirst();
         if (duplicate.isPresent()) {
             Fact old = duplicate.get();
-            Fact updated = new Fact(old.id(), subject, category, normalized, authorUuid, authorName, now);
+            // The same text keeps its id and its active/superseded state; provenance only rises, never silently drops
+            // from DIRECT to INFERRED, so a later extraction cannot erase who really said it.
+            Fact.Source keptSource = old.source() == Fact.Source.DIRECT ? Fact.Source.DIRECT : effectiveSource;
+            Fact updated = new Fact(
+                    old.id(),
+                    subject,
+                    category,
+                    normalized,
+                    authorUuid,
+                    authorName,
+                    now,
+                    keptSource,
+                    old.supersededBy());
             facts.put(old.id(), updated);
             dirty = true;
             revision++;
@@ -464,12 +509,29 @@ public final class MemoryBook {
                     "Memory about " + label(subject) + " is full (" + max + " facts). Forget something first.",
                     List.of(subject, max));
         }
-        Fact fact = new Fact(nextId++, subject, category, normalized, authorUuid, authorName, now);
+        Fact fact = new Fact(nextId++, subject, category, normalized, authorUuid, authorName, now, effectiveSource, 0);
         facts.put(fact.id(), fact);
         dirty = true;
         revision++;
         factsMutated();
         return fact;
+    }
+
+    /**
+     * Marks an older active fact of the same subject as superseded by {@code newerId}: the owner confirmed the newer
+     * one replaces it (a changed preference, a corrected promise). The older fact stays for history but is no longer
+     * active. Only a fact of the same subject is superseded, and a fact cannot supersede itself.
+     */
+    public boolean supersede(int olderId, int newerId) {
+        Fact older = facts.get(olderId);
+        Fact newer = facts.get(newerId);
+        if (older == null || newer == null || olderId == newerId || !older.active()) return false;
+        if (!older.subject().equals(newer.subject())) return false;
+        facts.put(olderId, older.supersededBy(newerId));
+        dirty = true;
+        revision++;
+        factsMutated();
+        return true;
     }
 
     /**
@@ -657,6 +719,8 @@ public final class MemoryBook {
                     fact.authorUuid() == null ? null : fact.authorUuid().toString();
             entry.authorName = fact.authorName();
             entry.createdAt = fact.createdAt();
+            entry.source = fact.source().name();
+            entry.supersededBy = fact.supersededBy();
             file.facts.add(entry);
         }
         for (PlayerRecord record : players.values()) {
@@ -714,9 +778,20 @@ public final class MemoryBook {
                         // keep the fact, it just loses the link to its author
                     }
                 }
+                Fact.Source source = Fact.Source.DIRECT;
+                if ("INFERRED".equalsIgnoreCase(entry.source)) source = Fact.Source.INFERRED;
                 book.facts.put(
                         entry.id,
-                        new Fact(entry.id, subject, category, entry.text, author, entry.authorName, entry.createdAt));
+                        new Fact(
+                                entry.id,
+                                subject,
+                                category,
+                                entry.text,
+                                author,
+                                entry.authorName,
+                                entry.createdAt,
+                                source,
+                                Math.max(0, entry.supersededBy)));
                 maxId = Math.max(maxId, entry.id);
             }
             book.nextId = Math.max(file.nextId, maxId + 1);

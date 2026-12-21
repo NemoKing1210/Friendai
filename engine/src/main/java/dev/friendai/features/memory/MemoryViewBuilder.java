@@ -141,7 +141,9 @@ public final class MemoryViewBuilder {
 
         List<MemoryView.FactRow> facts = new ArrayList<>();
         if (enabled) {
-            for (Fact fact : book.allFacts()) {
+            // Only active facts: a superseded preference is kept for history and the audit, but the menu shows what
+            // the companion currently believes, not an old statement that looks equally current.
+            for (Fact fact : book.activeFacts()) {
                 String author = Objects.equals(fact.authorUuid(), owner) ? "" : label(fact.authorName());
                 facts.add(new MemoryView.FactRow(
                         fact.id(), fact.subject().key(), fact.category(), clean.apply(fact.text()), author));

@@ -34,5 +34,9 @@ public final class MemoryFile {
         public String authorUuid;
         public String authorName;
         public long createdAt;
+        /** DIRECT or INFERRED; a file from before format 8 has no value and reads as DIRECT. */
+        public String source;
+        /** The id of the fact that superseded this one, or 0 while it is active; absent means active. */
+        public int supersededBy;
     }
 }

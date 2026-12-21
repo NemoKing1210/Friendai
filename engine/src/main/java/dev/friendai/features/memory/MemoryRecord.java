@@ -37,7 +37,7 @@ public record MemoryRecord(
         Map<String, RetrievalIndex> retrieval,
         Map<String, Traits> companionTraits,
         Map<String, Map<String, Integer>> companionExperience) {
-    public static final int FORMAT_VERSION = 7;
+    public static final int FORMAT_VERSION = 8;
 
     /** The oldest format this build can read; everything between it and the current version is migrated on read. */
     private static final int OLDEST_FORMAT = 1;
@@ -197,7 +197,16 @@ public record MemoryRecord(
                 .map(p -> new PlayerEntry(p.uuid, p.lastName, p.trusted, p.lastSeen, p.language))
                 .toList();
         List<FactEntry> facts = file.facts.stream()
-                .map(f -> new FactEntry(f.id, f.subject, f.category, f.text, f.authorUuid, f.authorName, f.createdAt))
+                .map(f -> new FactEntry(
+                        f.id,
+                        f.subject,
+                        f.category,
+                        f.text,
+                        f.authorUuid,
+                        f.authorName,
+                        f.createdAt,
+                        f.source == null ? "DIRECT" : f.source,
+                        f.supersededBy))
                 .toList();
         Map<String, Boolean> rules = file.foodRules.stream()
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(rule -> rule.item, rule -> rule.allowed));
@@ -252,6 +261,8 @@ public record MemoryRecord(
             fact.authorUuid = entry.authorUuid();
             fact.authorName = entry.authorName();
             fact.createdAt = entry.createdAt();
+            fact.source = entry.source();
+            fact.supersededBy = entry.supersededBy();
             file.facts.add(fact);
         }
         foodRules.forEach((item, allowed) -> {
@@ -364,5 +375,19 @@ public record MemoryRecord(
             String text,
             String authorUuid,
             String authorName,
-            long createdAt) {}
+            long createdAt,
+            String source,
+            int supersededBy) {
+        /** The pre-provenance shape: a direct, active fact. */
+        public FactEntry(
+                int id,
+                String subject,
+                String category,
+                String text,
+                String authorUuid,
+                String authorName,
+                long createdAt) {
+            this(id, subject, category, text, authorUuid, authorName, createdAt, "DIRECT", 0);
+        }
+    }
 }
