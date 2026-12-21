@@ -79,15 +79,20 @@ public final class TaskToolRuntime {
                 task.prepareQueuedArgs(args);
 
                 if (definition.queueTraits().interrupts()) {
-                    // An urgent tool call is the owner's request, which the model drives on their behalf.
-                    companion
+                    // An urgent tool call is the owner's request, which the model drives on their behalf. A task whose
+                    // own start throws is already logged and cancelled by the runner; the model must hear that it
+                    // failed rather than that it "started".
+                    boolean started = companion
                             .executionCoordinator()
-                            .interrupt(
+                            .interruptOrFail(
                                     task,
                                     definition.name(),
                                     caller,
                                     definition.creativeSensitive(),
                                     ExecutionCoordinator.ORIGIN_COMMAND);
+                    if (!started) {
+                        return ToolResult.error("task could not start: " + definition.name() + " failed at start");
+                    }
                     return ToolResult.ok(
                             "task #" + companion.executionCoordinator().currentId() + " started: " + task.describe());
                 }

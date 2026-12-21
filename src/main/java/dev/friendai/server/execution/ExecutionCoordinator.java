@@ -1340,10 +1340,23 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
 
     /** The same interrupt, recording who asked for it; a reflex or the controller itself is not a command. */
     public void interrupt(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
-        inTransition(() -> interruptActive(task, toolName, caller, creativeSensitive, origin));
+        interruptOrFail(task, toolName, caller, creativeSensitive, origin);
     }
 
-    private void interruptActive(Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
+    /**
+     * The same urgent interrupt, reporting whether the new task really started. A task whose {@code start} throws is
+     * caught by {@link #begin}, logs one failed finish and returns; the caller must be able to say so instead of
+     * telling the model "started".
+     */
+    public boolean interruptOrFail(
+            Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
+        boolean[] started = {false};
+        inTransition(() -> started[0] = interruptActive(task, toolName, caller, creativeSensitive, origin));
+        return started[0];
+    }
+
+    private boolean interruptActive(
+            Task task, String toolName, Caller caller, boolean creativeSensitive, String origin) {
         // An owner's urgent order is new work; a reflex interrupting its own task is not.
         releaseOwnerStop(releasesStop(origin));
         CreativeActionContext actionContext = actionContext(caller, creativeSensitive);
@@ -1356,8 +1369,13 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             companion.withdrawMovement();
         } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by an urgent task");
         else if (current != null) cancelCurrent("interrupted by urgent task");
+        startFailed = false;
         begin(task, toolName, task.emitsEvents(), true, caller, actionContext, creativeSensitive, origin);
+        return !startFailed;
     }
+
+    /** Set by {@link #begin} when a task's own start threw; read by the urgent interrupt path in the same call. */
+    private boolean startFailed;
 
     public void stop(String reason) {
         mutations.stop(reason);
@@ -1937,6 +1955,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         try {
             return activeTasks.start(task, start, elapsedActiveTicks, timeoutSec);
         } catch (RuntimeException e) {
+            startFailed = true;
             LOGGER.warn("Task {} failed to start", name, e);
             if (emit) emit(sink -> sink.onFinished(start.id(), name, TaskStatus.FAILED, activeTasks.crashSummary(e)));
             if (interrupt) resumeFrozen();

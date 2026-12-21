@@ -1800,7 +1800,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Unit tests prove no O(n²) repair scan runs when no remedy candidate exists (including a plan with ordinary `after` dependencies), and that restored remedies are still adopted/cancelled correctly; the benchmark's bytes/op and p95 for `next`/`statuses`/tick path drop measurably and tick-related allocations are gone or bounded. Existing queue, repair and execution GameTests stay green.
 
-- [ ] **624. Report a failed task start instead of “started” from an urgent tool call.**
+- [x] **624. Report a failed task start instead of “started” from an urgent tool call.**
 
   **Priority:** P2. **Depends on:** none.
 

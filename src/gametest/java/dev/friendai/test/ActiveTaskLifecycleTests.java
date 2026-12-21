@@ -1700,6 +1700,63 @@ public class ActiveTaskLifecycleTests {
         });
     }
 
+    /** An urgent task whose own start throws is reported as not started, not as "started". */
+    @GameTest
+    public void anUrgentTaskWhoseStartThrowsReportsThatItDidNotStart(GameTestHelper h) {
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 600, () -> false);
+        Events events = new Events();
+        runner.setEventSink(events);
+
+        boolean started = false;
+        try {
+            started = runner.interruptOrFail(new StartThrowingTask(), "start_fails", null, false, "command");
+        } catch (RuntimeException thrown) {
+            // The runner rethrows a start failure after logging its finish; the caller still learns it did not start.
+            started = false;
+        }
+
+        h.assertFalse(started, "the caller learns the task did not start");
+        h.assertValueEqual(
+                events.log.stream()
+                        .filter(entry -> entry.equals("finished:start_fails:FAILED"))
+                        .count(),
+                1L,
+                "exactly one failed finish is emitted: " + events.log);
+        h.succeed();
+    }
+
+    /** A task whose start throws immediately, the one shape the runner catches and must report. */
+    private static final class StartThrowingTask implements dev.friendai.task.Task {
+        @Override
+        public String type() {
+            return "start_fails";
+        }
+
+        @Override
+        public void start(dev.friendai.task.TaskContext c) {
+            throw new IllegalStateException("cannot start here");
+        }
+
+        @Override
+        public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+            return dev.friendai.task.TaskStatus.RUNNING;
+        }
+
+        @Override
+        public void stop(dev.friendai.task.TaskContext c) {}
+
+        @Override
+        public String describe() {
+            return "a task that cannot start";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "start failed";
+        }
+    }
+
     /**
      * A step is credited by what it changed, not by the status its child reported. A child that claims success while
      * nothing arrives must not enter the history or keep the same unchanged route eligible: the claim is charged once,
