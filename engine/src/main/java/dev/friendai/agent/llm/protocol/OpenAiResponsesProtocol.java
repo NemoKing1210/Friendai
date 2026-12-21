@@ -140,6 +140,14 @@ public final class OpenAiResponsesProtocol implements LlmProtocol {
                         args.raw(),
                         null));
                 index++;
+            } else if ("refusal".equals(type)) {
+                String refusal = ProtocolSupport.str(item, "refusal");
+                throw new LlmException(
+                        LlmErrorKind.BAD_REQUEST,
+                        "the provider refused the request"
+                                + (refusal == null || refusal.isBlank() ? "" : ": " + refusal),
+                        200,
+                        "refusal");
             }
         }
         // An HTTP 200 is not the same as a successful reply: the provider can report a failure inside the body.

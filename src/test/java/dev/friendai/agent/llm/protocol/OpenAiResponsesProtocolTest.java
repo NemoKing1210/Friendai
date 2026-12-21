@@ -35,6 +35,15 @@ class OpenAiResponsesProtocolTest {
     }
 
     @Test
+    void aRefusalItemIsATypedProviderFailure() {
+        LlmException failure = assertThrows(LlmException.class, () -> protocol.fromWire(json("""
+                        {"status":"completed","output":[{"type":"refusal","refusal":"I can't help with that"}]}""")));
+
+        assertEquals(LlmErrorKind.BAD_REQUEST, failure.kind());
+        assertTrue(failure.getMessage().contains("I can't help with that"), failure.getMessage());
+    }
+
+    @Test
     void toWireUsesInstructionsAndInput() {
         JsonObject w = protocol.toWire(request(List.of(Message.user("hi")), List.of()));
         assertEquals("SYS", w.get("instructions").getAsString());

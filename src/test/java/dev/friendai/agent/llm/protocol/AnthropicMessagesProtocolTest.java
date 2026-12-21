@@ -3,11 +3,15 @@ package dev.friendai.agent.llm.protocol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.ReasoningPolicy;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -218,5 +222,28 @@ class AnthropicMessagesProtocolTest {
         assertFalse(protocol.toWire(base).has("thinking"));
         assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.HIGH, false, "anthropic_messages"))
                 .has("thinking"));
+    }
+
+    @Test
+    void thinkingOmitsTemperatureAndKeepsMaxTokensAboveTheBudget() {
+        LlmRequest warm = new LlmRequest("claude-x", "SYS", List.of(), List.of(), 0.2, 1024);
+
+        JsonObject wire =
+                protocol.toWire(warm.withAttempt(1024, ReasoningPolicy.Effort.MEDIUM, true, "anthropic_messages"));
+
+        assertFalse(wire.has("temperature"), "extended thinking rejects a fixed temperature");
+        int budget = wire.getAsJsonObject("thinking").get("budget_tokens").getAsInt();
+        assertTrue(wire.get("max_tokens").getAsInt() > budget, "the output budget must exceed the thinking budget");
+    }
+
+    @Test
+    void aRefusedOrPausedReplyIsATypedProviderFailure() {
+        LlmException refused = assertThrows(
+                LlmException.class, () -> protocol.fromWire(json("{\"stop_reason\":\"refusal\",\"content\":[]}")));
+        assertEquals(LlmErrorKind.BAD_REQUEST, refused.kind());
+
+        LlmException paused = assertThrows(
+                LlmException.class, () -> protocol.fromWire(json("{\"stop_reason\":\"pause_turn\",\"content\":[]}")));
+        assertEquals(LlmErrorKind.SERVER, paused.kind());
     }
 }

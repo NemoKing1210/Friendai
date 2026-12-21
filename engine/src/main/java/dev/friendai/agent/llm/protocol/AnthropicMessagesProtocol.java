@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.llm.JsonHttpTransport;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -133,6 +135,16 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
         }
         body.add("messages", messages);
         ProtocolSupport.applyReasoning(body, id(), r);
+        if (body.has("thinking") && body.get("thinking").isJsonObject()) {
+            // Extended thinking rejects a fixed temperature, and the output budget must be larger than the thinking
+            // budget; otherwise the provider answers 400 before the fallback can try anything.
+            body.remove("temperature");
+            int thinkingBudget = ProtocolSupport.intOr(body.getAsJsonObject("thinking"), "budget_tokens", 0);
+            int maxTokens = ProtocolSupport.intOr(body, "max_tokens", 0);
+            if (maxTokens <= thinkingBudget) {
+                body.addProperty("max_tokens", thinkingBudget + 1_024);
+            }
+        }
         return body;
     }
 
@@ -185,6 +197,13 @@ public final class AnthropicMessagesProtocol implements LlmProtocol {
             case "tool_use" -> StopReason.TOOL_USE;
             case "end_turn", "stop_sequence" -> StopReason.END;
             case "max_tokens" -> StopReason.MAX_TOKENS;
+            // A 200 with a refusal or a paused turn is not an answer: decode it as a typed failure so it is never
+            // spoken as though the companion had replied.
+            case "refusal" ->
+                throw new LlmException(LlmErrorKind.BAD_REQUEST, "the provider refused the request", 200, "refusal");
+            case "pause_turn" ->
+                throw new LlmException(
+                        LlmErrorKind.SERVER, "the provider paused the turn before finishing it", 200, "pause_turn");
             default -> StopReason.OTHER;
         };
         JsonObject usage = ProtocolSupport.obj(o, "usage");

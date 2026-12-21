@@ -3,11 +3,14 @@ package dev.friendai.agent.llm.protocol;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.ReasoningPolicy;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -142,6 +145,14 @@ class OpenAiChatProtocolTest {
                  "usage":{"prompt_tokens":900,"completion_tokens":5,
                           "prompt_tokens_details":{"cached_tokens":800}}}"""));
         assertEquals(new Usage(900, 5, 800, 0), r.usage());
+    }
+
+    @Test
+    void aContentFilteredReplyIsATypedProviderFailure() {
+        LlmException failure = assertThrows(LlmException.class, () -> protocol.fromWire(json("""
+                        {"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"content_filter"}]}""")));
+
+        assertEquals(LlmErrorKind.BAD_REQUEST, failure.kind());
     }
 
     @Test

@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.JsonHttpTransport;
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -241,6 +243,10 @@ public final class OpenAiChatProtocol implements LlmProtocol, StreamingProtocol 
             }
         }
         String finish = ProtocolSupport.str(choice, "finish_reason");
+        if ("content_filter".equals(finish)) {
+            // A filtered reply is not an answer: typing it as a provider failure keeps it out of speech and history.
+            throw new LlmException(LlmErrorKind.BAD_REQUEST, "the provider filtered the reply", 200, "content_filter");
+        }
         StopReason stop = switch (finish == null ? "" : finish) {
             case "stop" -> StopReason.END;
             case "tool_calls" -> StopReason.TOOL_USE;

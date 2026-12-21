@@ -2945,7 +2945,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Parse existing thread lines into `ConversationThreads.Thread` entries and merge/dedupe them; mark internal/event prompt messages (or clear their origin) so `digestLine` only records real player text and non-silent delivered replies; keep/compact the leading summary as context before dropping live exchanges; add double-merge, event-eviction, silent-reply and tight-budget tests.
   **Done when.** A thread survives repeated merges; no `[event]`/`Internal instruction`/`[silent]` text appears in restored summaries; a tight request keeps the summary while dropping the oldest live exchange.
 
-- [ ] **722. Make Anthropic extended thinking and provider refusals valid and typed.**
+- [x] **722. Make Anthropic extended thinking and provider refusals valid and typed.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Enabling medium/high reasoning on Anthropic sends invalid `temperature`/`max_tokens` with thinking budget (provider error, no fallback); provider refusals/filters are treated as normal empty/partial replies instead of typed failures.
   **Evidence and entry points.** `ReasoningPolicy.java:71-86,184-189`; `AnthropicMessagesProtocol.java:68-71,135,183-189`; `OpenAiChatProtocol.java:243-249`; `OpenAiResponsesProtocol.java:119-168`; `ServerConfig.java:101-102`; `AnthropicMessagesProtocolTest` (wire body).
