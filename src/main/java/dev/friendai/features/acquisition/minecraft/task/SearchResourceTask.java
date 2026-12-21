@@ -352,7 +352,17 @@ public final class SearchResourceTask implements Task {
         EscortPolicy.Decision decision = scope.equals("expedition")
                 ? new EscortPolicy.Decision(EscortPolicy.Action.NONE, radius, "")
                 : escort.decide(new EscortPolicy.Input(
-                        ownerOnline, autonomous, sameDimension, ownerDistance, ownerWasNear, holding, radius, asked));
+                        ownerOnline,
+                        autonomous,
+                        sameDimension,
+                        ownerDistance,
+                        ownerWasNear,
+                        holding,
+                        radius,
+                        asked,
+                        // An owner's own order is explicit: when the escort would shrink it, ask once instead of a
+                        // silent cap. A guest's or a sibling's request keeps the quiet cap.
+                        caller != null && caller.access() == AccessLevel.OWNER));
         switch (decision.action()) {
             case WAIT -> {
                 if (!(driver instanceof ResourceSearchDriver search)) return TaskStatus.FAILED;

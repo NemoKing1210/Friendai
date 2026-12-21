@@ -9,6 +9,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.380.0] - 2026-12-21
 
 ### Fixed
+- When your own search order would be quietly narrowed because you are standing close, the companion now tells you it can only cover a short distance and asks whether to widen it, instead of silently searching a small area and reporting nothing found.
 - A long tool result (an inventory or queue dump) is now shortened on whole lines instead of cutting a crucial row in half, so the companion no longer loses part of a list it was reading.
 - A resource search that had to stay close to you now says how much ground it actually covered and how to search further, instead of a bare "not found"; a wood search that saw leaves but no trunk now says the tree is near.
 - The companion's sight range can be widened up to 128 blocks in the server config (the default stays 64), so a search no longer silently cuts its view short.

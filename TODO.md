@@ -2751,10 +2751,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   (2) the owner-escort cap now names the area actually searched and how to cover the rest on failure, instead of a bare
   "not found" (`SearchResourceTask.escortCapNote`, tested); (3) the observation radius is decoupled from the 64-block
   cap — configurable up to 128 (default stays 64) and `ResourceObserver.radius()` honours it within the shared per-tick
-  budget, plus a canopy-as-approach note when a wood search saw leaves but no trunk (`CanopyEvidence`, tested). Still
-  open: utility scoring over 8-16 headings, target-directed attention rays in `ObservationScheduler`, travel budget from
-  the real route + return reserve, adaptive scope escalation, and turning the escort cap into an explicit ask/hold
-  instead of a cap.
+  budget, plus a canopy-as-approach note when a wood search saw leaves but no trunk (`CanopyEvidence`, tested);
+  (4) an explicit owner order that the escort would silently shrink to the sight radius now asks once instead of a
+  quiet cap (`EscortPolicy.Input.explicitOrder`, tested), so a close owner learns the search would cover only ~32
+  blocks. Still open: utility scoring over 8-16 headings, target-directed attention rays in `ObservationScheduler`
+  (a `SearchPlanner`/`ObservationScheduler` budget rework), travel budget from a real `TrailGraph` route (per-candidate
+  pathfinding is too costly in the per-tick frontier ranking), and adaptive scope escalation (wider sweep before
+  expedition).
 
   **Priority:** P1. **Depends on:** none. **Related work and integration:** 601 (authorized cross-dimension expeditions), 701 (teammate information); completed search fixes 681-683 and 685-689 define the current baseline and their tests must stay green.
 

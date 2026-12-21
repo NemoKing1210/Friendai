@@ -56,6 +56,39 @@ class EscortPolicyTest {
         assertTrue(again.message().isEmpty());
     }
 
+    private static EscortPolicy.Input explicit(double distance, int wanted, boolean asked) {
+        return new EscortPolicy.Input(true, false, true, distance, false, false, wanted, asked, true);
+    }
+
+    @Test
+    void anExplicitOrderNearTheOwnerAsksOnceInsteadOfSilentlyCapping() {
+        var ask = policy.decide(explicit(10, 64, false));
+        assertEquals(EscortPolicy.Action.ASK_ONCE, ask.action(), "an explicit order is not silently shrunk");
+        assertEquals(32, ask.radiusCap(), "the sight cap still applies until the owner answers");
+        assertTrue(ask.message().contains("64"), ask.message());
+        assertTrue(ask.message().contains("step back"), ask.message());
+
+        // Once asked, the next tick caps quietly rather than asking again.
+        var capped = policy.decide(explicit(10, 64, true));
+        assertEquals(EscortPolicy.Action.CAP_RADIUS, capped.action());
+        assertEquals(32, capped.radiusCap());
+    }
+
+    @Test
+    void aNonExplicitRequestNearTheOwnerStillCapsQuietly() {
+        assertEquals(
+                EscortPolicy.Action.CAP_RADIUS,
+                policy.decide(input(true, false, 10, false, 64, false)).action(),
+                "a guest or sibling request keeps the quiet cap");
+    }
+
+    @Test
+    void anExplicitOrderAlreadyWithinSightDoesNotAsk() {
+        assertEquals(
+                EscortPolicy.Action.CAP_RADIUS,
+                policy.decide(explicit(10, 32, false)).action());
+    }
+
     @Test
     void autonomousModeAsksNobodyAndLeavesOneLine() {
         var first = policy.decide(input(true, true, 60, false, 512, false));

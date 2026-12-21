@@ -39,7 +39,30 @@ public final class EscortPolicy {
             boolean ownerWasNear,
             boolean holding,
             int wantedRadius,
-            boolean askedForGoal) {
+            boolean askedForGoal,
+            boolean explicitOrder) {
+        /** The historical shape: an explicit order is not distinguished from any other search. */
+        public Input(
+                boolean ownerOnline,
+                boolean autonomous,
+                boolean ownerInCurrentDimension,
+                double ownerDistance,
+                boolean ownerWasNear,
+                boolean holding,
+                int wantedRadius,
+                boolean askedForGoal) {
+            this(
+                    ownerOnline,
+                    autonomous,
+                    ownerInCurrentDimension,
+                    ownerDistance,
+                    ownerWasNear,
+                    holding,
+                    wantedRadius,
+                    askedForGoal,
+                    false);
+        }
+
         public Input {
             if (ownerDistance < 0 || !Double.isFinite(ownerDistance))
                 throw new IllegalArgumentException("ownerDistance must be finite and non-negative");
@@ -87,6 +110,21 @@ public final class EscortPolicy {
                                     + Math.round(input.ownerDistance()) + " blocks away; ask once whether to search ~"
                                     + input.wantedRadius() + " blocks or to wait")
                     : new Decision(Action.NONE, input.wantedRadius(), "");
+        }
+        // An explicit owner order that would be silently shrunk to the sight radius because the owner is close asks
+        // once instead: the owner learns the search would cover only ~sightRadius blocks and can step back or widen it.
+        // The cap still applies until they answer, so escort safety is preserved.
+        if (input.explicitOrder()
+                && !input.askedForGoal()
+                && input.wantedRadius() > config.sightRadius()
+                && input.ownerDistance() <= config.holdDistance()) {
+            return new Decision(
+                    Action.ASK_ONCE,
+                    config.sightRadius(),
+                    "this order wants ~" + input.wantedRadius() + " blocks, but you are "
+                            + Math.round(input.ownerDistance())
+                            + " blocks away; I can search ~" + config.sightRadius()
+                            + " here — step back or send me on alone to cover the rest");
         }
         if (input.ownerDistance() > config.sightRadius()
                 && input.wantedRadius() > config.sightRadius()
