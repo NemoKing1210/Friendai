@@ -466,10 +466,20 @@ public final class BuildSiteBoardService {
     private static CompanionEntity companion(ServerLevel level, Tracked tracked) {
         CompanionManager manager = CompanionManager.get(level.getServer());
         if (tracked.companion != null && !tracked.companion.isBlank()) {
-            Optional<CompanionEntity> found = dev.friendai.foundation.companion.CompanionId.parse(tracked.companion)
-                    .flatMap(manager::findById);
-            if (found.isPresent()) return found.get();
+            var named = dev.friendai.foundation.companion.CompanionId.parse(tracked.companion)
+                    .orElse(null);
+            if (named != null) {
+                Optional<CompanionEntity> found = manager.findById(named);
+                if (found.isPresent()) return found.get();
+                // A created companion that is unloaded is unavailable: never act on a sibling's body instead. A
+                // record naming only the owner's legacy identity (the historical single-companion shape) keeps the
+                // legacy owner fallback below, so those boards still resolve.
+                if (!named.equals(dev.friendai.foundation.companion.CompanionId.legacy(tracked.owner))) {
+                    return null;
+                }
+            }
         }
+        // Only a legacy companion-less record resolves to the owner's primary.
         Optional<CompanionEntity> byOwner = manager.find(tracked.owner);
         if (byOwner.isPresent()) return byOwner.get();
         var box = new net.minecraft.world.phys.AABB(-3.0E7, -4096, -3.0E7, 3.0E7, 4096, 3.0E7);

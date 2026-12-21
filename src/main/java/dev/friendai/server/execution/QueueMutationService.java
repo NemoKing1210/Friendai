@@ -140,6 +140,25 @@ final class QueueMutationService {
         coordinator.startDefault();
     }
 
+    /**
+     * Cancels the body's work before a dismissal, collecting and running the active task's cancel cleanup. The
+     * companion is about to be discarded and cannot tick afterwards, so the cleanup must start now.
+     */
+    void cancelForDismissal(String reason) {
+        coordinator.inTransition(() -> {
+            ActiveTask active = coordinator.activeTask();
+            Task cleanup = active == null ? null : active.task().cleanupAfterCancel(coordinator.context());
+            if (active != null) coordinator.cancelCurrent(reason);
+            for (ActiveTaskController.Parked parked : coordinator.parkedTasks()) {
+                coordinator.stopFrozen(parked.task().jobId(), reason);
+            }
+            coordinator.queueDriver().clear();
+            coordinator.queueDriver().clearFactories();
+            coordinator.queueDriver().clearAwaitingDecisions();
+            if (cleanup != null) coordinator.begin(cleanup, "scaffold_cleanup", false, false);
+        });
+    }
+
     /** Cancels stale work during a capability transition without reporting task failures to the brain. */
     void cancelForCapabilityChange() {
         coordinator.inTransition(this::cancelForCapabilityChangeActive);

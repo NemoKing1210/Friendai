@@ -982,6 +982,9 @@ public final class CompanionManager {
             return new CompanionControlResult.Unavailable(id, "not-loaded");
         }
         CompanionEntity companion = existing.get();
+        // Cancel the body's own work first, running its cancel cleanup (scaffold/support/water leftovers) while it can
+        // still tick; a build or climb dismissed mid-action must not leave its temporary blocks behind.
+        companion.executionCoordinator().cancelForDismissal("companion dismissed");
         CompanionEntity.DropOutcome dropped = companion.dropInventory();
         if (!dropped.complete()) {
             return new CompanionControlResult.Unavailable(id, "drop-refused");

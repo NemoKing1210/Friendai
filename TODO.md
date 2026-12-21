@@ -2664,7 +2664,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions, a stop/follow order to one companion and a successful/refused named dismiss leave sibling free-time shifts and pending planning untouched; the addressed companion's own shift ends as before and existing command/free-time tests stay green.
 
-- [ ] **696. Run cancel cleanup before dismissing a companion with active work.**
+- [x] **696. Run cancel cleanup before dismissing a companion with active work.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2688,7 +2688,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions, toggling free time for the selected companion starts/stops only that companion's shift; sibling shifts and planning are untouched; single-companion behavior stays unchanged.
 
-- [ ] **698. Do not bind a build site board to a sibling when its own companion is unavailable.**
+- [x] **698. Do not bind a build site board to a sibling when its own companion is unavailable.**
 
   **Priority:** P2. **Depends on:** none.
 

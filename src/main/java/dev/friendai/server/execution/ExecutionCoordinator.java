@@ -1404,6 +1404,11 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         mutations.cancelForCapabilityChange();
     }
 
+    /** Stops the body's work before its dismissal, running the active task's cancel cleanup while it can still tick. */
+    public void cancelForDismissal(String reason) {
+        mutations.cancelForDismissal(reason);
+    }
+
     public void stopAll(String reason) {
         mutations.stopAll(reason);
     }

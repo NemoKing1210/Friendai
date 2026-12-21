@@ -33,6 +33,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- Dismissing a companion mid-build or mid-climb now removes its temporary scaffold, supports and water before it leaves, instead of leaving those blocks behind.
+- A build site board whose companion is away no longer pauses or reads materials from a different, loaded sibling.
 - Ordering one companion to stop or follow, toggling free time for it, or dismissing it by name now affects only that companion's free time; a sibling's activity keeps running.
 - A restored task whose deadline already passed now times out before running another world-changing tick instead of repeating one effect first.
 - A broken optional task status hook no longer aborts the companion's whole tick; the task keeps running with a safe placeholder.
