@@ -2,6 +2,7 @@ package dev.friendai.agent.tools;
 
 import dev.friendai.agent.llm.model.ToolSpec;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -118,6 +119,89 @@ public final class ToolCatalog {
     /** The groups a player message starts with before any family is unlocked or requested. */
     public static Set<ToolGroup> fallbackGroups() {
         return EnumSet.of(ToolGroup.INFO, ToolGroup.MOVEMENT, ToolGroup.MEMORY, ToolGroup.INVENTORY, ToolGroup.TEAM);
+    }
+
+    /**
+     * The floor plus the families a clear order names, for the first request of an action turn. The shortlist never
+     * grows the request beyond the plain floor's tool count or estimated size, so an optional unlock can never inflate
+     * the payload above what a plain action turn already sends.
+     *
+     * <p>To make room it trades the families a work order does not need yet — the crew controls and the memory viewer —
+     * for the families the order names; those words name {@code TEAM} or {@code MEMORY} themselves when they are meant.
+     * If a named family still does not fit, it stays one {@code request_tools} call away.
+     *
+     * @param named the extra families the order names, in the order the vocabulary found them
+     */
+    public Set<ToolGroup> shortlisted(Collection<ToolGroup> named) {
+        Set<ToolGroup> groups = playerGroups();
+        if (named == null || named.isEmpty()) return groups;
+        // Ceilings are the whole floor's own size, measured before any trade.
+        int toolCeiling = toolsIn(groups);
+        int weightCeiling = weightOf(groups);
+        // A clear work order does not need the crew controls in its first request; the order's own words bring them
+        // back. MEMORY is never traded: the log and diagnosis tools live there and a failure turn may need them.
+        Set<ToolGroup> tradeable = EnumSet.of(ToolGroup.TEAM);
+        for (ToolGroup group : tradeable) {
+            if (!named.contains(group)) groups.remove(group);
+        }
+        int tools = toolsIn(groups);
+        int weight = weightOf(groups);
+        for (ToolGroup group : named) {
+            if (group == null || groups.contains(group) || group == ToolGroup.CORE) continue;
+            int addedTools = familyTools(group);
+            int addedWeight = familyWeight(group);
+            if (tools + addedTools > toolCeiling || weight + addedWeight > weightCeiling) continue;
+            if (groups.add(group)) {
+                tools += addedTools;
+                weight += addedWeight;
+            }
+        }
+        return groups;
+    }
+
+    /**
+     * A stable proxy for one family's model-facing size: its tools' names, guidance and requirements. The real schemas
+     * live in the registry, so this is a comparison weight, not a byte count.
+     */
+    private int familyWeight(ToolGroup group) {
+        int total = 0;
+        for (ToolMeta meta : byName.values()) {
+            if (!meta.core() && meta.group() == group) total += weight(meta);
+        }
+        return total;
+    }
+
+    /** The same weight for a whole group set, core tools included. */
+    private int weightOf(Set<ToolGroup> groups) {
+        int total = 0;
+        for (ToolMeta meta : byName.values()) {
+            if (meta.core() || groups.contains(meta.group())) total += weight(meta);
+        }
+        return total;
+    }
+
+    private static int weight(ToolMeta meta) {
+        int total = meta.name().length() + meta.whenToUse().length();
+        for (String required : meta.requires()) total += required.length();
+        return total + 24;
+    }
+
+    /** How many cataloged tools one set of groups sends, core tools included. */
+    private int toolsIn(Set<ToolGroup> groups) {
+        int total = 0;
+        for (ToolMeta meta : byName.values()) {
+            if (meta.core() || groups.contains(meta.group())) total++;
+        }
+        return total;
+    }
+
+    /** How many non-core tools one family contributes; the ceiling math must not count the core set twice. */
+    private int familyTools(ToolGroup group) {
+        int total = 0;
+        for (ToolMeta meta : byName.values()) {
+            if (!meta.core() && meta.group() == group) total++;
+        }
+        return total;
     }
 
     /**

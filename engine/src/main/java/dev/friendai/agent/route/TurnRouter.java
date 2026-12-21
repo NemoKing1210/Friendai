@@ -1,7 +1,9 @@
 package dev.friendai.agent.route;
 
 import dev.friendai.agent.tools.ToolCatalog;
+import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.turn.TurnKind;
+import java.util.Set;
 
 /**
  * Routes a turn from typed signals and settings. A work order starts with the bounded acting catalogue and the model
@@ -22,14 +24,31 @@ public final class TurnRouter {
 
     private final IntentVocabulary vocabulary;
     private final PlanningPolicy planningPolicy;
+    /** The catalog sizes a shortlist so it never exceeds the plain action turn's tool ceiling; null keeps the floor. */
+    private final ToolCatalog catalog;
 
     public TurnRouter(IntentVocabulary vocabulary) {
-        this(vocabulary, new PlanningPolicy());
+        this(vocabulary, new PlanningPolicy(), null);
     }
 
     public TurnRouter(IntentVocabulary vocabulary, PlanningPolicy planningPolicy) {
+        this(vocabulary, planningPolicy, null);
+    }
+
+    /** A router that also shortlists the families a clear order names, bounded by the catalog's own tool count. */
+    public TurnRouter(IntentVocabulary vocabulary, ToolCatalog catalog) {
+        this(vocabulary, new PlanningPolicy(), catalog);
+    }
+
+    public TurnRouter(IntentVocabulary vocabulary, PlanningPolicy planningPolicy, ToolCatalog catalog) {
         this.vocabulary = vocabulary;
         this.planningPolicy = planningPolicy;
+        this.catalog = catalog;
+    }
+
+    /** The extra families a clear work order names, as the shortlist adds them; empty for uncertain dialogue. */
+    public Set<ToolGroup> shortlist(String playerText) {
+        return vocabulary.shortlistGroups(playerText);
     }
 
     /** True when the line opens by restating the order it answers, so a pending answer no longer applies. */
@@ -79,9 +98,21 @@ public final class TurnRouter {
         }
         return new RouteDecision(
                 TurnMode.ACTION,
-                ToolCatalog.playerGroups(),
+                actionGroups(text),
                 plan(mode, TurnMode.ACTION, s, text),
                 text.isBlank() ? "empty player message" : "the model chooses how to handle the player message");
+    }
+
+    /**
+     * The first catalogue of an action turn: the bounded player floor, plus the families a clear work order names, so a
+     * mining or crafting directive does not spend an exchange unlocking known tools. The shortlist only adds groups; the
+     * model may still answer, ask, or unlock anything else with {@code request_tools}, and a question, advice request,
+     * negated line or complex order keeps the plain floor.
+     */
+    private Set<ToolGroup> actionGroups(String text) {
+        Set<ToolGroup> named = vocabulary.shortlistGroups(text);
+        if (named.isEmpty() || catalog == null) return ToolCatalog.playerGroups();
+        return catalog.shortlisted(named);
     }
 
     private PlanningDecision plan(PlannerMode plannerMode, TurnMode mode, RouteSignals s, String text) {

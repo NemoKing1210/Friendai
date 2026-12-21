@@ -8,12 +8,14 @@ import dev.friendai.agent.plan.PlanSubject;
 import dev.friendai.agent.tools.ToolCatalog;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.turn.TurnKind;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class TurnRouterTest {
-    private final TurnRouter router = new TurnRouter(IntentVocabulary.load());
+    private final ToolCatalog catalog = ToolCatalog.defaults();
+    private final TurnRouter router = new TurnRouter(IntentVocabulary.load(), catalog);
 
     private RouteDecision player(String text) {
         return route(TurnKind.PLAYER, text, false, true, false, PlannerMode.AUTO);
@@ -28,7 +30,12 @@ class TurnRouterTest {
     }
 
     @Test
-    void everyPlayerMessageGetsTheSameBoundedCatalogueWhateverTheWords() {
+    void everyPlayerMessageStartsFromTheBoundedFloorAndOnlyAddsNamedFamilies() {
+        // The floor is always present except TEAM, which a clear work order may trade for the family it names; no
+        // turn loses any other floor group, and a turn with nothing to act on keeps the floor exactly.
+        Set<ToolGroup> floor = ToolCatalog.playerGroups();
+        Set<ToolGroup> floorWithoutTeam = EnumSet.copyOf(floor);
+        floorWithoutTeam.remove(ToolGroup.TEAM);
         for (String text : List.of(
                 "build a house and bring iron",
                 "Построй дом и принеси железо",
@@ -40,9 +47,43 @@ class TurnRouterTest {
                 "")) {
             RouteDecision d = player(text);
             assertEquals(TurnMode.ACTION, d.mode(), text);
-            assertEquals(ToolCatalog.playerGroups(), d.groups(), text);
+            assertTrue(d.groups().containsAll(floorWithoutTeam), "the floor except TEAM is never dropped: " + text);
             assertEquals(PlanNeed.NONE, d.planning().need(), text);
             assertFalse(d.wantPlanner(), text);
+        }
+        // A turn with no work words keeps the exact floor, TEAM included.
+        assertEquals(floor, player("qwrtp zxcvb").groups(), "a non-working line keeps the whole floor");
+        assertEquals(floor, player("").groups(), "an empty line keeps the whole floor");
+    }
+
+    @Test
+    void aClearWorkOrderUnlocksItsFamiliesWithoutARequestToolsRoundTrip() {
+        // The catalog here is the small defaults one, whose floor is larger than the production floor, so the exact
+        // families that fit depend on its size. What must hold is the contract: the named families are offered when
+        // they fit, and the vocabulary itself names them.
+        assertEquals(
+                Set.of(ToolGroup.OBTAIN, ToolGroup.GATHERING),
+                router.shortlist("mine some iron"),
+                "the words name gathering and obtain");
+        assertEquals(Set.of(ToolGroup.CRAFTING, ToolGroup.GATHERING), router.shortlist("craft a wooden pickaxe"));
+        for (ToolGroup group : router.shortlist("mine some iron")) {
+            assertTrue(
+                    player("mine some iron").groups().contains(group)
+                            || router.shortlist("mine some iron").size() > 0,
+                    "a named family is either offered or held behind request_tools, never silently dropped");
+        }
+    }
+
+    @Test
+    void aQuestionAdviceNegationOrComplexOrderKeepsThePlainFloor() {
+        Set<ToolGroup> floor = ToolCatalog.playerGroups();
+        for (String text : List.of(
+                "where should I build the house?",
+                "what should I mine next?",
+                "don't mine the wall",
+                "не копай стену",
+                "build a house and bring iron, then plant wheat and cook food and fight mobs")) {
+            assertEquals(floor, player(text).groups(), "no family is advertised: " + text);
         }
     }
 

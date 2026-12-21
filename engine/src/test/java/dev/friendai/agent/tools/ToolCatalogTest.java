@@ -215,4 +215,33 @@ class ToolCatalogTest {
         assertTrue(give.contains("strict=true"), give);
         assertTrue(give.contains("retain"), give);
     }
+
+    @Test
+    void aShortlistNeverGrowsTheRequestAndTradesTheCrewControlsForNamedWork() {
+        ToolCatalog catalog = ToolCatalog.defaults();
+        Set<ToolGroup> plain = ToolCatalog.playerGroups();
+        Set<ToolGroup> shortlisted = catalog.shortlisted(List.of(ToolGroup.GATHERING));
+
+        int plainTools = (int) catalog.all().stream()
+                .filter(meta -> meta.core() || plain.contains(meta.group()))
+                .count();
+        int listedTools = (int) catalog.all().stream()
+                .filter(meta -> meta.core() || shortlisted.contains(meta.group()))
+                .count();
+        assertTrue(
+                listedTools <= plainTools, "the shortlist never exceeds the plain floor's tool count: " + shortlisted);
+        assertTrue(!shortlisted.contains(ToolGroup.TEAM), "the crew controls are traded for the named family");
+        // Every floor group that is not traded stays.
+        for (ToolGroup group : plain) {
+            if (group == ToolGroup.TEAM || group == ToolGroup.MEMORY) continue;
+            assertTrue(shortlisted.contains(group), "the floor group " + group + " stays");
+        }
+    }
+
+    @Test
+    void aShortlistKeepsEverythingWhenTheWordsNameTheCrew() {
+        ToolCatalog catalog = ToolCatalog.defaults();
+        Set<ToolGroup> shortlisted = catalog.shortlisted(List.of(ToolGroup.TEAM));
+        assertTrue(shortlisted.contains(ToolGroup.TEAM), "naming the crew keeps its controls");
+    }
 }

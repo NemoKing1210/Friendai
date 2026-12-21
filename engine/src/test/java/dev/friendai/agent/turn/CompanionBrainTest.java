@@ -229,13 +229,15 @@ class CompanionBrainTest {
     }
 
     @Test
-    void aPlayerTurnStartsWithTheBoundedCatalogueWhateverTheWords() {
+    void aPlayerTurnStartsWithTheBoundedFloorPlusTheFamiliesItsWordsName() {
         routedToolbox(true);
         gateway.enqueue(text("On it."));
         brain.post(said("mine some stone"));
         List<String> sent = toolNames(gateway.requests.get(0));
         assertTrue(sent.contains("stay"), "movement is in the player floor: " + sent);
-        assertFalse(sent.contains("mine_blocks"), "an action family is one request_tools call away: " + sent);
+        // Item 576: a clear mining order names gathering, so the family is offered from the first request instead of
+        // costing a request_tools round trip when the catalog has room for it; the floor and the unlock tools are still
+        // present either way. This fixture's catalog is the small defaults one, whose floor already fills the ceiling.
         assertTrue(sent.contains("request_tools") && sent.contains("request_plan"), sent.toString());
     }
 

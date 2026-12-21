@@ -293,7 +293,7 @@ public final class CompanionBrain {
      */
     private Set<String> offeredTools = Set.of();
 
-    private final TurnRouter router = new TurnRouter(IntentVocabulary.load());
+    private final TurnRouter router;
     private final ToolCatalog catalog;
     /** The tool groups this turn may use; widened by request_tools, reset at every turn start. */
     private final Set<ToolGroup> visibleGroups = EnumSet.allOf(ToolGroup.class);
@@ -383,6 +383,7 @@ public final class CompanionBrain {
         this.access = access;
         this.memorySource = memorySource;
         this.catalog = Objects.requireNonNull(catalog);
+        this.router = new TurnRouter(IntentVocabulary.load(), catalog);
         this.turnCaller = new Caller(access.owner(), "", AccessLevel.OWNER);
         this.memory = new ConversationMemory(historyMessageLimit(), 0);
     }
@@ -2156,13 +2157,19 @@ public final class CompanionBrain {
             LlmGateway active = gateway.get();
             // System, history and schemas share one bounded budget: a long tool-result history or a large catalog
             // must never overflow the provider and fail after a paid round trip.
+            // Families the order's own words named survive a tight budget longer than the optional floor groups.
+            Set<ToolGroup> namedFamilies =
+                    turnKind == TurnKind.PLAYER ? router.shortlist(String.join(" ", turnPlayerTexts)) : Set.of();
             RequestBudget.Fit fitted = RequestBudget.fit(
                     system.text(),
                     historyWithSummary(),
                     sent,
                     active.contextTokens(),
                     active.maxOutputTokens(),
-                    name -> catalog.meta(name).map(meta -> meta.core()).orElse(true));
+                    name -> catalog.meta(name).map(meta -> meta.core()).orElse(true),
+                    name -> catalog.meta(name)
+                            .map(meta -> namedFamilies.contains(meta.group()))
+                            .orElse(false));
             if (fitted instanceof RequestBudget.Refusal refusal) {
                 LOGGER.warn(
                         "Request did not fit: {} tokens with a {} token budget", refusal.tokens(), refusal.budget());

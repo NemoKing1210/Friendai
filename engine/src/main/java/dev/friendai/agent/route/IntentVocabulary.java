@@ -190,6 +190,57 @@ public final class IntentVocabulary {
         return groups;
     }
 
+    /**
+     * The extra tool families a clear work order names, so the first request already carries the tools the model would
+     * otherwise unlock with {@code request_tools}. This is conservative on purpose: it returns nothing when the line is
+     * a question or advice request, carries a complex marker, or negates its own verb, because a shortlist must never
+     * turn uncertain dialogue into an action. It only adds families; access, trading authority, show-only mode and the
+     * {@code request_tools} fallback are untouched.
+     */
+    public Set<ToolGroup> shortlistGroups(String text) {
+        if (text == null || text.isBlank()) return Set.of();
+        String lower = (text.length() > TurnRouter.MAX_TEXT ? text.substring(0, TurnRouter.MAX_TEXT) : text)
+                .toLowerCase(java.util.Locale.ROOT);
+        List<String> tokens = words(lower);
+        if (tokens.isEmpty()) return Set.of();
+        // A question asks rather than orders; an advice request must not expose spending tools either.
+        if (lower.strip().endsWith("?") || startsWithQuestionMarker(lower, tokens) || isAdviceQuestion(lower)) {
+            return Set.of();
+        }
+        if (hasComplexMarker(lower)) return Set.of();
+        // A negated clause names no action to take: "don't mine the wall" must not unlock gathering.
+        if (negatedAnywhere(lower)) return Set.of();
+        Set<ToolGroup> groups = EnumSet.noneOf(ToolGroup.class);
+        verbGroupsPerWord(tokens).forEach(groups::addAll);
+        groups.addAll(topicGroupsIn(tokens));
+        // Trading is a spending family with its own typed authority, so words never widen it here.
+        groups.remove(ToolGroup.TRADING);
+        return Set.copyOf(groups);
+    }
+
+    /**
+     * True when a negation marker appears in the line, so it refuses rather than orders. The marker is matched against
+     * the raw lowercased text because an apostrophe splits "don't" into two tokens. Multi-word markers ("do not") are
+     * matched as whole words; a marker that is a bare pronoun ("не") counts only beside a verb, so a plain "no" and a
+     * Russian "не" inside an unrelated word do not by themselves withhold a family.
+     */
+    private boolean negatedAnywhere(String lower) {
+        if (lower == null || lower.isBlank()) return false;
+        String padded = " " + String.join(" ", words(lower)) + " ";
+        for (String marker : statementNegations) {
+            List<String> markerWords = words(marker);
+            if (markerWords.isEmpty()) continue;
+            if (markerWords.size() > 1) {
+                if (padded.contains(" " + String.join(" ", markerWords) + " ")) return true;
+            } else {
+                // A one-word negation such as "don't" or "no" is found on the raw text so the apostrophe survives.
+                String single = markerWords.getFirst();
+                if (single.length() >= 2 && lower.contains(single)) return true;
+            }
+        }
+        return false;
+    }
+
     public boolean hasComplexMarker(String lowerText) {
         return containsWords(complexMarkers, lowerText);
     }

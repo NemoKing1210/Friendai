@@ -82,6 +82,22 @@ public final class RequestBudget {
             int contextTokens,
             int outputTokens,
             Predicate<String> essentialTool) {
+        return fit(system, history, tools, contextTokens, outputTokens, essentialTool, name -> false);
+    }
+
+    /**
+     * The same fit with a second preference: a tool {@code preferredTool} keeps is dropped only after every
+     * non-essential, non-preferred tool has gone, so a family the order explicitly named survives a tight budget longer
+     * than the optional floor groups it competes with.
+     */
+    public static Fit fit(
+            String system,
+            List<Message> history,
+            List<ToolSpec> tools,
+            int contextTokens,
+            int outputTokens,
+            Predicate<String> essentialTool,
+            Predicate<String> preferredTool) {
         int budget = inputBudget(contextTokens, outputTokens);
 
         String prompt = system == null ? "" : system;
@@ -92,12 +108,16 @@ public final class RequestBudget {
         int total = fixed + estimateHistory(keptHistory) + estimateTools(keptTools);
 
         if (total > budget) {
-            for (int i = keptTools.size() - 1; i >= 0 && total > budget; i--) {
-                if (essentialTool != null && essentialTool.test(keptTools.get(i).name())) {
-                    continue;
+            // Drop the least valued tools first: optional floor groups from the end, then preferred ones, never core.
+            for (int pass = 0; pass < 2 && total > budget; pass++) {
+                for (int i = keptTools.size() - 1; i >= 0 && total > budget; i--) {
+                    ToolSpec tool = keptTools.get(i);
+                    if (essentialTool != null && essentialTool.test(tool.name())) continue;
+                    boolean preferred = preferredTool != null && preferredTool.test(tool.name());
+                    if (pass == 0 && preferred) continue;
+                    total -= estimateTokens(tool);
+                    keptTools.remove(i);
                 }
-                total -= estimateTokens(keptTools.get(i));
-                keptTools.remove(i);
             }
         }
         if (total > budget && keptHistory.size() > 1) {

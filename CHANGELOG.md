@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 
+- A clear mining, crafting or building order now already carries the tools it names, so the companion stops spending an extra exchange unlocking a family it could infer; questions, advice, negated and complex orders keep the plain catalogue, and the request never grows past the usual size.
 - A long conversation keeps its decisions, promises and open questions through trimming and a restart, so a later "the second one" still points at the right earlier choice.
 - A work order you give while the companion's small talk is waiting no longer counts as you liking that topic, and telling it to drop a subject is now recorded as a real refusal.
 - Remembered facts are now easier to recall when you ask in a different form — "where are my emeralds?" finds a note about one emerald, and a Russian question in another case still finds the fact.

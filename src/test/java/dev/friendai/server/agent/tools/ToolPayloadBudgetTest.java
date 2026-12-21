@@ -163,7 +163,8 @@ class ToolPayloadBudgetTest {
     void everyRouteStaysWithinItsPayloadBudget() throws IOException {
         FriendaiTools.Builtins builtins = builtins();
         List<ToolSpec> specs = builtins.registry().specs(AccessLevel.OWNER);
-        List<Payload> payloads = payloads(new TurnRouter(IntentVocabulary.load()), builtins.catalog(), specs);
+        List<Payload> payloads =
+                payloads(new TurnRouter(IntentVocabulary.load(), builtins.catalog()), builtins.catalog(), specs);
         writeReport(payloads, specs, builtins.catalog());
         int full = bytes(specs);
         for (Payload p : payloads) {
@@ -200,7 +201,8 @@ class ToolPayloadBudgetTest {
     void theScriptCoversEveryModeAndTheNarrowOnesStayNarrow() {
         FriendaiTools.Builtins builtins = builtins();
         List<ToolSpec> specs = builtins.registry().specs(AccessLevel.OWNER);
-        List<Payload> payloads = payloads(new TurnRouter(IntentVocabulary.load()), builtins.catalog(), specs);
+        List<Payload> payloads =
+                payloads(new TurnRouter(IntentVocabulary.load(), builtins.catalog()), builtins.catalog(), specs);
         Set<TurnMode> modes = payloads.stream().map(p -> p.decision().mode()).collect(Collectors.toSet());
         assertEquals(
                 Set.of(TurnMode.ACTION, TurnMode.CHAT, TurnMode.EVENT, TurnMode.RECOVERY),
@@ -220,7 +222,7 @@ class ToolPayloadBudgetTest {
     void everyHeldBackToolIsReachableThroughRequestTools() {
         FriendaiTools.Builtins builtins = builtins();
         ToolCatalog catalog = builtins.catalog();
-        TurnRouter router = new TurnRouter(IntentVocabulary.load());
+        TurnRouter router = new TurnRouter(IntentVocabulary.load(), catalog);
         Payload action = payload(
                 router,
                 catalog,

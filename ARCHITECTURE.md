@@ -1931,7 +1931,12 @@ words: a failed or blocked plan with replans left whose principal still holds ev
 routes to `RECOVERY` with the repair kit and a `TroubledPlan` subject, an event turn routes to `EVENT` with the event
 groups, and every player message starts in `ACTION` with the bounded player catalogue (`ToolCatalog.playerGroups()`:
 looking, moving, remembering, inventory, crew and the queue controls) so a request in any language reaches the same
-tool families and the same planning path. The model chooses how to handle the message: answer, ask one short
+tool families and the same planning path. `IntentVocabulary.shortlistGroups` reads a clear work order conservatively —
+it returns nothing for a question, an advice request, a complex order or a negated clause — and `ToolCatalog.shortlisted`
+adds the family the order names, trading the crew controls for it and never exceeding the plain floor's tool count or
+estimated size; a family that does not fit, and every shortlist for uncertain dialogue, stays a `request_tools` call
+away, and `RequestBudget` drops an optional floor family before a named one on a tight budget. The model chooses how to
+handle the message: answer, ask one short
 clarifying question, call a tool, unlock another family with `request_tools`, or call the core `request_plan` tool
 (`objective` optional, defaults to the player message, capped by `TurnRouter.MAX_TEXT`; `show_only` presents the plan
 without starting it). `request_plan` is refused for a guest and under `plannerMode=off`, runs the same planner flow at

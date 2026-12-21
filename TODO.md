@@ -1162,7 +1162,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 497, 498, 519; prerequisite for 577.
 
-- [ ] **576. Select tools and reasoning depth by the actual intent.**
+- [x] **576. Select tools and reasoning depth by the actual intent.**
 
   **Priority:** P1. **Depends on:** 574.
 
@@ -1859,3 +1859,507 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Rewrite the `plannerRetries`/planner description so it names the one bounded corrective send for a rejected plan and the transport re-send separately; update the matching localized README rows where present. Fix the `PlannerMode` and `PlanningPolicy` javadoc to state the actual AUTO rules and that only `ALWAYS` pre-plans every owner order. Check `scripts/check-docs.sh` afterwards.
 
   **Done when.** README and its localized copies no longer claim rejected plans are never resent, the `PlannerMode`/`PlanningPolicy` comments match the decision code, and `scripts/check-docs.sh` passes; docs-only, no version bump needed.
+
+- [ ] **629. Wire goal-deadline urgency into real queue selection and fix the rank math.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** The deadline-ordering feature shipped in 66259da12 never runs: production callers use the two-argument `QueuePolicy.next`, so no job deadline reaches the rank, `remainingCost` is always `-1`, `mayPreempt` has no caller and structured plans still order only by priority/added tick. In addition the packed age breaks for legacy rows (`queuedTick == -1` makes the whole rank `-1`, above OVERDUE) and saturates at 4095 ticks so fairness disappears. The owner's nearer-before-farther goal order and documented preemption do not happen.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueDriver.java:349-351` (`QueuePolicy.next(queue, facts)`), `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:754`, `engine/src/main/java/dev/friendai/execution/queue/QueuePolicy.java:109-153` (`job -> 0L`, `now = 0`, `-1L` cost), `engine/src/main/java/dev/friendai/execution/queue/UrgencyPolicy.java:55-63` (`ageBits = Math.min(queuedTick, 4095)`), `QueueSave.java` legacy `queued = -1`, `ARCHITECTURE.md:426-430`.
+
+  **Mini-plan.** Pass a real goal-deadline resolver and queue clock into `QueueDriver.nextReady`/`ExecutionCoordinator.readyWorkAhead` (or remove the dead overload and correct the guide if the feature is withdrawn), include structured plans in the same comparison, and compute age as `max(0, now - queuedTick)` clamped to the bit budget with unknown ticks neutral. Supply a bounded remaining-cost estimate where it is already known or keep it unknown without ranking denial; decide whether preemption at a resumable boundary is wired or documented away.
+
+  **Done when.** A queue-level test with two equal-priority jobs where only one has a near goal deadline selects the deadline job through the real `QueueDriver` path, a legacy `queued = -1` row is not treated as most urgent, ages beyond 4095 ticks still order older-first, and an explicit higher priority is never displaced; `UrgencyPolicyTest`/`QueuePolicyTest` cover these edges and `ARCHITECTURE.md` matches the behaviour.
+
+- [ ] **630. Fix crew reservation pruning, source accounting, renewal and re-reserve semantics.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** At the 48-claim cap `CrewReservations.reserve` calls `live(Long.MAX_VALUE)` and removes every reservation (live ones included), erasing open objectives' claims and allowing the same stock to be promised twice. Objective claims are always booked to the `"storage"` source even when stock is carried by bodies, so they do not reduce visible crew stock while they can falsely reduce container stock; re-reserving the same scope adds counts although the comment says it should not multiply; and the 24,000-tick claim is never renewed during a long objective.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/CrewReservations.java:46-72` (`range` cap at `:66-69`, merge at `:51-63`), `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2472,2486,2586-2602` (`reserveObjective` always uses `"storage"`, `crewStockSummary` subtracts body keys that are never created), `OBJECTIVE_RESERVATION_TICKS = 24_000`.
+
+  **Mini-plan.** Give `reserve` the current tick (or prune by the smallest `expiresAt`) so only expired claims are dropped and live claims can make the call refuse; allocate each claim to the actual source (via `CrewStock.plan`/body ids or a source-agnostic reservation subtracted from total available stock); define replace-vs-add for the same scope/source/item and follow the comment; refresh or release claims while an objective is active.
+
+  **Done when.** `CrewReservationsTest`/`CrewStockTest` cover 48 live claims plus a 49th (no live claim lost, new claim refused), live+expired pruning, re-reserving one scope (documented count), carried-vs-storage source accounting, and claim expiry/renewal during an objective; a two-objective stock snapshot never advertises the same unit twice.
+
+- [ ] **631. Validate objective branch prerequisites and join indices.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `TeamObjective.add` accepts `null` entries inside `prerequisites`; the branch is stored and `prerequisitesVerified` then sees a missing source and keeps it `BLOCKED` forever. `ServerCoordination.startSharedObjective` silently drops negative or unknown join indices (and can NPE on a null `Integer`), producing a branch with no prerequisites instead of refusing the malformed objective.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/TeamObjective.java:113-131` (`if (join != null && !branches.containsKey(join))`), `:242-249`, `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2525-2545`.
+
+  **Mini-plan.** Reject null, duplicate, self and unknown joins in `TeamObjective.add` and `Branch`, and return `false` from `startSharedObjective` for any null/out-of-range/negative join index instead of skipping it.
+
+  **Done when.** `TeamObjectiveTest` covers null join, unknown join, duplicate join and a valid multi-join; a malformed `ObjectiveBranch.prerequisites` list makes `startSharedObjective` return false with no partial board stored.
+
+- [ ] **632. Give the shared team objective an ordinary-play caller and close out items 585/586.**
+
+  **Priority:** P1. **Depends on:** 630.
+
+  **Problem and observable result.** Items 585 and 586 are marked done, but `startSharedObjective` is still called only by `TeamDelegationTests.java:1237` and `CrewStock.plan`/`available` have no production callers. A player or the planner cannot commission a shared gather/craft/build objective or consume the reservation book, so the shipped multi-branch objective and material claims are unreachable in play.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2518` (`startSharedObjective`), production grep for `startSharedObjective`/`ObjectiveBranch`/`CrewStock.plan`, `engine/src/main/java/dev/friendai/agent/coordination/TeamObjective.java`, `CrewStock.java`, `TeamDelegationTests.java:1237-1279`.
+
+  **Mini-plan.** Trace the existing leader/planner tool admission and connect `startSharedObjective` (and `CrewStock.plan` where stock is allocated) under the owner/leader authority already used for team orders; keep the existing queue/job/checkpoint paths, branch ids and verified receipts, with no second scheduler. Reconcile TODO 585/586 text if any acceptance criterion needs to be revisited after the wiring.
+
+  **Done when.** A GameTest drives an ordinary leader/planner request (not a direct call) that creates the shared objective with multiple branches, reserves stock before dispatch, verifies branches through real world receipts and releases the claims; malformed or unauthorized requests are refused. `TeamDelegationTests` stays green through the ordinary entry point.
+
+- [ ] **633. Scope an owner's stop to the addressed companion's free-time shift.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `CompanionSessions.stopOne` calls `freeTime.stop(owner, reason)` only when the addressed body is the primary, and that service call ends every `activeShifts()` entry owner-wide. Stopping the primary therefore silently ends all siblings' free-time shifts; stopping a sibling leaves its own shift and in-flight planner request alive, so a late plan can still be queued after the owner stopped that body.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1035-1062` (`stopOne`), `engine/src/main/java/dev/friendai/agent/autonomy/FreeTimeService.java:77-101` (`stop` closes all `activeShifts`), `FreeTime.java:165,216` (`shiftFor`/`activeShifts`).
+
+  **Mini-plan.** Add or use a per-companion stop that ends only the addressed companion's shift and invalidates only its planning/requester answer (or explicitly define owner-wide stop and cancel every body consistently); keep `AwaySummary`/history for the ended shift and sibling shifts untouched.
+
+  **Done when.** A multi-companion test/fixture shows stopping a sibling ends only its shift and leaves the primary/other sibling running; stopping the primary ends its own shift without killing a sibling's shift (unless the chosen contract says otherwise, then all shifts end consistently and the test pins it); late planner answers after the stop do not queue work.
+
+- [ ] **634. Deliver a shift failure report to the owner and away summary.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ShiftReporter.reportEnd` only records a `shift.report` log entry with the translation key and drops the `UserMessage` arguments: neither `brains.post`/`ShiftReporter.notice` nor `AwaySummary` is used. The owner never hears a known failure line and, when offline, no away fact is stored, contradicting the class contract.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/ShiftReporter.java:19-23` (javadoc contract), `:91-96` (`reportEnd`), `:116-130` (`notice` already does post/away), `engine/src/main/java/dev/friendai/agent/autonomy/FreeTimeText.java:115`.
+
+  **Mini-plan.** Route the report through the existing `notice`/brain/away-summary path with the full `UserMessage` (key and arguments), keep one report per blocker key and the existing `ShiftBlocker` suppression, and preserve owner-absent behaviour.
+
+  **Done when.** Tests assert that an owner-present failure posts the grounded event/delivery (not only a log line), an offline failure stores the translated away fact with its arguments, duplicate blockers stay silent and a successful shift reports nothing; existing shift/history tests stay green.
+
+- [ ] **635. Attribute automatic goal closure and planner goal lookup to the owning companion.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `SessionEvents.autoCloseProvenGoal` allows `planId == 0` and matches only `primary.planId()`, never `planOwner()`, then evaluates facts for the acting companion; a direct task success or a sibling's plan success can auto-close the owner's primary goal while another companion owns its plan or with the wrong world facts. `PlannerInputFactory.linkedGoal` likewise matches a plan id without `planOwner`, so a troubled plan on sibling B can receive sibling A's goal text/criteria/lessons.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/SessionEvents.java:115-130,268-273`, `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:228-232`, `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:365-398`, `CompanionSessions.java:1235-1248` (`goalMatchesPlan` already implements owner-aware matching), related item 613.
+
+  **Mini-plan.** Reuse the owner-aware `goalMatchesPlan` semantics (explicit `planOwner` decides; legacy link matches only the unique loaded holder) in auto-close and in `linkedGoal`. Auto-close only the goal linked to the finished plan owned by this companion; a `planId == 0` direct success may close only a primary goal with no live plan.
+
+  **Done when.** A sibling test with equal plan ids shows only the owning companion's plan can advance/close its goal and receives its own planner input; a direct-task success no longer closes a goal linked to another companion's live plan; item 613's `FailureHandler` test uses the same rule.
+
+- [ ] **636. Let a more urgent safety reflex interrupt an active safety shift.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ShiftPolicy.next` skips the reflex loop whenever the active shift's own need satisfies `cancelsRunningShift(shift.need())` (HUNGER/SHELTER/SURVIVE). A companion in an active eating or sheltering shift therefore ignores a more urgent SURVIVE need (e.g. critical health) until the current shift ends.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/ShiftPolicy.java:113-122,164-166`, `NeedsAssessor`/`NeedKind`, `ShiftPolicyTest`.
+
+  **Mini-plan.** Define an explicit safety urgency order among need kinds (e.g. SURVIVE above HUNGER/SHELTER, or comparable rank) and return a `Reflex` when a candidate reflex need is strictly more urgent than the active shift's need; keep existing behaviour for non-safety shifts and equal needs.
+
+  **Done when.** `ShiftPolicyTest` covers HUNGER shift yielding to SURVIVE, SHELTER shift yielding to a more urgent safety need, equal/less urgent needs not interrupting, and a non-safety shift keeping its current preemption rules.
+
+- [ ] **637. Prove composite criteria recursively in goal coverage.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `GoalCoverage.checkProof` inspects only top-level `HandedOver`/`PickedUp`/`Possesses`/`HasItem`/`BlockAt` criteria and never recurses into `AllOf`/`AnyOf`/`Not`, while `checkStageGuard` does and `GoalCompletion` evaluates nested guards. A goal whose delivery or build proof is a valid composite criterion can never satisfy `checkProof`; `finish_goal` refuses it and automatic closure never fires even when the world proves every part.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/GoalCoverage.java:212-269` (`checkProof`) versus `:135-166` (`checkStageGuard` recursion), `GoalCompletion.java`.
+
+  **Mini-plan.** Extract one recursive guard walk shared by admission and proof; handle `AllOf` (all required proof present), `AnyOf` (a satisfiable arm) and `Not` soundly, with item/build need matching per leaf. Keep soundness: a free-form/unknown leaf never counts as proven.
+
+  **Done when.** `GoalCoverageTest`/`GoalCompletionTest` cover a composite delivery criterion and a composite build criterion that prove complete, a composite with one missing leaf that does not, `AnyOf` with one valid arm, and a nested `Not`/unknown leaf that never auto-closes.
+
+- [ ] **638. Record committed events before advancing a goal stage.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `SessionEvents` refreshes stage facts and calls `board.advanceStage` before the `workResult.committedEvents()` loop records committed events; `GoalStage.liveCheckable` allows `Committed`. A stage whose `done_when` is a committed event cannot advance on the task that just produced it and may stay stuck after the plan ends.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/SessionEvents.java:214-243`, `engine/src/main/java/dev/friendai/agent/goal/GoalStage.java:52-70`, `CompanionGuardFacts.committedEvent`.
+
+  **Mini-plan.** Record the owning goal's committed events before refreshing stage facts/advancing the stage (or build stage facts that include the current work result's events), then save once; keep failed/unknown stage checks unchanged.
+
+  **Done when.** A test with a stage `done_when` of `committed` advances on the task that committed the event and still does not advance on a non-committing failure; ordering of event facts in the completion line stays correct.
+
+- [ ] **639. Re-run plan admission when applying a repair to an unstarted structured plan.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** For an unstarted structured plan, `PlannerFacade.apply` calls `PlanPatch.apply` with the raw proposal tree. `ownsPlan` checks `PlanAuthority.holds` over zero jobs (vacuously true), and the path never re-binds caller/principal, validates guards, checks creative authorization, denied tools or order admission. A proposal drafted before trust/tool/creative changes can replace the tree with an unauthorized, invalid or off-order plan.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:294-301,521-548`, `engine/src/main/java/dev/friendai/agent/plan/PlanAuthority.java`, `QueueTools.addPlan`/`patch` admission and binding helpers, `PlanPatch.apply`.
+
+  **Mini-plan.** Validate the replacement nodes through the same helper chain as `QueueTools.addPlan`/`patch` (bind caller/principal, recursive `validatePlanGuards`, creative check, denied-tool set, order/coverage admission) before calling `PlanPatch.apply`, and make `ownsPlan` verify the replacement steps' principals/access rather than only existing jobs.
+
+  **Done when.** Tests show a repair with a revoked access, a creative-sensitive step, an unknown nested guard or an off-order tree is refused at apply time and leaves the plan untouched; a valid repair to an unstarted tree still applies.
+
+- [ ] **640. Resolve the dead `WishPlans` path and align item 617, docs and code.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `FreeTimeDriver.wishPlan` always returns `Optional.empty()`, the only production use of `WishPlans` is `WishPlans.refusal`, and `WishPlans.plan` has no caller, while `ARCHITECTURE.md` describes a deterministic wish-template path and open item 617 targets `WishPlans.plan`. Changing `WishPlans` as item 617 asks would not change player behaviour because the path is unreachable.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1265-1282`, `engine/src/main/java/dev/friendai/agent/autonomy/WishPlans.java:68-99`, production grep for `WishPlans.`, `ARCHITECTURE.md:400,1653`, TODO 617.
+
+  **Mini-plan.** Choose one contract: restore the guarded deterministic `WishPlans.plan` call when no planner answer is available (keeping the building/group/authority gates) so item 617 has effect, or withdraw `WishPlans.plan` and its tests, correct `ARCHITECTURE.md`, and rewrite item 617 to match the real wish-refusal behaviour. Do not leave dead code claiming shipped behaviour.
+
+  **Done when.** Code, docs and item 617 agree on one behaviour; a test with `plannerMode=off`/no planner answer either produces the deterministic wish plan or ends with the documented honest refusal line, and no unreachable policy remains described as active.
+
+- [ ] **641. Use the actual carried seeds and plank family in autonomy templates.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `StockKind.SEEDS` counts wheat and beetroot seeds together, but `ReflexPlans.farmStep` hard-codes `minecraft:wheat_seeds`, so a companion with only beetroot seeds is assessed ready and then requests absent wheat seeds. `SelfFacts.planks()` sums all plank families while `shelterMaterial` selects the single largest family (`plankBlock`), so 40 oak + 40 birch satisfies the 80-block check but builds an oak blueprint it cannot fill; the same logic is in `WishPlans.shelterMaterial`.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/ReflexPlans.java:85-90,104-108`, `engine/src/main/java/dev/friendai/agent/autonomy/ShiftPolicy.java`, `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:120-137,281-292`, `SelfFacts.java:17-45`, `WishPlans.java:148-176`.
+
+  **Mini-plan.** Carry the actual carried seed id (or per-seed counts) in `AutonomyFacts` and pass it to `farmStep`/`WishPlans.farm`; expose per-family plank counts (or require the selected family to reach `SHELTER_BLOCKS`) and use that in both shelter paths.
+
+  **Done when.** `ReflexPlansTest`/`WishPlansTest` cover beetroot-only seed stock (plans beetroot, not wheat), mixed plank families under 80 per family (no one-family shelter), and a single family reaching the threshold.
+
+- [ ] **642. Bound translated away messages before storing them.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `AwaySummary.addMessage` Base64-encodes a key and arguments into one line, then `AwaySummary.add` truncates every line at 256 characters. Long arguments cut the encoding, `translationMessage` returns empty, and `FreeTimeText.awayFact` can surface the raw control-prefixed fragment instead of a translated line.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/AwaySummary.java:30-65,91-130` (`MAX_LINE_CHARS = 256`), `FreeTimeText.awayFact`, `AwaySummaryTest`.
+
+  **Mini-plan.** Bound or compress/validate the encoded message before storage (or give message-prefixed lines a cap that fits the encoding and reject oversized args up front), and make malformed data fall back to a clean key/omission rather than the raw prefix.
+
+  **Done when.** `AwaySummaryTest` covers a long argument round-tripping without corruption, an oversized message being safely truncated/omitted, and malformed encoded data never leaking the raw prefix; existing away tests stay green.
+
+- [ ] **643. Refresh the lookahead goal snapshot after a plan boundary advances the stage.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** A prepared next-stage plan is compared with `GoalRevision.same(live, prepared.goalSnapshot())`, and `GoalRevision.same` includes `stage`. On plan finish, `agent.extra` advances the goal's stage before `CompanionSessions` calls `lookahead.onPlanBoundary`, so the prepared plan is rejected as "goal changed", the provider call is wasted and the companion falls back to a model turn.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/LookaheadDriver.java:568-578`, `engine/src/main/java/dev/friendai/agent/goal/GoalRevision.java:8-23`, `CompanionSessions.java:2338-2344`, `SessionEvents.java:214-230`.
+
+  **Mini-plan.** Compare the prepared snapshot against the post-boundary goal (e.g. refresh the snapshot/stage after the stage advance, or compare ignoring a stage that the just-finished plan proved) while keeping stale rejection for real criteria/order/plan-owner changes.
+
+  **Done when.** A staged-goal test/fixture shows the prepared next-stage plan is admitted after the previous stage verifies, while a changed criteria/order/owner still rejects it as stale.
+
+- [ ] **644. Cancel a routine's queued plan when its worker body is unloaded.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** In `RoutineDriver.cancel`, when `lastPlanId > 0` and `cancelWorker` returns null because the owning body is not loaded, the code skips `cancelPlan` and still calls `routines.clear(owner)`. The routine record disappears while its queued plan remains in the unloaded body's saved queue and can run after reload with no routine link.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/RoutineDriver.java:686-700` (`cancel`), `:547-567` (`cancelWorker`).
+
+  **Mini-plan.** Keep a bounded cancellation/tombstone record (or defer cancellation until the worker loads) when the body cannot be resolved, so the saved plan is cancelled/released on the next load; only clear the routine record once the plan is unreachable or cancelled.
+
+  **Done when.** A test with an unloaded worker and a saved routine plan shows the plan is cancelled when the body returns (or never runs) and the routine record is not silently dropped; a loaded-worker cancel still cancels immediately.
+
+- [ ] **645. Handle `obtain_items` food shifts in the free-time fallback gate.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `OBTAIN_TOOLS` contains `obtain_item` and `obtain_items` and `targets()` handles both, but `FreeTimePlanGate.fallBackToFood` immediately rejects any tool other than `obtain_item`. A food shift planned as an `obtain_items` batch with no local source is refused instead of being rewritten to a safe fallback.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:45,396` (`fallBackToFood` guard), `:162-164,251` (`OBTAIN_TOOLS`).
+
+  **Mini-plan.** Handle `obtain_items` in `fallBackToFood` (rewrite the matching food row or extract its food item/count and route through the existing single-item fallback), keeping the immediate-source requirement.
+
+  **Done when.** A `FreeTimePlanGate` test with an `obtain_items` food row and no local source applies the documented fallback or reports the existing refusal for the right reason; `obtain_item` behaviour is unchanged.
+
+- [ ] **646. Preserve the server trade scope when editing queued spending steps.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `queue_edit update` validates and stores raw model arguments and never calls `QueueTradeScope.preserve`; a spending step loses its server-injected `_trade_scope` (activation is refused) and a model-supplied marker is accepted. `queue_edit replace` binds the current turn's scope instead of the original job's scope. `QueueTradeScope.preserve` is referenced only by tests.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:1087-1093` (`update`), `:1130-1133` (`replace`), `engine/src/main/java/dev/friendai/execution/queue/QueueTradeScope.java:44-54`, `QueueTradeScopeTest`.
+
+  **Mini-plan.** For `update` and `replace`, load the job's original args, call `QueueTradeScope.preserve(modelArgs, oldArgs, spending)` (which rejects a model-provided marker), and preserve the original principal for spending jobs; keep `maxAttempts` spending rules unchanged. Add tool tests for forged markers, missing original scope and a valid spending update/replace.
+
+  **Done when.** `QueueTools` tests show a spending job keeps its original scope across update and replace, a model-supplied `_trade_scope` is refused, an ordinary job drops obsolete markers, and activation/authority tests stay green.
+
+- [ ] **647. Validate `queue_edit cancel` targets and report what was cancelled.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `queue_edit action=cancel` discards the result of `cancelPlan`/`cancelJob` and always returns `queue updated`; unknown or already-finished ids report success, and cancelling one job of a structured plan silently cancels and archives the whole plan without saying so.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:1051-1062` (dispatch and final success), `src/main/java/dev/friendai/server/execution/QueueMutationService.java:206-248` (`cancelJobActive` structured-plan branch).
+
+  **Mini-plan.** Resolve the target first and return an error for missing/terminal ids (propagating `JobQueue.Result` text), and when a structured-plan step's cancel will cancel the whole plan state that explicitly (or require `plan`); keep existing cancellation side effects.
+
+  **Done when.** Tests in `QueueToolsTest`/`QueueTests` show unknown and already-finished cancel ids return an error, a structured-plan job cancel reports the plan-wide cancellation, and a valid cancel still stops and reports the job/plan.
+
+- [ ] **648. Compute remaining steps correctly for flat plans in blocked notices.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `QueueDriver.notifyBlocked` branches only on `plan.definition() == null`; flat plans from `JobQueue.addPlan` store a definition with `cursor == null`, so they take the structured-plan branch and `PlanInterpreter.remaining` walks from `PlanCursor.start(0,0)`, counting already-DONE steps instead of pending jobs. Blocked/needs-decision events and logs report the wrong remaining count.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueDriver.java:544-550`, `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:279-295` (flat plan stores definition, `cursor = null`), `PlanInterpreter.remaining`.
+
+  **Mini-plan.** Use the interpreter's remaining path only when `plan.cursor() != null` (and definition non-null), keeping the pending-job count for flat plans.
+
+  **Done when.** A `QueueTests`/`PlanTests` case with one finished and one pending job in a flat plan reports remaining = 1 in the blocked event, while a started structured plan still uses the interpreter cursor.
+
+- [ ] **649. Pin goals referenced by a hold's `until` guard.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `QueueHold.referencedPlanIds` keeps an archive alive, but `JobQueue.referencedGoalIds` scans only job guards and plan definitions, not holds. A `queue_edit defer ... until goal_met(goal)` does not pin the goal; after it finishes and more than `MAX_FINISHED` goals finish, the record is evicted, `goal_met` stays `UNKNOWN` forever and the deferred job waits indefinitely.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/QueueHold.java:73-78`, `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:1311-1320`, `CompanionGuardFacts.goalMet`, existing archive reference logic.
+
+  **Mini-plan.** Mirror `referencedPlanIds` with `QueueHold.referencedGoalIds()` (returning `until.referencedGoalIds()`) and include hold guards in `JobQueue.referencedGoalIds()`.
+
+  **Done when.** A queue retention test shows a deferred job's `goal_met` goal is retained past `MAX_FINISHED` while the hold lives and released once the hold/job settles; plan-reference retention tests stay green.
+
+- [ ] **650. Reset the Tasks tab open-request button on layout rebuild.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `TasksTab.init` clears `historyRows`, `retryButton` and `crewStop` but not `requestButton`/`requestRow`; `syncRequestButton` creates the widget only when `requestButton == null`. After a layout rebuild (resize, layout key, companion switch) while a history row with a source request is open, "Open request" becomes an orphan and disappears until the menu is reopened.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/ui/TasksTab.java:76-81` (`init`), `:175-194` (`syncRequestButton`).
+
+  **Mini-plan.** Reset `requestButton = null` and `requestRow = null` in `init` alongside the other pooled widgets.
+
+  **Done when.** A client widget test or manual scenario reopens the Tasks tab after a resize with a request-bearing history row and the button is visible/clickable again; no leak of the old widget.
+
+- [ ] **651. Target the running plan in the Control tab pause/resume control.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `ControlTab.planId()` returns the first queue row with `planId > 0`, and `QueueRows.build` sorts rows by `planId`, so with two plans "Plan Pause/Resume" always acts on the lowest id — not the running or priority plan the owner is looking at.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/ui/ControlTab.java:288-298` (`planId`), `engine/src/main/java/dev/friendai/presentation/companion/QueueRows.java:34` (sort order).
+
+  **Mini-plan.** Choose the running row's plan first, then a `needs_decision` plan, then the highest-priority active plan (or expose a plan choice) while still sending the plan id through the existing `ControlRequest.QueueEdit`.
+
+  **Done when.** A view/control test with two plans shows Pause/Resume targets the running plan (and the chosen fallback order when none runs); single-plan behaviour is unchanged.
+
+- [ ] **652. Use the queue clock and odometer in the plan idle-finishing dry run.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `QueueTools.finishesIdle` refreshes `CompanionGuardFacts` with game time and odometer 0, while a real plan's baseline is the queue clock and current travelled distance. `time_elapsed` is judged against the wrong frame and `distance_travelled` against 0, so `queue_add` can refuse a conditional plan as "every condition skips its steps" that would actually run, or accept one that would immediately finish.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:707-711`, `CompanionGuardFacts.java:170-173`, `ExecutionCoordinator.java:1239-1240` (plan activation baseline).
+
+  **Mini-plan.** Refresh with `queue().clock()` and the current odometer (`travelledDistance()`) so the dry run matches `PlanCursor.start`.
+
+  **Done when.** A test with a non-zero odometer and a `distance_travelled`/`time_elapsed` conditional matches the queued plan's actual branch decision; `plan_validate`/`queue_add` parity tests stay green.
+
+- [ ] **653. Align queue tool refusal text, plan help limits and replacement guard checks.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** (a) `updateRefusal` tells the model to retry a `CANCELLED` job then update, but `JobQueue.retry` accepts only `FAILED`; (b) `planHelp` hard-codes the worst-case limit `32` while `queueMaxStepsPerAdd` is configurable (1..64); (c) `queue_edit replace` validates with shallow `validateGuards` (top-level `HasItem`/`BlockWithin` only), so nested/`block_in_front` unknown ids are accepted and the step waits on `UNKNOWN`; (d) `queue_show plan=<archived>` prints a fingerprint hashed from `"missing"`.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:1276-1299` (`updateRefusal`), `:879` (`planHelp`), `:1130,1395-1405` (`replace` + `validateGuards`), `:139` (`queue_show`), `JobQueue.java:1189-1191` (`retry`), `PlanFingerprint.java:24-28`.
+
+  **Mini-plan.** Say only `replace`/queue again for `CANCELLED`; build `planHelp` from current `serverSettings().tasks().queueMaxStepsPerAdd()`; reuse recursive `validatePlanGuards` for `replace`; print a fingerprint only for a live plan and label archived plans as archived.
+
+  **Done when.** Tests cover the cancelled refusal text, a non-default step limit in `planHelp`, a nested/`block_in_front` unknown id refused by `replace`, and `queue_show` on an archived plan without a bogus fingerprint.
+
+- [ ] **654. Localize queue and plan notes shown in the Tasks tab.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `QueueRow.note` is built from English server strings (`waitingReasons`, `QueueHold.describe`, `QueueText` summaries) and `TasksTab.node` renders them via `TaskChips.humanize(row.note())`; non-English clients see English diagnostic sentences in the Tasks tab chain and activity panel, contrary to the player-facing translation-key rule.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/presentation/companion/QueueRows.java:45`, `src/client/java/dev/friendai/client/ui/TasksTab.java:477`, `QueuePolicy.notReadyReason`, `QueueHold.describe`.
+
+  **Mini-plan.** Carry structured reason codes/parameters in `QueueRows` (kind + guard description/id, hold kind/reason/remaining, plan status) and translate them in `TasksTab` with `Component.translatable`; keep the English `QueueText.show` text for the model. Add any new keys to every locale and run `LangFilesTest`.
+
+  **Done when.** `ru_ru` and the other locales render translated waiting/hold/plan notes in the Tasks tab, `LangFilesTest` passes, and `queue_show` output for the LLM is unchanged.
+
+- [ ] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `PlannerPrompt.system()` lists only a hand-written subset of conditions (`PlannerPrompt.java:17-21`), while `Guard.parse` implements many more (and item 608 widens the plan parser to them). The planner never sees time/weather/station/goal-met/committed conditions it could plan with, and the list will keep drifting.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/plan/PlannerPrompt.java:17-21`, `engine/src/main/java/dev/friendai/execution/queue/Guard.java:137-233`, `QueueParser.validGuardFields`, `PlannerPromptTest`.
+
+  **Mini-plan.** Own the guard vocabulary/field metadata beside `Guard.parse` and render the prompt's condition line from it (exact JSON shape and allowed values), keeping the prompt bounded; add a test asserting the prompt mentions/round-trips every supported guard type.
+
+  **Done when.** `PlannerPromptTest` checks every guard type from `Guard.toJson()` appears in the prompt vocabulary, the prompt still fits its budget, and `LlmPlannerTest`/`PlannerPromptTest` prompt goldens are updated deliberately.
+
+- [ ] **656. Preserve cleanup tasks on every cancellation path.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** The interrupt branch of `stopActive`, the replacement branch of `startActive` and both cancel branches of `interruptActive` call `cancelCurrent` without `cleanupAfterCancel`, unlike the other stop/clear/expiry paths. A poured water source from an interrupted `extinguish_fire` or scaffold blocks from a directly started build are left in the world with no cleanup scheduled.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueMutationService.java:44-49` (early return interrupt branch), `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1310-1317` (`startActive`), `:1352-1360` (`interruptActive`), `ExtinguishFireTask.java:256`, `BuildCatalogueService.java:318`.
+
+  **Mini-plan.** In every branch that cancels a task, capture `cleanupAfterCancel` before `cancelCurrent`, combine multiple cleanups the way stop/cancel does, and start the cleanup task through `begin(..., "scaffold_cleanup", false, false)`; preserve parked-task rules for interruptible tasks.
+
+  **Done when.** Tests/GameTest: a cleanup-bearing task started directly and via an interrupt tool is cancelled by stop/urgent interrupt/replacement and its cleanup runs once; parked/held tasks still resume without spurious cleanup; existing cancellation tests stay green.
+
+- [ ] **657. Keep reload recovery safe for every RUNNING job without a readable checkpoint.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `TaskPersistenceCoordinator.capture` builds `activeJobs` only from activations (which omit tasks whose `saveData()` is empty) and adds `activeJob` only when that list is empty. With one checkpointed activation plus one RUNNING `NEEDS_PROGRESS` job without checkpoint (e.g. `cook_food`, `breed_animals`, `use_bonemeal`, `explore_*`), that job is missing from `activeJobs`; `settleUnclaimedRunningRows` requeues it unconditionally, bypassing `markNeedsDecision`/`commitsWorldEffects` and risking a replayed furnace load/expedition effect. Extra activations that are `SearchResourceTask` are skipped by the extra-loop restore path and then requeued without their `SearchSession` budget/ledger interrupt.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/persistence/TaskPersistenceCoordinator.java:86-90,311-317`, `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:2653-2742,2834-2848`, `TaskRestoreRegistry.commitsWorldEffects`, `Job.UNREADABLE_PROGRESS_RESULT`.
+
+  **Mini-plan.** Always include the active and frozen job ids in `activeJobs` even when other activations exist; in `settleUnclaimedRunningRows`, route each bare RUNNING row through the same policy: committing/`NEEDS_PROGRESS` without readable progress becomes `markNeedsDecision(job.id(), Job.UNREADABLE_PROGRESS_RESULT)`, only repeatable tools are requeued; restore extra `SearchResourceTask` activations through the registry and call `searchLedger…interruptActive()` once.
+
+  **Done when.** A restore test with one checkpointed activation plus one bare committing/NEEDS_PROGRESS RUNNING job marks the latter needs-decision (not requeued); a repeatable bare row is requeued; an extra saved search keeps its session budget after reload and its ledger is marked interrupted.
+
+- [ ] **658. Fix restored stall accounting, wait-deadline reporting and pre-tick timeout.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** (a) `ProgressWatch` resets `lastChange` to the current tick on the first stamp of every restored task, so a restored task gets a fresh stall window instead of the remaining one; (b) a declared wait whose limit expires is reported as "no progress for <timeout/2>s" with `ticksSinceChange=0`; (c) a restored activation whose elapsed already reaches its timeout still executes one mutating tick (the check is after `tick` and uses strict `>`), possibly returning success and repeating an effect.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/ActiveTaskController.java:165-202,230-277,634-640`, `engine/src/main/java/dev/friendai/task/ProgressWatch.java:32-48`, `SmeltTask.java:313-328`, `ActiveTaskBudgetTest.java`.
+
+  **Mini-plan.** Make `ProgressWatch` honour the constructor `startTick` for the first observation; distinguish wait-deadline expiry from a no-stamp stall and report waiting ticks/limit accurately; check the budget before ticking a restored activation (and use `>=` at the exact boundary).
+
+  **Done when.** `ProgressWatchTest`/`ActiveTaskBudgetTest`/`ActiveTaskLifecycleTests` cover unchanged stamps after restore stalling on the remaining window, a wait-limit expiry reporting the wait reason, and a restored elapsed == timeout and > timeout timing out before executing a tick.
+
+- [ ] **659. Guard optional task hooks so a broken hook cannot abort the runner tick.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `ActiveTaskController.tick` guards only `task.tick`; `progressStamp`, `waitingTicks`, `waitingLimitTicks`, `phaseOf`/`debugStatus`/`describe`, `resultSummary` and `captureWorkResult` are called unguarded. A `RuntimeException` from any hook escapes `ExecutionCoordinator.tick()` (no catch in the companion execution tick), aborting the companion tick and leaving the task active; `ActionDebugStream` already wraps the same hooks with `guarded(...)`.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/ActiveTaskController.java:219-292`, `ActionDebugStream.java:126-137`.
+
+  **Mini-plan.** Wrap each optional hook in a small guarded helper with safe fallbacks (`UNKNOWN`/`-1`/empty) or catch around the post-tick health section and fail the task through the existing crash path; keep `tick` exception handling unchanged.
+
+  **Done when.** A test task whose `progressStamp`/`resultSummary` throws fails or is contained without escaping the runner tick, emits one diagnostic and leaves the runner healthy; normal task hooks behave unchanged.
+
+- [ ] **660. Add a `cook_food` checkpoint so waiting cooking resumes after a reload.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `cook_food` is registered `withRestartPolicy(NEEDS_PROGRESS)` without `.withCheckpoint`, and `CookFoodTask` has no `saveData` override even though it delegates to `SmeltTask` whose `SmeltTask.saveData()`/`CookingCheckpoints.smelt` already resume a waiting batch. After a reload a valid `cook_food` job asks the owner to decide and its loaded batch is orphaned.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/cooking/minecraft/tool/CookingTools.java:88-111`, `CookFoodTask.java:22-33,150-156`, `SmeltTask.java:389-426`, `CookingCheckpoints.java`.
+
+  **Mini-plan.** Export `CookFoodTask.saveData()` delegating to the active `SmeltTask.saveData()` with a `cook_food` version tag and a decoder rebuilding `CookFoodTask` around the restored `SmeltTask`; register `.withCheckpoint("cook_food", ...)` and round-trip test.
+
+  **Done when.** `CookingTests`/unit checkpoint test saves a waiting `cook_food`, restores it through `TaskRestoreRegistry`, and continues collecting the same batch without repeating the load; an uncheckpointable state still follows the existing needs-decision rule.
+
+- [ ] **661. Validate each saved retry-progress row independently.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `SavedExecutionCodec.readRetries` reads `args`/`type`/`data` without per-row type checks and without catching `RuntimeException` per row (unlike `readState`). One malformed/oversized retry row bubbles to `decode`'s outer catch and the whole execution document — queue, plans and checkpoints — is discarded on load.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/server/execution/persistence/SavedExecutionCodec.java:88-120` (`decode` outer catch), `:180-199` (`readRetries`), `readState`.
+
+  **Mini-plan.** Parse each retry row like `readState` (validate type/data length and `args` presence/type, catch per row) and skip a malformed row without discarding the rest of the execution document; keep bounds on row count and total size.
+
+  **Done when.** `SavedExecutionCodecTest` decodes a save with one bad retry row and still loads the queue/other retries, while valid retry rows round-trip; an unpredictable whole-document corruption still returns empty.
+
+- [ ] **662. Allow restoring a saved `run_plan` step with a non-plannable registered tool.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `TaskRestoreRegistry.restorePlan` rejects a saved sequence step when `!def.plannable()`, although structured-plan restore deliberately allows a registered non-plannable tool such as `stay` (template/reflex step) and `TaskRestoreRegistryTest.aRestoredPlanMayCarryARestorableToolTheModelCouldNotDraft` pins that rule. A saved `run_plan` checkpoint containing such a step cannot restore after reload.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/persistence/TaskRestoreRegistry.java:311-322` (`restorePlan`), `:131-135` (`planFactories` policy), `src/test/java/dev/friendai/server/execution/persistence/TaskRestoreRegistryTest.java:152-183`.
+
+  **Mini-plan.** Require a known registered definition and authorization for a restored step, but not `plannable()`; keep the fresh-authority check for trade scopes and add a round-trip test with `stay`.
+
+  **Done when.** A saved `run_plan` checkpoint with `stay` restores through `TaskRestoreRegistry`; an unknown/unregistered tool or unauthorized principal still refuses.
+
+- [ ] **663. Let a freshly planned tool cover later mining steps in acquisition.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ObtainPlanner.ensureTool` adds a newly crafted tool with `sim.add(item, tools); sim.reserved.add(item);`, while `takeToolCharges` skips reserved entries and `sim.take` returns 0 for them. One crafted pickaxe can never satisfy a later mine step in the same plan (e.g. ore then fuel coal), so the planner crafts duplicate tools or fails as missing materials when the wood covers only one.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:728-736` (`takeToolCharges` reserved check), `:795-803` (`ensureTool`), `Sim.reserved` at `:245-300`.
+
+  **Mini-plan.** Do not reserve newly obtained tools (keep reservations for station/material objects) or record the new tool's remaining charges in `sim.toolBlocks` and allow `takeToolCharges` to consume reserved tools; keep site/station reservation semantics.
+
+  **Done when.** `ObtainPlannerTest` has a two-mine-step plan sharing one crafted tool (no duplicate tool, no false missing material), the single-step tool replacement tests stay green, and a plan needing more tools than one still plans the replacement count.
+
+- [ ] **664. Credit recipe remainders in the batch crafting planner.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `CraftPlanner.tryRecipe` credits only leftover output, never `recipe.remainders()`; `Recipe` carries remainders and `ObtainPlanner` already accounts for them. A batch crafting plan that returns a bucket/bowl/bottle consumed by another step reports the item missing or asks to gather an extra copy.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/crafting/CraftPlanner.java:427-450` (`tryRecipe`), `Recipe.java:16,55` (`remainders`, `returnsSomething`), `ObtainPlanner` remainder handling, `CraftPlannerTest`.
+
+  **Mini-plan.** In `tryRecipe`, after consuming ingredients for each craft, credit each non-empty slot remainder to `sim.items` (per craft), keeping ingredient/station reservations and output leftover logic intact.
+
+  **Done when.** `CraftPlannerTest` covers a milk-bucket-style recipe whose empty bucket feeds the next step without extra gathering, a recipe with no remainders unchanged, and multiple crafts crediting the right remainder count.
+
+- [ ] **665. Allow slow falling when a carried water bucket cannot be used.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `SelfCarePlanner.landing` returns no decision when the water bucket cannot be used (unsupported slope, out of reach or protected support) but only considers a slow-falling potion when `waterBuckets() == 0`. A companion carrying both takes full fall damage instead of drinking the potion.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/survival/selfcare/SelfCarePlanner.java:104-114`, `SelfCareFacts`, `SelfCarePlannerTest`.
+
+  **Mini-plan.** Remove the `waterBuckets() == 0` condition: after the water drop branch declines, spend slow falling whenever a potion is carried and the effect is absent, keeping protection/critical rules.
+
+  **Done when.** `SelfCarePlannerTest` covers one water bucket + `supportPlaceable=false` + slow-falling potion choosing `SLOW_FALLING`, existing zero-bucket potion tests, and water-drop still preferred when usable.
+
+- [ ] **666. Bound and validate blueprint parsing before allocating cells.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `BlueprintParser` runs `fillBox`/`fillWalls`/`fillFloor`/`readLine`/window loops over raw JSON `from..to` before `checkSizeAndCount()`; a large model-emitted box/line can hang or OOM the server before any error. Several fields (`hollow`, `style`, `axis`, `facing`, vector elements) are read via unchecked `getAsBoolean`/`getAsString`/`getAsInt` and only `JsonSyntaxException` is caught, so shape errors throw out of the parser instead of returning `ParseResult.failed`.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/construction/blueprint/BlueprintParser.java:72-74` (size check after ops), `:155-210` (`readLine`/`fillBox`), `:254,271,375,720` (unchecked reads), `:55-65` (catch scope), `BlueprintResolver.resolve`.
+
+  **Mini-plan.** Validate each op's spans/products against `MAX_SIZE`/`MAX_BLOCKS` (and extreme coordinates) before entering fill loops, check primitive/type before every scalar/vector read, and wrap parsing for runtime shape errors into `ParseResult.failed`.
+
+  **Done when.** Tests feed a huge box/line and assert fast failure with no cells allocated, non-boolean `hollow`, non-string `style`/`axis`/`facing` and malformed vectors returning parse errors, and valid blueprints still build.
+
+- [ ] **667. Search outward from the nearest ring in rescue paths.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `RescuePolicy.nearestBank`, `airPocket` and `climbOut` loop direction-outer/radius-inner, so a dry bank/air pocket/climb cell two blocks away in an early direction beats a one-block-away one in a later direction, although the javadoc promises nearest-first. In lava or a pit this adds unnecessary hazard exposure.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/survival/selfcare/RescuePolicy.java:156-197`, `RescuePolicyTest`.
+
+  **Mini-plan.** Iterate distance/ring outer and directions inner (or scan candidates and pick minimum squared distance with the existing direction order as tie-break) for all three searches.
+
+  **Done when.** `RescuePolicyTest` pins nearest-first across directions for lava bank, air pocket and pit climb, with ties using the fixed direction order.
+
+- [ ] **668. Keep farm plan units whole under the step cap and avoid per-comparison row scans.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `FarmPlanner` appends `Harvest(cell)` then `Replant(cell)` and later truncates `steps.subList(0, goal.maxSteps())`; a cap can split the pair, and `shortfall`/`free`/`unsown`/`NeedSeeds` are computed over steps that were dropped. `serpentine` also sorts with a comparator calling `rows.indexOf(a.dz())` on every comparison (O(n log n · rows)).
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/farming/FarmPlanner.java:34-41,46-56,120-121`, `:181-188` (`serpentine`), `FarmPlannerTest`.
+
+  **Mini-plan.** Build logical units (harvest+replant, till+sow), add whole units until the step budget would be exceeded, and derive seed accounting from retained units; precompute a row-parity map for `serpentine`.
+
+  **Done when.** `FarmPlannerTest` covers an odd `maxSteps` cap leaving complete pairs and accurate `NeedSeeds`, a large field staying within the budget, and `serpentine` output unchanged for deterministic cells; no performance regression in planning tests.
+
+- [ ] **669. Remove the unused chest scan from farm snapshots.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `FarmSnapshotBuilder` runs a radius-16 `ContainerAccess.nearest` container scan for `chestSpace` on every snapshot, but no planner or task reads that field (`FarmSnapshot.chestSpace` has no readers). Every farm plan/replan pays server-thread block-entity reads for nothing.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/farming/minecraft/FarmSnapshotBuilder.java:76-86`, `engine/src/main/java/dev/friendai/features/farming/FarmSnapshot.java:12`, grep for `chestSpace`.
+
+  **Mini-plan.** Remove `chestSpace` from `FarmSnapshot`, the scan from the builder and update fixtures/tests; if a harvest-deposit policy is wanted later, add it with an explicit consumer.
+
+  **Done when.** `FarmSnapshot`/builder/tests compile without the field, no `ContainerAccess.nearest` call remains in the snapshot builder, and existing `FarmingTests`/planner tests stay green.
+
+- [ ] **670. Fix pure policy contract bugs in cobblestone-generator accounting and composter feeding.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** `CobbleGenPlan.accounting(boolean usedIce, int wallsUsed)` ignores `usedIce` and always reports two returned buckets and water consumed, although an ice build uses no water bucket; `ChoreRules.feedComposter` returns a present `CompostResult(next-1, 0, false)` when the seventh layer has no bag room, so callers keying on `Optional.isPresent()` accept a no-op feed and can consume/click without advancing.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/construction/CobbleGenPlan.java:136-138`, `CobbleGenPlanTest`; `engine/src/main/java/dev/friendai/features/interaction/ChoreRules.java:100-106`, `ComposterTask` duplicate guard `:113-116`.
+
+  **Mini-plan.** Make bucket/water accounting depend on `usedIce` (only the lava bucket returns empty for ice) and return `Optional.empty()`/typed refusal for the seventh layer without bag room, then remove the task's duplicate guard.
+
+  **Done when.** `CobbleGenPlanTest` pins both ice and water cases; `ChoreRulesTest`/`ComposterTask` tests show the seventh layer without room is refused and no item/click is consumed, while a valid seventh layer still produces bone meal.
