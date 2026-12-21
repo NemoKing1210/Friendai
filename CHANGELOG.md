@@ -31,6 +31,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- The companion menu's Pause/Resume for a plan now targets the plan that is actually running (or waiting on you) instead of the lowest-numbered idle one, and the "Open request" button no longer disappears after resizing the window.
+- Cancelling a routine whose companion is currently unloaded no longer leaves its queued plan to run after a reload; the plan is cancelled as soon as that companion returns.
 - Cancelling a queued step now says whether the id was real, already finished, or a step of a larger plan that was cancelled with it, instead of reporting "queue updated" for anything.
 - When an urgent action cannot even start, the companion now tells the model it failed instead of claiming the work is under way.
 - A more urgent safety need now interrupts an ongoing eat or shelter activity, and a stage whose proof is a composite condition now verifies and closes a goal as it should.

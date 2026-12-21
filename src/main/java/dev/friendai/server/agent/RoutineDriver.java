@@ -62,6 +62,14 @@ public final class RoutineDriver {
     private final Map<String, TaskToolDefinition> planTools;
     /** One paused line per owner per disabled episode, so the owner is told once rather than every second. */
     private final Set<UUID> pausedSaid = new HashSet<>();
+    /**
+     * Plan ids whose routine was cancelled while its owning body was unloaded. A bounded tombstone: the plan is
+     * cancelled the moment that body loads again, so a routine the owner cancelled never runs after a reload with no
+     * routine link left to explain it.
+     */
+    private final Map<Long, UUID> pendingCancels = new LinkedHashMap<>();
+
+    private static final int MAX_PENDING_CANCELS = 32;
 
     RoutineDriver(
             MinecraftServer server,
@@ -119,6 +127,7 @@ public final class RoutineDriver {
     }
 
     private void tick(UUID owner, long now, long dayTime) {
+        applyPendingCancels(owner);
         Routine routine = routines.state(owner).orElse(null);
         if (routine == null) {
             pausedSaid.remove(owner);
@@ -670,6 +679,33 @@ public final class RoutineDriver {
         return ToolResult.ok(RoutineText.describe(routine, gameTime()));
     }
 
+    /**
+     * Cancels any plan a tombstone still names once its owner's bodies are loaded. Runs once per routine tick, before
+     * the due evaluation, so a deferred cancellation lands before the same routine could be considered again.
+     */
+    private void applyPendingCancels(UUID owner) {
+        if (pendingCancels.isEmpty()) return;
+        var manager = CompanionManager.get(server);
+        var iterator = pendingCancels.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (!entry.getValue().equals(owner)) continue;
+            long planId = entry.getKey();
+            for (CompanionEntity body : manager.loadedForOwner(owner)) {
+                var queue = body.executionCoordinator().queue();
+                if (queue.plan(planId).isPresent()) {
+                    body.executionCoordinator().cancelPlan(planId, "routine cancelled");
+                    iterator.remove();
+                    break;
+                }
+                if (queue.archives().stream().anyMatch(a -> a.id() == planId)) {
+                    iterator.remove();
+                    break;
+                }
+            }
+        }
+    }
+
     public ToolResult cancel(CompanionEntity companion, Caller caller, JsonObject args) {
         UUID owner = companion.ownerUuid();
         if (owner == null) {
@@ -685,9 +721,9 @@ public final class RoutineDriver {
         }
         if (routine.lastPlanId() > 0) {
             CompanionEntity worker = cancelWorker(owner, companion, routine);
+            long planId = routine.lastPlanId();
             if (worker != null) {
                 var queue = worker.executionCoordinator().queue();
-                long planId = routine.lastPlanId();
                 boolean matches = queue.plan(planId)
                         .map(plan -> matchesOccurrence(plan.goal(), routine, true))
                         .orElseGet(() -> queue.archives().stream()
@@ -696,6 +732,17 @@ public final class RoutineDriver {
                 if (matches) {
                     worker.executionCoordinator().cancelPlan(planId, "routine cancelled");
                 }
+            } else {
+                // The owning body is not loaded: keep a bounded tombstone so the plan is cancelled when it returns
+                // instead of running with the routine record already cleared.
+                if (pendingCancels.size() >= MAX_PENDING_CANCELS) {
+                    var oldest = pendingCancels.keySet().iterator();
+                    if (oldest.hasNext()) {
+                        oldest.next();
+                        oldest.remove();
+                    }
+                }
+                pendingCancels.put(planId, owner);
             }
         }
         try {

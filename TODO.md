@@ -2040,7 +2040,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A staged-goal test/fixture shows the prepared next-stage plan is admitted after the previous stage verifies, while a changed criteria/order/owner still rejects it as stale.
 
-- [ ] **644. Cancel a routine's queued plan when its worker body is unloaded.**
+- [x] **644. Cancel a routine's queued plan when its worker body is unloaded.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2112,7 +2112,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A queue retention test shows a deferred job's `goal_met` goal is retained past `MAX_FINISHED` while the hold lives and released once the hold/job settles; plan-reference retention tests stay green.
 
-- [ ] **650. Reset the Tasks tab open-request button on layout rebuild.**
+- [x] **650. Reset the Tasks tab open-request button on layout rebuild.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2124,7 +2124,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A client widget test or manual scenario reopens the Tasks tab after a resize with a request-bearing history row and the button is visible/clickable again; no leak of the old widget.
 
-- [ ] **651. Target the running plan in the Control tab pause/resume control.**
+- [x] **651. Target the running plan in the Control tab pause/resume control.**
 
   **Priority:** P2. **Depends on:** none.
 

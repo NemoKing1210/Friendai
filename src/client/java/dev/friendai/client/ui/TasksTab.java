@@ -79,6 +79,10 @@ final class TasksTab extends StatefulMenuTab {
         historyRows.clear();
         retryButton = null;
         crewStop = null;
+        // The open-request button is created lazily from the first row that bears a request; a rebuild must forget
+        // it too, or syncRequestButton sees a non-null button that the layout no longer owns and the control vanishes.
+        requestButton = null;
+        requestRow = null;
     }
 
     @Override

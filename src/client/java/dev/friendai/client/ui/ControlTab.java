@@ -8,6 +8,7 @@ import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionVitals;
+import dev.friendai.presentation.companion.QueueRow;
 import dev.friendai.presentation.companion.TaskArgs;
 import dev.friendai.protocol.control.ControlRequest;
 import java.util.ArrayList;
@@ -285,16 +286,44 @@ final class ControlTab extends StatefulMenuTab {
                 .ifPresent(record -> CompanionRequests.send(new ControlRequest.RetryJob(record.id(), record.status())));
     }
 
+    /**
+     * The plan the pause/resume control acts on. The running plan comes first, then one waiting for the owner, then
+     * the first active plan in the rows' own order; picking simply the lowest id made the control act on an idle plan
+     * the owner was not looking at.
+     */
     private OptionalLong planId() {
         return state.snapshot()
-                .map(snapshot -> snapshot.queue().stream()
-                        .mapToLong(row -> row.planId())
-                        .filter(id -> id > 0)
-                        .findFirst()
-                        .orElse(0L))
+                .map(snapshot -> chosenPlanId(snapshot.queue()))
                 .filter(id -> id > 0)
                 .map(OptionalLong::of)
                 .orElse(OptionalLong.empty());
+    }
+
+    /**
+     * The plan the pause/resume control acts on: the running plan first, then one waiting for the owner, then the
+     * first active plan in the rows' own order. Picking simply the lowest id made the control act on an idle plan the
+     * owner was not looking at. Zero means the menu has no plan to act on.
+     */
+    static long chosenPlanId(java.util.List<QueueRow> rows) {
+        if (rows == null) return 0L;
+        var plans = rows.stream().filter(row -> row.planId() > 0).toList();
+        long running = plans.stream()
+                .filter(row -> row.state().equals("running"))
+                .mapToLong(QueueRow::planId)
+                .findFirst()
+                .orElse(0L);
+        if (running > 0) return running;
+        long decision = plans.stream()
+                .filter(row -> row.planStatus().equals("needs_decision"))
+                .mapToLong(QueueRow::planId)
+                .findFirst()
+                .orElse(0L);
+        if (decision > 0) return decision;
+        return plans.stream()
+                .filter(row -> row.planStatus().equals("active"))
+                .mapToLong(QueueRow::planId)
+                .findFirst()
+                .orElse(0L);
     }
 
     private boolean pausedNow() {
