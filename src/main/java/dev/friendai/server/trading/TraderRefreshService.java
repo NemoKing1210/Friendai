@@ -52,7 +52,7 @@ public final class TraderRefreshService {
             if (nextTradingRefresh.getOrDefault(owner, 0L) > now) continue;
             var runner = companion.executionCoordinator();
             // A quiet trader visit is automatic work: after the owner's stop it waits for their next order.
-            if (runner.hasWork() || runner.paused() || runner.stoppedByOrder()) continue;
+            if (runner.hasWork() || runner.automaticWorkBlocked() || runner.stoppedByOrder()) continue;
             List<TraderRecord> nearby = traderObserver.observe(companion);
             var ownerBook = trading.book(owner);
             IdleRefreshLedger ledger = visits.computeIfAbsent(owner, ignored -> new IdleRefreshLedger());

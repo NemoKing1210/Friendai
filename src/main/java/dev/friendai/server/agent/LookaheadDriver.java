@@ -229,7 +229,7 @@ final class LookaheadDriver {
             UUID owner, CompanionEntity companion, CompanionSession session, ServerConfig cfg) {
         var runner = companion.executionCoordinator();
         boolean online = companion.owner().isPresent();
-        boolean pausedOrStopped = runner.paused() || runner.stoppedByOrder();
+        boolean pausedOrStopped = runner.automaticWorkBlocked() || runner.stoppedByOrder();
         boolean combatOrAsleep = companion.isSleeping()
                 || companion.getTarget() != null
                 || companion.combatController().state()

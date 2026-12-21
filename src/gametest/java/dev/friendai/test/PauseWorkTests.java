@@ -37,6 +37,23 @@ import net.minecraft.world.phys.Vec3;
 
 /** The owner's pause, logout and stop hold the runner the same way, and only the owner's own pause outlives a restart. */
 public class PauseWorkTests {
+    @GameTest(maxTicks = 200)
+    public void automaticWorkBlockedCoversOwnerPauseAndSuspension(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var coordinator = companion.executionCoordinator();
+
+        h.assertFalse(coordinator.automaticWorkBlocked(), "an open, unpaused companion may work");
+        coordinator.setManualPause(true);
+        h.assertTrue(coordinator.automaticWorkBlocked(), "the owner's pause blocks automatic work");
+        coordinator.setManualPause(false);
+        coordinator.suspend();
+        h.assertTrue(coordinator.automaticWorkBlocked(), "logout suspension blocks automatic work");
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 900)
     public void anOwnerPauseHoldsWorkUntilResumed(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

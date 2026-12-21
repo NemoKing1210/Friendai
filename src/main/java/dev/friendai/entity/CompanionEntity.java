@@ -663,7 +663,7 @@ public class CompanionEntity extends PathfinderMob {
     public boolean freeForAutomaticErrand() {
         return idle()
                 && !executionCoordinator.hasWork()
-                && !executionCoordinator.paused()
+                && !executionCoordinator.automaticWorkBlocked()
                 && !executionCoordinator.stoppedByOrder()
                 && getTarget() == null
                 && !isSleeping();
@@ -805,7 +805,7 @@ public class CompanionEntity extends PathfinderMob {
         if (!SleepTask.isNight(level)
                 || !idle()
                 || executionCoordinator.hasWork()
-                || executionCoordinator.paused()
+                || executionCoordinator.automaticWorkBlocked()
                 // The owner ended the work: bed rest is automatic work and waits for their next order.
                 || executionCoordinator.stoppedByOrder()
                 || getTarget() != null
@@ -829,7 +829,7 @@ public class CompanionEntity extends PathfinderMob {
      * something else is simply forgotten.
      */
     private void fetchBackLeftStations() {
-        if (executionCoordinator.paused()
+        if (executionCoordinator.automaticWorkBlocked()
                 // Collecting a left station is automatic work, so it waits for the order that follows a stop.
                 || executionCoordinator.stoppedByOrder()
                 || !idle()) {

@@ -2917,7 +2917,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Check support before taking the block, verify the block state placed, return/roll back the stack on failure or keep a single `CreeperWall` with both cells' material, record only cells actually placed, and clean up only matching material while collecting/reporting drops; add GameTests for refused placement, player replacing a wall cell, and drops.
   **Done when.** A refused placement never leaves a phantom wall or loses the item; a player's block in the wall cell is untouched; the companion's own wall blocks are broken and drops collected when calm.
 
-- [ ] **718. Honor owner pause, logout suspension and manual pause in every automatic system and reflex.** (follow-up to closed item 692)
+- [x] **718. Honor owner pause, logout suspension and manual pause in every automatic system and reflex.** (follow-up to closed item 692)
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `ExecutionCoordinator.paused()` excludes `suspended` and `manualPause`; automatic bed rest, station recovery, hunger food quest, sleep-together, automatic errands and trader refresh call `paused()` (or only `hasWork()`) and start/alter work while the owner has paused or the runner is suspended.
   **Evidence and entry points.** `ExecutionCoordinator.java:436-446,493-531`; `CompanionEntity.java:663-670,809,832`; `HungerWatcher.java:117`; `SleepTogetherReflex.java:49`; `TraderRefreshService.java:55`.
