@@ -2871,6 +2871,10 @@ public class FreeTimeTests {
             }
             owner.channel().flushOutbound();
             List<Component> messages = drainSystemMessages(owner.channel());
+            h.assertTrue(
+                    messages.stream()
+                            .anyMatch(line -> line.getString().contains("I couldn't work out a plan for that camp.")),
+                    "the model's own line reaches the owner: " + messages);
             for (Component line : messages) {
                 h.assertTrue(
                         !containsTranslation(line, "friendai.freetime.no_plan.broken_json"),

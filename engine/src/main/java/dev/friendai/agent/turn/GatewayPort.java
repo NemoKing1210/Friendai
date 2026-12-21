@@ -38,6 +38,10 @@ public interface GatewayPort extends Supplier<LlmGateway> {
      * already a port is returned unchanged.
      */
     static GatewayPort of(Supplier<LlmGateway> gateway) {
+        // A port already routes by purpose; wrapping it in a plain supplier would erase that routing.
+        if (gateway instanceof GatewayPort port) {
+            return port;
+        }
         Supplier<LlmGateway> source = gateway == null ? () -> null : gateway;
         return purpose -> source.get();
     }

@@ -283,7 +283,7 @@ class ConfigStoresTest {
 
     @Test
     void eachSupportedServerVersionPreservesProfilesAndExplicitChoices() throws IOException {
-        for (int version = 3; version < 19; version++) {
+        for (int version = 3; version < ServerConfig.VERSION; version++) {
             Path path = dir.resolve("server-" + version + ".json");
             String original = """
                     {"version":%d,"activeProfile":"custom","profiles":{"custom":{
@@ -464,6 +464,21 @@ class ConfigStoresTest {
         assertEquals(ClientConfig.CURRENT_VERSION, config.version);
         assertTrue(config.social.moodMark, "the mood mark keeps its own switch");
         assertFalse(json(path).getAsJsonObject("social").has("outline"));
+    }
+
+    @Test
+    void clientV7AndV8UpgradeToTheCurrentSchemaAndKeepTheirOwnSettings() throws IOException {
+        for (int version : List.of(7, 8)) {
+            Path path = dir.resolve("client-v" + version + ".json");
+            Files.writeString(
+                    path,
+                    "{\"version\":" + version
+                            + ",\"voice\":{\"streamReplies\":false},\"social\":{\"moodMark\":false}}");
+            ClientConfig config = ConfigStores.client(path).load();
+            assertEquals(ClientConfig.CURRENT_VERSION, config.version);
+            assertFalse(config.voice.streamReplies, "an explicit streamed-reply choice survives v" + version);
+            assertFalse(config.social.moodMark, "the mood mark choice survives v" + version);
+        }
     }
 
     @Test

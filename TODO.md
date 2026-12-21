@@ -2980,7 +2980,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add `friendai-gametest:config` test environments, set `environment` on each test, clone the current config instead of using `ServerConfig.defaults()`, and keep restore/teardown; register any shard/resource additions and run the affected classes.
   **Done when.** Each test runs with its own config environment, restores nothing shared, and passes both filtered and alongside sibling tests in its shard.
 
-- [ ] **727. Replace vacuous test assertions, honor `GatewayPort.of`'s contract, and cover every supported config schema.**
+- [x] **727. Replace vacuous test assertions, honor `GatewayPort.of`'s contract, and cover every supported config schema.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** A planner-failure chat test can pass with no message at all; the `GatewayPort.of` test is a tautology and `of(port)` loses the port's purpose routing; migration tests miss server versions 19/20/23/25 and client versions 3/7/8.
   **Evidence and entry points.** `FreeTimeTests.java:2873-2884`; `GatewayPortTest.java:49-54`; `GatewayPort.java:36-43`; `ConfigStoresTest.java:286,404-583`; `ConfigStores.java:13-53`.

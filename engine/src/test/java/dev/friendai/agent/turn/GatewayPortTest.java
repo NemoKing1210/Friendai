@@ -49,7 +49,12 @@ class GatewayPortTest {
     @Test
     void ofReturnsAnExistingPortUnchanged() {
         LlmGateway work = named("work");
-        GatewayPort original = purpose -> work;
-        assertSame(original, GatewayPort.of(original) instanceof GatewayPort ? original : null);
+        LlmGateway chat = named("chat");
+        GatewayPort original = purpose -> purpose == GatewayPort.Purpose.CHAT ? chat : work;
+
+        GatewayPort same = GatewayPort.of(original);
+
+        assertSame(original, same, "an existing port is not wrapped");
+        assertSame(chat, same.forPurpose(GatewayPort.Purpose.CHAT), "the port keeps its purpose routing");
     }
 }
