@@ -279,4 +279,69 @@ class RescuePolicyTest {
         assertEquals(RescuePolicy.Action.CLIMB_OUT_OF_PIT, plan.action());
         assertEquals(-1, plan.dx());
     }
+
+    @Test
+    void theNearestBankWinsOverAnEarlierDirectionFartherAway() {
+        // North has a bank two blocks out; east has one adjacent. Nearest-first must take east.
+        RescuePolicy.World world = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return dx == 0 && dz == -2 || dx == 1 && dz == 0;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return true;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return true;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+        var plan = RescuePolicy.decide(facts(true, false, 200, 10, false, false, false), world);
+        assertEquals(1, plan.dx());
+        assertEquals(0, plan.dz(), "the adjacent east bank is nearer than the two-block north bank");
+    }
+
+    @Test
+    void theNearestAirPocketAndPitExitWinAcrossDirections() {
+        RescuePolicy.World pockets = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return false;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return dx == 0 && dz == -1 && dy == 2 || dx == 1 && dz == 0 && dy == 1;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+        var pocket = RescuePolicy.decide(facts(false, true, 5, 20, false, false, false), pockets);
+        assertEquals(RescuePolicy.Action.DIG_AIR_POCKET, pocket.action());
+        assertEquals(1, pocket.dx());
+        assertEquals(0, pocket.dz());
+        assertEquals(1, pocket.dy(), "the one-block-up east pocket is nearer than the two-block-up north one");
+
+        var pit = new RescuePolicy.Facts(false, false, 200, 20, true, 25, false, true, false, false, false, 0, 0);
+        var climb = RescuePolicy.decide(pit, pockets);
+        assertEquals(RescuePolicy.Action.CLIMB_OUT_OF_PIT, climb.action());
+        assertEquals(1, climb.dx());
+        assertEquals(0, climb.dz());
+    }
 }

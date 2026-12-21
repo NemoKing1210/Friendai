@@ -437,6 +437,11 @@ public final class CraftPlanner {
                     Attempt filled = fill(ingredient, depth + 1, nextPath, sim);
                     attempt.merge(filled);
                 }
+                // A returned container (a bucket after a cake) is available to a later craft in the same batch:
+                // crediting it per craft is what lets one container satisfy several crafts without extra gathering.
+                for (String returned : recipe.remainders()) {
+                    sim.items.merge(returned, 1, Integer::sum);
+                }
             }
             if (!attempt.ok()) {
                 return attempt;

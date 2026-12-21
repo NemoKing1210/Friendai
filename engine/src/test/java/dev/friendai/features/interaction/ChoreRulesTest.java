@@ -1,7 +1,6 @@
 package dev.friendai.features.interaction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -53,9 +52,7 @@ class ChoreRulesTest {
         assertTrue(ready.ready());
         assertEquals(1, ready.boneMeal());
         assertEquals(0, ready.layers());
-        var full = ChoreRules.feedComposter(6, true, false).orElseThrow();
-        assertFalse(full.ready());
-        assertEquals(0, full.boneMeal());
+        assertTrue(ChoreRules.feedComposter(6, true, false).isEmpty(), "the seventh layer needs bag room");
         assertTrue(ChoreRules.feedComposter(0, false, true).isEmpty());
         assertTrue(ChoreRules.feedComposter(7, true, true).isEmpty());
     }

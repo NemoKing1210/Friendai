@@ -56,6 +56,30 @@ class SelfCarePlannerTest {
     }
 
     @Test
+    void aCarriedBucketThatCannotBeUsedStillDrinksSlowFalling() {
+        // The bucket is carried, but the face below is unprotected or out of reach, so the potion is the only answer.
+        assertEquals(
+                SelfCareKind.SLOW_FALLING,
+                decide(facts().falling(9.0f, 1.5, false)
+                                .stock(stock(1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0))
+                                .build())
+                        .kind());
+        assertEquals(
+                SelfCareKind.SLOW_FALLING,
+                decide(facts().falling(9.0f, -1.0, true)
+                                .stock(stock(1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0))
+                                .build())
+                        .kind());
+        assertEquals(
+                SelfCareKind.WATER_DROP,
+                decide(facts().falling(9.0f, 1.5, true)
+                                .stock(stock(1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0))
+                                .build())
+                        .kind(),
+                "a usable water drop is still preferred over the potion");
+    }
+
+    @Test
     void aShallowDropIsNotAnEmergency() {
         assertTrue(maybe(facts().falling(2.0f, 1.5, true)
                         .stock(stock(1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0))

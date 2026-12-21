@@ -110,7 +110,7 @@ public final class SelfCarePlanner {
                 && f.supportPlaceable()) {
             return spend(f, critical, SelfCareKind.WATER_DROP, SelfCareItem.WATER_BUCKET);
         }
-        if (f.stock().waterBuckets() == 0 && f.stock().slowFallingPotions() > 0 && !f.hasEffect(SLOW_FALLING)) {
+        if (f.stock().slowFallingPotions() > 0 && !f.hasEffect(SLOW_FALLING)) {
             return spend(f, critical, SelfCareKind.SLOW_FALLING, SelfCareItem.POTION_SLOW_FALLING);
         }
         return Optional.empty();

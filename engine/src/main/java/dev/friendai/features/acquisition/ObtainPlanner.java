@@ -723,7 +723,8 @@ public final class ObtainPlanner {
 
         /**
          * Uses up to {@code blocks} of the carried tools' remaining life, best first, and reports how many it covered.
-         * A tool the scanner never measured has no known limit and covers the rest at once.
+         * A tool the scanner never measured has no known limit and covers the rest at once. A tool the plan itself
+         * obtained is reserved (so no craft eats it) but its remaining charges are still spendable by later steps.
          */
         private int takeToolCharges(Sim sim, ToolNeed need, int blocks) {
             if (need.kind() == ToolKind.HAND) {
@@ -731,9 +732,9 @@ public final class ObtainPlanner {
             }
             List<String> tools = new ArrayList<>();
             for (Map.Entry<String, Integer> entry : sim.items.entrySet()) {
-                if (entry.getValue() > 0
-                        && !sim.reserved.contains(entry.getKey())
-                        && need.satisfiedBy(sources.toolOf(entry.getKey()))) {
+                boolean spendable =
+                        !sim.reserved.contains(entry.getKey()) || sim.toolBlocks.containsKey(entry.getKey());
+                if (entry.getValue() > 0 && spendable && need.satisfiedBy(sources.toolOf(entry.getKey()))) {
                     tools.add(entry.getKey());
                 }
             }
@@ -798,7 +799,10 @@ public final class ObtainPlanner {
             }
             attempt.merge(tool);
             sim.add(item, tools);
+            // A freshly planned tool is reserved against this same chain crafting it again, yet its charges must
+            // cover later mining steps of this plan: one crafted pickaxe that breaks ore and coal is not "missing".
             sim.reserved.add(item);
+            if (perTool > 0) sim.toolBlocks.put(item, tools * perTool);
             return true;
         }
 

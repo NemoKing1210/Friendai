@@ -110,11 +110,6 @@ public final class ComposterTask implements Task {
             return finish(TaskStatus.SUCCESS, "fed " + feeds + " items; composter at layer " + layer);
         }
         boolean bagRoom = companion.inventory().canAddItem(new ItemStack(Items.BONE_MEAL));
-        if (layer >= ChoreRules.COMPOSTER_LAYERS - 1 && !bagRoom) {
-            return finish(
-                    TaskStatus.FAILED,
-                    ChoreRules.Refusal.NO_BONE_MEAL_ROOM.name().toLowerCase(Locale.ROOT));
-        }
         int slot = compostableSlot(companion);
         if (slot < 0) {
             if (feeds == 0) {

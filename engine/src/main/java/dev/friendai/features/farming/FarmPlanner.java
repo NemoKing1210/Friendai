@@ -31,13 +31,23 @@ public final class FarmPlanner {
         for (FieldCell cell : ofKind(snapshot, CellKind.GROWING)) {
             represented.merge(cell.crop(), 1, Integer::sum);
         }
+        // Steps are added as whole units — a harvest with its replant, a till with its sow — so a step cap can never
+        // split a pair. Seed accounting below is built only from the units that fit, never from dropped ones.
+        int budget = goal.maxSteps();
         for (FieldCell cell : ripening(goal, snapshot)) {
+            boolean replant = cell.seed() != null;
+            if (budget < (replant ? 2 : 1)) {
+                break;
+            }
             steps.add(new FarmStep.Harvest(cell));
             represented.merge(cell.crop(), 1, Integer::sum);
-            if (cell.seed() != null) {
+            if (replant) {
                 steps.add(new FarmStep.Replant(cell, cell.seed()));
                 replants.merge(cell.seed(), 1, Integer::sum);
                 crops.byCrop(cell.crop()).ifPresent(info -> expected.merge(cell.seed(), info.seedYield(), Double::sum));
+                budget -= 2;
+            } else {
+                budget--;
             }
         }
 
@@ -80,11 +90,16 @@ public final class FarmPlanner {
         // A harvest run for one chosen crop touches only that crop: no sowing, no tilling, no bone meal.
         if (!goal.harvestingOnly()) {
             for (FieldCell cell : serpentine(ofKind(snapshot, CellKind.EMPTY_SOIL))) {
+                if (budget <= 0) {
+                    // The plan is at its step cap; the cells left over are not counted as unsown or short of seed.
+                    break;
+                }
                 String seed = sow.apply(cell.soil());
                 if (seed == null) {
                     unsown++;
                 } else {
                     steps.add(new FarmStep.Sow(cell, seed));
+                    budget--;
                 }
             }
             if (goal.till()) {
@@ -94,12 +109,19 @@ public final class FarmPlanner {
                     for (FieldCell cell : serpentine(ofKind(snapshot, CellKind.TILLABLE)).stream()
                             .limit(TILL_CAP)
                             .toList()) {
+                        boolean sowAfter = budget >= 2;
+                        if (budget < 1) {
+                            break;
+                        }
                         steps.add(new FarmStep.Till(cell));
+                        budget--;
+                        if (!sowAfter) continue;
                         String seed = sow.apply(Soil.FARMLAND);
                         if (seed == null) {
                             unsown++;
                         } else {
                             steps.add(new FarmStep.Sow(cell, seed));
+                            budget--;
                         }
                     }
                 }
@@ -111,14 +133,13 @@ public final class FarmPlanner {
                     List<FieldCell> growing = serpentine(ofKind(snapshot, CellKind.GROWING));
                     growing.stream()
                             .sorted(Comparator.comparingInt(FieldCell::age).reversed())
-                            .limit(snapshot.boneMeal())
+                            .limit(Math.min(snapshot.boneMeal(), budget))
                             .forEach(cell -> steps.add(new FarmStep.Bonemeal(cell)));
                 }
             }
         }
 
-        List<FarmStep> capped =
-                new ArrayList<>(steps.size() > goal.maxSteps() ? steps.subList(0, goal.maxSteps()) : steps);
+        List<FarmStep> capped = new ArrayList<>(steps);
         shortfall.forEach((item, count) -> capped.add(new FarmStep.NeedSeeds(item, count)));
         return new FarmPlan(capped, unsown, notes);
     }
@@ -176,15 +197,18 @@ public final class FarmPlanner {
 
     /**
      * Rows by dz ascending; within a row dx ascending on even row positions and descending on odd ones, where the
-     * position is the index of the row among the distinct dz values present. dy breaks ties.
+     * position is the index of the row among the distinct dz values present. dy breaks ties. Row parity is computed
+     * once rather than by scanning the row list on every comparison.
      */
     static List<FieldCell> serpentine(List<FieldCell> cells) {
         List<Integer> rows =
                 new ArrayList<>(new TreeSet<>(cells.stream().map(FieldCell::dz).toList()));
+        Map<Integer, Integer> parity = new HashMap<>();
+        for (int i = 0; i < rows.size(); i++) parity.put(rows.get(i), i % 2);
         Comparator<FieldCell> order = Comparator.<FieldCell>comparingInt(FieldCell::dz)
                 .thenComparing((a, b) -> {
                     int dx = Integer.compare(a.dx(), b.dx());
-                    return rows.indexOf(a.dz()) % 2 == 0 ? dx : -dx;
+                    return parity.getOrDefault(a.dz(), 0) == 0 ? dx : -dx;
                 })
                 .thenComparingInt(FieldCell::dy);
         return cells.stream().sorted(order).toList();

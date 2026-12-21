@@ -45,19 +45,19 @@ public final class FarmFixtures {
                 }
             }
         }
-        return new FarmSnapshot(cells, inventory, false, 0, true, FoodNeed.NONE);
+        return new FarmSnapshot(cells, inventory, false, 0, FoodNeed.NONE);
     }
 
     public static FarmSnapshot withHoe(FarmSnapshot s, boolean hasHoe) {
-        return new FarmSnapshot(s.cells(), s.inventory(), hasHoe, s.boneMeal(), s.chestSpace(), s.foodNeed());
+        return new FarmSnapshot(s.cells(), s.inventory(), hasHoe, s.boneMeal(), s.foodNeed());
     }
 
     public static FarmSnapshot withBoneMeal(FarmSnapshot s, int boneMeal) {
-        return new FarmSnapshot(s.cells(), s.inventory(), s.hasHoe(), boneMeal, s.chestSpace(), s.foodNeed());
+        return new FarmSnapshot(s.cells(), s.inventory(), s.hasHoe(), boneMeal, s.foodNeed());
     }
 
     public static FarmSnapshot withFoodNeed(FarmSnapshot s, FoodNeed need) {
-        return new FarmSnapshot(s.cells(), s.inventory(), s.hasHoe(), s.boneMeal(), s.chestSpace(), need);
+        return new FarmSnapshot(s.cells(), s.inventory(), s.hasHoe(), s.boneMeal(), need);
     }
 
     private static FieldCell cell(char symbol, int dx, int dz) {

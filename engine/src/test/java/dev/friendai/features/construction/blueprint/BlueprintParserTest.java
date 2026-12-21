@@ -210,7 +210,43 @@ class BlueprintParserTest {
                   "ops": [ { "op": "box", "from": [0,0,0], "to": [39,4,6], "block": "C" } ]
                 }
                 """);
-        assertTrue(errors.contains("size 40×5×7 exceeds 32"), errors.toString());
+        assertTrue(errors.contains("ops[0]: size 40×5×7 exceeds 32"), errors.toString());
+    }
+
+    @Test
+    void aHugeBoxFailsBeforeAnyCellIsAllocated() {
+        long start = System.nanoTime();
+        List<String> errors = errors("""
+                {
+                  "palette": { "C": "minecraft:stone" },
+                  "ops": [ { "op": "box", "from": [-1000000,-1000000,-1000000], "to": [1000000,1000000,1000000],
+                             "block": "C" } ]
+                }
+                """);
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        assertEquals(1, errors.size(), errors.toString());
+        assertTrue(errors.get(0).contains("exceeds 32"), errors.toString());
+        assertTrue(elapsedMs < 1_000, "the oversized span must fail immediately, took " + elapsedMs + " ms");
+    }
+
+    @Test
+    void malformedScalarFieldsAreParseErrorsNotCrashes() {
+        for (String op : List.of("""
+                { "op": "box", "from": [0,0,0], "to": [2,2,2], "block": "C", "hollow": "yes" }
+                """, """
+                { "op": "roof", "from": [0,0,0], "to": [2,0,2], "style": 7, "block": "minecraft:oak_stairs" }
+                """, """
+                { "op": "roof", "from": [0,0,0], "to": [2,0,2], "axis": true, "block": "minecraft:oak_stairs" }
+                """, """
+                { "op": "door", "at": [0,0,0], "facing": 3, "block": "minecraft:oak_door" }
+                """, """
+                { "op": "line", "from": [0,0,0], "to": [1,0.5,0], "block": "C" }
+                """)) {
+            List<String> errors = errors("""
+                    { "palette": { "C": "minecraft:stone" }, "ops": [ %s ] }
+                    """.formatted(op));
+            assertFalse(errors.isEmpty(), "a malformed field must be reported, not accepted: " + op);
+        }
     }
 
     @Test

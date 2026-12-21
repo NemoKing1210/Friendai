@@ -116,6 +116,78 @@ class CraftPlannerTest {
     }
 
     @Test
+    void aRecipeRemainderFeedsTheNextTargetsInABatch() {
+        Ingredient milk = Ingredient.of("minecraft:milk_bucket");
+        FakeRecipeBook book = FakeRecipeBook.vanillaLike()
+                .add(new Recipe(
+                        "test:cake",
+                        "minecraft:cake",
+                        1,
+                        List.of(
+                                milk,
+                                milk,
+                                milk,
+                                Ingredient.of("minecraft:sugar"),
+                                Ingredient.of("minecraft:egg"),
+                                Ingredient.of("minecraft:wheat")),
+                        List.of("minecraft:bucket", "minecraft:bucket", "minecraft:bucket", "", "", ""),
+                        Station.CRAFTING_TABLE,
+                        0))
+                .add(new Recipe(
+                        "test:water_bucket",
+                        "minecraft:water_bucket",
+                        1,
+                        List.of(Ingredient.of("minecraft:bucket"), Ingredient.of("minecraft:ice")),
+                        Station.INVENTORY));
+        // The cake hands its three buckets back, so the water bucket target needs no separate empty bucket.
+        Map<String, Integer> inventory = Map.of(
+                "minecraft:milk_bucket", 6,
+                "minecraft:sugar", 2,
+                "minecraft:egg", 2,
+                "minecraft:wheat", 6,
+                "minecraft:ice", 2);
+        List<CraftPlanner.RawNeed> needs = CraftPlanner.materialsFor(
+                List.of(
+                        new CraftPlanner.Target("minecraft:cake", 2),
+                        new CraftPlanner.Target("minecraft:water_bucket", 2)),
+                inventory,
+                book,
+                ALL_STATIONS);
+        assertTrue(
+                needs.stream().noneMatch(need -> need.label().contains("bucket")),
+                "the returned buckets cover the water buckets: " + needs);
+
+        // One cake returns three buckets; asking for five water buckets must still report the two the batch lacks.
+        List<CraftPlanner.RawNeed> short2 = CraftPlanner.materialsFor(
+                List.of(
+                        new CraftPlanner.Target("minecraft:cake", 1),
+                        new CraftPlanner.Target("minecraft:water_bucket", 5)),
+                Map.of(
+                        "minecraft:milk_bucket", 3,
+                        "minecraft:sugar", 1,
+                        "minecraft:egg", 1,
+                        "minecraft:wheat", 3,
+                        "minecraft:ice", 5),
+                book,
+                ALL_STATIONS);
+        assertEquals(
+                2,
+                short2.stream()
+                        .filter(need -> need.label().contains("bucket"))
+                        .mapToInt(CraftPlanner.RawNeed::count)
+                        .sum(),
+                "three returned buckets leave two to gather: " + short2);
+    }
+
+    @Test
+    void aRecipeWithoutRemaindersIsUnchanged() {
+        CraftPlan plan = plan("minecraft:stick", 4, Map.of("minecraft:oak_log", 1), FakeRecipeBook.vanillaLike());
+        assertTrue(plan.ok());
+        assertEquals(2, plan.steps().size());
+        assertNull(replay(plan, FakeRecipeBook.vanillaLike(), Map.of("minecraft:oak_log", 1), ALL_STATIONS));
+    }
+
+    @Test
     void carriedTargetIsStillCrafted() {
         // A craft was asked for: the four planks already carried must not turn the plan into a no-op.
         CraftPlan plan = CraftPlanner.planNew(

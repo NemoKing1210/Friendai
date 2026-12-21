@@ -1202,6 +1202,32 @@ class ObtainPlannerTest {
         assertTrue(plan.missing().containsKey(COBBLESTONE), plan.missing().toString());
     }
 
+    /**
+     * Two ore steps in one job share the single pickaxe the plan crafts: the later mine step must spend the charges of
+     * that tool instead of treating it as unavailable and planning a second one (or failing for want of wood).
+     */
+    @Test
+    void oneCraftedPickaxeCoversTwoMineStepsInTheSamePlan() {
+        ToolNeed woodenPickaxe = new ToolNeed(ToolKind.PICKAXE, Tier.WOOD);
+        FakeRecipeBook book = book().add(new Recipe(
+                "test:blend",
+                "test:blend",
+                1,
+                List.of(Ingredient.of(RAW_IRON), Ingredient.of(COAL)),
+                Station.INVENTORY));
+        FakeSourceBook sources = FakeSourceBook.vanillaLike()
+                .add(RAW_IRON, new Source.Mine(IRON_ORE, woodenPickaxe, 1, true, 0))
+                .add(COAL, new Source.Mine(COAL_ORE, woodenPickaxe, 1, true, 0));
+        // Two logs make five planks: enough for one wooden pickaxe, not two.
+        Map<String, Integer> inventory = Map.of(OAK_LOG, 2);
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(IRON_ORE, 4, COAL_ORE, 4), false);
+
+        ObtainPlan plan = ObtainPlanner.plan("test:blend", 1, inventory, book, sources, facts);
+
+        assertTrue(plan.ok(), plan.missing() + " " + plan.steps());
+        assertEquals(1, craftCount(plan, WOODEN_PICKAXE), "one tool covers both mines: " + plan.steps());
+    }
+
     @Test
     void aLongJobPlansOnlyUpToTheToolCap() {
         WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 400), false);

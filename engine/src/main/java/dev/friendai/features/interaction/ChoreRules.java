@@ -96,14 +96,16 @@ public final class ChoreRules {
                 .map(sapling -> new ReplantPlan(sapling, facts.darkOakOrGiant() || sapling.contains("dark_oak")));
     }
 
-    /** Feeds one carried compostable item per layer; the seventh layer produces bone meal only with bag room. */
+    /**
+     * Feeds one carried compostable item per layer; the seventh layer produces bone meal only with bag room, and
+     * without room it is refused outright so a caller keying on {@link Optional#isPresent()} cannot spend the item on a
+     * feed that cannot advance.
+     */
     public static Optional<CompostResult> feedComposter(int layers, boolean compostable, boolean hasBagRoom) {
         if (!compostable || layers < 0 || layers >= COMPOSTER_LAYERS) return Optional.empty();
         int next = layers + 1;
         if (next == COMPOSTER_LAYERS) {
-            return hasBagRoom
-                    ? Optional.of(new CompostResult(0, 1, true))
-                    : Optional.of(new CompostResult(next - 1, 0, false));
+            return hasBagRoom ? Optional.of(new CompostResult(0, 1, true)) : Optional.empty();
         }
         return Optional.of(new CompostResult(next, 0, false));
     }

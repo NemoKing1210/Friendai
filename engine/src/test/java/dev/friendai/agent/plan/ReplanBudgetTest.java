@@ -42,4 +42,42 @@ class ReplanBudgetTest {
         }
         assertTrue(budget.tracked() <= ReplanBudget.MAX_TRACKED_PLANS);
     }
+
+    @Test
+    void evictionKeepsAnOlderExhaustedPlanExhausted() {
+        ReplanBudget budget = new ReplanBudget();
+        budget.attempt(1);
+        for (long plan = 2; plan <= ReplanBudget.MAX_TRACKED_PLANS; plan++) budget.attempt(plan);
+        budget.attempt(2);
+        budget.attempt(2);
+        assertTrue(budget.exhausted(2, 2));
+        budget.attempt(ReplanBudget.MAX_TRACKED_PLANS + 1L);
+
+        assertTrue(budget.exhausted(2, 2), "evicting a new id must not erase the exhausted plan's count");
+        assertTrue(budget.tracked() <= ReplanBudget.MAX_TRACKED_PLANS);
+    }
+
+    @Test
+    void theOldestPlanIsTheOneEvictedAndAFreshPlanSpendsItsOwnBudget() {
+        ReplanBudget budget = new ReplanBudget();
+        budget.attempt(1);
+        for (long plan = 2; plan <= ReplanBudget.MAX_TRACKED_PLANS; plan++) budget.attempt(plan);
+        budget.attempt(ReplanBudget.MAX_TRACKED_PLANS + 1L);
+
+        assertFalse(budget.exhausted(1, 1), "the oldest entry is evicted, so its count is forgotten");
+        assertFalse(budget.exhausted(ReplanBudget.MAX_TRACKED_PLANS + 1L, 2));
+        budget.attempt(ReplanBudget.MAX_TRACKED_PLANS + 1L);
+        assertTrue(budget.exhausted(ReplanBudget.MAX_TRACKED_PLANS + 1L, 2), "a fresh plan can still spend its budget");
+    }
+
+    @Test
+    void settlingAFreedPlanLetsItBeTrackedAgain() {
+        ReplanBudget budget = new ReplanBudget();
+        budget.attempt(7);
+        budget.attempt(7);
+        budget.settled(7);
+        assertFalse(budget.exhausted(7, 2));
+        budget.attempt(7);
+        assertFalse(budget.exhausted(7, 2), "a settled plan starts fresh");
+    }
 }

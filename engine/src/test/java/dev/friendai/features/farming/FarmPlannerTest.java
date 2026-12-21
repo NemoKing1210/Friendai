@@ -66,6 +66,58 @@ class FarmPlannerTest {
     }
 
     @Test
+    void anOddStepCapLeavesCompleteHarvestReplantPairs() {
+        FarmSnapshot snapshot = FarmFixtures.field(Map.of(WHEAT_SEEDS, 40), "R".repeat(40));
+        FarmPlan plan = FarmPlanner.plan(snapshot, new FarmGoal(null, false, false, 0, 7), FarmFixtures.book());
+
+        List<FarmStep> steps = plan.steps().stream()
+                .filter(step -> !(step instanceof FarmStep.NeedSeeds))
+                .toList();
+        assertTrue(steps.size() <= 7, steps.toString());
+        for (int i = 0; i < steps.size(); i += 2) {
+            assertInstanceOf(FarmStep.Harvest.class, steps.get(i), "every harvest has its replant: " + steps);
+            assertTrue(i + 1 < steps.size(), "a harvest must not lose its replant to the cap: " + steps);
+            assertInstanceOf(FarmStep.Replant.class, steps.get(i + 1), "every harvest has its replant: " + steps);
+        }
+        assertEquals(
+                steps.size() / 2,
+                count(plan, FarmStep.Harvest.class),
+                "each kept harvest is paired, so seed accounting matches the retained units");
+    }
+
+    @Test
+    void seedAccountingIgnoresDroppedHarvests() {
+        // Ten ripe cells each needing a replant, but the seed shortfall must count only the cells the cap keeps.
+        FarmSnapshot snapshot = FarmFixtures.field(Map.of(), "R".repeat(10));
+        FarmPlan plan = FarmPlanner.plan(snapshot, new FarmGoal(null, false, false, 6, 6), FarmFixtures.book(0.0));
+
+        assertEquals(3, count(plan, FarmStep.Harvest.class), plan.steps().toString());
+        assertEquals(3, count(plan, FarmStep.Replant.class), plan.steps().toString());
+        assertEquals(List.of(new FarmStep.NeedSeeds(WHEAT_SEEDS, 3)), needs(plan));
+    }
+
+    @Test
+    void aCappedPlanStillCountsOnlyCellsItWorksAsUnsown() {
+        // Two ripe cells and two empty cells with no seeds: only the harvest pair fits in four steps.
+        FarmSnapshot snapshot = FarmFixtures.field(Map.of(), "RR..");
+        FarmPlan plan = FarmPlanner.plan(snapshot, new FarmGoal(null, false, false, 6, 4), FarmFixtures.book(0.0));
+
+        assertEquals(2, count(plan, FarmStep.Harvest.class), plan.steps().toString());
+        assertEquals(0, plan.unsown(), "cells beyond the cap are not reported as unsown: " + plan.steps());
+        assertEquals(List.of(new FarmStep.NeedSeeds(WHEAT_SEEDS, 2)), needs(plan));
+    }
+
+    @Test
+    void aLargeFieldStaysWithinItsBudget() {
+        FarmSnapshot snapshot = FarmFixtures.field(Map.of(WHEAT_SEEDS, 900), "R".repeat(450) + ".".repeat(450));
+        FarmPlan plan = FarmPlanner.plan(snapshot, new FarmGoal(null, true, true, 0, 40), FarmFixtures.book());
+        long steps = plan.steps().stream()
+                .filter(step -> !(step instanceof FarmStep.NeedSeeds))
+                .count();
+        assertTrue(steps <= 40, "the plan respects its step budget: " + steps);
+    }
+
+    @Test
     void isDeterministic() {
         FarmSnapshot snapshot = FarmFixtures.field(Map.of(WHEAT_SEEDS, 4), "RgR", "kRr");
         assertEquals(plan(snapshot).steps(), plan(snapshot).steps());

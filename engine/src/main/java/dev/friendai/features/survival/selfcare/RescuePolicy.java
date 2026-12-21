@@ -152,10 +152,14 @@ public final class RescuePolicy {
     /** The most cells above the head one drowning decision inspects. */
     public static final int AIR_SCAN = 16;
 
-    /** The nearest safe lava bank, preferring the axis directions and using a fixed order for equal distances. */
+    /**
+     * The nearest safe lava bank, preferring the axis directions and using a fixed order for equal distances. The
+     * radius loop is the outer loop so a two-block bank in an early direction never beats a one-block bank in a later
+     * one.
+     */
     private static Plan nearestBank(World world) {
-        for (int[] direction : DIRECTIONS) {
-            for (int radius = 1; radius <= SWEEP_RADIUS; radius++) {
+        for (int radius = 1; radius <= SWEEP_RADIUS; radius++) {
+            for (int[] direction : DIRECTIONS) {
                 int dx = direction[0] * radius;
                 int dz = direction[1] * radius;
                 if (world.safeBank(dx, dz)) {
@@ -173,8 +177,8 @@ public final class RescuePolicy {
 
     /** An enclosed air pocket one or two blocks away in any direction, preferring the nearest unprotected natural one. */
     private static Plan airPocket(World world) {
-        for (int[] direction : DIRECTIONS) {
-            for (int dy = 1; dy <= 2; dy++) {
+        for (int dy = 1; dy <= 2; dy++) {
+            for (int[] direction : DIRECTIONS) {
                 if (world.naturalCell(direction[0], dy, direction[1])
                         && !world.protectedCell(direction[0], dy, direction[1])) {
                     return new Plan(Action.DIG_AIR_POCKET, direction[0], direction[1], dy, DEFAULT_COOLDOWN_TICKS);
@@ -184,10 +188,10 @@ public final class RescuePolicy {
         return null;
     }
 
-    /** A natural, unprotected cell one or two blocks up in any direction that leads out of the pit. */
+    /** A natural, unprotected cell one or two blocks up in any direction that leads out of the pit, nearest first. */
     private static Plan climbOut(World world) {
-        for (int[] direction : DIRECTIONS) {
-            for (int count = 1; count <= 2; count++) {
+        for (int count = 1; count <= 2; count++) {
+            for (int[] direction : DIRECTIONS) {
                 if (world.naturalCell(direction[0], count, direction[1])
                         && !world.protectedCell(direction[0], count, direction[1])) {
                     return new Plan(Action.CLIMB_OUT_OF_PIT, direction[0], direction[1], 1, DEFAULT_COOLDOWN_TICKS);

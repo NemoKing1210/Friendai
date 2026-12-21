@@ -1740,7 +1740,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `IdleRepairPolicyTest` covers 9 carried of 10 → remedy count 1, 0 carried → count 10, and the inserted remedy job carries the shortfall in its `obtain_item` arguments; a satisfied guard still triggers no repair; existing repair tests stay green.
 
-- [ ] **619. Evict one replan budget entry instead of clearing every plan's count.**
+- [x] **619. Evict one replan budget entry instead of clearing every plan's count.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2268,7 +2268,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A saved `run_plan` checkpoint with `stay` restores through `TaskRestoreRegistry`; an unknown/unregistered tool or unauthorized principal still refuses.
 
-- [ ] **663. Let a freshly planned tool cover later mining steps in acquisition.**
+- [x] **663. Let a freshly planned tool cover later mining steps in acquisition.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2280,7 +2280,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ObtainPlannerTest` has a two-mine-step plan sharing one crafted tool (no duplicate tool, no false missing material), the single-step tool replacement tests stay green, and a plan needing more tools than one still plans the replacement count.
 
-- [ ] **664. Credit recipe remainders in the batch crafting planner.**
+- [x] **664. Credit recipe remainders in the batch crafting planner.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2292,7 +2292,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `CraftPlannerTest` covers a milk-bucket-style recipe whose empty bucket feeds the next step without extra gathering, a recipe with no remainders unchanged, and multiple crafts crediting the right remainder count.
 
-- [ ] **665. Allow slow falling when a carried water bucket cannot be used.**
+- [x] **665. Allow slow falling when a carried water bucket cannot be used.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2304,7 +2304,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `SelfCarePlannerTest` covers one water bucket + `supportPlaceable=false` + slow-falling potion choosing `SLOW_FALLING`, existing zero-bucket potion tests, and water-drop still preferred when usable.
 
-- [ ] **666. Bound and validate blueprint parsing before allocating cells.**
+- [x] **666. Bound and validate blueprint parsing before allocating cells.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2316,7 +2316,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests feed a huge box/line and assert fast failure with no cells allocated, non-boolean `hollow`, non-string `style`/`axis`/`facing` and malformed vectors returning parse errors, and valid blueprints still build.
 
-- [ ] **667. Search outward from the nearest ring in rescue paths.**
+- [x] **667. Search outward from the nearest ring in rescue paths.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2328,7 +2328,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `RescuePolicyTest` pins nearest-first across directions for lava bank, air pocket and pit climb, with ties using the fixed direction order.
 
-- [ ] **668. Keep farm plan units whole under the step cap and avoid per-comparison row scans.**
+- [x] **668. Keep farm plan units whole under the step cap and avoid per-comparison row scans.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2340,7 +2340,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `FarmPlannerTest` covers an odd `maxSteps` cap leaving complete pairs and accurate `NeedSeeds`, a large field staying within the budget, and `serpentine` output unchanged for deterministic cells; no performance regression in planning tests.
 
-- [ ] **669. Remove the unused chest scan from farm snapshots.**
+- [x] **669. Remove the unused chest scan from farm snapshots.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2352,7 +2352,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `FarmSnapshot`/builder/tests compile without the field, no `ContainerAccess.nearest` call remains in the snapshot builder, and existing `FarmingTests`/planner tests stay green.
 
-- [ ] **670. Fix pure policy contract bugs in cobblestone-generator accounting and composter feeding.**
+- [x] **670. Fix pure policy contract bugs in cobblestone-generator accounting and composter feeding.**
 
   **Priority:** P2. **Depends on:** none.
 

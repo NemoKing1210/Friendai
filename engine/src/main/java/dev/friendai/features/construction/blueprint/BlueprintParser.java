@@ -23,6 +23,8 @@ public final class BlueprintParser {
     private static final String DEFAULT_NAME = "blueprint";
     private static final String AIR = "minecraft:air";
     private static final String DEFAULT_WINDOW = "minecraft:glass_pane";
+    /** Farthest an op coordinate may sit from the origin; far beyond any world or blueprint, and safe against overflow. */
+    private static final int MAX_COORDINATE = 1_000_000;
 
     private final Predicate<String> knownState;
     private final List<String> errors = new ArrayList<>();
@@ -59,8 +61,20 @@ public final class BlueprintParser {
             root = element.getAsJsonObject();
         } catch (JsonSyntaxException e) {
             return ParseResult.failed(List.of("invalid JSON: " + e.getMessage()));
+        } catch (RuntimeException e) {
+            // A non-string/oversized primitive still throws out of Gson; report it rather than crashing the caller.
+            return ParseResult.failed(List.of("invalid JSON: " + e.getMessage()));
         }
+        try {
+            return parseRoot(root);
+        } catch (RuntimeException e) {
+            // Any remaining shape error (an unchecked scalar read, an arithmetic overflow) becomes a parse error, so
+            // a malformed model emission never escapes this method.
+            return ParseResult.failed(List.of("malformed blueprint: " + e.getMessage()));
+        }
+    }
 
+    private ParseResult parseRoot(JsonObject root) {
         String name = root.has("name") && root.get("name").isJsonPrimitive()
                 ? root.get("name").getAsString()
                 : DEFAULT_NAME;
@@ -159,6 +173,13 @@ public final class BlueprintParser {
         if (block == null) {
             return;
         }
+        if (!withinSpan(location, from, to)) {
+            return;
+        }
+        if (op.has("hollow") && !isBoolean(op.get("hollow"))) {
+            errors.add(location + ": 'hollow' must be true or false");
+            return;
+        }
         switch (kind) {
             case "box" ->
                 fillBox(from, to, block, op.has("hollow") && op.get("hollow").getAsBoolean());
@@ -167,6 +188,25 @@ public final class BlueprintParser {
             case "line" -> readLine(location, from, to, block);
             default -> throw new IllegalStateException(kind);
         }
+    }
+
+    /**
+     * Rejects a span whose bounding box is already over the blueprint limits, before any cell of it is materialized.
+     * Checking the box first is what keeps a model-emitted 100 000³ box from filling memory on its way to an error.
+     */
+    private boolean withinSpan(String location, int[] from, int[] to) {
+        long width = (long) to[0] - from[0] + 1;
+        long height = (long) to[1] - from[1] + 1;
+        long depth = (long) to[2] - from[2] + 1;
+        if (width > Blueprint.MAX_SIZE || height > Blueprint.MAX_SIZE || depth > Blueprint.MAX_SIZE) {
+            errors.add(location + ": size " + width + "×" + height + "×" + depth + " exceeds " + Blueprint.MAX_SIZE);
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean isBoolean(JsonElement element) {
+        return element.isJsonPrimitive() && element.getAsJsonPrimitive().isBoolean();
     }
 
     private void readLine(String location, int[] from, int[] to, String block) {
@@ -251,13 +291,20 @@ public final class BlueprintParser {
             errors.add(location + ": 'to' is below 'from'");
             return;
         }
-        String style = op.has("style") ? op.get("style").getAsString() : "gable";
+        String style = op.has("style") ? stringValue(op.get("style")) : "gable";
+        if (style == null) {
+            errors.add(location + ": 'style' must be a string");
+            return;
+        }
         String block = resolveBlock(location, op);
         if (block == null) {
             return;
         }
         if (!style.equals("gable") && !style.equals("pyramid") && !style.equals("flat")) {
             errors.add(location + ": unknown roof style '" + style + "'");
+            return;
+        }
+        if (!withinSpan(location, from, to)) {
             return;
         }
         if (!style.equals("flat")) {
@@ -268,7 +315,11 @@ public final class BlueprintParser {
             }
             block = stairs.get();
         }
-        String axis = op.has("axis") ? op.get("axis").getAsString() : "x";
+        String axis = op.has("axis") ? stringValue(op.get("axis")) : "x";
+        if (axis == null) {
+            errors.add(location + ": 'axis' must be a string");
+            return;
+        }
         RoofShape roof = new RoofShape(from, to, style, block, axis);
         switch (style) {
             case "flat" -> fillFloor(from, to, block);
@@ -372,7 +423,11 @@ public final class BlueprintParser {
         if (block == null) {
             return;
         }
-        String facing = op.has("facing") ? op.get("facing").getAsString() : "south";
+        String facing = op.has("facing") ? stringValue(op.get("facing")) : "south";
+        if (facing == null) {
+            errors.add(location + ": 'facing' must be a string");
+            return;
+        }
         String id = base(block);
         put(at[0], at[1], at[2], id + "[facing=" + facing + ",half=lower]");
         put(at[0], at[1] + 1, at[2], id + "[facing=" + facing + ",half=upper]");
@@ -394,6 +449,9 @@ public final class BlueprintParser {
             return;
         }
         if (!op.has("block") && !checkKnown(DEFAULT_WINDOW)) {
+            return;
+        }
+        if (!withinSpan(location, from, to)) {
             return;
         }
         fillBox(from, to, block, false);
@@ -714,12 +772,33 @@ public final class BlueprintParser {
         }
         int[] vector = new int[3];
         for (int i = 0; i < 3; i++) {
-            if (!array.get(i).isJsonPrimitive()) {
+            if (!isInteger(array.get(i))) {
                 return null;
             }
-            vector[i] = array.get(i).getAsInt();
+            int value = array.get(i).getAsInt();
+            if (Math.abs((long) value) > MAX_COORDINATE) {
+                return null;
+            }
+            vector[i] = value;
         }
         return vector;
+    }
+
+    /** A JSON number that is a whole int, so {@code [0, 1.5, 0]} or {@code ["x", 0, 0]} is rejected, not truncated. */
+    private static boolean isInteger(JsonElement element) {
+        if (!element.isJsonPrimitive() || !element.getAsJsonPrimitive().isNumber()) {
+            return false;
+        }
+        try {
+            return element.getAsBigDecimal().stripTrailingZeros().scale() <= 0;
+        } catch (NumberFormatException | ArithmeticException e) {
+            return false;
+        }
+    }
+
+    /** A string value, or null when the field holds some other JSON kind. */
+    private static String stringValue(JsonElement element) {
+        return element.isJsonPrimitive() && element.getAsJsonPrimitive().isString() ? element.getAsString() : null;
     }
 
     private static boolean below(int[] from, int[] to) {

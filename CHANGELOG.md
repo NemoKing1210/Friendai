@@ -24,6 +24,16 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A companion that carries a water bucket but cannot use it on the ground below now drinks a slow-falling potion instead of taking the full fall damage.
+- A composter that has no room in the bag for the bone meal is no longer fed the seventh item for nothing; the companion stops and says why.
+- A crafting batch now counts the containers a recipe hands back — the buckets from a cake — so it no longer gathers an extra set of buckets for the next craft.
+- An ice-based cobblestone generator now counts its buckets correctly instead of pretending a water bucket was poured.
+- A companion now escapes lava, drowning or a pit by the nearest safe cell rather than the first direction that has one, so it takes the shorter way out.
+- One freshly crafted pickaxe now covers several mining steps of a single job, so an ore-and-coal order no longer tries to craft a second pickaxe or reports missing materials it has.
+- A farm plan no longer splits a harvest from its replant at the step limit, and its seed shortage now counts only the cells it will really work.
+- An oversized or malformed structure blueprint now fails immediately with a clear reason instead of filling memory or crashing the build; wrong field types such as a non-boolean "hollow" or a fractional coordinate are reported as errors.
+- A plan's replan budget is no longer wiped for every plan when many planless jobs run at once, so a job that exhausted its retries cannot silently regain them.
+- A farm scan no longer looks for an empty chest space on every pass, a fact nothing used.
 - A standing request from you ("never spend diamonds on tools") is now in the companion's prompt for every later order, even one about something else, until you withdraw it with forget.
 - Automatic conversation memory no longer turns one companion's remark or a guest's line into a fact about you, and two companions talking to you at once keep separate memories.
 - A companion now escapes lava, drowning or a collapsing air supply from any direction, not just the east, and even while it is fighting, eating or working; riding a mount or your own pause still stops it.

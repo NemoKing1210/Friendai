@@ -7,7 +7,6 @@ import dev.friendai.features.farming.FieldCell;
 import dev.friendai.features.farming.FoodNeed;
 import dev.friendai.features.farming.Soil;
 import dev.friendai.task.TaskContext;
-import dev.friendai.task.interact.ContainerAccess;
 import dev.friendai.world.food.Food;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,7 +29,6 @@ import net.minecraft.world.level.block.state.properties.Property;
 /** Reads the world around a farm into the pure planner's {@link FarmSnapshot}. Server thread only. */
 public final class FarmSnapshotBuilder {
     private static final int WATER_RADIUS = 4;
-    private static final int CHEST_RADIUS = 16;
 
     private FarmSnapshotBuilder() {}
 
@@ -73,17 +71,8 @@ public final class FarmSnapshotBuilder {
                 boneMeal += stack.getCount();
             }
         }
-        boolean chestSpace = ContainerAccess.nearest(level, center, CHEST_RADIUS, container -> {
-                    for (int slot = 0; slot < container.getContainerSize(); slot++) {
-                        if (container.getItem(slot).isEmpty()) {
-                            return true;
-                        }
-                    }
-                    return false;
-                })
-                .isPresent();
         FoodNeed need = FoodNeed.of(companion.hunger().food(), carriesFood);
-        return new FarmSnapshot(cells, inventory, hasHoe, boneMeal, chestSpace, need);
+        return new FarmSnapshot(cells, inventory, hasHoe, boneMeal, need);
     }
 
     private static FieldCell classify(ServerLevel level, BlockPos pos, int dx, int dy, int dz) {

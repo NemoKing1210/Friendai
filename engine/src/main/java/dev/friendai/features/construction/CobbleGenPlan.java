@@ -132,9 +132,14 @@ public final class CobbleGenPlan {
         return Optional.empty();
     }
 
-    /** Places water/lava in a fixed order; ice is a real water substitute and every empty bucket returns to the bag. */
+    /**
+     * Places water/lava in a fixed order; ice is a real water substitute and every empty bucket returns to the bag.
+     * An ice build pours no water bucket, so it returns only the lava bucket once and consumes no water.
+     */
     public static Accounting accounting(boolean usedIce, int wallsUsed) {
-        return new Accounting(true, true, 2, Math.max(0, wallsUsed));
+        return usedIce
+                ? new Accounting(true, false, 1, Math.max(0, wallsUsed))
+                : new Accounting(true, true, 2, Math.max(0, wallsUsed));
     }
 
     /** Stop/cancel always moves the companion to a safe adjacent cell, never leaving it inside lava or fire. */
