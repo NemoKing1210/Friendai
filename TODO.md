@@ -2761,10 +2761,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   budget, plus a canopy-as-approach note when a wood search saw leaves but no trunk (`CanopyEvidence`, tested);
   (4) an explicit owner order that the escort would silently shrink to the sight radius now asks once instead of a
   quiet cap (`EscortPolicy.Input.explicitOrder`, tested), so a close owner learns the search would cover only ~32
-  blocks. Still open: utility scoring over 8-16 headings, target-directed attention rays in `ObservationScheduler`
-  (a `SearchPlanner`/`ObservationScheduler` budget rework), travel budget from a real `TrailGraph` route (per-candidate
-  pathfinding is too costly in the per-tick frontier ranking), and adaptive scope escalation (wider sweep before
-  expedition).
+  blocks; (5) adaptive scope escalation — a local `Explore` that fails with `search-exhausted` widens the rest of the
+  acquisition to an expedition when the caller is the owner and the server allows expeditions + chunk loading
+  (`SearchEscalation`, wired in `ObtainTask`, tested). Still open: utility scoring over 8-16 headings, target-directed
+  attention rays in `ObservationScheduler` (a `SearchPlanner`/`ObservationScheduler` budget rework), and travel budget
+  from a real `TrailGraph` route (per-candidate pathfinding is too costly in the per-tick frontier ranking).
 
   **Priority:** P1. **Depends on:** none. **Related work and integration:** 601 (authorized cross-dimension expeditions), 701 (teammate information); completed search fixes 681-683 and 685-689 define the current baseline and their tests must stay green.
 

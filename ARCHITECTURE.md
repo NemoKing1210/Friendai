@@ -525,7 +525,7 @@ contributor.
   wear against remaining durability (a spare removes the detour), fuel and cook fire, and station placement — so a
   mine, harvest or remembered visit is ranked by the time it really takes instead of a fixed action count. The
   estimates are conservative defaults, not measurements of the specific world, and cost no chunk load or pathfind,
-  `OreDepths`, `ToolKind`/`ToolNeed`, `SearchScope` (the one rule that resolves a requested scope against the caller
+  `OreDepths`, `ToolKind`/`ToolNeed`, `SearchEscalation` (widens a failed local search to an expedition for an owner when the server allows it), `SearchScope` (the one rule that resolves a requested scope against the caller
   and the server settings, so the preview and the queued task authorize exactly the same search),
   `StepVerification`/`StepEvidence` (a settled step is judged by its own products and its own block's sites),
   `ObtainOptions` (the one rule that reads an acquisition's effective options: an omitted `use_containers` or

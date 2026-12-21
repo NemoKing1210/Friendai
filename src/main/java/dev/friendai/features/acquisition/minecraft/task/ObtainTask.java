@@ -84,7 +84,9 @@ public final class ObtainTask implements Task {
     private final int exploreRadius;
     private final int exploreBlocks;
     private final int exploreTicks;
-    private final String searchScope;
+    /** May widen from local to expedition once a local sweep fails; see {@link dev.friendai.features.acquisition.SearchEscalation}. */
+    private String searchScope;
+
     private final Caller caller;
     private final TradingContext tradingContext;
     private final ObtainSubtaskFactory subtaskFactory;
@@ -514,6 +516,7 @@ public final class ObtainTask implements Task {
                 }
                 recordFailedSource(step, subSummary);
                 failedSteps++;
+                escalateIfLocalSearchExhausted(c, step, subSummary);
                 String blocker = attempts.repeatedBlocker();
                 if (!blocker.isEmpty()) {
                     return fail(blockedText(blocker, subSummary));
@@ -1092,6 +1095,29 @@ public final class ObtainTask implements Task {
      * offering one that already failed twice. Only source-bearing steps count: a craft or a container take has no
      * source to exclude and its own repetition is already caught by the step-repeat guard.
      */
+    /**
+     * Widens a local search to an expedition when its surface sweep came back without evidence — the case where the
+     * target was plainly past the local radius. Only a failed Explore that reports "search-exhausted" escalates, only
+     * an owner request does, and only when the server allows expeditions and chunk loading; the widened scope then
+     * carries the rest of this acquisition. A guest, a disabled server, or an already-widened search is unchanged.
+     */
+    private void escalateIfLocalSearchExhausted(TaskContext c, ObtainStep step, String cause) {
+        if (!(step instanceof ObtainStep.Explore)) return;
+        boolean exhausted = cause != null && cause.contains("search-exhausted");
+        if (!exhausted) return;
+        var settings = c.resourceSearchSettings();
+        String next = dev.friendai.features.acquisition.SearchEscalation.nextScope(
+                searchScope,
+                true,
+                caller != null && caller.access() == dev.friendai.execution.tool.AccessLevel.OWNER,
+                settings.allowExpeditions(),
+                settings.chunkLoadingEnabled());
+        if (!next.equalsIgnoreCase(searchScope)) {
+            searchScope = next;
+            c.debug("obtain " + item + ": widening the search to an expedition after the local sweep found nothing");
+        }
+    }
+
     private void recordFailedSource(ObtainStep step, String cause) {
         switch (step) {
             case ObtainStep.Mine mine -> attempts.recordFailure(item, mine.block(), cause);
