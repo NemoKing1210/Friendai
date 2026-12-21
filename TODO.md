@@ -3050,7 +3050,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Treat `MAX_TICKS` as a no-progress bound (extend while receiver distance decreases, abort on `MoveHelper.State.STUCK`), align the receiver's wait with the giver's effective bound, and keep delivery claims behind the committed drop. Add a GameTest with the giver more than 20 blocks from the receiver around a hole.
   **Done when.** The coordination GameTest completes the handoff while the giver keeps closing distance, fails promptly when stuck, and no completion line is delivered before the throw commits.
 
-- [ ] **737. Report a mining walk failure as unreachable instead of an unsafe passage.**
+- [x] **737. Report a mining walk failure as unreachable instead of an unsafe passage.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** In `MiningSession`, the `walk-failed` branch excludes the target/stance for `Mode.TARGETS` and then unconditionally calls `retryPlan(context, "friendai.mining.unsafe_passage")`, so a failed walk is reported as `the passage is unsafe to excavate` even though the diagnostic is `walk-failed` and no safety refusal happened.
   **Evidence and entry points.** `logs/latest.log:226` (23:45:10, `Mining stopped for Cedardusk: friendai.mining.unsafe_passage (diagnostic=walk-failed, target=-520 66 -57, candidates=8, broken=1/128, ticks=33/6000)`); owner session `2026-12-21/session-204135-ce0769.jsonl` seq 884-931 (`mined 1 of 3, the passage is unsafe to excavate (the walk to the block failed; 8 candidate(s) left; 3 refused)`). Code: `src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java:770-790`.

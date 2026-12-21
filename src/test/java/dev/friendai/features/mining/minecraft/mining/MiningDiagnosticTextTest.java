@@ -32,6 +32,13 @@ class MiningDiagnosticTextTest {
     }
 
     @Test
+    void aFailedWalkIsReportedAsUnreachableNotAsAnUnsafePassage() {
+        // The executor failed to walk the planned route; no safety guard refused it, so the summary must name an
+        // unreachable target instead of claiming the passage is unsafe to excavate.
+        assertEquals("friendai.mining.unreachable", MiningSession.walkFailure().key());
+    }
+
+    @Test
     void aTargetRefusalKeepsItsCause() {
         assertTrue(MiningSession.describeDiagnostic("target-refused-no_tool").contains("no_tool"));
         assertTrue(MiningSession.describeDiagnostic("refused-unsafe_support").contains("unsafe_support"));

@@ -785,7 +785,7 @@ public final class MiningSession {
             search = null;
             exploration = null;
             diagnostic = "walk-failed";
-            return retryPlan(context, "friendai.mining.unsafe_passage");
+            return retryPlan(context, walkFailure());
         }
         brokenBlocks += executor.brokenBlocks();
         executor.stop(context);
@@ -1399,6 +1399,11 @@ public final class MiningSession {
 
     private State retryPlan(TaskContext context, String key) {
         return retryPlan(context, UserMessage.of(key));
+    }
+
+    /** A route the executor could not walk is a blocked way to the target, not a safety refusal. */
+    static UserMessage walkFailure() {
+        return UserMessage.of("friendai.mining.unreachable");
     }
 
     private State retryPlan(TaskContext context, UserMessage reason) {
