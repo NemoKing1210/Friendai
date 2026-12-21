@@ -523,11 +523,22 @@ public sealed interface BrainEvent {
             String text,
             long tick,
             boolean expectsReply,
-            java.util.List<String> priorLines)
+            java.util.List<String> priorLines,
+            boolean answersQuestion)
             implements BrainEvent {
         public static final int MAX_TEXT = 200;
         public static final int MAX_PRIOR_LINES = 6;
         public static final int MAX_PRIOR_CHARS = 600;
+
+        public TeammateSaid(
+                CompanionId senderId,
+                String senderName,
+                String text,
+                long tick,
+                boolean expectsReply,
+                java.util.List<String> priorLines) {
+            this(senderId, senderName, text, tick, expectsReply, priorLines, false);
+        }
 
         public TeammateSaid(CompanionId senderId, String senderName, String text, long tick) {
             this(senderId, senderName, text, tick, false, java.util.List.of());

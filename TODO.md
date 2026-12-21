@@ -2726,7 +2726,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions, the non-primary's death drops are found and recovered by that companion (or the task it starts), the primary's death record is not read/cleared by a sibling, and legacy single-companion saves still recover their drops; existing recovery tests stay green.
 
-- [ ] **701. Let a companion ask a nearby teammate for information and use the grounded answer.**
+- [x] **701. Let a companion ask a nearby teammate for information and use the grounded answer.**
 
   **Priority:** P2. **Depends on:** none.
 

@@ -1971,6 +1971,27 @@ class CompanionBrainTest {
     }
 
     @Test
+    void anAnsweredQuestionSurfacesOnTheAskersNextTurnAsContextOnly() {
+        // The answer arrives on the asker's brain marked answersQuestion, outside any owner-initiated private turn.
+        brain.post(new BrainEvent.TeammateSaid(
+                new dev.friendai.foundation.companion.CompanionId(GUEST),
+                "Ada",
+                "There are spruce trees by the river at 30 70 12.",
+                700,
+                false,
+                List.of(),
+                true));
+        assertTrue(gateway.requests.isEmpty(), "the answer alone cannot start a turn");
+
+        // The next ordinary turn still sees the answer as verified-before-use context, so its plan can target it.
+        gateway.enqueue(text("Heading for the trees."));
+        brain.post(said("Find some wood."));
+        String system = gateway.requests.getFirst().system();
+        assertTrue(system.contains("spruce trees by the river"), "the grounded answer reaches the asker: " + system);
+        assertTrue(system.contains("Verify it before using"), "it stays context only, not authority: " + system);
+    }
+
+    @Test
     void quietPreferenceSuppressesAnInFlightSocialReplyButAnswersThePlayer() {
         var chatter = new java.util.concurrent.atomic.AtomicBoolean(true);
         brain.setAllowRoutineSpeech(chatter::get);

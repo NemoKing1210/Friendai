@@ -1680,7 +1680,12 @@ menus and server adapters. Feature services live with their feature; server-faci
     and pending admission is memory-only, so a reload keeps the jobs and their persisted stop marker rather than an
     in-memory team.
   - The same facade carries crew talk and delegation: `tell_teammate` posts a bounded `BrainEvent.TeammateSaid` to one
-    live sibling (6 messages per 1200 ticks, 200 characters each), the owner's leader may `assign_task` one queueable
+    live sibling (6 messages per 1200 ticks, 200 characters each). A question turn (`expects_reply=true`) is answered by
+    a crew turn whose step-1 read tools include `look_around`, `known_resources`, `find_blocks` and `recall`, so the
+    short reply is grounded in what the responder actually saw or remembers and names a location only from real
+    evidence. A reply marked `answersQuestion` is posted to the asker and surfaced on its next turn as context to verify
+    before use (never authority, movement or transfer), so the asker's plan can target the named place. The owner's
+    leader may `assign_task` one queueable
     task onto a sibling's ordinary queue with the owner as principal, and `team_status` renders the roster and the
     active or last team plan. Before a fresh owner-delivery acquisition plan (`obtain_item`/`obtain_items` plus
     matching `give_items`) is queued on the leader, `LeaderPlanSplit` divides its owner share across the leader and

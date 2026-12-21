@@ -1769,6 +1769,53 @@ public class TeamDelegationTests {
         h.succeed();
     }
 
+    /**
+     * A sibling's answer to the leader's question wakes nothing by itself but reaches the leader as grounded context:
+     * the leader's next turn carries the answer, marked verify-before-use, so its plan can target the named place.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aSiblingsAnswerReachesTheAskerAsContextOnly(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-answer", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, "Scout").body().orElseThrow();
+        var leaderId = leader.companionId().orElseThrow();
+
+        // The Scout answers with one line and closes the exchange (expects_reply=false).
+        runtime.sessions().setGatewayOverride(sibling.companionId().orElseThrow(), (system, messages, tools) -> {
+            JsonObject reply = new JsonObject();
+            reply.addProperty("name", leader.getName().getString());
+            reply.addProperty("message", "spruce trees by the river at 30 70 12");
+            reply.addProperty("expects_reply", false);
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "",
+                    List.of(new ToolCall("answer-1", "tell_teammate", reply, reply.toString(), null)),
+                    StopReason.END,
+                    new Usage(0, 0)));
+        });
+
+        JsonObject ask = new JsonObject();
+        ask.addProperty("name", "Scout");
+        ask.addProperty("message", "Do you see any trees nearby?");
+        ask.addProperty("expects_reply", true);
+        ToolResult asked = run(runtime, leader, "tell_teammate", ask, owner);
+        h.assertTrue(!asked.error(), "the leader's question was sent: " + asked.content());
+
+        h.succeedWhen(() -> {
+            String prompt = runtime.sessions()
+                    .brainOf(leaderId)
+                    .map(brain -> brain.currentSystemPrompt())
+                    .orElse("");
+            h.assertTrue(
+                    prompt.contains("spruce trees by the river"),
+                    "the sibling's grounded answer reaches the asker's next turn: " + prompt);
+            h.assertTrue(prompt.contains("Verify it before using"), "it stays context only, not authority: " + prompt);
+        });
+    }
+
     private static JsonObject assignArgs(String name, String tool, JsonObject inner) {
         JsonObject args = new JsonObject();
         args.addProperty("name", name);

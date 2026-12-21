@@ -974,7 +974,15 @@ public final class ServerCoordination {
                         owner,
                         target.id(),
                         new BrainEvent.TeammateSaid(
-                                from, nameOf(from), text, clock(), exchange.expectsReply(), exchange.priorLines()));
+                                from,
+                                nameOf(from),
+                                text,
+                                clock(),
+                                exchange.expectsReply(),
+                                exchange.priorLines(),
+                                // The line answers a question this companion was asked, so the asker surfaces it as
+                                // grounded context on its next turn and its plan can target the named place.
+                                question.isPresent()));
         return ToolResult.ok("told " + target.name());
     }
 
