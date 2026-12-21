@@ -7,6 +7,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Changed
+- The companion menu now shows the selected companion's own free-time activity, not a sibling's, and a structured plan's Tasks row shows its real step progress (3 of 5) instead of an empty bar.
+- A plan preview of a conditional or a loop now says so — "if … then … else …" and "repeat until … (max N)" — instead of reading as a straight list of guaranteed actions.
 
 - The plan tool now accepts every condition the game already understands — time of day, weather, owner online, a station, a finished plan or goal, and handovers — so a plan the companion could run is no longer refused for naming one; the planner's own instructions list the same full set.
 - Validating a plan before queueing now applies the same checks as queueing it, and its prerequisite report follows the branch that will actually run instead of an untaken one.
@@ -27,6 +29,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- Stopping or dismissing one companion now ends only its own free-time activity; a sibling's keeps running instead of silently ending with it.
+- A known free-time failure (full storage, no food, a needed block, a protected place) is now delivered to you on your return instead of only being written to the log.
 
 - A blocked step that is nine items short of ten now asks the companion to gather one, not ten, so a repeated automatic repair no longer gathers far more than the step needs.
 - A free-time job deferred until a goal is met keeps that goal's record available, so the wait no longer gets stuck once old goals are trimmed.

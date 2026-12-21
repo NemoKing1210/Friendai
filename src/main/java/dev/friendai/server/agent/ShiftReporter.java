@@ -93,6 +93,17 @@ final class ShiftReporter {
                 .ifPresent(line -> {
                     brains.logFreeTime(FreeTimeLogEvents.report(
                             owner, companion.getUUID(), brains.logSession(companion), shift.planId(), line.key()));
+                    // The owner must hear the known failure, not only find it in the log: a present owner gets the
+                    // grounded event through the brain, an absent one an English away fact for their return. The
+                    // line is a fact, not a retired translation key, so the away report keeps it after a restart.
+                    notice(
+                            owner,
+                            companion,
+                            new BrainEvent.AutonomyNotice(
+                                    BrainEvent.AutonomyNotice.Kind.SHIFT_FAILED,
+                                    shift.goal() == null ? "" : shift.goal(),
+                                    summary),
+                            FreeTimeText.awayFailureFact(line, summary));
                 });
     }
 

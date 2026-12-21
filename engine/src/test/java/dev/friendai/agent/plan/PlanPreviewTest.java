@@ -1,5 +1,6 @@
 package dev.friendai.agent.plan;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
@@ -54,5 +55,35 @@ class PlanPreviewTest {
 
         assertTrue(preview.startsWith("Preview: jump at 1 2 3"), preview);
         assertTrue(preview.length() <= 480, "preview stays bounded");
+    }
+
+    @Test
+    void aConditionalAndRepeatPreviewShowTheirStructure() {
+        PlanNode.Conditional branch = new PlanNode.Conditional(
+                new dev.friendai.execution.queue.Guard.HasItem("minecraft:oak_log", 4),
+                List.of(new PlanNode.Action(step("craft_item", "{\"item\":\"minecraft:oak_planks\"}"))),
+                List.of(new PlanNode.Action(step("fell_tree", "{\"item\":\"minecraft:oak_log\",\"count\":1}"))));
+        PlanNode.Repeat repeat = new PlanNode.Repeat(
+                List.of(new PlanNode.Action(step("mine_blocks", "{\"item\":\"minecraft:stone\",\"count\":8}"))),
+                new dev.friendai.execution.queue.Guard.HasItem("minecraft:cobblestone", 8),
+                3);
+        PlanDefinition plan = new PlanDefinition(List.of(branch, repeat));
+
+        String preview = PlanPreview.summarize(new PlanProposal(plan, new JsonArray(), "", ""));
+
+        assertTrue(preview.contains("if 4 minecraft:oak_log then"), preview);
+        assertTrue(preview.contains("else"), preview);
+        assertTrue(preview.contains("craft_item minecraft:oak_planks"), preview);
+        assertTrue(preview.contains("fell_tree minecraft:oak_log x1"), preview);
+        assertTrue(preview.contains("repeat until 8 minecraft:cobblestone (max 3)"), preview);
+        assertTrue(preview.contains("mine_blocks minecraft:stone x8"), preview);
+        assertTrue(preview.length() <= 480, "the preview stays bounded: " + preview.length());
+    }
+
+    @Test
+    void anActionOnlyPreviewIsUnchanged() {
+        PlanDefinition plan =
+                new PlanDefinition(List.of(new PlanNode.Action(step("jump", "{\"x\":1,\"y\":2,\"z\":3}"))));
+        assertEquals("Preview: jump at 1 2 3", PlanPreview.summarize(new PlanProposal(plan, new JsonArray(), "", "")));
     }
 }

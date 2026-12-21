@@ -438,9 +438,15 @@ final class TasksTab extends StatefulMenuTab {
     private static Block groupHeader(Font font, List<QueueRow> group) {
         QueueRow first = group.getFirst();
         boolean direct = first.planId() == 0;
-        long done = group.stream()
-                .filter(r -> r.state().equals("done") || r.state().equals("skipped"))
-                .count();
+        // A structured plan's synthetic row carries the cursor's real step progress; a flat plan keeps counting the
+        // rows it actually ran, so a conditional plan at step 3 of 5 shows 3/5 instead of 0/1.
+        boolean measured = !direct && first.hasProgress();
+        long done = measured
+                ? first.progressDone()
+                : group.stream()
+                        .filter(r -> r.state().equals("done") || r.state().equals("skipped"))
+                        .count();
+        long total = measured ? first.progressTotal() : group.size();
         int color = direct ? Ui.ACCENT : planColor(first.planStatus());
         return new Block(26, (g, x, y, w) -> {
             Ui.card(g, x, y, w, 26);
@@ -461,11 +467,11 @@ final class TasksTab extends StatefulMenuTab {
                     x + PAD + 2,
                     y + 5,
                     Ui.TEXT);
-            String progress = Component.translatable("friendai.menu.chain.progress", done, group.size())
+            String progress = Component.translatable("friendai.menu.chain.progress", done, total)
                     .getString();
             Ui.text(g, font, progress, x + PAD + 2, y + 15, Ui.DIM);
             int barX = x + PAD + 2 + font.width(progress) + 6;
-            Ui.bar(g, barX, y + 16, Math.max(10, x + w - PAD - barX), 5, done / (float) group.size(), color);
+            Ui.bar(g, barX, y + 16, Math.max(10, x + w - PAD - barX), 5, total <= 0 ? 0f : done / (float) total, color);
         });
     }
 

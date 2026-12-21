@@ -101,6 +101,58 @@ public final class FreeTimeService {
         });
     }
 
+    /**
+     * Ends only one companion's shift, leaving every sibling shift open. The owner's stop or dismissal of that body is
+     * scoped to it: another companion's free time keeps running, and a shift elsewhere is not reported as ended.
+     */
+    public FreeTime stopShift(UUID owner, CompanionId companion, String reason, long now, ShiftStopWhen stopWhen) {
+        return update(owner, s -> {
+            Shift current = s.shiftFor(companion);
+            if (current == null) return s;
+            Map<CompanionId, Shift> shifts = new LinkedHashMap<>(s.companionShifts());
+            if (companion != null) {
+                shifts.remove(companion);
+            } else {
+                // A legacy single shift with no per-companion map is the one the owner addressed.
+                return with(
+                        s,
+                        s.on(),
+                        s.origin(),
+                        "",
+                        s.sinceMillis(),
+                        null,
+                        false,
+                        s.nextShiftId(),
+                        prependRecord(s, current, false, reason, now, stopWhen),
+                        s.cooldownUntil(),
+                        Map.of(),
+                        s.awaitingCompanions());
+            }
+            boolean anyLeft = !shifts.isEmpty();
+            return with(
+                    s,
+                    anyLeft && s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    lead(shifts),
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    prependRecord(s, current, false, reason, now, stopWhen),
+                    s.cooldownUntil(),
+                    shifts,
+                    s.awaitingCompanions());
+        });
+    }
+
+    private static List<ShiftRecord> prependRecord(
+            FreeTime s, Shift shift, boolean success, String summary, long now, ShiftStopWhen stopWhen) {
+        List<ShiftRecord> history = new ArrayList<>();
+        history.add(record(shift, success, summary, now, stopWhen));
+        history.addAll(s.history());
+        return history;
+    }
+
     /** When free time last ended in this server run; zero when it has not. */
     public long lastEndMillis(UUID owner) {
         return lastEnd.getOrDefault(owner, 0L);

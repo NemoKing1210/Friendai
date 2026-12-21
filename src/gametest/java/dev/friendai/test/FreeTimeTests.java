@@ -2262,9 +2262,36 @@ public class FreeTimeTests {
                     "the need cools down");
             h.assertTrue(state.lessons().isEmpty(), "a template failing teaches the director nothing");
             h.assertTrue(
-                    state.away().isEmpty(),
-                    "the diagnostics stay in the shift history instead of queuing an automatic message: "
-                            + state.away());
+                    state.away().stream().anyMatch(line -> line.contains("storage")),
+                    "the offline owner gets the failure as an away fact for their return: " + state.away());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    /**
+     * A known shift failure is delivered, not only logged: an offline owner finds the translated failure in the away
+     * summary, so the model can tell them what got in the way when they return.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void anOfflineOwnerGetsTheKnownShiftFailureAsAnAwayFact(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        Container full = chest(h, 6, 2, 6);
+        for (int i = 0; i < full.getContainerSize(); i++) {
+            full.setItem(i, new ItemStack(Items.TUFF, 64));
+        }
+        UUID owner = UUID.randomUUID();
+        CompanionEntity c = registered(h, owner);
+        storagePlace(h, c, "away chest", 6, 2, 6, 2);
+        c.inventory().addItem(new ItemStack(Items.RAW_COPPER, 5));
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        shiftPlan(h, c, "[{\"tool\":\"deposit_items\",\"args\":\"{\\\"place\\\":\\\"away chest\\\"}\"}]");
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            h.assertTrue(state.shift() == null, "the failed shift ends");
+            h.assertTrue(
+                    state.away().stream().anyMatch(line -> line.contains("storage")),
+                    "the owner finds the known failure as an away fact, not only in the log: " + state.away());
             driver(h).stop(owner, "test over");
         });
     }

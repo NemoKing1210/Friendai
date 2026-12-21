@@ -116,6 +116,9 @@ public final class FreeTimeText {
         if (summary != null && summary.contains("storage is full")) {
             return Optional.of(UserMessage.of("friendai.freetime.storage_full"));
         }
+        if (summary != null && summary.contains("storage_full")) {
+            return Optional.of(UserMessage.of("friendai.freetime.storage_full"));
+        }
         var diagnosis = new RecoveryAdvisor().diagnose("", summary, Set.of());
         if (diagnosis.kind() == FailureKind.MISSING_ITEM && diagnosis.detail().startsWith("missing scaffold blocks:")) {
             return Optional.of(UserMessage.of("friendai.freetime.shift_report.scaffold_needed"));
@@ -137,6 +140,38 @@ public final class FreeTimeText {
             return Optional.of(UserMessage.of("friendai.freetime.shift_report.tree_unreachable"));
         }
         return Optional.empty();
+    }
+
+    /**
+     * An English, self-contained away fact for a known shift-failure line, so an owner who was away hears it on
+     * return without depending on a translation key that is retired from older saves. The key alone is used when the
+     * detail adds nothing, otherwise the summary is appended in a bounded form.
+     */
+    public static String awayFailureFact(UserMessage line, String summary) {
+        String key = line == null ? "" : line.key();
+        String fact = switch (key == null ? "" : key) {
+            case "friendai.freetime.storage_full" -> "a free-time shift stopped because storage was full";
+            case "friendai.freetime.shift_report.scaffold_needed" ->
+                "a free-time shift stopped because it needed a dirt or cobblestone block to climb a tree";
+            case "friendai.freetime.shift_report.food_not_found" ->
+                "a free-time shift stopped because no food was found nearby";
+            case "friendai.freetime.shift_report.support_needed" ->
+                "a free-time shift stopped because the build site needed support blocks it did not have";
+            case "friendai.freetime.shift_report.place_protected" ->
+                "a free-time shift stopped because the place was protected" + argumentSuffix(line, " (%s)");
+            case "friendai.freetime.shift_report.tree_unreachable" ->
+                "a free-time shift stopped because the tree could not be climbed";
+            default -> "a free-time shift could not finish";
+        };
+        if (!"a free-time shift could not finish".equals(fact)) return fact;
+        return summary == null || summary.isBlank() ? fact : fact + ": " + FreeTime.cut(summary.strip(), 120);
+    }
+
+    private static String argumentSuffix(UserMessage line, String template) {
+        if (line == null || line.args().isEmpty()) return "";
+        Object first = line.args().getFirst();
+        String value = first == null ? "" : first.toString().strip();
+        return value.isBlank() ? "" : template.formatted(value);
     }
 
     /** An English diagnostic for tests and internal views; player-facing shift reports use translation keys. */

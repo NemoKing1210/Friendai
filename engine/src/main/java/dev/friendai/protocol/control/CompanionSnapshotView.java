@@ -462,5 +462,50 @@ public record CompanionSnapshotView(
             List<Long> after,
             int attempts,
             int maxAttempts,
-            int priority) {}
+            int priority,
+            Integer progressDone,
+            Integer progressTotal) {
+        /**
+         * A row from a peer that predates the progress fields: a boxed Integer decodes a missing JSON field as null,
+         * so an old client and an old server keep talking while a measured plan still carries its real ratio.
+         */
+        public QueueItem(
+                long id,
+                long planId,
+                String planGoal,
+                String planStatus,
+                String tool,
+                String args,
+                String state,
+                String note,
+                List<Long> after,
+                int attempts,
+                int maxAttempts,
+                int priority) {
+            this(
+                    id,
+                    planId,
+                    planGoal,
+                    planStatus,
+                    tool,
+                    args,
+                    state,
+                    note,
+                    after,
+                    attempts,
+                    maxAttempts,
+                    priority,
+                    null,
+                    null);
+        }
+
+        /** The measured progress of a structured plan, or 0/0 when this row carries none or a peer sent none. */
+        public int done() {
+            return progressDone == null ? 0 : Math.max(0, progressDone);
+        }
+
+        public int total() {
+            return progressTotal == null ? 0 : Math.max(0, progressTotal);
+        }
+    }
 }

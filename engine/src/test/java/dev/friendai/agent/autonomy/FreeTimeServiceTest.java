@@ -224,4 +224,37 @@ class FreeTimeServiceTest {
                         .get(0)
                         .stopWhen());
     }
+
+    @Test
+    void stoppingOneCompanionLeavesSiblingShiftsRunning() {
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        service.start(OWNER, FreeTime.Origin.IDLE, "", 0);
+        service.beginShift(OWNER, first, "mine stone", List.of(), "", NeedKind.GEAR, false, 0, 100);
+        service.beginShift(OWNER, second, "chop wood", List.of(), "", NeedKind.FARM, false, 0, 100);
+
+        FreeTime after = service.stopShift(OWNER, first, "stopped by owner", 50, ShiftStopWhen.OWNER_SPOKE);
+
+        assertNull(after.shiftFor(first), "the addressed companion's shift ends");
+        assertNotNull(after.shiftFor(second), "the sibling's shift keeps running");
+        assertEquals("chop wood", after.shiftFor(second).goal());
+        assertTrue(
+                after.history().stream().anyMatch(record -> record.goal().contains("mine stone")),
+                "only the ended shift is recorded: " + after.history());
+        assertTrue(
+                after.history().stream().noneMatch(record -> record.goal().contains("chop wood")),
+                "the sibling is not recorded as ended");
+    }
+
+    @Test
+    void aLegacySingleShiftStopsWithItsCompanion() {
+        CompanionId worker = CompanionId.create();
+        service.start(OWNER, FreeTime.Origin.COMMAND, "wish", 0);
+        service.beginShift(OWNER, worker, "gather", List.of(), "", NeedKind.FARM, false, 0, 100);
+
+        FreeTime after = service.stopShift(OWNER, worker, "owner stopped", 50, ShiftStopWhen.OWNER_SPOKE);
+
+        assertNull(after.shiftFor(worker));
+        assertFalse(after.on(), "the last shift ending also ends free time");
+    }
 }

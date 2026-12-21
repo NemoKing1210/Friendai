@@ -612,7 +612,8 @@ public sealed interface BrainEvent {
             ROUTINE_PAUSED,
             ROUTINE_DONE,
             ROUTINE_FAILED,
-            ROUTINE_INTERRUPTED
+            ROUTINE_INTERRUPTED,
+            SHIFT_FAILED
         }
 
         public AutonomyNotice {
@@ -624,7 +625,7 @@ public sealed interface BrainEvent {
         /** A failure or refused owner request stays speakable even when routine chatter is switched off. */
         public boolean important() {
             return switch (kind) {
-                case WISH_REFUSED, ROUTINE_FAILED, ROUTINE_INTERRUPTED -> true;
+                case WISH_REFUSED, ROUTINE_FAILED, ROUTINE_INTERRUPTED, SHIFT_FAILED -> true;
                 default -> false;
             };
         }
@@ -673,6 +674,13 @@ public sealed interface BrainEvent {
                             + " was interrupted"
                             + detailSuffix(detail, ": ")
                             + ". Tell your owner in one plain sentence what happened, or reply exactly [silent].";
+                case SHIFT_FAILED ->
+                    "[event] your free-time activity"
+                            + quoted(subject)
+                            + " could not finish"
+                            + detailSuffix(detail, ": ")
+                            + ". Tell your owner in one plain sentence, in your own words, what got in the way, or"
+                            + " reply exactly [silent].";
             };
         }
     }

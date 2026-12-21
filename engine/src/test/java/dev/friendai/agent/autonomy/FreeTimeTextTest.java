@@ -197,4 +197,30 @@ class FreeTimeTextTest {
                 List.of());
         assertEquals(List.of("smelt iron: failed, no fuel", "chop wood: ok, 16 logs"), FreeTimeText.recent(state));
     }
+
+    @Test
+    void aKnownShiftFailureBecomesAnEnglishAwayFact() {
+        var line = FreeTimeText.shiftFailureMessage("a free-time shift stopped because storage is full")
+                .orElseThrow();
+        assertEquals(
+                "a free-time shift stopped because storage was full",
+                FreeTimeText.awayFailureFact(line, "storage is full"));
+        var food = FreeTimeText.shiftFailureMessage(
+                        "I can't find any food here: no food in chests, no crops, no animals and no way to fish")
+                .orElseThrow();
+        assertEquals(
+                "a free-time shift stopped because no food was found nearby",
+                FreeTimeText.awayFailureFact(food, "whatever"));
+        assertEquals(
+                "a free-time shift could not finish: something unexpected happened",
+                FreeTimeText.awayFailureFact(
+                        dev.friendai.foundation.text.UserMessage.of("unknown"), "something unexpected happened"));
+    }
+
+    @Test
+    void anUnknownShiftFailureAwayFactStaysBounded() {
+        String longSummary = "x".repeat(400);
+        String fact = FreeTimeText.awayFailureFact(dev.friendai.foundation.text.UserMessage.of("unknown"), longSummary);
+        assertTrue(fact.length() <= 200, "the away fact stays within one model line: " + fact.length());
+    }
 }

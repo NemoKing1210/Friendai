@@ -29,7 +29,9 @@ public final class CompanionSnapshotProtocolAdapter {
                         row.after(),
                         row.attempts(),
                         row.maxAttempts(),
-                        row.priority()))
+                        row.priority(),
+                        row.progressDone(),
+                        row.progressTotal()))
                 .toList();
         CompanionVitals vitals = snapshot.vitals();
         return new CompanionSnapshotView(
@@ -99,7 +101,9 @@ public final class CompanionSnapshotProtocolAdapter {
                         row.after(),
                         row.attempts(),
                         row.maxAttempts(),
-                        row.priority()))
+                        row.priority(),
+                        row.done(),
+                        row.total()))
                 .toList();
         CompanionSnapshotView.Vitals vitals = view.vitals();
         return new CompanionSnapshot(

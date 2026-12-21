@@ -510,6 +510,25 @@ public final class FreeTimeDriver {
         stop(owner, reason, ShiftStopWhen.OWNER_SPOKE);
     }
 
+    /**
+     * Ends only the addressed companion's shift and invalidates only its planner answer; siblings keep running. A stop
+     * or a dismissal of one body must not silently end another companion's free time.
+     */
+    public void stop(UUID owner, CompanionId companion, String reason, ShiftStopWhen stopWhen) {
+        if (companion == null) {
+            stop(owner, reason, stopWhen);
+            return;
+        }
+        if (lookahead != null) lookahead.invalidate(owner, companion);
+        invalidatePlanning(owner, companion);
+        FreeTime state = service().state(owner);
+        Shift shift = state.shiftFor(companion);
+        if (shift == null) return;
+        awaitingSince.remove(new BodyKey(owner, companion));
+        service().stopShift(owner, companion, reason, now(), stopWhen);
+        shiftBody(owner, shift).ifPresent(body -> release(body, shift, reason));
+    }
+
     /** As above, recording which stop condition the owner's action was. */
     public void stop(UUID owner, String reason, ShiftStopWhen stopWhen) {
         if (lookahead != null) lookahead.invalidate(owner);

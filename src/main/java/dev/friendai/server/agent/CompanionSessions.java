@@ -1035,9 +1035,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     public void stopOne(CompanionEntity companion, String reason) {
         UUID owner = companion.ownerUuid();
         CompanionId id = companion.companionId().orElse(null);
-        if (owner != null && CompanionManager.get(server).find(owner).orElse(null) == companion) {
-            // Release the shift before stopping its task so it is not reported as a failed shift.
-            freeTime.stop(owner, reason);
+        if (owner != null) {
+            // The named companion is the scope: only its own free-time shift ends, and only its own planner answer is
+            // invalidated, so stopping one body never silently ends a sibling's shift.
+            freeTime.stop(owner, id, reason, dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
         }
         if (owner != null) lookahead.invalidate(owner);
         if (owner != null

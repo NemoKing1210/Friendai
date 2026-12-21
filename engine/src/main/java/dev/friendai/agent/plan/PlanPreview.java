@@ -3,6 +3,7 @@ package dev.friendai.agent.plan;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.QueuedStep;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -23,15 +24,62 @@ public final class PlanPreview {
 
     public static String summarize(PlanProposal proposal) {
         if (proposal == null || proposal.plan() == null) return "";
-        List<String> lines = new ArrayList<>();
-        for (QueuedStep step : proposal.plan().executableActions()) {
-            if (lines.size() >= MAX_STEPS) break;
-            String line = describe(step);
-            if (!line.isBlank()) lines.add(line);
-        }
+        Counter counter = new Counter();
+        List<String> lines = render(proposal.plan().nodes(), counter);
         if (lines.isEmpty()) return "";
         String text = "Preview: " + String.join("; ", lines);
         return text.length() <= MAX_CHARS ? text : text.substring(0, MAX_CHARS).strip();
+    }
+
+    /**
+     * Renders the tree recursively so a preview of an alternative or loop never reads as a straight line of
+     * guaranteed actions: an action is its own entry, a conditional is {@code if <cond> then [..] else [..]}, and a
+     * repeat is {@code repeat until <cond> (max N) [..]}. The same {@link #MAX_STEPS} action cap applies, so a large
+     * tree truncates rather than growing; the caller still bounds the whole line by {@link #MAX_CHARS}.
+     */
+    private static List<String> render(List<PlanNode> nodes, Counter counter) {
+        List<String> lines = new ArrayList<>();
+        for (PlanNode node : nodes) {
+            if (counter.actions >= MAX_STEPS) break;
+            String line = renderNode(node, counter);
+            if (!line.isBlank()) lines.add(line);
+        }
+        return lines;
+    }
+
+    private static String renderNode(PlanNode node, Counter counter) {
+        return switch (node) {
+            case PlanNode.Action action -> {
+                String line = describe(action.step());
+                if (!line.isBlank()) counter.actions++;
+                yield line;
+            }
+            case PlanNode.Conditional conditional -> {
+                String then = renderInline(conditional.thenNodes(), counter);
+                String otherwise = conditional.elseNodes().isEmpty()
+                        ? ""
+                        : " else " + renderInline(conditional.elseNodes(), counter);
+                yield "if " + conditional.condition().describe() + " then " + then + otherwise;
+            }
+            case PlanNode.Repeat repeat ->
+                "repeat until " + repeat.until().describe() + " (max " + repeat.maxIterations() + ") "
+                        + renderInline(repeat.body(), counter);
+        };
+    }
+
+    private static String renderInline(List<PlanNode> nodes, Counter counter) {
+        List<String> parts = new ArrayList<>();
+        for (PlanNode node : nodes) {
+            if (counter.actions >= MAX_STEPS) break;
+            String part = renderNode(node, counter);
+            if (!part.isBlank()) parts.add(part);
+        }
+        return "[" + String.join(", ", parts) + "]";
+    }
+
+    /** The number of action descriptions rendered so far, shared across nested arms and repeat bodies. */
+    private static final class Counter {
+        int actions;
     }
 
     private static String describe(QueuedStep step) {

@@ -192,6 +192,8 @@ public final class CompanionSnapshotProtocolCodec {
             text(row.args(), 8_192);
             text(row.state(), 128);
             text(row.note(), 2_000);
+            if (row.progressDone() < 0 || row.progressTotal() < 0 || row.progressDone() > row.progressTotal())
+                throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         }
         text(snapshot.freeTimeActivity(), 800);
         text(snapshot.freeTimeNext(), 640);

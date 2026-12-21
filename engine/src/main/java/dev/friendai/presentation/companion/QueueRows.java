@@ -5,6 +5,7 @@ import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.queue.JobState;
+import dev.friendai.execution.queue.PlanInterpreter;
 import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.queue.QueuePolicy;
 import dev.friendai.execution.queue.QueueSnapshot;
@@ -98,6 +99,11 @@ public final class QueueRows {
                                 .orElse(""));
             }
             String progress = QueueText.planProgress(plan);
+            // The header's bar needs real cursor progress, not the count of materialized rows: a plan waiting on its
+            // first conditional step has no job yet but is still part-way through its steps.
+            int total = plan.definition().executableActions().size();
+            PlanInterpreter.Remaining remaining = PlanInterpreter.remaining(plan, 0, facts);
+            int done = Math.max(0, total - remaining.actions());
             rows.add(new QueueRow(
                     0,
                     plan.id(),
@@ -110,7 +116,9 @@ public final class QueueRows {
                     List.of(),
                     0,
                     0,
-                    plan.priority()));
+                    plan.priority(),
+                    done,
+                    total));
         }
         return rows;
     }

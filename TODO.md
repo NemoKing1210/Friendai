@@ -1812,7 +1812,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A test with a task whose `start()` throws through an urgent tool returns an error containing the failure reason (not “started”), records one failed finish, and restores the frozen task/body correctly; a successful urgent call is unchanged.
 
-- [ ] **625. Show the selected companion's own free-time activity in the menu snapshot.**
+- [x] **625. Show the selected companion's own free-time activity in the menu snapshot.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1824,7 +1824,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A snapshot test (or `CompanionRosterTests`/`OwnerViewTests` fixture) with two companions in different free-time shifts shows each companion's own goal and empty text for an idle selected companion; the single-companion/owner fallback still works.
 
-- [ ] **626. Show real cursor progress for a structured-plan row in the Tasks tab.**
+- [x] **626. Show real cursor progress for a structured-plan row in the Tasks tab.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1836,7 +1836,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A pure row/view test or client check shows a structured plan at 3/5 renders `3/5` with a 60% bar, a completed plan renders full, and flat plans keep their current counts; `QueueRowsTest`/menu tests stay green.
 
-- [ ] **627. Render conditional and repeat structure in the owner-facing plan preview.**
+- [x] **627. Render conditional and repeat structure in the owner-facing plan preview.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1908,7 +1908,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A GameTest drives an ordinary leader/planner request (not a direct call) that creates the shared objective with multiple branches, reserves stock before dispatch, verifies branches through real world receipts and releases the claims; malformed or unauthorized requests are refused. `TeamDelegationTests` stays green through the ordinary entry point.
 
-- [ ] **633. Scope an owner's stop to the addressed companion's free-time shift.**
+- [x] **633. Scope an owner's stop to the addressed companion's free-time shift.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -1920,7 +1920,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A multi-companion test/fixture shows stopping a sibling ends only its shift and leaves the primary/other sibling running; stopping the primary ends its own shift without killing a sibling's shift (unless the chosen contract says otherwise, then all shifts end consistently and the test pins it); late planner answers after the stop do not queue work.
 
-- [ ] **634. Deliver a shift failure report to the owner and away summary.**
+- [x] **634. Deliver a shift failure report to the owner and away summary.**
 
   **Priority:** P1. **Depends on:** none.
 

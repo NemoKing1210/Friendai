@@ -223,4 +223,77 @@ class QueueRowsTest {
         assertTrue(row.note().contains("minecraft:stone"), row.note());
         assertTrue(rows.size() == 1, "no branch emitted a job: " + rows.size());
     }
+
+    @Test
+    void aStructuredPlanRowCarriesItsRealCursorProgress() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        // Five actions behind an owner_online condition the facts settle TRUE, so the first advance emits the first
+        // action and the cursor moves past it before any job of the plan is materialized.
+        PlanDefinition plan = new PlanDefinition(java.util.List.of(new PlanNode.Conditional(
+                new Guard.OwnerOnline(),
+                java.util.List.of(
+                        new PlanNode.Action(step("a", List.of(), List.of())),
+                        new PlanNode.Action(step("b", List.of(), List.of())),
+                        new PlanNode.Action(step("c", List.of(), List.of())),
+                        new PlanNode.Action(step("d", List.of(), List.of())),
+                        new PlanNode.Action(step("e", List.of(), List.of()))),
+                java.util.List.of())));
+        long planId = q.addStructuredPlan(plan, PlanOptions.DEFAULT);
+        GuardFacts online = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 10;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+
+            @Override
+            public Boolean ownerOnline() {
+                return true;
+            }
+        };
+        var first = dev.friendai.execution.queue.PlanInterpreter.advance(
+                plan,
+                dev.friendai.execution.queue.PlanCursor.start(0, 0),
+                online,
+                new dev.friendai.execution.queue.PlanInterpreter.ActionResult.None());
+        // Complete the emitted first action so one of the five steps is really done and four remain.
+        var second = dev.friendai.execution.queue.PlanInterpreter.advance(
+                plan,
+                first.cursor(),
+                online,
+                new dev.friendai.execution.queue.PlanInterpreter.ActionResult.Succeeded());
+        q.updatePlanCursor(planId, second.cursor());
+
+        List<QueueRow> rows = QueueRows.build(q, online, null);
+        QueueRow planRow =
+                rows.stream().filter(r -> r.planId() == planId).findFirst().orElseThrow();
+
+        assertTrue(planRow.hasProgress(), "a measured structured plan must carry a progress ratio: " + planRow);
+        assertEquals(5, planRow.progressTotal());
+        assertEquals(1, planRow.progressDone(), "one completed step of five: " + planRow);
+    }
 }

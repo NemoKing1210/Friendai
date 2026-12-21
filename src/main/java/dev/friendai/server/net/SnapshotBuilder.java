@@ -66,6 +66,15 @@ public final class SnapshotBuilder {
         return manager.primaryId(owner);
     }
 
+    /**
+     * The activity text for the shown companion's own free-time shift, or the owner-wide shift when no companion is
+     * selected. Reading the owner's newest shift here showed a sibling's activity under the selected companion.
+     */
+    static String freeTimeActivity(dev.friendai.agent.autonomy.FreeTime freeTime, CompanionId shown) {
+        var shift = shown != null ? freeTime.shiftFor(shown) : freeTime.shift();
+        return shift == null ? "" : shift.goal();
+    }
+
     /** Builds a snapshot for the same resolved identity carried on the wire, including a companion that's away. */
     static CompanionSnapshot buildForTarget(
             ServerRuntime runtime, ServerPlayer player, CompanionId target, long afterLogId) {
@@ -164,7 +173,7 @@ public final class SnapshotBuilder {
                 c.creativeMode(),
                 creativeModeAvailable,
                 freeTime.on(),
-                freeTime.shift() == null ? "" : freeTime.shift().goal(),
+                freeTimeActivity(freeTime, shownId.orElse(null)),
                 freeTime.awaitingChoice(),
                 c.followMode(),
                 status.next(),
