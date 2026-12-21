@@ -44,7 +44,8 @@ final class QueueMutationService {
     private void stopActive(String reason) {
         coordinator.discardPendingRestored();
         if (coordinator.activeTask() != null && coordinator.activeTask().interrupt()) {
-            coordinator.cancelCurrent(reason);
+            // An interruptible task has no job yet; its cleanup must run here, or the body keeps its leftovers.
+            coordinator.cancelCurrentWithCleanup(reason);
             coordinator.resumeFrozen();
             return;
         }

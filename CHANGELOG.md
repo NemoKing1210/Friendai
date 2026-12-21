@@ -33,6 +33,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- Stopping an interruptible task that had left water or scaffold blocks now schedules its cleanup instead of dropping it, so those blocks are removed after an owner stop.
 - Asking a companion to fell a specific tree that a sibling has already cut now fails at once with a clear "that tree is gone" reason instead of waiting and then giving up.
 - A companion no longer asks the planner to plan a goal whose plan is already live on a sibling, so an expensive planner call is no longer spent on a proposal that is then rejected.
 - A companion no longer gives up on an item it can already see or remember: a search that confirms a nearby known resource now counts as progress, so the next step gathers it instead of repeating the search.

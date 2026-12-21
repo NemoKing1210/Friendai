@@ -1387,6 +1387,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
         if (current != null && current.interrupt()) {
+            // A new urgent task is started right below and owns the body, so a cleanup task would be replaced before
+            // it ticks; the old task's own end path reports what it left. Only the branches with no successor start a
+            // cleanup (see startActive and the owner stop path).
             cancelCurrent("replaced by urgent task");
         } else if (current != null && current.jobId() > 0) {
             parkActiveTask();
@@ -1996,6 +1999,18 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             else startNextOrDefault();
             return start.id();
         }
+    }
+
+    /**
+     * Cancels the running task and, if it left anything in the world, starts its cancel cleanup. Every path that
+     * discards an activation without a later chance to run its cleanup (an urgent replacement, a direct start, a stop
+     * that interrupts) goes through here, so a poured water source or scaffold blocks are not left behind.
+     */
+    void cancelCurrentWithCleanup(String reason) {
+        ActiveTask a = activeTask();
+        Task cleanup = a == null ? null : a.task().cleanupAfterCancel(context(a));
+        cancelCurrent(reason);
+        if (cleanup != null) begin(cleanup, "scaffold_cleanup", false, false);
     }
 
     void cancelCurrent(String reason) {

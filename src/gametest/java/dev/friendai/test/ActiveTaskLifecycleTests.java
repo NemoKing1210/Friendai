@@ -1738,6 +1738,75 @@ public class ActiveTaskLifecycleTests {
         });
     }
 
+    /**
+     * An interruptible cleanup-bearing task has no job; an owner stop that interrupts it must still start its cleanup,
+     * so a poured water source or scaffold blocks are removed. Other stop paths keep their own cleanup behaviour.
+     */
+    @GameTest(maxTicks = 200)
+    public void anOwnerStopOfAnInterruptibleTaskRunsItsCleanup(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        boolean[] cleaned = {false};
+        dev.friendai.task.Task cleanup = new dev.friendai.task.Task() {
+            public String type() {
+                return "test_cleanup";
+            }
+
+            public void start(dev.friendai.task.TaskContext c) {}
+
+            public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+                cleaned[0] = true;
+                return dev.friendai.task.TaskStatus.SUCCESS;
+            }
+
+            public void stop(dev.friendai.task.TaskContext c) {}
+
+            public String describe() {
+                return "cleanup";
+            }
+
+            public String resultSummary() {
+                return "";
+            }
+        };
+        dev.friendai.task.Task worker = new dev.friendai.task.Task() {
+            public String type() {
+                return "leaky_worker";
+            }
+
+            public void start(dev.friendai.task.TaskContext c) {}
+
+            public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+                return dev.friendai.task.TaskStatus.RUNNING;
+            }
+
+            public void stop(dev.friendai.task.TaskContext c) {}
+
+            public String describe() {
+                return "leaky worker";
+            }
+
+            public String resultSummary() {
+                return "";
+            }
+
+            public boolean interrupt() {
+                return true;
+            }
+
+            public dev.friendai.task.Task cleanupAfterCancel(dev.friendai.task.TaskContext c) {
+                return cleanup;
+            }
+        };
+        runner.start(worker, "leaky_worker");
+        runner.tick();
+        runner.stop("owner stop");
+        for (int i = 0; i < 5 && !cleaned[0]; i++) runner.tick();
+        h.assertTrue(cleaned[0], "the interrupted task's cleanup ran after the owner stop");
+        h.succeed();
+    }
+
     /** An urgent task whose own start throws is reported as not started, not as "started". */
     @GameTest
     public void anUrgentTaskWhoseStartThrowsReportsThatItDidNotStart(GameTestHelper h) {
