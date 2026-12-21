@@ -131,6 +131,13 @@ public class CompanionEntity extends PathfinderMob {
     private static final EntityDataAccessor<String> DATA_OWNER =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.STRING);
 
+    /**
+     * The companion's logical identity, synced so a client can match the body it sees to the roster selection it made.
+     * {@link #ownerUuid} and the identity are otherwise server-only; without this the client entity has no id.
+     */
+    private static final EntityDataAccessor<String> DATA_COMPANION_ID =
+            SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.STRING);
+
     /** Synced body language; see {@link MoodModel}. */
     private static final EntityDataAccessor<Integer> DATA_MOOD =
             SynchedEntityData.defineId(CompanionEntity.class, EntityDataSerializers.INT);
@@ -324,6 +331,7 @@ public class CompanionEntity extends PathfinderMob {
         builder.define(DATA_CREATIVE_MODE, false);
         builder.define(DATA_PLACE_ITEM, ItemStack.EMPTY);
         builder.define(DATA_OWNER, "");
+        builder.define(DATA_COMPANION_ID, "");
         builder.define(DATA_MOOD, 0);
         builder.define(DATA_OUTLINE, false);
         builder.define(DATA_LEADER, false);
@@ -1299,6 +1307,18 @@ public class CompanionEntity extends PathfinderMob {
     /** Assigns the logical identity a registry admitted for this body; a body may only be admitted once. */
     public void bindCompanionId(dev.friendai.foundation.companion.CompanionId id) {
         this.companionId = id;
+        entityData.set(DATA_COMPANION_ID, id == null ? "" : id.value().toString());
+    }
+
+    /** The companion's synced logical identity; empty on both sides when no identity has been bound. */
+    public dev.friendai.foundation.companion.CompanionId syncedCompanionId() {
+        String raw = entityData.get(DATA_COMPANION_ID);
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return new dev.friendai.foundation.companion.CompanionId(java.util.UUID.fromString(raw));
+        } catch (IllegalArgumentException malformed) {
+            return null;
+        }
     }
 
     /** The identity this body carried in its own save, before a registry decided whether to admit it. */

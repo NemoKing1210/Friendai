@@ -2594,7 +2594,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With the owner within escort range (or far enough to trigger ask-once), the cave frontier and mining child are created with the capped radius; SURFACE behavior and existing escort tests stay green.
 
-- [ ] **690. Resolve the appearance tab's selected companion from synced data.**
+- [x] **690. Resolve the appearance tab's selected companion from synced data.**
 
   **Priority:** P1. **Depends on:** none.
 

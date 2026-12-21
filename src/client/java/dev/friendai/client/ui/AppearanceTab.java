@@ -346,7 +346,8 @@ final class AppearanceTab extends StatefulMenuTab {
         for (var entity : minecraft.level.entitiesForRendering()) {
             if (!(entity instanceof CompanionEntity companion) || !owner.equals(companion.syncedOwner())) continue;
             if (target != null) {
-                if (companion.companionId().filter(target::equals).isPresent()) return companion;
+                // The client entity's own companionId is server-only; the synced identity is what the client knows.
+                if (target.equals(companion.syncedCompanionId())) return companion;
             } else {
                 if (only != null) return null;
                 only = companion;
