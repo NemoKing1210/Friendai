@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.378.0] - 2026-12-21
+## [0.379.0] - 2026-12-21
 
 ### Fixed
 - A long tool result (an inventory or queue dump) is now shortened on whole lines instead of cutting a crucial row in half, so the companion no longer loses part of a list it was reading.
