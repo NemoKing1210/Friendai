@@ -2012,7 +2012,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return settingsSupplier.get();
     }
 
-    boolean isStructuredPlan(long planId) {
+    public boolean isStructuredPlan(long planId) {
         return queueDriver.isStructuredPlan(planId);
     }
 

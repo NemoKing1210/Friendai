@@ -229,6 +229,63 @@ public final class QueueTests {
                 false);
     }
 
+    /** A cancel of an unknown or finished id is an error, not a silent success. */
+    @GameTest(maxTicks = 200)
+    public void queueEditCancelValidatesItsTargetAndReportsWhatItCancelled(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Caller ownerCaller = new Caller(owner, "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        var coordinator = companion.executionCoordinator();
+        long plan = coordinator.enqueuePlan(
+                "cancel me",
+                List.of(new QueuedStep(
+                        "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of())),
+                List.of(context -> new Task() {
+                    @Override
+                    public String type() {
+                        return "stay";
+                    }
+
+                    @Override
+                    public void start(TaskContext context) {}
+
+                    @Override
+                    public TaskStatus tick(TaskContext context) {
+                        return TaskStatus.RUNNING;
+                    }
+
+                    @Override
+                    public void stop(TaskContext context) {}
+
+                    @Override
+                    public String describe() {
+                        return "stay";
+                    }
+
+                    @Override
+                    public String resultSummary() {
+                        return "";
+                    }
+                }),
+                PlanOptions.DEFAULT);
+        long job = coordinator.queue().jobsOfPlan(plan).getFirst().id();
+
+        ToolResult unknown = run(tools, "queue_edit", "{\"action\":\"cancel\",\"job\":9999}", ownerCaller);
+        h.assertTrue(unknown.error(), "an unknown id is refused: " + unknown.content());
+        h.assertTrue(unknown.content().contains("9999"), unknown.content());
+
+        ToolResult cancelled = run(tools, "queue_edit", "{\"action\":\"cancel\",\"job\":" + job + "}", ownerCaller);
+        h.assertTrue(!cancelled.error(), "a real cancel succeeds: " + cancelled.content());
+
+        ToolResult again = run(tools, "queue_edit", "{\"action\":\"cancel\",\"job\":" + job + "}", ownerCaller);
+        h.assertTrue(again.error(), "cancelling a settled id is an error: " + again.content());
+        coordinator.stop("test over");
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 200)
     public void queueEditPauseStopsTheRunningStepAndResumeContinuesIt(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

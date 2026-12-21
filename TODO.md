@@ -2076,7 +2076,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `QueueTools` tests show a spending job keeps its original scope across update and replace, a model-supplied `_trade_scope` is refused, an ordinary job drops obsolete markers, and activation/authority tests stay green.
 
-- [ ] **647. Validate `queue_edit cancel` targets and report what was cancelled.**
+- [x] **647. Validate `queue_edit cancel` targets and report what was cancelled.**
 
   **Priority:** P1. **Depends on:** none.
 

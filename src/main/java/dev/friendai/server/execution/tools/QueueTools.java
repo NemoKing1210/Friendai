@@ -1045,6 +1045,36 @@ public final class QueueTools implements FeatureToolContributor {
         return false;
     }
 
+    /**
+     * Cancels the named plan or job and reports what was cancelled. An unknown or already-finished id is an error, not
+     * a silent success; cancelling one step of a structured plan cancels that whole plan, and the reply says so.
+     */
+    private static String cancel(CompanionEntity c, JsonObject args) {
+        var queue = c.executionCoordinator().queue();
+        if (args.has("plan")) {
+            long planId = args.get("plan").getAsLong();
+            if (queue.plan(planId).isEmpty()) return "unknown plan #" + planId;
+            c.executionCoordinator().cancelPlan(planId, "cancelled by the LLM");
+            return null;
+        }
+        if (!args.has("job")) return "queue_edit action=cancel needs a job or plan id";
+        long jobId = args.get("job").getAsLong();
+        var job = queue.job(jobId).orElse(null);
+        if (job == null) return "unknown job #" + jobId;
+        if (dev.friendai.execution.queue.JobQueue.terminal(job)) {
+            return "job #" + jobId + " already finished ("
+                    + job.state().name().toLowerCase(java.util.Locale.ROOT)
+                    + "); nothing to cancel";
+        }
+        boolean wholePlan = job.planId() > 0 && c.executionCoordinator().isStructuredPlan(job.planId());
+        c.executionCoordinator().cancelJob(jobId, "cancelled by the LLM");
+        if (wholePlan) {
+            return "job #" + jobId + " was a step of structured plan #" + job.planId()
+                    + ", so the whole plan was cancelled";
+        }
+        return null;
+    }
+
     private static String findDeniedTool(JsonArray nodes, Set<String> denied) {
         for (JsonElement element : nodes)
             if (element.isJsonObject()) {
@@ -1147,8 +1177,8 @@ public final class QueueTools implements FeatureToolContributor {
                     return ToolResult.ok(runner.clearQueue("cleared by the LLM"));
                 }
                 case "cancel" -> {
-                    if (args.has("plan")) runner.cancelPlan(args.get("plan").getAsLong(), "cancelled by the LLM");
-                    else runner.cancelJob(required(args, "job"), "cancelled by the LLM");
+                    String cancelled = cancel(c, args);
+                    if (cancelled != null) return error(cancelled);
                 }
                 case "retry" -> {
                     long id = required(args, "job");
