@@ -210,11 +210,20 @@ public final class FailureHandler {
         }
         Optional<Goal> goal = board.goalOfPlan(planId, planOwner);
         if (goal.isPresent()) {
-            var unmet = board.unmet(goal.get().id(), facts);
+            long goalId = goal.get().id();
+            var unmet = board.unmet(goalId, facts);
             if (!unmet.isEmpty()) {
                 parts.add("unmet: "
                         + String.join("; ", unmet.stream().map(c -> c.text()).toList()));
             } else if (!goal.get().criteria().isEmpty()) {
+                // The work that was failing now verifiably succeeds: retire the advice so a later identical
+                // failure is not told that a remedy which worked was already known to fail.
+                Advice advice = pendingAdvice.remove(goalId);
+                if (advice != null) {
+                    for (String remedy : advice.remedies()) {
+                        tried.succeeded(goalId, remedy);
+                    }
+                }
                 parts.add("all criteria confirmed: call finish_goal");
             }
         }

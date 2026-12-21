@@ -59,6 +59,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - One corrupted saved plan, job or history row no longer clears the whole queue after a reload: only the bad plan is set aside with a notice, and every other queued task loads. An edited or replaced plan is now checked against its full worst-case step budget before it is accepted.
 
+### Fixed
+- A malformed planner reply no longer earns an extra provider request beyond the configured attempts, a retried correction keeps its correction, free-time work sees the owner's currently running goal instead of a stale flag, a guarded step whose prerequisite already ran once can be repaired again, and a goal that closes itself no longer asks the model to finish it.
+- Measured planner failure facts (the limit that was hit, its value and the allowed one) survive into the reported failure instead of being dropped.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

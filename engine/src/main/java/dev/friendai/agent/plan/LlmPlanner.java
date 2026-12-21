@@ -167,6 +167,12 @@ public final class LlmPlanner implements Planner {
         /** Whether this consultation already spent its one bounded repair, so a rejected repair is final. */
         private boolean repaired;
 
+        /** Whether the current send is the corrective one, so a transport retry resends the corrective messages. */
+        private boolean correctingSend;
+
+        /** The corrective messages of a repair, kept for a transport retry of that same send. */
+        private List<Message> lastCorrective = List.of();
+
         /** The number of characters this consultation sends; it never changes across a retry. */
         private final int promptChars;
 
@@ -201,6 +207,8 @@ public final class LlmPlanner implements Planner {
         }
 
         private void attempt(int number) {
+            correctingSend = false;
+            lastCorrective = List.of();
             long remainingNanos = deadlineNanos - System.nanoTime();
             if (remainingNanos <= 0L) {
                 failTimeout(number, "the planner deadline had already passed");
@@ -301,8 +309,10 @@ public final class LlmPlanner implements Planner {
                 // A malformed but repairable reply gets one bounded second chance with the exact validation error and
                 // the failed answer as a corrective turn; a reply that is final or whose failure names a genuine
                 // blocker is never resent.
-                failure = new PlanFailure(failure.code(), cap(redact.apply(failure.detail()), 2000), number);
+                failure = new PlanFailure(
+                        failure.code(), cap(redact.apply(failure.detail()), 2000), number, failure.facts());
                 if (!repaired
+                        && number < attempts
                         && repairable(failure)
                         && deadlineNanos - System.nanoTime() > TimeUnit.MILLISECONDS.toNanos(TRANSPORT_RETRY_MILLIS)) {
                     repaired = true;
@@ -345,6 +355,17 @@ public final class LlmPlanner implements Planner {
 
         /** One corrected send, spending what remains of the consultation's single deadline. */
         private void attemptCorrected(int number, List<Message> corrective) {
+            if (number > attempts) {
+                // The corrected send is still one provider attempt: it cannot outlast the configured budget.
+                giveUp(
+                        new PlanFailure(PlanFailure.Code.REQUEST_FAILED, "planner attempts are exhausted", number),
+                        "",
+                        -1L,
+                        null);
+                return;
+            }
+            lastCorrective = List.copyOf(corrective);
+            correctingSend = true;
             long remainingNanos = deadlineNanos - System.nanoTime();
             if (remainingNanos <= 0L) {
                 failTimeout(number, "the planner deadline had already passed");
@@ -411,7 +432,15 @@ public final class LlmPlanner implements Planner {
                 pending = retry;
             }
             emit(new Event(number, "", failure, "transport-retry", durationMs(), null, requestId));
-            retry.completeOnTimeout(null, pauseMillis, TimeUnit.MILLISECONDS).thenRunAsync(() -> attempt(number + 1));
+            if (correctingSend) {
+                // A retried corrective send must keep its corrective messages, not fall back to the original prompt.
+                List<Message> corrective = lastCorrective;
+                retry.completeOnTimeout(null, pauseMillis, TimeUnit.MILLISECONDS)
+                        .thenRunAsync(() -> attemptCorrected(number + 1, corrective));
+            } else {
+                retry.completeOnTimeout(null, pauseMillis, TimeUnit.MILLISECONDS)
+                        .thenRunAsync(() -> attempt(number + 1));
+            }
         }
 
         /** A deadline that ran out before or between sends; it is never given a fresh window. */

@@ -30,6 +30,8 @@ import dev.friendai.agent.autonomy.ShiftPolicy;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
 import dev.friendai.agent.autonomy.WishPlans;
 import dev.friendai.agent.autonomy.WorkConflict;
+import dev.friendai.agent.goal.Goal;
+import dev.friendai.agent.goal.GoalStatus;
 import dev.friendai.agent.plan.PlannerScope;
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.agent.route.PlanningPolicy;
@@ -40,6 +42,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.queue.JobQueue;
+import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
@@ -105,6 +108,9 @@ public final class FreeTimeDriver {
     private final Supplier<ServerConfig> config;
     private final Supplier<ServerSettings> settings;
     private final FreeTimeService freeTimeService;
+    /** Live goal boards: an asynchronous shift answer must see the owner's current goal, not a stale tick flag. */
+    private final dev.friendai.agent.goal.GoalService goals;
+
     private final PlaceStore places;
     private final PlaceService placeService;
     private final Map<String, TaskToolDefinition> taskTools;
@@ -169,6 +175,7 @@ public final class FreeTimeDriver {
             Supplier<ServerConfig> config,
             Supplier<ServerSettings> settings,
             FreeTimeService freeTimeService,
+            dev.friendai.agent.goal.GoalService goals,
             PlaceStore places,
             PlaceService placeService,
             Map<String, TaskToolDefinition> taskTools,
@@ -178,6 +185,7 @@ public final class FreeTimeDriver {
         this.config = config;
         this.settings = settings;
         this.freeTimeService = freeTimeService;
+        this.goals = goals;
         this.places = places;
         this.placeService = placeService;
         this.taskTools = taskTools;
@@ -1151,12 +1159,13 @@ public final class FreeTimeDriver {
     public Optional<String> refusalToStart(CompanionEntity companion, boolean ownerGoalActive, List<ReflexStep> steps) {
         UUID owner = companion.ownerUuid();
         var runner = companion.executionCoordinator();
+        boolean ownerWork = ownerGoalActive || liveOwnerGoal(companion);
         String reason;
         if (runner.manualPause()) {
             reason = "the owner paused the work";
         } else if (runner.stoppedByOrder()) {
             reason = "the owner stopped the work";
-        } else if (ownerGoalActive || runner.busyWithOther() || runner.ownerWorkQueued()) {
+        } else if (ownerWork || runner.busyWithOther() || runner.ownerWorkQueued()) {
             reason = "the owner's work comes first";
         } else {
             // Every name is read through its own owner's book: one owner's "home" and another's are compared by
@@ -1183,6 +1192,26 @@ public final class FreeTimeDriver {
         lastDecision.put(owner, "held: " + reason);
         FriendaiMod.LOGGER.debug("Free time held for {}: {}", owner, reason);
         return Optional.of(reason);
+    }
+
+    /** Whether the owner's current goal is actively running on this body right now. */
+    private boolean liveOwnerGoal(CompanionEntity companion) {
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return false;
+        Goal primary = goals.board(owner).primary().orElse(null);
+        if (primary == null || primary.status() != GoalStatus.ACTIVE || primary.planId() <= 0) {
+            return false;
+        }
+        CompanionId body = companion.companionId().orElse(null);
+        if (primary.planOwner() != null && !primary.planOwner().equals(body)) {
+            return false;
+        }
+        var queue = companion.executionCoordinator().queue();
+        if (queue.plan(primary.planId()).isEmpty()) {
+            return false;
+        }
+        PlanStatus status = queue.planStatus(primary.planId());
+        return status == PlanStatus.ACTIVE || status == PlanStatus.NEEDS_DECISION;
     }
 
     /** Asks the director, through one brain event, to choose the next activity. */

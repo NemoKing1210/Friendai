@@ -56,9 +56,8 @@ public final class IdleRepairPolicy {
         List<Job> ordered = jobs.stream()
                 .filter(job -> job.state() == JobState.PENDING)
                 .filter(job -> job.planId() == 0 || repairConsentPlans.contains(job.planId()))
-                // A job already waiting on a queued prerequisite is being serviced; a second remedy would duplicate
-                // it, and a settled one that failed is a named blocker for the owner, not a reason to acquire again.
-                .filter(job -> job.after().isEmpty())
+                // A job whose prerequisites are still queued is being serviced (eligible() rejects it); one whose
+                // prerequisites are all done or skipped is exactly the job an automatic remedy may unblock.
                 .filter(job -> eligible(queue, job, facts))
                 .sorted(Comparator.comparingInt(Job::priority)
                         .reversed()

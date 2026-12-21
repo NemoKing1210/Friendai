@@ -414,7 +414,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 this::currentCaller,
                 this);
         this.freeTime = new FreeTimeDriver(
-                server, this, () -> this.config, settings, freeTimeService, places, placeService, taskTools, planTools);
+                server,
+                this,
+                () -> this.config,
+                settings,
+                freeTimeService,
+                goals,
+                places,
+                placeService,
+                taskTools,
+                planTools);
         this.lookahead = new LookaheadDriver(
                 server, this, () -> this.config, goals, freeTimeService, freeTime, planTools, taskTools);
         this.freeTime.setLookahead(this.lookahead);

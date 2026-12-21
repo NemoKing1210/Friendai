@@ -410,7 +410,7 @@ class LlmPlannerTest {
         CompletableFuture<LlmResponse> slow = scripted.pending();
         List<LlmPlanner.Signal> signals = new ArrayList<>();
         LlmPlanner planner =
-                new LlmPlanner(() -> scripted, text -> text, 2, 12, 8192, 49152, 1, event -> {}, signals::add);
+                new LlmPlanner(() -> scripted, text -> text, 2, 12, 8192, 49152, 2, event -> {}, signals::add);
 
         CompletableFuture<PlanProposal> future = planner.propose(input());
         Thread.sleep(1_500L);

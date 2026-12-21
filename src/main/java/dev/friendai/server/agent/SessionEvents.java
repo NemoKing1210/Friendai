@@ -230,6 +230,11 @@ final class SessionEvents {
                     workResult,
                     false);
             emitOutcomeCheck(outcome, disposition == TaskDisposition.SUCCESS, criteria, execution, planId, 0, tool);
+            long now = companion.level().getGameTime();
+            long owningGoal = owning == null ? 0L : owning.id();
+            // Committed events belong to this boundary's facts before the stage is advanced: a stage whose done_when
+            // is a committed event must be able to advance on the very task that produced it.
+            recordCommittedEvents(workResult, owningGoal, board);
             String stageLine = "";
             if (owning != null && owning.stage() != null) {
                 // The stage advances only on a live-fact confirmation; a failed or unknown check keeps it in place.
@@ -248,11 +253,6 @@ final class SessionEvents {
             // One receipt per verified item, tagged with the goal and plan it proves, so a later planner call for
             // other work cannot inherit it. A delivery is history; a stock count must still be checked against the
             // live inventory when the planner asks.
-            long now = companion.level().getGameTime();
-            long owningGoal = owning == null ? 0L : owning.id();
-            // Committed events belong to this boundary's facts before the stage is advanced: a stage whose done_when
-            // is a committed event must be able to advance on the very task that produced it.
-            recordCommittedEvents(workResult, owningGoal, board);
             for (VerifiedEvidence receipt :
                     VerifiedEvidence.fromWorkResult(workResult.orElse(null), owningGoal, planId, now)) {
                 session.noteVerified(receipt);
@@ -275,17 +275,17 @@ final class SessionEvents {
             var priorGoals = board.all();
             String extra;
             if (disposition == TaskDisposition.SUCCESS) {
+                // A goal the world now proves complete closes at this task boundary even if the provider never
+                // speaks: close it before the success line is composed, so that line cannot tell the model to call
+                // finish_goal for a goal that is already closed.
+                autoCloseProvenGoal(planId, text);
                 var facts = new CompanionGuardFacts(companion);
+                facts.scopeCommittedTo(owningGoal);
                 facts.refresh();
                 extra = handler.onSuccess(board, planId, companion.companionId().orElse(null), factsLine, facts);
             } else {
                 extra = handler.onTerminal(
                         board, planId, companion.companionId().orElse(null), tool, disposition, text, factsLine);
-            }
-            // A goal the world now proves complete closes at this task boundary even if the provider never speaks:
-            // only complete, checkable evidence closes it, and only for this companion's own linked goal.
-            if (disposition == TaskDisposition.SUCCESS) {
-                autoCloseProvenGoal(planId, text);
             }
             goals.save(owner);
             boolean closedAny = false;

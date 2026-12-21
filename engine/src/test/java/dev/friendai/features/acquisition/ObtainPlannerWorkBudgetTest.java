@@ -118,7 +118,7 @@ class ObtainPlannerWorkBudgetTest {
         assertFalse(plan.ok(), "an unfinished pass never reads as a complete plan");
         assertFalse(plan.actionable(), "an unfinished pass is not executable");
         assertEquals(1, plan.work().evaluations(), "one candidate item was evaluated");
-        assertTrue(plan.work().copies() > 1, plan.work().toString());
+        assertEquals(1, plan.work().copies(), "the pass stopped exactly at its copy budget");
     }
 
     @Test
@@ -133,8 +133,7 @@ class ObtainPlannerWorkBudgetTest {
 
         assertTrue(plan.limited(), "the pass stopped at its evaluation budget");
         assertFalse(plan.ok());
-        assertTrue(
-                plan.work().evaluations() > 1, "the pass kept evaluating until it exceeded the budget: " + plan.work());
+        assertEquals(1, plan.work().evaluations(), "the pass reports exactly the evaluation budget it was given");
     }
 
     @Test

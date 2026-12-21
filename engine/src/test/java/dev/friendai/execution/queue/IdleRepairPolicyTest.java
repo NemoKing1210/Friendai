@@ -167,6 +167,30 @@ class IdleRepairPolicyTest {
     }
 
     @Test
+    void aJobWhosePrerequisiteIsDoneIsStillRepaired() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        long blocked = q.addPlan(
+                        "place planks",
+                        List.of(step("place_block", new Guard.HasItem("minecraft:oak_planks", 4))),
+                        PlanOptions.DEFAULT)
+                .jobIds()
+                .getFirst();
+        assertTrue(q.insertPrerequisite(blocked, remedy("minecraft:oak_planks")).ok());
+        long done = q.jobs().stream()
+                .filter(job -> job.planId() == 0 && job.tool().equals("obtain_item"))
+                .mapToLong(Job::id)
+                .findFirst()
+                .orElseThrow();
+        q.finish(done, "done");
+        // The remedy ran but the item is still missing: the blocked job's dependency is settled, so an automatic
+        // remedy may be offered again instead of the guarded step waiting forever.
+        assertTrue(
+                IdleRepairPolicy.select(q, FACTS, Set.of("obtain_item"), consent(q))
+                        .isPresent(),
+                "a guessed prerequisite that already ran once must not exclude the job permanently");
+    }
+
+    @Test
     void aFailedRemedyStaysAsTheOwnerVisibleBlockerInsteadOfRepeating() {
         JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
         long blocked = q.addPlan(

@@ -75,6 +75,27 @@ class FailureHandlerTest {
     }
 
     @Test
+    void aSuccessRetiresTheAdviceSoTheSameRemedyIsOfferedAgain() {
+        GoalBoard board = new GoalBoard(3, 3);
+        long id = board.set(
+                        "armor",
+                        List.of(new Criterion("3 iron", Optional.of(new Guard.HasItem("minecraft:iron_ingot", 3)))),
+                        false,
+                        1)
+                .value()
+                .id();
+        board.linkPlan(id, 7);
+        handler.onFailure(board, 7, "build_structure", MISSING, "");
+
+        String extra = handler.onSuccess(board, 7, "", logs(3));
+        assertTrue(extra.contains("all criteria confirmed"), extra);
+
+        // The remedy worked once; a later identical failure must be able to suggest it again.
+        String again = handler.onFailure(board, 7, "build_structure", MISSING, "");
+        assertTrue(again.contains("try: obtain_item"), again);
+    }
+
+    @Test
     void repeatedFailureDoesNotRepeatTheSameRemedyAndAddsLessons() {
         GoalBoard board = boardWithPlan(3, 7);
         handler.onFailure(board, 7, "build_structure", MISSING, "");
