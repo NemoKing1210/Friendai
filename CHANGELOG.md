@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.377.0] - 2026-12-21
+## [0.378.0] - 2026-12-21
 
 ### Fixed
 - A resource search that had to stay close to you now says how much ground it actually covered and how to search further, instead of a bare "not found"; a wood search that saw leaves but no trunk now says the tree is near.
