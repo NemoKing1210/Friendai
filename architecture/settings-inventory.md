@@ -94,6 +94,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Agent | agent.plannerMode | String | "auto" |  | agent.planner_mode | yes |
 | Agent | agent.plannerRetries | int | 2 | 1..4 | agent.planner_retries | yes |
 | Agent | agent.plannerTimeoutSec | int | 400 | 5..600 | agent.planner_timeout_sec | yes |
+| Agent | agent.localControlIntents | boolean | false |  | agent.local_control_intents | no |
 | Autonomy | autonomy.enabled | boolean | true |  | autonomy.enabled | no |
 | Autonomy | autonomy.idleStart | boolean | true |  | autonomy.idle_start | no |
 | Autonomy | autonomy.idleMinutes | int | 5 | 1..120 | autonomy.idle_minutes | yes |

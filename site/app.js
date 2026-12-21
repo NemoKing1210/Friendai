@@ -623,7 +623,7 @@ const DOC = {
     graph: { w: 1200, h: 460, nodes: [
       { id: "engine", x: 110, y: 230, label: "Engine unit tests", icon: "🧪", color: COLORS.amethyst, kind: "hub", desc: "`engine/src/test`: queue, planner, policies, LLM protocols, config migration. No Minecraft, no Fabric." },
       { id: "root", x: 410, y: 230, label: "Root unit tests", icon: "🧱", color: COLORS.grass, kind: "hub", desc: "`src/test`: server adapters, tools and features, run without booting a game." },
-      { id: "game", x: 710, y: 230, label: "GameTests", icon: "🌍", color: COLORS.copper, kind: "hub", desc: "132 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards." },
+      { id: "game", x: 710, y: 230, label: "GameTests", icon: "🌍", color: COLORS.copper, kind: "hub", desc: "135 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards." },
       { id: "client", x: 1010, y: 350, label: "Client UI test", icon: "🖥️", color: COLORS.water, kind: "cat", desc: "`runClientGameTest` checks eight locales, integrated and dedicated connections, skins and voice reconnect. A second mode disables YACL and Mod Menu." },
       { id: "gate", x: 1010, y: 90, label: "CI gate", icon: "🚦", color: COLORS.gold, kind: "cat", desc: "The required check: unit suites, server and client GameTests, formatting, packaging, shard map and docs links." }
     ], edges: [
@@ -644,7 +644,7 @@ const DOC = {
       { title: "GameTests", sub: "A separate mod, one shared world, six CI shards", color: COLORS.copper,
         hub: { label: "GameTests", icon: "🌍", color: COLORS.copper, desc: "In-game tests that drive the real server thread, entity, tasks and world." },
         items: [
-          "~Separate mod|`friendai-gametest` registers 132 classes in `src/gametest/resources/fabric.mod.json`.",
+          "~Separate mod|`friendai-gametest` registers 135 classes in `src/gametest/resources/fabric.mod.json`.",
           "~Shards|`.github/gametest-shards.json` splits them into six CI shards, one class per server boot.",
           "~Shard check|`verifyGametestShards` fails a class that is missing, listed twice or unknown.",
           "~Shared world|Each test owns its block type and arena; counts are filtered by type.",
@@ -856,8 +856,8 @@ const DOC = {
       { title: "Configuration", sub: "`config/friendai-server.json` and `config/friendai-client.json`", color: COLORS.gold,
         hub: { label: "Config", icon: "⚙️", color: COLORS.gold, desc: "A key may be written as `env:NAME` so it never sits in a file." },
         items: [
-          "~Server schema 23|Tasks, agent, places, autonomy, chunk loading, build pace, logging.",
-          "~Client schema 10|Voice recognition and synthesis, provider maps, UI preferences.",
+          "~Server schema 27|Tasks, agent, places, autonomy, chunk loading, build pace, memory, reasoning effort, local control intents, logging.",
+          "~Client schema 11|Voice recognition and synthesis, provider maps, playback backend, UI preferences.",
           "~Adjacent migrations|`ConfigMigration` steps from every supported version; its tests are the source of truth.",
           "~Unknown and future|Left untouched; server startup uses in-memory defaults.",
           "~Unique backups|A byte-exact `.vN.<id>.bak` before an atomic replacement.",
@@ -1248,7 +1248,7 @@ const toolCount = (c) => c.items.filter((s) => !s.startsWith("~")).length;
 function buildStats() {
   const tools = new Set();
   CATS.forEach((c) => c.items.forEach((s) => { if (!s.startsWith("~")) tools.add(parseItem(s).label); }));
-  const stats = [[tools.size, "tools"], [CATS.length, "categories"], ["132", "GameTest classes"], ["6", "CI shards"], ["5", "LLM protocols"], ["3", "access levels"]];
+  const stats = [[tools.size, "tools"], [CATS.length, "categories"], ["135", "GameTest classes"], ["6", "CI shards"], ["5", "LLM protocols"], ["3", "access levels"]];
   const box = $("#stats");
   box.textContent = "";
   stats.forEach(([v, l]) => {

@@ -2,7 +2,7 @@
 
 A quick reference for the words used in `AGENTS.md` and `ARCHITECTURE.md`. `ARCHITECTURE.md` is canonical for class names, flows and behavior, and a definition here never overrides it.
 
-- **Companion** — the NPC entity (`CompanionEntity`), one per owner, carrying the inventory and hunger.
+- **Companion** — the NPC entity (`CompanionEntity`); an owner may have several, each with its own roster identity, inventory and hunger.
 - **Owner / trusted / guest** — the player who summoned the companion, a player the owner trusts, and anyone else who talks to it.
 - **Brain** — `CompanionBrain`, the per-owner agent loop that turns messages into LLM requests and tool calls.
 - **Turn** — one user message plus the tool calls and final reply that answer it.

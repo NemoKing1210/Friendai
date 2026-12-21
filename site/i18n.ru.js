@@ -14,7 +14,7 @@ const RU = {
   "Memory & Data": "Память и данные",
   "Architecture": "Архитектура",
   "What the companion is": "Что такое компаньон",
-  "One companion per owner. It hears you, thinks with an LLM of your choice, and acts in the world through tools. Every block below is a group of abilities; the three branches split what it does, how it thinks and how it talks.":
+  "One or more companions per owner, each with its own name and roster slot. It hears you, thinks with an LLM of your choice, and acts in the world through tools. Every block below is a group of abilities; the three branches split what it does, how it thinks and how it talks.":
     "Один компаньон на владельца. Он слышит вас, думает с помощью выбранной LLM и действует в мире через инструменты. Каждый блок ниже — группа умений; три ветки делят их на то, что он делает, как думает и как общается.",
   "Companion / branch": "Компаньон / ветка",
   "Category (click to open)": "Категория (клик — открыть)",
@@ -879,8 +879,8 @@ Object.assign(RU, {
   "Root unit tests": "Юнит-тесты мода",
   "`src/test`: server adapters, tools and features, run without booting a game.":
     "`src/test`: серверные адаптеры, инструменты и фичи, без запуска игры.",
-  "132 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards.":
-    "132 класса в отдельном моде `friendai-gametest`, в общем мире, шесть шардов CI.",
+  "135 classes in the separate `friendai-gametest` mod, in one shared world, six CI shards.":
+    "135 классов в отдельном моде `friendai-gametest`, в общем мире, шесть шардов CI.",
   "Client UI test": "Тест клиентского интерфейса",
   "`runClientGameTest` checks eight locales, integrated and dedicated connections, skins and voice reconnect. A second mode disables YACL and Mod Menu.":
     "`runClientGameTest` проверяет восемь локалей, встроенный и выделенный серверы, скины и голос после переподключения. Второй режим отключает YACL и Mod Menu.",
@@ -912,8 +912,8 @@ Object.assign(RU, {
   "In-game tests that drive the real server thread, entity, tasks and world.":
     "Тесты в игре, которые работают с настоящим серверным потоком, сущностью, задачами и миром.",
   "Separate mod": "Отдельный мод",
-  "`friendai-gametest` registers 132 classes in `src/gametest/resources/fabric.mod.json`.":
-    "`friendai-gametest` регистрирует 132 классов в `src/gametest/resources/fabric.mod.json`.",
+  "`friendai-gametest` registers 135 classes in `src/gametest/resources/fabric.mod.json`.":
+    "`friendai-gametest` регистрирует 135 классов в `src/gametest/resources/fabric.mod.json`.",
   "Shards": "Шарды",
   "`.github/gametest-shards.json` splits them into six CI shards, one class per server boot.":
     "`.github/gametest-shards.json` делит их на шесть шардов CI, по одному классу на запуск сервера.",
@@ -1301,10 +1301,10 @@ Object.assign(RU, {
   "Config": "Конфиг",
   "A key may be written as `env:NAME` so it never sits in a file.":
     "Ключ можно записать как `env:NAME`, чтобы он не лежал в файле.",
-  "Server schema 23": "Схема сервера 23",
+  "Server schema 27": "Схема сервера 27",
   "Tasks, agent, places, autonomy, chunk loading, build pace, logging.":
     "Задачи, агент, места, автономность, загрузка чанков, темп стройки, логирование.",
-  "Client schema 10": "Схема клиента 10",
+  "Client schema 11": "Схема клиента 11",
   "Voice recognition and synthesis, provider maps, UI preferences.":
     "Распознавание и синтез речи, карты провайдеров, настройки интерфейса.",
   "Adjacent migrations": "Соседние миграции",

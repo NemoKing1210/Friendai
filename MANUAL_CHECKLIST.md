@@ -507,7 +507,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Ask for `strategy=mine` with one stone pickaxe and then with a stone pickaxe plus a spare: the single one is refused for a deep mine, the pair starts and digs because the requirement is the total durability across carried pickaxes; a pickaxe of too low a tier for the ore adds nothing. Put the only pickaxe in the left hand: it is moved to the main hand and the trip starts. A deep mine with no torches still starts and digs (carried torches only light the way). It respects the excavation cap and reports a find only after direct sight.
 - [ ] Ask for a trip at low hunger with food in the bag: it starts and eats instead of giving up. Carry a bow with no arrows: the trip still starts, and the bow is not used.
 - [ ] Restart during a resource search: the active search is reported interrupted and does not resume or excavate automatically.
-- [ ] With expeditions disabled (the default), request an expedition: it is refused. With chunk loading disabled, verify no expedition ticket is held and search stops at the loaded frontier.
+- [ ] With `allowExpeditions` turned off, request an expedition: it is refused. With chunk loading disabled, verify no expedition ticket is held and search stops at the loaded frontier.
 - [ ] Ore under the companion's feet: it moves to a dry supported side stance before breaking the ore and collects the drop.
 - [ ] Buried same-level ore: it tunnels horizontally through allowed blocks; a shorter existing dry passage is preferred.
 - [ ] A descending staircase, including a turn: walk back through it without breaking or placing any more blocks.

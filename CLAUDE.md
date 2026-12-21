@@ -39,10 +39,10 @@ The shared project guide is `AGENTS.md` (imported above) for commands, rules, te
 
 - Package lookup: `architecture/PACKAGE_MAP.md` (path → owns → entry classes); lookup recipes: `.agents/skills/navigating-code/SKILL.md`.
 - Entry points: `FriendaiMod` (common), `FriendaiClient` (client), `ModMenuIntegration` (optional).
-- Tools and skills: `tool/builtin/FriendaiTools.java`, `task/builtin/`.
-- The prompt: `brain/PromptBuilder.java`. The agent loop: `brain/CompanionBrain.java`.
-- Speech input: `voice/stt/` (pure protocols, client and presets), `client/voice/VoiceRuntime.java` (provider selection), `client/voice/CloudStt.java`, `client/voice/WhisperLocalStt.java`.
-- Speech output: `voice/tts/` (pure protocols, presets, engines and voices), `client/tts/SpeechRuntime.java` (queues, synthesizes and plays), sent from `chat/CompanionSpeaker.java`.
-- Voice settings: `config/ClientConfig.java` (version 3) and `config/VoiceDraft.java` (pending edits per provider).
-- Provider presets and routing: `llm/provider/ProviderRegistry.java`.
+- Tools and skills: `server/agent/tools/FriendaiTools.java`, `task/builtin/`.
+- The prompt: `agent/turn/PromptBuilder.java`. The agent loop: `agent/turn/CompanionBrain.java`.
+- Speech input: engine `features/speech/stt/` (pure protocols and presets), `voice/stt/`, `client/voice/VoiceRuntime.java` (provider selection), `client/voice/CloudStt.java`, `client/voice/WhisperLocalStt.java`.
+- Speech output: engine `features/speech/tts/` (pure protocols and presets), `voice/tts/`, `client/tts/SpeechRuntime.java` (queues, synthesizes and plays), sent from `chat/CompanionSpeaker.java`.
+- Voice settings: `infrastructure/config/ClientConfig.java` (version 11) and `infrastructure/config/VoiceDraft.java` (pending edits per provider).
+- Provider presets and routing: `agent/llm/provider/ProviderRegistry.java`.
 - Translations: `src/main/resources/assets/friendai/lang/`.

@@ -3004,7 +3004,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Extend the GameTest with a real tree only in B's sight, assert B's grounded reply names it and A's next plan selects it, add a no-evidence refusal/fallback case; keep or wake the asker's decision via a bounded event or verified place fact, with a tested expiry/verification policy; keep no-authority/no-transfer semantics.
   **Done when.** The scripted world test proves grounded naming from B's own sight, A's planning on the named target (or honest fallback), and bounded exchange; the test fails when the reply is invented without evidence.
 
-- [ ] **729. Reconcile guides, capability site and changelog with the shipped code.**
+- [x] **729. Reconcile guides, capability site and changelog with the shipped code.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Docs tell operators expeditions default off while the code defaults true; CLAUDE.md paths/schema are stale; ARCHITECTURE has wrong schema/lines/flows; site shows schema 23/10 and 132 GameTests; PACKAGE_MAP has missing classes and wrong skills/test paths; GLOSSARY/index say one companion per owner; CHANGELOG has a merged bullet and duplicate Fixed headings; settings inventory misses fields.
   **Evidence and entry points.** `README.md:231` + all `README.*.md:206` + `MANUAL_CHECKLIST.md:507` vs `ServerConfig.java:232`; `CLAUDE.md:42-47`; `ARCHITECTURE.md:197,1886,2003,2787,3063`; `site/app.js:626,647,859-860,1251` + `site/i18n.ru.js:882,915,1304-1307`; `architecture/PACKAGE_MAP.md:59,321-325,361`; `GLOSSARY.md:5`; `index.html:41`; `CHANGELOG.md:33,46`; `architecture/settings-inventory.md:110-150`.

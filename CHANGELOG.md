@@ -36,42 +36,20 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The companion no longer stops at the rim of a two-block hole believing it can reach a drop that lies two blocks down; it steps down and picks it up.
 - Tool-call markup is no longer read aloud or shown in chat when a provider spells it with doubled fullwidth bars, and the companion's ordinary sentence beside it still comes through.
 - Free-time work no longer stops for good when the first attempt fails: the companion retries after its normal pause instead of staying silent until you speak.
+- Settings import now keeps your logging choices, a profile action clears the name field, a missing social section no longer breaks the screen, a refused skill change says so instead of "sent", an unreadable skin file is named as a file rather than a network error, and a late microphone failure no longer stops a newer listening session.
+- Trader rows and the local voice model row follow the selected language, and an unsaved voice model choice updates its readiness line.
+- A resource search now understands ordinary blocks and plank tags: cobblestone searches for stone, sand, gravel, dirt and clay get a surface or shallow-mine search, and `#minecraft:planks` and sticks become a wood search instead of "no search strategy".
+- A resumed build no longer asks for another door because the placed one stands open, a fence that connected or a bed that joined its partner; it no longer digs a foundation under a correctly placed base block, and one chest holding a second material is no longer skipped for good when the first material was missing there.
+- A crafting or cooking station is reported as taken back only once its drop is actually in the bag, and the companion no longer breaks a furnace or stonecutter without the right tool (which would destroy it). A pickup round that leaves eligible drops on the ground now says how many were left instead of reporting full success.
+- One corrupted saved plan, job or history row no longer clears the whole queue after a reload: only the bad plan is set aside with a notice, and every other queued task loads. An edited or replaced plan is now checked against its full worst-case step budget before it is accepted.
+- A malformed planner reply no longer earns an extra provider request beyond the configured attempts, a retried correction keeps its correction, free-time work sees the owner's currently running goal instead of a stale flag, a guarded step whose prerequisite already ran once can be repaired again, and a goal that closes itself no longer asks the model to finish it.
+- Measured planner failure facts (the limit that was hit, its value and the allowed one) survive into the reported failure instead of being dropped.
+- A goal that needs both a delivery and a retained stack can no longer be marked complete by an either/or criterion whose two arms prove one half each; a build from an inline blueprint binds its real site, so a block elsewhere cannot prove it; and a committed event only satisfies the goal that produced it.
+- A structured plan keeps its progress header while its steps run, and the bar counts only the path it will actually take instead of every conditional arm and repeated body; a guard inside a step now keeps the plan or goal it names alive and is checked for self-reference.
 
 ### Changed
 - A busy companion no longer scans its queue every tick for a notice it could not post, a stale conversation transcript is swept once a second instead of every tick, and terrain mapping stays inside its per-tick cell budget even where chunks are unloaded.
-
-### Changed
 - The Tasks tab, a distant build ghost and the companion outline do their per-frame work only when the snapshot, the view or the player position actually changes, so a busy menu and a far preview cost far less each frame.
-
-### Fixed
-- Settings import now keeps your logging choices, a profile action clears the name field, a missing social section no longer breaks the screen, a refused skill change says so instead of "sent", an unreadable skin file is named as a file rather than a network error, and a late microphone failure no longer stops a newer listening session.
-- Trader rows and the local voice model row follow the selected language, and an unsaved voice model choice updates its readiness line.
-
-### Fixed
-- A resource search now understands ordinary blocks and plank tags: cobblestone searches for stone, sand, gravel, dirt and clay get a surface or shallow-mine search, and `#minecraft:planks` and sticks become a wood search instead of "no search strategy".
-
-### Fixed
-- A resumed build no longer asks for another door because the placed one stands open, a fence that connected or a bed that joined its partner; it no longer digs a foundation under a correctly placed base block, and one chest holding a second material is no longer skipped for good when the first material was missing there.
-
-### Fixed
-- A crafting or cooking station is reported as taken back only once its drop is actually in the bag, and the companion no longer breaks a furnace or stonecutter without the right tool (which would destroy it). A pickup round that leaves eligible drops on the ground now says how many were left instead of reporting full success.
-
-### Fixed
-- One corrupted saved plan, job or history row no longer clears the whole queue after a reload: only the bad plan is set aside with a notice, and every other queued task loads. An edited or replaced plan is now checked against its full worst-case step budget before it is accepted.
-
-### Fixed
-- A malformed planner reply no longer earns an extra provider request beyond the configured attempts, a retried correction keeps its correction, free-time work sees the owner's currently running goal instead of a stale flag, a guarded step whose prerequisite already ran once can be repaired again, and a goal that closes itself no longer asks the model to finish it.
-- Measured planner failure facts (the limit that was hit, its value and the allowed one) survive into the reported failure instead of being dropped.
-
-### Fixed
-- A malformed planner reply no longer earns an extra provider request beyond the configured attempts, a retried correction keeps its correction, free-time work sees the owner's currently running goal instead of a stale flag, a guarded step whose prerequisite already ran once can be repaired again, and a goal that closes itself no longer asks the model to finish it.
-- Measured planner failure facts (the limit that was hit, its value and the allowed one) survive into the reported failure instead of being dropped.
-
-### Fixed
-- A goal that needs both a delivery and a retained stack can no longer be marked complete by an either/or criterion whose two arms prove one half each; a build from an inline blueprint binds its real site, so a block elsewhere cannot prove it; and a committed event only satisfies the goal that produced it.
-
-### Fixed
-- A structured plan keeps its progress header while its steps run, and the bar counts only the path it will actually take instead of every conditional arm and repeated body; a guard inside a step now keeps the plan or goal it names alive and is checked for self-reference.
 
 ## [0.386.0] - 2026-12-22
 
@@ -101,7 +79,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Added
 - The companion now tells a changed preference from a current one: when you correct a preference it keeps the old one in history but stops treating it as current, and a statement condensed from chat can never overwrite something you said directly.
-- An explicit order for a material that only exists in another dimension (nether quartz, for example) now plans the portal trip first, gathers there and brings the result back; a trip you did not authorize is refused before the companion leaves.- A separate, cheaper model profile can now answer plain conversation (`agent.chatProfile`), while careful work and planning keep the active profile; without it, everything uses the active profile as before.
+- An explicit order for a material that only exists in another dimension (nether quartz, for example) now plans the portal trip first, gathers there and brings the result back; a trip you did not authorize is refused before the companion leaves.
+- A separate, cheaper model profile can now answer plain conversation (`agent.chatProfile`), while careful work and planning keep the active profile; without it, everything uses the active profile as before.
 - A companion can now ask a nearby teammate what it sees or remembers and use the answer: the teammate grounds its reply in its own observations, and the asker gets the named place as verified-before-use context on its next turn.
 - The leader can now commission one shared crew objective with several linked parts from a single order; each part runs on a teammate's normal queue, shared stock is reserved up front, and a dependent part waits for its prerequisite to be verified.
 - A companion caught by a lit creeper in a tunnel, stairwell or small room with nowhere to run now seals the passage with two of its carried blocks, waits the blast out behind them, and later breaks and collects its own blocks when the area is calm.
