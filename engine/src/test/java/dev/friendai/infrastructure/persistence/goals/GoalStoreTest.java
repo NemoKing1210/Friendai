@@ -61,6 +61,42 @@ class GoalStoreTest {
     }
 
     @Test
+    void aFinishedOnlyBoardAndRetainedIdsSurviveAReload() throws Exception {
+        long id;
+        try (var writer = new OwnerStoreWriter();
+                var store = new GoalStore(dir, writer)) {
+            GoalBoard board = store.board(OWNER, 3, 2);
+            id = board.set("deliver the logs", List.of(), false, 5).value().id();
+            board.finish(id, true, "delivered");
+            board.releaseFinished(java.util.Set.of(id));
+            store.save(OWNER, board);
+            store.flushAll();
+        }
+        try (var writer = new OwnerStoreWriter();
+                var store = new GoalStore(dir, writer)) {
+            GoalBoard board = store.board(OWNER, 3, 2);
+            assertTrue(board.all().isEmpty(), "there is no active goal");
+            assertTrue(board.finishedById(id).isPresent(), "the finished goal is still evidence");
+            assertTrue(board.retainedGoalIds().contains(id), "the retained id survives the reload");
+        }
+    }
+
+    @Test
+    void aChangedMaxReplansAppliesToALoadedBoard() throws Exception {
+        try (var writer = new OwnerStoreWriter();
+                var store = new GoalStore(dir, writer)) {
+            GoalBoard board = store.board(OWNER, 3, 1);
+            long id = board.set("plan the trip", List.of(), false, 5).value().id();
+            assertTrue(board.recordReplan(id), "the first replan fits the original limit");
+            assertFalse(board.recordReplan(id), "the old limit refuses another replan");
+
+            GoalBoard relaxed = store.board(OWNER, 3, 5);
+
+            assertTrue(relaxed.recordReplan(id), "the raised limit applies without a reload");
+        }
+    }
+
+    @Test
     void structurallyInvalidPayloadIsBackedUpAndCannotOverwriteOriginal() throws Exception {
         Files.createDirectories(dir);
         Path original = dir.resolve(OWNER + ".json");

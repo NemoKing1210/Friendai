@@ -79,20 +79,32 @@ public final class FreeTimeSave {
             JsonObject root = JsonParser.parseString(saved).getAsJsonObject();
             List<ShiftRecord> history = new ArrayList<>();
             for (JsonElement e : root.getAsJsonArray("history")) {
-                JsonObject o = e.getAsJsonObject();
-                history.add(new ShiftRecord(
-                        o.get("id").getAsLong(),
-                        o.get("goal").getAsString(),
-                        NeedKind.valueOf(o.get("need").getAsString()),
-                        o.get("success").getAsBoolean(),
-                        o.get("summary").getAsString(),
-                        o.get("ended").getAsLong(),
-                        o.has("stops") ? ShiftStopWhen.valueOf(o.get("stops").getAsString()) : ShiftStopWhen.DONE));
+                // One malformed history row drops only itself; the rest of the free-time state still restores.
+                try {
+                    if (!e.isJsonObject()) continue;
+                    JsonObject o = e.getAsJsonObject();
+                    history.add(new ShiftRecord(
+                            o.get("id").getAsLong(),
+                            o.get("goal").getAsString(),
+                            NeedKind.valueOf(o.get("need").getAsString()),
+                            o.get("success").getAsBoolean(),
+                            o.get("summary").getAsString(),
+                            o.get("ended").getAsLong(),
+                            o.has("stops")
+                                    ? ShiftStopWhen.valueOf(o.get("stops").getAsString())
+                                    : ShiftStopWhen.DONE));
+                } catch (RuntimeException badRow) {
+                    // Skip this row only.
+                }
             }
             Map<NeedKind, Long> cooldowns = new EnumMap<>(NeedKind.class);
             for (Map.Entry<String, JsonElement> e :
                     root.getAsJsonObject("cooldowns").entrySet()) {
-                cooldowns.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
+                try {
+                    cooldowns.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
+                } catch (RuntimeException badRow) {
+                    // Skip this row only.
+                }
             }
             Map<CompanionId, Map<NeedKind, Long>> companionCooldowns = new java.util.LinkedHashMap<>();
             if (root.has("companionCooldowns") && root.get("companionCooldowns").isJsonObject()) {
@@ -103,7 +115,11 @@ public final class FreeTimeSave {
                     Map<NeedKind, Long> needs = new EnumMap<>(NeedKind.class);
                     for (Map.Entry<String, JsonElement> e :
                             entry.getValue().getAsJsonObject().entrySet()) {
-                        needs.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
+                        try {
+                            needs.put(NeedKind.valueOf(e.getKey()), e.getValue().getAsLong());
+                        } catch (RuntimeException badRow) {
+                            // Skip this row only.
+                        }
                     }
                     companionCooldowns.put(companion, needs);
                 }
@@ -112,8 +128,12 @@ public final class FreeTimeSave {
             if (root.has("shifts") && root.get("shifts").isJsonArray()) {
                 for (JsonElement element : root.getAsJsonArray("shifts")) {
                     if (element != null && element.isJsonObject()) {
-                        Shift active = shift(element.getAsJsonObject());
-                        if (active.companion() != null) shifts.put(active.companion(), active);
+                        try {
+                            Shift active = shift(element.getAsJsonObject());
+                            if (active.companion() != null) shifts.put(active.companion(), active);
+                        } catch (RuntimeException badRow) {
+                            // Skip this shift only; the owner-level state is unaffected.
+                        }
                     }
                 }
             }
@@ -196,7 +216,7 @@ public final class FreeTimeSave {
     private static List<String> strings(JsonArray array) {
         List<String> out = new ArrayList<>();
         for (JsonElement e : array) {
-            out.add(e.getAsString());
+            if (e != null && e.isJsonPrimitive()) out.add(e.getAsString());
         }
         return out;
     }

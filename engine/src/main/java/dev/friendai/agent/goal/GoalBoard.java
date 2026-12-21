@@ -26,8 +26,8 @@ public final class GoalBoard {
 
     public record Finished(Goal goal, String reason) {}
 
-    private final int maxBackground;
-    private final int maxReplans;
+    private int maxBackground;
+    private int maxReplans;
     private final List<Goal> goals = new ArrayList<>();
     private final List<Goal> finished = new ArrayList<>();
     /** Finished goals a live queue guard names right now; see {@link #remember}. */
@@ -41,6 +41,12 @@ public final class GoalBoard {
     public GoalBoard(int maxBackground, int maxReplans) {
         this.maxBackground = maxBackground;
         this.maxReplans = maxReplans;
+    }
+
+    /** Applies a live config change; an already-loaded board does not keep the limits it was restored with. */
+    public void applyLimits(int maxBackground, int maxReplans) {
+        this.maxBackground = Math.max(0, maxBackground);
+        this.maxReplans = Math.max(0, maxReplans);
     }
 
     /** Rebuilds a board from saved parts; used by {@link GoalSave}. */

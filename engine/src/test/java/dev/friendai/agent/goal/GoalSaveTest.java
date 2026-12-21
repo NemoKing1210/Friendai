@@ -44,6 +44,19 @@ class GoalSaveTest {
     }
 
     @Test
+    void aMalformedRetainedIdOrCounterDropsOnlyItself() {
+        String saved = "{\"nextId\":\"many\",\"retained\":[\"bad\",5],\"goals\":["
+                + "{\"id\":1,\"text\":\"wood\",\"status\":\"ACTIVE\",\"plan\":0,\"replans\":0,"
+                + "\"created\":7,\"background\":false,\"lessons\":[],\"criteria\":[]}]}";
+
+        GoalBoard back = GoalSave.decode(saved, 3, 3).orElseThrow();
+
+        assertEquals("wood", back.primary().orElseThrow().text());
+        assertTrue(back.retainedGoalIds().contains(5L), "the good retained id survives");
+        assertTrue(back.set("later", List.of(), true, 9).ok(), "a broken counter cannot block new ids");
+    }
+
+    @Test
     void stageRoundTripsAndOlderOrBrokenStagesAreSimplyAbsent() {
         GoalBoard board = new GoalBoard(3, 3);
         long id = board.set("get iron", List.of(), false, 7).value().id();

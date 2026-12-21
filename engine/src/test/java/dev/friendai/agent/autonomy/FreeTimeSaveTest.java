@@ -42,6 +42,22 @@ class FreeTimeSaveTest {
     }
 
     @Test
+    void aMalformedHistoryOrCooldownRowDropsOnlyItself() {
+        String saved = "{\"on\":true,\"origin\":\"COMMAND\",\"wish\":\"food\",\"since\":1,\"awaiting\":false,"
+                + "\"nextShift\":2,\"history\":["
+                + "{\"id\":1,\"goal\":\"chop\",\"need\":\"STOCK\",\"success\":true,\"summary\":\"ok\",\"ended\":4},"
+                + "{\"id\":\"bad\",\"goal\":\"x\"}],"
+                + "\"lessons\":[],\"cooldowns\":{\"FARM\":9000,\"NOPE\":1},\"away\":[]}";
+
+        FreeTime state = FreeTimeSave.decode(saved).orElseThrow();
+
+        assertEquals(1, state.history().size(), "the good history row survives");
+        assertEquals("chop", state.history().getFirst().goal());
+        assertEquals(9000L, state.cooldownUntil().get(NeedKind.FARM), "the good cooldown survives");
+        assertFalse(state.cooldownUntil().containsKey(NeedKind.FOOD), "an unknown need is not invented");
+    }
+
+    @Test
     void aRunningShiftKeepsItsPurposeBudgetAndRemainingTimeAcrossARestart() {
         var shift = new Shift(
                 7,

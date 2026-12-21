@@ -244,10 +244,22 @@ public final class GoalSave {
             java.util.Set<Long> retained = new java.util.LinkedHashSet<>();
             if (root.has("retained") && root.get("retained").isJsonArray()) {
                 for (JsonElement row : root.getAsJsonArray("retained")) {
-                    if (row != null && row.isJsonPrimitive()) retained.add(row.getAsLong());
+                    // One malformed id drops only that id; the rest of the retained set survives.
+                    try {
+                        if (row != null && row.isJsonPrimitive()) retained.add(row.getAsLong());
+                    } catch (RuntimeException badRow) {
+                        // Skip this id only.
+                    }
                 }
             }
-            long nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;
+            long nextId;
+            try {
+                nextId = root.has("nextId") ? root.get("nextId").getAsLong() : 1;
+            } catch (RuntimeException malformedCounter) {
+                // restore() still moves nextId past every loaded goal, so a broken counter cannot reuse an id.
+                nextId = 1;
+            }
+            if (nextId < 1) nextId = 1;
             return Optional.of(GoalBoard.restore(maxBackground, maxReplans, nextId, goals, events, retained));
         } catch (RuntimeException e) {
             return Optional.empty();

@@ -34,16 +34,25 @@ public final class GoalStore implements GoalRepository, AutoCloseable {
 
     @Override
     public GoalBoard board(UUID owner, int maxBackground, int maxReplans) {
-        return boards.computeIfAbsent(
+        GoalBoard board = boards.computeIfAbsent(
                 owner,
                 id -> GoalSave.decode(store.book(id).payload, maxBackground, maxReplans)
                         .orElseGet(() -> new GoalBoard(maxBackground, maxReplans)));
+        // A changed config limit applies to an already-loaded board instead of waiting for a restart.
+        board.applyLimits(maxBackground, maxReplans);
+        return board;
     }
 
     @Override
     public void save(UUID owner, GoalBoard board) {
         State state = store.book(owner);
-        state.payload = board.all().isEmpty() ? null : GoalSave.encode(board);
+        // Finished and retained state is part of the board too: nulling the payload when only active goals are gone
+        // would lose the evidence `goal_met` reads.
+        boolean nothing = board.all().isEmpty()
+                && board.finished().isEmpty()
+                && board.retainedGoalIds().isEmpty()
+                && board.committedEvents().isEmpty();
+        state.payload = nothing ? null : GoalSave.encode(board);
         state.revision++;
     }
 

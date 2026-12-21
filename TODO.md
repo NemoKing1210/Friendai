@@ -2847,7 +2847,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Only fail fast when the origin held a remembered/observed tree that is confirmed absent (or perform a fresh bounded world check for the explicit position/radius); otherwise let `FellTreeSearchTask` search; add a test with explicit coords and an unobserved tree within radius.
   **Done when.** A tree that exists within the requested radius at explicit coordinates is felled (or searched) instead of refused; a genuinely removed remembered tree still fails with the stale/gone message; default near-self behavior stays unchanged.
 
-- [ ] **708. Isolate malformed goal/free-time rows and keep finished/retained state and limit changes across reloads.**
+- [x] **708. Isolate malformed goal/free-time rows and keep finished/retained state and limit changes across reloads.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** One malformed committed event, retained id, nextId or site row discards the entire goal board; one bad free-time history/cooldown/shift row discards the whole free-time state; saving a board with no active goals writes `payload=null`, losing finished/retained ids (and `goal_met` becomes UNKNOWN); changed `agent.maxReplans` is ignored for loaded boards.
   **Evidence and entry points.** `GoalSave.java:187-189,227,247,250,252-253`; `GoalStore.java:35-45`; `FreeTimeSave.java:77-100,150-188`; `GoalBoard.java:30,495`; `GoalSaveTest`, `GoalStoreTest`, `FreeTimeSaveTest` gaps.
