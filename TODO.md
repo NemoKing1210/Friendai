@@ -1608,7 +1608,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Pure `MoveGenerator`/`PathSearch` tests show a follower or `go_to` takes a slightly longer path around a farmland strip and around planted crops instead of crossing them, never jumps/falls onto farmland, still reaches a destination inside the field when that is the target, still routes through an enclosed field when no alternative exists, and does not change costs for non-farm cells. A focused GameTest or `PathingTests` case walks past a planted plot with crops intact and farmland not turned to dirt, while `FarmTask`/`TendFarmTask` still work crop cells normally. Existing pathing/farming tests stay green; changelog/site updated if the route preference is player-visible.
 
-- [ ] **608. Accept every implemented guard type when parsing plans.**
+- [x] **608. Accept every implemented guard type when parsing plans.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2172,7 +2172,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `ru_ru` and the other locales render translated waiting/hold/plan notes in the Tasks tab, `LangFilesTest` passes, and `queue_show` output for the LLM is unchanged.
 
-- [ ] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
+- [x] **655. Generate the planner prompt's condition vocabulary from the guard definitions.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -2483,3 +2483,75 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Check the external skill's own `enabled()` flag: if it is disabled by its draft, return a refusal or unchanged result with a clear message instead of mutating the local disabled set; flip the local set only for externally defined skills whose own draft is enabled.
 
   **Done when.** A `SkillActionsTest` for an external draft-disabled skill shows `enable` does not add it to local `disabledIds` and reports the state honestly, while enabling/disabling a normal external and a local skill still works.
+
+- [ ] **681. Prefer available wood species when planning planks instead of the first species tag.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ObtainPlanner.fillIngredient`/`bestIngredient` keeps the first equal-cost ingredient of a tag, and `IngredientFamilies.searchTag` keeps a species log tag (`#minecraft:oak_logs`) as the search family. In a snowy spruce biome the stone-tool orders therefore plan `explore for #minecraft:oak_logs`, which cannot succeed, instead of using carried or observed spruce logs or searching `#minecraft:logs`.
+
+  **Evidence and entry points.** Owner session `session-024622-ec43a0.jsonl` (2026-12-21): seq 121, 157, 233, 798, 884 show `explore for #minecraft:oak_logs (step 1)`; seq 385 `find_trees` reports only two `minecraft:spruce_log` trees; seq 506/688 look_around shows snow and spruce leaves; tasks fail at seq 220/236 (`stuck at explore for #minecraft:oak_logs ... no local frontier ...`). Code: `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:967-1020` (`fillIngredient`, `bestIngredient`, `betterIngredient`), `engine/src/main/java/dev/friendai/features/acquisition/IngredientFamilies.java:11-23`.
+
+  **Mini-plan.** When a tag ingredient's species recipe has no carried/known member, prefer the species present in the carried bag or observed knowledge, and otherwise plan the family search `#minecraft:logs` (or pick the planks recipe by available logs/biome) instead of the first listed plank recipe's species tag. Keep the Explore step label aligned with the executed search target.
+
+  **Done when.** A pure `ObtainPlannerTest` with an empty bag and only spruce logs known/available never emits `#minecraft:oak_logs` and plans spruce or any-log gathering; a GameTest or scenario in a snowy spruce biome shows `obtain_item stone_pickaxe` acquiring logs; existing planner tests stay green.
+
+- [ ] **682. Admit frontier candidates at the search radius when ground height differs from the origin.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `ResourceSearchDriver.frontiers()` places the outer ring exactly at `radius`, `ground()` may change Y, and `SearchSession.advance` rejects a frontier when the 3D distance from origin exceeds `radius`. After the inner ring-16 sectors are marked covered across families, the retry explore child has no approvable frontier and fails immediately with `0 viewpoints` and `0 travel`.
+
+  **Evidence and entry points.** Owner session `session-024622-ec43a0.jsonl`: seq 219/235 (also 880) `phase=choose_frontier; strategy=surface; time=42/2400 ticks; travel=0/128 blocks; no local frontier inside the search radius remains after 0 viewpoints`; first leg seq 212 spent `travel=79/128` and recorded coverage at ticks 1214–1716 (knowledge file `coverage`); escort cap set radius 32 / travel 128 (`SearchResourceTask.clampRadius`). Code: `src/main/java/dev/friendai/features/acquisition/minecraft/task/ResourceSearchDriver.java:886-907,1043-1046`; `engine/src/main/java/dev/friendai/features/knowledge/search/SearchSession.java:217-224`; `engine/src/main/java/dev/friendai/features/knowledge/search/SearchPlanner.java:131-145` (`coveredAcrossFamilies`).
+
+  **Mini-plan.** Compare horizontal (x/z) distance against the radius for frontier approval (or generate the outer ring strictly inside the radius accounting for vertical offset), keeping travel-tick budgets consistent. Ensure an uncovered outer-ring frontier remains approvable after inner sectors are covered.
+
+  **Done when.** Unit tests with ground Y differing from origin Y and radius 32 show the ring-32 frontier approved and selected after ring-16 coverage; a retry search in the same area explores the outer ring instead of failing at 0 viewpoints; existing budget/coverage tests stay green.
+
+- [ ] **683. Count an Explore success on confirmed target evidence as progress (or plan the known source directly).**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `SearchResourceDriver` reports success from `SearchTargets.found` using already-known `confirmedRecentBlockIds` (0 viewpoints, 0 travel), while `StepVerification.progressed(Explore)` requires `revealed || produced`. The step reports success with no new evidence, `ObtainTask` marks `child_effect_unchanged`, retries the same Explore, and the batch gives up even though known spruce logs are nearby.
+
+  **Evidence and entry points.** Owner session `session-024622-ec43a0.jsonl`: seq 423/430 `span.end explore: success ... time=42/2400 ticks; travel=0/128 blocks; found #minecraft:logs by confirmed evidence after 0 viewpoints`; seq 424/431 `outcome.check ... child_effect_unchanged verified=false`; seq 433 `obtain_items: failed`; seq 442 inventory shows `spruce_log×2`. Code: `src/main/java/dev/friendai/features/acquisition/minecraft/task/ResourceSearchDriver.java:424-436,818-838`; `src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:148-198`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ObtainTask.java:562-590`; `engine/src/main/java/dev/friendai/features/acquisition/StepVerification.java:89-97,131-145`; `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:967-984`.
+
+  **Mini-plan.** Either credit an Explore step when the search confirms the target from existing evidence so the next plan can mine/fell it, or stop planning Explore when a confirmed source is already known and emit the Mine/Fell step directly. Keep the unchanged-repeat guard for a truly missing target.
+
+  **Done when.** A `StepVerification`/`ObtainTask` unit or scripted test with a known nearby spruce log reaches a mining step instead of repeated unverified Explore; a genuinely absent target still blocks as before; existing acquisition tests stay green.
+
+- [ ] **684. Skip active-goal planner requests when another companion holds the goal's live plan.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** A goal-unmet turn for a sibling companion requested the planner for active goal #1 even though the goal's plan was live on another companion; the planner ran 84 s / 6,170 output tokens and its validated plan was rejected with `Invalid plan: the requested goal is unavailable or already has a plan`.
+
+  **Evidence and entry points.** Owner session `session-024622-ec43a0.jsonl`: seq 786–791 `route EVENT (goal-unmet): plan REQUIRED active_goal` and `plan.request active_goal #1` for `01affe9e`; seq 855 timeout-warning; seq 875 `planner.attempt ... disposition=validated`; seq 876 `plan.fallback ... rejected` with the quoted reason; goals file records goal #1 `planOwner=ced13b10`; session md model usage `planner / c630aab9: durationMs=83683, outputTokens=6170`. Code: `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1299-1300,1306-1330` (`goalForPlan`/`goalPlanLive`); `engine/src/main/java/dev/friendai/agent/route/PlanningPolicy.java:48-56` (`goalHasNoQueuedWork` only sees the acting companion); `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:126-141`.
+
+  **Mini-plan.** Before issuing an active-goal planner request, apply the `goalPlanLive`/`planOwner` ownership check (or drop a stale GoalTick at turn start when another loaded companion owns the live plan), skipping the planner call and fallback.
+
+  **Done when.** A two-companion test with the goal plan live on companion B shows companion A's goal-unmet turn makes no planner request/attempt and no rejected fallback, while B's plan keeps driving; existing planner/goal tests stay green.
+
+- [ ] **685. Invalidate shared remembered trees when a sibling mines or fells them.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** After a sibling mined a remembered spruce tree, `find_trees`/`fell_tree` still recommended the stale coordinate: `fell_tree` waited 300 ticks and then failed with `no minecraft:spruce_log tree observed or remembered within 6 blocks`, wasting 17 s and misleading the model.
+
+  **Evidence and entry points.** Owner session `session-024622-ec43a0.jsonl`: seq 385 `find_trees` reports two spruce trees including the one at 33 70 63; seq 391/404/414 sibling `e13d4014` mines 2 `minecraft:spruce_log` there; seq 453 `fell_tree {"type":"minecraft:spruce_log","x":33,"y":70,"z":63,"radius":6}`; seq 529 fails after `activeTicks=336` with the quoted message. Code: `src/main/java/dev/friendai/features/mining/minecraft/task/FellTreeSearchTask.java:108-162` (reads `recentOrRememberedBlockIds`, waits `TREE_SEARCH_WAIT_TICKS=300`), `src/main/java/dev/friendai/features/mining/minecraft/mining/TreeFinder.java:140-155` (rejects the stale block state).
+
+  **Mini-plan.** When a companion mines/fells logs or removes a block, invalidate those positions in the shared owner block knowledge so `recentOrRememberedBlockIds`/`find_trees` drop them; when a requested `fell_tree` origin's remembered candidates are gone (and no other candidate is in radius), fail fast with a gone/stale reason rather than waiting the full search grace. Reuse existing knowledge storage, no second store.
+
+  **Done when.** A two-companion unit/GameTest: A fells a tree, B's `find_trees` no longer lists it; B's `fell_tree` on the gone tree fails within a small bounded tick count with a stale/gone reason; a normal tree search still waits and succeeds.
+
+- [ ] **686. Reject unknown item ids in plan step arguments at admission and planner validation.**
+
+  **Priority:** P2. **Depends on:** none.
+
+  **Problem and observable result.** A planner response marked `validated` contained `obtain_item` with `minecraft:raw_rabbit`; `QueueParser`/`ArgValidator` checked only JSON shape/types, so the plan was queued and the job blocked at activation with `unknown item: minecraft:raw_rabbit`, forcing a repair turn instead of an actionable admission refusal.
+
+  **Evidence and entry points.** Owner session `session-024622-ec43a0.jsonl`: seq 305/323 planner `disposition=validated` plans food with `raw_rabbit`; seq 306 plan queued; seq 308 `queue.block blocked obtain_item: unknown item: minecraft:raw_rabbit`; seq 312 event stops the work; seq 313–324 repair produces `minecraft:rabbit`. Code: `engine/src/main/java/dev/friendai/execution/tool/QueueParser.java:279`, `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:1153`, `src/main/java/dev/friendai/features/acquisition/minecraft/tool/ObtainTools.java:387` (`unknown item:` at task start).
+
+  **Mini-plan.** Add an item/block id existence check for tool-argument fields at plan admission/planner validation (reusing `ItemMatcher` or registry lookup through the existing tool definitions/`ArgValidator`), returning the unknown-item refusal before queueing; keep the activation check as a backstop.
+
+  **Done when.** `QueueParser`/`QueueTools`/`PlannerFacade` tests reject plans whose `obtain_item`/`obtain_items`/`fell_tree` args name an unknown item id at validate/add and queue no job; valid ids still pass and existing tests stay green.
