@@ -89,6 +89,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Agent | agent.maxReplans | int | 3 | 0..10 | agent.max_replans | yes |
 | Agent | agent.goalTickSec | int | 30 | 10..600 | agent.goal_tick_sec | yes |
 | Agent | agent.promptBudget | int | 24_000 | 2000..60000 | agent.prompt_budget | yes |
+| Agent | agent.chatProfile | String | null |  | — | no |
 | Agent | agent.planner | String | null |  | agent.planner | yes |
 | Agent | agent.plannerMode | String | "auto" |  | agent.planner_mode | yes |
 | Agent | agent.plannerRetries | int | 2 | 1..4 | agent.planner_retries | yes |

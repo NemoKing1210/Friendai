@@ -150,6 +150,11 @@ public class ServerConfig {
         /** Name of the profile used for the planner call; null uses the active profile. */
         public String planner = null;
         /**
+         * Name of the profile used for plain conversation and social turns; null uses the active profile. A cheaper
+         * profile here makes ordinary chat faster without touching the careful work and planning profiles.
+         */
+        public String chatProfile = null;
+        /**
          * Total planner send attempts, including the first; a rejected reply is not re-sent, while a transport fault
          * inside one attempt is still retried by the HTTP layer.
          */
@@ -582,6 +587,16 @@ public class ServerConfig {
             } else if (!profiles.containsKey(agent.planner)) {
                 problems.add("agent.planner " + agent.planner + " is not a configured profile, using active profile");
                 agent.planner = null;
+            }
+        }
+        if (agent.chatProfile != null) {
+            agent.chatProfile = agent.chatProfile.strip();
+            if (agent.chatProfile.isEmpty()) {
+                agent.chatProfile = null;
+            } else if (!profiles.containsKey(agent.chatProfile)) {
+                problems.add("agent.chatProfile " + agent.chatProfile
+                        + " is not a configured profile, using active profile");
+                agent.chatProfile = null;
             }
         }
         if (agent.promptBudget != 0) {

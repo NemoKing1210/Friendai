@@ -30,6 +30,7 @@ public final class AgentGatewayFactory {
     private ServerConfig config;
     private LlmGateway current;
     private LlmGateway planner;
+    private LlmGateway chat;
     private boolean usable;
     private String activeModel = "";
     private String activeProvider = "";
@@ -96,6 +97,24 @@ public final class AgentGatewayFactory {
                 FriendaiMod.LOGGER.warn("The planner profile is unusable; the main profile plans instead");
             }
         }
+        // A cheaper profile for plain conversation: the chat gateway falls back to the main one when none is named or
+        // the named profile is unusable, so an installation that sets no chatProfile behaves exactly as before.
+        chat = null;
+        String chatProfileName = cfg.agent.chatProfile;
+        if (chatProfileName != null
+                && !chatProfileName.isBlank()
+                && !chatProfileName.equals(cfg.activeProfile)
+                && cfg.profiles.containsKey(chatProfileName)) {
+            try {
+                chat = new LlmClient(
+                        ProviderRegistry.withBuiltins(transport),
+                        cfg.toLlmProfile(chatProfileName, env),
+                        streaming,
+                        timeout);
+            } catch (ConfigException e) {
+                FriendaiMod.LOGGER.warn("The chat profile is unusable; conversation uses the active profile");
+            }
+        }
         FriendaiMod.LOGGER.info(
                 "Planner profile: {} (model {})",
                 redactor.apply(String.valueOf(plannerProfileName)),
@@ -104,6 +123,14 @@ public final class AgentGatewayFactory {
 
     LlmGateway main(CompanionSession session) {
         return Optional.ofNullable(session.gatewayOverride()).orElse(current);
+    }
+
+    /** The gateway for one request purpose: the chat profile for conversation, the main one otherwise. */
+    LlmGateway forPurpose(CompanionSession session, dev.friendai.agent.turn.GatewayPort.Purpose purpose) {
+        LlmGateway override = session.gatewayOverride();
+        if (override != null) return override;
+        if (purpose == dev.friendai.agent.turn.GatewayPort.Purpose.CHAT && chat != null) return chat;
+        return current;
     }
 
     LlmGateway planner(CompanionSession session) {

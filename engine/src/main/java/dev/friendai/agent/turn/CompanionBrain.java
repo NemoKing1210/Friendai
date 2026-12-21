@@ -124,6 +124,9 @@ public final class CompanionBrain {
     private final Supplier<Persona> persona;
     private final Supplier<BrainSettings> settings;
     private final Supplier<LlmGateway> gateway;
+    /** Selects the gateway by purpose; a supplier that does not distinguish answers every purpose the same way. */
+    private final GatewayPort gatewayPort;
+
     private final ToolExecutor tools;
     private final PerceptionSource perception;
     private final Speaker speaker;
@@ -380,6 +383,7 @@ public final class CompanionBrain {
         this.persona = persona;
         this.settings = settings;
         this.gateway = gateway;
+        this.gatewayPort = gateway instanceof GatewayPort port ? port : GatewayPort.of(gateway);
         this.tools = tools;
         this.perception = perception;
         this.speaker = speaker;
@@ -1184,6 +1188,16 @@ public final class CompanionBrain {
         activeHistory = history;
         activePrincipal = principal;
         activePrivateConversation = key.privateTurn();
+    }
+
+    /** The gateway purpose for this request, from the routed turn: conversation, a repair, or ordinary work. */
+    private GatewayPort.Purpose requestPurpose() {
+        if (decision == null) return GatewayPort.Purpose.WORK;
+        return switch (decision.mode()) {
+            case CHAT -> GatewayPort.Purpose.CHAT;
+            case RECOVERY -> GatewayPort.Purpose.RECOVERY;
+            default -> GatewayPort.Purpose.WORK;
+        };
     }
 
     private int historyMessageLimit() {
@@ -2171,7 +2185,9 @@ public final class CompanionBrain {
                     : specs.stream().map(ToolSpec::name).collect(Collectors.toUnmodifiableSet());
             dev.friendai.agent.llm.model.SystemPrompt system = buildSystemPrompt(plannerNote);
             plannerNote = "";
-            LlmGateway active = gateway.get();
+            // Ask the port for the gateway this turn needs: a plain conversation can use a lighter profile, a repair a
+            // more careful one, while a single-gateway installation answers every purpose the same way.
+            LlmGateway active = gatewayPort.forPurpose(requestPurpose());
             // System, history and schemas share one bounded budget: a long tool-result history or a large catalog
             // must never overflow the provider and fail after a paid round trip.
             // Families the order's own words named survive a tight budget longer than the optional floor groups.

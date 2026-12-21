@@ -1662,7 +1662,9 @@ menus and server adapters. Feature services live with their feature; server-faci
   the runtime, the body and the shift are unchanged *and* `PlanAdmission` still allows the work under the settings
   read now — autonomy off, a passive ceiling, or an owner who left with offline work disabled refuses both the
   proposal and the fallback template, ends the shift with the reason and says nothing), `AgentGatewayFactory`
-  (configured provider gateways and redacted model metadata), `PlannerAdapter` (planner choice, retries and
+  (configured provider gateways and redacted model metadata; it answers the brain's `GatewayPort` by request purpose —
+  `agent.chatProfile` may name a cheaper profile for plain conversation, the active profile serves work and recovery,
+  and the planner keeps `agent.planner`), `PlannerAdapter` (planner choice, retries and
   server-thread diagnostics), `server/agent/planner/PlannerInputFactory` (the one place a subject, a caller and a
   failure become a `PlannerInput`, shared by the brain and a free-time shift; `PlannerInstructionTrigger` supplies the
   bounded goal, stage, pending-action and failure text that selects planner instructions; it offers the subject's own

@@ -1837,7 +1837,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         config.brain.historyMessages,
                         config.brain.cooldownMs,
                         config.chat.guestCooldownMs),
-                () -> gateways.main(session),
+                (dev.friendai.agent.turn.GatewayPort) purpose -> gateways.forPurpose(session, purpose),
                 new DiagnosticToolExecutor(
                         endsFreeTime(owner, companion, tools.bind(companion)),
                         debugObserver,

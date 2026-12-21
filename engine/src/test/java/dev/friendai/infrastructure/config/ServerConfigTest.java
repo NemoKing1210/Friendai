@@ -338,6 +338,21 @@ class ServerConfigTest {
         assertEquals("auto", c.agent.plannerMode);
         assertEquals(null, c.agent.planner);
         assertEquals(2, c.agent.plannerRetries);
+        assertEquals(null, c.agent.chatProfile, "no chat profile by default keeps the active one");
+    }
+
+    @Test
+    void anUnknownChatProfileFallsBackToTheActiveProfile() {
+        ServerConfig c = ServerConfig.defaults();
+        c.agent.chatProfile = "  missing  ";
+        List<String> problems = c.validate();
+        assertEquals(null, c.agent.chatProfile, "an unknown chat profile is cleared");
+        assertTrue(problems.stream().anyMatch(p -> p.contains("agent.chatProfile")), problems.toString());
+
+        c.agent.chatProfile = "main";
+        assertTrue(c.profiles.containsKey("main"), "the active profile exists by name");
+        c.validate();
+        assertEquals("main", c.agent.chatProfile, "a known profile name is kept");
     }
 
     @Test

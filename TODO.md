@@ -1176,7 +1176,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 475, 487, 507, 561 (local controls); prerequisite for 578 and 594.
 
-- [ ] **577. Select the suitable model profile and effort per operation.**
+- [x] **577. Select the suitable model profile and effort per operation.**
 
   **Priority:** P1. **Depends on:** 575.
 
