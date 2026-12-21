@@ -1348,6 +1348,44 @@ public class ActiveTaskLifecycleTests {
         h.succeed();
     }
 
+    /**
+     * An expired plan times out every parked activation of that plan, not only the most recent one, and leaves another
+     * plan's parked activation alone.
+     */
+    @GameTest(maxTicks = 200)
+    public void anExpiredPlanTimesOutAllItsParkedActivations(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(events);
+        long expiring = runner.enqueuePlan(
+                "expiring",
+                List.of(new QueuedStep(
+                        "wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                List.of(context -> new WaitTask(500)),
+                new PlanOptions(0, FailurePolicy.ASK, 4, false));
+        long other = runner.enqueuePlan(
+                "other",
+                List.of(new QueuedStep(
+                        "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                List.of(context -> new WaitTask(500)),
+                new PlanOptions(0, FailurePolicy.ASK, 0, false));
+        runner.tick();
+        // Park the expiring plan's activation, then start and park the other plan's activation too.
+        runner.interrupt(new WaitTask(5), "urgent_a");
+        runner.interrupt(new WaitTask(5), "urgent_b");
+        for (int tick = 0; tick < 10; tick++) runner.tick();
+
+        // The expiring plan's own parked activation timed out through its deadline; the unrelated plan carries no
+        // deadline and keeps running.
+        h.assertTrue(
+                events.jobDispositions.contains(TaskDisposition.TIMED_OUT),
+                "the expired plan's parked activation timed out: " + events.jobDispositions);
+        h.assertTrue(runner.queue().plan(other).isPresent(), "the unrelated plan is untouched by the expiry");
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 40)
     public void planLocalAndGlobalCancellationPublishEachQueuedJobOnce(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

@@ -2278,20 +2278,28 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private void expireDeadlines() {
         long id;
         while ((id = queueDriver.nextExpiredPlan()) > 0) {
-            ActiveTask a = activeTask();
-            ActiveTask frozen = frozenTask();
             StopRequest deadline = new StopRequest("ran out of time");
-            if (frozen != null && frozen.planId() == id) {
-                publishPlanTimeout(activeTasks.timeoutFrozen(id, deadline, context(frozen)));
+            // Every parked activation of this plan must time out, not only the last one: an older parked step would
+            // otherwise stay parked, keep its block claims and never receive its cancel cleanup after the plan is
+            // archived. Other plans' parked activations are left untouched.
+            Task cleanup = null;
+            for (ActiveTaskController.Parked entry : activeTasks.allParked()) {
+                if (entry.task().planId() != id) continue;
+                Task stepCleanup = entry.task().task().cleanupAfterCancel(context(entry.task()));
+                if (stepCleanup != null) cleanup = cleanup == null ? stepCleanup : combineCleanup(cleanup, stepCleanup);
+                publishPlanTimeout(activeTasks.timeoutFrozen(entry.task().jobId(), deadline, context(entry.task())));
             }
+            ActiveTask a = activeTask();
             if (a != null && a.planId() == id) {
-                Task cleanup = a.task().cleanupAfterCancel(context());
+                Task stepCleanup = a.task().cleanupAfterCancel(context());
+                if (stepCleanup != null) cleanup = cleanup == null ? stepCleanup : combineCleanup(cleanup, stepCleanup);
                 activeTasks.timeout(deadline, context(a)).ifPresent(this::publishPlanTimeout);
                 queueDriver.cancelPlanAndFinish(id, "ran out of time", TaskDisposition.TIMED_OUT);
                 if (cleanup != null) begin(cleanup, "scaffold_cleanup", false, false);
                 continue;
             }
             queueDriver.cancelPlanAndFinish(id, "ran out of time", TaskDisposition.TIMED_OUT);
+            if (cleanup != null) begin(cleanup, "scaffold_cleanup", false, false);
         }
     }
 

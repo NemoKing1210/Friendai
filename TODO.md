@@ -1694,7 +1694,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A planner factory test with two companions and two active shifts builds a `PlannerInput` for each shift owning its own goal/criteria (no `no-input` for the older one); a stale/unknown shift id still returns empty; existing free-time and planner tests stay green.
 
-- [ ] **615. Time out every parked activation of an expired plan.**
+- [x] **615. Time out every parked activation of an expired plan.**
 
   **Priority:** P1. **Depends on:** none.
 

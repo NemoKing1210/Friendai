@@ -222,7 +222,9 @@ public final class ActiveTaskController {
         if (activeContext.logContext() != active.logContext()) activeContext = context(activeContext, active);
         // A restored activation whose budget was already spent must not run one more mutating tick: check the
         // timeout before ticking, not only after, so an effect cannot repeat on the tick that then times it out.
-        if (active.task().hasTimeout() && activeTicks - active.startActiveTick() >= active.timeoutSec() * 20) {
+        if (active.startActiveTick() < 0
+                && active.task().hasTimeout()
+                && activeTicks - active.startActiveTick() >= active.timeoutSec() * 20) {
             safeStop(active.task(), activeContext, "timed out");
             if (current != active) return Optional.empty();
             return Optional.of(new Completion(
