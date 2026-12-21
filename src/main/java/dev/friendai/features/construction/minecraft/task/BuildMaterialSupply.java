@@ -55,7 +55,10 @@ final class BuildMaterialSupply {
     private ItemMatcher takeMatcher;
     private int takeCount;
     private BlockPos takeTarget;
-    private final Set<BlockPos> exhaustedStorage = new HashSet<>();
+    private final Set<String> exhaustedStorage = new HashSet<>();
+    /** The (item, container) pair the running take session is proving empty. */
+    private String takeKey;
+
     private Task gatherTask;
     private Item gatherItem;
     private int gatherCount;
@@ -91,13 +94,15 @@ final class BuildMaterialSupply {
             if (status == TaskStatus.RUNNING) {
                 return TaskStatus.RUNNING;
             }
-            if (status == TaskStatus.FAILED && takeTarget != null) {
-                exhaustedStorage.add(takeTarget);
+            if (status == TaskStatus.FAILED && takeTarget != null && takeKey != null) {
+                // Only this material is proven absent from that container; another material may still be there.
+                exhaustedStorage.add(takeKey);
             }
             takeSession = null;
             takeMatcher = null;
             takeCount = 0;
             takeTarget = null;
+            takeKey = null;
             return TaskStatus.RUNNING;
         }
         if (gatherTask != null) {
@@ -145,6 +150,7 @@ final class BuildMaterialSupply {
             takeMatcher = matcher;
             takeCount = entry.getValue();
             takeTarget = container;
+            takeKey = storageKey(entry.getKey(), container);
             return TaskStatus.RUNNING;
         }
         if (host.gather()) {
@@ -199,16 +205,20 @@ final class BuildMaterialSupply {
         ContainerAccess.WithdrawalTargets targets =
                 ContainerAccess.withdrawals(context, matcher::accepts, Materials.STORAGE_RADIUS);
         for (BlockPos pos : targets.recorded()) {
-            if (!exhaustedStorage.contains(pos)) {
+            if (!exhaustedStorage.contains(storageKey(item, pos))) {
                 return pos;
             }
         }
         for (BlockPos pos : targets.visible()) {
-            if (!exhaustedStorage.contains(pos)) {
+            if (!exhaustedStorage.contains(storageKey(item, pos))) {
                 return pos;
             }
         }
         return null;
+    }
+
+    private String storageKey(Item item, BlockPos pos) {
+        return host.itemId(item) + "|" + pos.asLong();
     }
 
     private PlacementRefusal missingRefusal(Map<Item, Integer> missing) {

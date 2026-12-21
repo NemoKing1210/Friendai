@@ -226,11 +226,20 @@ public final class Site {
                 return;
             }
             BlockState current = level.getBlockState(pos);
-            boolean correct = current.equals(spec.wanted());
+            boolean sameBlock = current.getBlock() == spec.wanted().getBlock();
+            // A volatile state (an opened door, a recomputed fence connection, a joined bed) is the wanted block
+            // already in place; only a different block is missing or foreign.
+            boolean correct =
+                    sameBlock && (!Parts.isPair(spec.wanted()) || Parts.isComplete(level, pos, spec.wanted()));
             if (correct) {
                 return;
             }
             remaining.add(spec);
+            // A half-pair or a wrong-state block of the planned kind is repaired at placement; it is not a foreign
+            // obstruction and it must not trigger a foundation under an existing block.
+            if (sameBlock) {
+                return;
+            }
             // The foundation of a base-layer cell is asked even when the cell itself is refused: an unsupported
             // structure is reported in both ways, as it always has been.
             if (!spec.wanted().isAir() && pos.getY() == placed.origin().getY()) {

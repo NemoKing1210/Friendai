@@ -55,6 +55,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Rotation;
@@ -2954,6 +2955,43 @@ public class BuildTests {
             h.assertTrue(
                     h.getBlockState(new BlockPos(4, 4, 4)).equals(state("minecraft:oak_door[facing=north,half=upper]")),
                     "the upper half was " + h.getBlockState(new BlockPos(4, 4, 4)));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
+    public void anOpenDoorAlreadyInPlaceNeedsNoMaterial(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        // The door the plan wants already stands there, open: vanilla changed only its volatile state.
+        BlockState lower = state("minecraft:oak_door[facing=north,half=lower]").setValue(DoorBlock.OPEN, true);
+        BlockState upper = state("minecraft:oak_door[facing=north,half=upper]").setValue(DoorBlock.OPEN, true);
+        h.setBlock(new BlockPos(4, 3, 4), lower);
+        h.setBlock(new BlockPos(4, 4, 4), upper);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 1));
+        Blueprint blueprint = parse("""
+                {
+                  "palette": { "C": "minecraft:cobblestone" },
+                  "ops": [
+                    { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "C" },
+                    { "op": "door", "at": [0,1,0], "facing": "north", "block": "minecraft:oak_door" }
+                  ]
+                }
+                """);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(companion, result);
+        // gather=false: a missing door cannot be obtained, so only the structural check can make this pass.
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 4));
+        runner.start(
+                new BuildTask(blueprint, origin, Placement.rotationFor(Direction.SOUTH), true, false),
+                "build_structure");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "still running");
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + ": " + result.summary);
+            h.assertTrue(
+                    h.getBlockState(new BlockPos(4, 3, 4)).getValue(DoorBlock.OPEN),
+                    "the open door was replaced instead of left as placed");
+            h.assertValueEqual(companion.inventory().countItem(Items.OAK_DOOR), 0, "no new door was needed or carried");
         });
     }
 

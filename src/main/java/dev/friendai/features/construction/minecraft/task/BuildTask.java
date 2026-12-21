@@ -707,7 +707,9 @@ public final class BuildTask implements Task {
     private List<Placement.PlacedSpec> remaining(ServerLevel level) {
         List<Placement.PlacedSpec> remaining = new ArrayList<>(placed.specs().size());
         for (Placement.PlacedSpec spec : placed.specs()) {
-            if (!level.getBlockState(spec.pos()).equals(spec.wanted())) {
+            // Material demand counts only cells whose block kind is missing: an open door, a connected fence or a
+            // half-pair already holds the planned block, and its state is repaired at placement.
+            if (level.getBlockState(spec.pos()).getBlock() != spec.wanted().getBlock()) {
                 remaining.add(spec);
             }
         }
@@ -953,17 +955,24 @@ public final class BuildTask implements Task {
                 advance(c);
                 continue;
             }
-            if (world.equals(wanted.wanted())) {
-                // An equal cell is not a finished pair: a resumed or interrupted build can hold one half only.
-                if (Parts.isPair(wanted.wanted()) && !Parts.isComplete(level, currentPos, wanted.wanted())) {
-                    Parts.Outcome repaired = Parts.reconcile(level, currentPos, wanted.wanted(), Parts.guarding(c));
-                    ownPlaced.addAll(repaired.changed());
-                    if (!repaired.done()) {
-                        return fail(c, repaired.refused().reason(), false);
-                    }
-                    ownPlaced.add(currentPos);
-                    built(currentPos, wanted.wanted());
+            if (intact(level, currentPos, wanted.wanted())) {
+                // The cell already holds the planned block; only a pair might still need its other half.
+                clearCurrent(c);
+                advance(c);
+                continue;
+            }
+            if (Parts.isPair(wanted.wanted())
+                    && level.getBlockState(currentPos).getBlock()
+                            == wanted.wanted().getBlock()) {
+                // A pair already in place but in another state (wrong facing, one half only) is repaired, not
+                // replaced with a fresh item.
+                Parts.Outcome repaired = Parts.reconcile(level, currentPos, wanted.wanted(), Parts.guarding(c));
+                ownPlaced.addAll(repaired.changed());
+                if (!repaired.done()) {
+                    return fail(c, repaired.refused().reason(), false);
                 }
+                ownPlaced.add(currentPos);
+                built(currentPos, wanted.wanted());
                 clearCurrent(c);
                 advance(c);
                 continue;

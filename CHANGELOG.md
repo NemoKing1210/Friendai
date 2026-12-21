@@ -50,6 +50,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A resource search now understands ordinary blocks and plank tags: cobblestone searches for stone, sand, gravel, dirt and clay get a surface or shallow-mine search, and `#minecraft:planks` and sticks become a wood search instead of "no search strategy".
 
+### Fixed
+- A resumed build no longer asks for another door because the placed one stands open, a fence that connected or a bed that joined its partner; it no longer digs a foundation under a correctly placed base block, and one chest holding a second material is no longer skipped for good when the first material was missing there.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
