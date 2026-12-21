@@ -194,6 +194,7 @@ final class LookaheadDriver {
             PlanRecord plan = queue.plan(primary.planId()).orElse(null);
             if (plan != null && queue.planStatus(primary.planId()) == PlanStatus.ACTIVE) {
                 CompanionGuardFacts facts = new CompanionGuardFacts(companion);
+                facts.scopeCommittedTo(primary.id());
                 facts.refresh();
                 List<String> unmet = board.unmet(primary.id(), facts).stream()
                         .map(dev.friendai.agent.goal.Criterion::text)

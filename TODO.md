@@ -2854,7 +2854,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Wrap each committed/retained/nextId/site/free-time row in its own guarded primitive parse and skip only the bad row; encode whenever any active or finished/retained state exists; apply current limits to cached boards; add malformed-row, finished-only round-trip and maxReplans-change tests.
   **Done when.** A corrupt row drops only itself while all valid goals/events/free-time state survive; a finished-only board with retained ids round-trips and answers `goal_met`; changing maxReplans affects an already-loaded board; existing goal tests (including item 675) stay green.
 
-- [ ] **709. Fix goal proof math, inline-blueprint site binding, committed-event order and goal scoping.** (follow-ups to items 638/676/678)
+- [x] **709. Fix goal proof math, inline-blueprint site binding, committed-event order and goal scoping.** (follow-ups to items 638/676/678)
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `any_of` combines per-side maxima from different arms and can falsely prove both an owner delivery and retained stock; an inline blueprint JSON string is stored as the structure name so the build site never binds and any `block_at` anywhere proves it; `SessionEvents` advances a stage before recording the task's committed events; auto-close/unmet/finish_goal evaluate committed facts without scoping to the goal.
   **Evidence and entry points.** `GoalCoverage.java:222-231,450-463,315-340`; `OrderIntent.java:157-180`; `SessionEvents.java:129-151,241-255`; `AgentIdleTick.java:159-166`; `GoalTools.java:231-233 (uncommitted)`; `GoalBoard.java:461-470`; tests `GoalCoverageTest.java:838-847`.

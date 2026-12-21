@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.execution.queue.Guard;
+import dev.friendai.execution.queue.GuardAction;
 import dev.friendai.execution.queue.GuardFacts;
 import dev.friendai.execution.queue.PlanDefinition;
 import dev.friendai.execution.queue.PlanNode;
@@ -844,6 +845,36 @@ class GoalCoverageTest {
                         new Guard.HandedOver("minecraft:bread", 8, 0), new Guard.PickedUp("minecraft:bread", 8, 0))));
 
         assertTrue(GoalCoverage.checkProof(intent, List.of(composite)).covered());
+    }
+
+    @Test
+    void anAnyOfCannotCombineADeliveryArmWithAStockArm() {
+        OrderIntent intent = OrderIntent.parse("give me 5 bread and keep 2");
+        Criterion composite = criterion(
+                "either a handover or a stock",
+                new Guard.AnyOf(List.of(
+                        new Guard.HandedOver("minecraft:bread", 5, 0), new Guard.HasItem("minecraft:bread", 2))));
+
+        assertFalse(
+                GoalCoverage.checkProof(intent, List.of(composite)).covered(),
+                "one arm cannot prove the delivery while another proves the retained share");
+    }
+
+    @Test
+    void anInlineBlueprintBindsItsSingleBuildSite() {
+        JsonObject args = com.google.gson.JsonParser.parseString(
+                        "{\"blueprint\":\"{\\\"size\\\":[1,1,1],\\\"blocks\\\":[]}\",\"x\":10,\"y\":64,\"z\":-3}")
+                .getAsJsonObject();
+        QueuedStep build =
+                new QueuedStep("build_structure", args, null, List.of(), GuardAction.WAIT, null, 1, List.of());
+        OrderIntent order = OrderIntent.parse("build a house").withBuildSites(GoalCoverage.sitesOf(plan(build)));
+        Criterion here = criterion("walls here", new Guard.BlockAt("minecraft:oak_planks", 10, 64, -3));
+        Criterion elsewhere = criterion("walls elsewhere", new Guard.BlockAt("minecraft:oak_planks", 0, 64, 0));
+
+        assertTrue(GoalCoverage.checkProof(order, List.of(here)).covered());
+        assertFalse(
+                GoalCoverage.checkProof(order, List.of(elsewhere)).covered(),
+                "a block anywhere must not prove an unnamed inline build");
     }
 
     @Test

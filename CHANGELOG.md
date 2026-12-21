@@ -63,6 +63,13 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A malformed planner reply no longer earns an extra provider request beyond the configured attempts, a retried correction keeps its correction, free-time work sees the owner's currently running goal instead of a stale flag, a guarded step whose prerequisite already ran once can be repaired again, and a goal that closes itself no longer asks the model to finish it.
 - Measured planner failure facts (the limit that was hit, its value and the allowed one) survive into the reported failure instead of being dropped.
 
+### Fixed
+- A malformed planner reply no longer earns an extra provider request beyond the configured attempts, a retried correction keeps its correction, free-time work sees the owner's currently running goal instead of a stale flag, a guarded step whose prerequisite already ran once can be repaired again, and a goal that closes itself no longer asks the model to finish it.
+- Measured planner failure facts (the limit that was hit, its value and the allowed one) survive into the reported failure instead of being dropped.
+
+### Fixed
+- A goal that needs both a delivery and a retained stack can no longer be marked complete by an either/or criterion whose two arms prove one half each; a build from an inline blueprint binds its real site, so a block elsewhere cannot prove it; and a committed event only satisfies the goal that produced it.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

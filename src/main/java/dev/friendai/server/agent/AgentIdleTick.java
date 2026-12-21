@@ -175,8 +175,10 @@ final class AgentIdleTick {
                 session.lastGoalTick(now);
                 session.incrementNudgeStreak();
                 var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
-                guard.refresh();
                 var goal = primary.get();
+                // A committed event only proves the goal it belongs to, never a sibling's turn at the same place.
+                guard.scopeCommittedTo(goal.id());
+                guard.refresh();
                 poster.accept(
                         session,
                         new BrainEvent.GoalTick(

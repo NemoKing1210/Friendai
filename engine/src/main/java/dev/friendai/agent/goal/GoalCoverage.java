@@ -220,15 +220,20 @@ public final class GoalCoverage {
     }
 
     private static int[] anyOfProof(List<Guard> conditions, OrderIntent.ItemNeed need, OrderIntent intent) {
-        int bestOwner = 0;
-        int bestCompanion = 0;
+        // Any arm that fully proves is enough, but the owner and retained counts must come from ONE arm: taking the
+        // best owner count from a delivery arm and the best companion count from a stock arm would prove a combined
+        // requirement that no single alternative actually satisfies.
+        int[] best = {0, 0};
+        int bestScore = -1;
         for (Guard child : conditions) {
             int[] counts = inheritedProof(child, need, intent);
-            // Any arm that fully proves is enough; take the strongest arm for each side.
-            bestOwner = Math.max(bestOwner, counts[0]);
-            bestCompanion = Math.max(bestCompanion, counts[1]);
+            int score = Math.min(counts[0], need.ownerCount()) + Math.min(counts[1], need.companionCount());
+            if (score > bestScore) {
+                bestScore = score;
+                best = counts;
+            }
         }
-        return new int[] {bestOwner, bestCompanion};
+        return best;
     }
 
     /** Every {@code BlockAt} leaf under a guard, so a structure proof may sit inside a composite criterion. */
@@ -454,12 +459,32 @@ public final class GoalCoverage {
             if (!step.tool().equals("build_structure")) continue;
             JsonObject args = step.args();
             if (!args.has("x") || !args.has("y") || !args.has("z")) continue;
-            String structure = args.has("blueprint") && args.get("blueprint").isJsonPrimitive()
-                    ? args.get("blueprint").getAsString()
-                    : "";
+            String structure = structureName(args);
             sites.add(OrderIntent.siteOf(structure, args));
         }
         return sites;
+    }
+
+    /**
+     * The name a build step's blueprint argument gives the structure. A saved or generated blueprint is its own name;
+     * an inline blueprint object names itself through its fields, and one with no name is left unnamed so a single
+     * build can still bind to its site.
+     */
+    private static String structureName(JsonObject args) {
+        if (!args.has("blueprint") || !args.get("blueprint").isJsonPrimitive()) return "";
+        String text = args.get("blueprint").getAsString().strip();
+        if (!text.startsWith("{")) return text;
+        try {
+            JsonObject blueprint = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+            for (String key : List.of("name", "type", "structure")) {
+                if (blueprint.has(key) && blueprint.get(key).isJsonPrimitive()) {
+                    return blueprint.get(key).getAsString();
+                }
+            }
+        } catch (RuntimeException malformed) {
+            // An unreadable inline blueprint names nothing; the plan itself will refuse it.
+        }
+        return "";
     }
 
     /**

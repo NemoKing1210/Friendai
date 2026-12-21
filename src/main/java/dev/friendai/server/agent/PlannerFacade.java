@@ -600,6 +600,7 @@ final class PlannerFacade {
                 // planner was told about. Queueing steps drafted for a state that is gone would repeat it, so the
                 // unmet criteria are re-evaluated from fresh facts and a changed set goes back for a new proposal.
                 var facts = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+                facts.scopeCommittedTo(requested.goalId());
                 facts.refresh();
                 List<String> unmetNow = board.unmet(requested.goalId(), facts).stream()
                         .map(dev.friendai.agent.goal.Criterion::text)
@@ -636,6 +637,7 @@ final class PlannerFacade {
                         var current = board.find(stageGoalId).orElse(null);
                         if (current == null) return;
                         var live = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+                        live.scopeCommittedTo(stageGoalId);
                         live.refresh();
                         boolean firstStage = current.stage() == null;
                         boolean previousProven = !firstStage && board.advanceStage(stageGoalId, live);
