@@ -31,7 +31,7 @@ public final class TokenNorm {
             if (word.endsWith("es") && word.length() > MIN_STEM + 2) {
                 return word.substring(0, word.length() - 2);
             }
-            if (word.endsWith("s") && !word.endsWith("ss") && word.length() > MIN_STEM + 1) {
+            if (word.endsWith("s") && !word.endsWith("ss") && word.length() > MIN_STEM) {
                 return word.substring(0, word.length() - 1);
             }
             return word;

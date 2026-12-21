@@ -187,9 +187,8 @@ public final class ReplantSaplingTask implements Task {
             if (!id.endsWith("_sapling") && !id.endsWith("mangrove_propagule")) {
                 continue;
             }
-            String candidate =
-                    id.endsWith("mangrove_propagule") ? "minecraft:mangrove_log" : id.replace("_sapling", "_log");
-            if (ChoreRules.matchingSapling(candidate).orElse("").equals(id)) {
+            String candidate = ChoreRules.woodForSapling(id).orElse("");
+            if (!candidate.isEmpty()) {
                 return candidate;
             }
         }

@@ -35,11 +35,26 @@ class TradePromptSummaryTest {
         assertTrue(summary.contains("quote=fresh, live check required"), summary);
     }
 
+    @Test
+    void anAstralHeavyOfferLineIsBoundedInsteadOfDroppingTheSummary() {
+        TradeBook book = new TradeBook();
+        String components = "{\"note\":\"" + "😀".repeat(1_000) + "\"}";
+        book.observe(trader(0, 5_000, components));
+
+        String summary = TradePromptSummary.render(book, ACTOR, "What trades does this villager have?", 5_100);
+
+        assertTrue(!summary.isEmpty(), "the summary must survive an astral-heavy offer line");
+        assertTrue(summary.contains("…"), "the long line is truncated, not thrown away");
+    }
+
     private static TraderRecord trader(int index, long tick) {
+        return trader(index, tick, "{\"minecraft:enchantments\":{\"minecraft:sharpness\":5}}");
+    }
+
+    private static TraderRecord trader(int index, long tick, String componentsJson) {
         UUID id = UUID.nameUUIDFromBytes(("trader-" + index).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         var input = new TradeCost("minecraft:emerald", "{}", 4);
-        var output =
-                new TradeItem("minecraft:diamond_sword", "{\"minecraft:enchantments\":{\"minecraft:sharpness\":5}}", 1);
+        var output = new TradeItem("minecraft:diamond_sword", componentsJson, 1);
         String fingerprint = TradeOffer.fingerprint(List.of(input), output, index);
         var offer =
                 new TradeOffer("temporary", fingerprint, List.of(input), List.of(input), output, 0, 12, 0, ACTOR, tick);

@@ -47,7 +47,8 @@ public final class OwnerGiftRetries {
         Objects.requireNonNull(signature, "signature");
         Attempt attempt = attempts.get(dropId);
         if (attempt == null) {
-            return true;
+            // A full bag makes even the first errand pointless: the walk would end with the drop still on the ground.
+            return hasRoom;
         }
         if (!attempt.signature().equals(signature)) {
             attempts.remove(dropId);

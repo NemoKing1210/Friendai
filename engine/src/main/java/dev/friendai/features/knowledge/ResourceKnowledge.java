@@ -165,12 +165,17 @@ public final class ResourceKnowledge {
                 revision++;
                 return resolved;
             }
-            removeMember(location);
         }
 
         Set<Long> adjacent = adjacentSites(location, family);
-        if (members.size() >= limits.memberObservations() && !compactOne(adjacent)) return -1;
+        // The caps are checked before the previous sighting is replaced: a deferred observation must not cost the
+        // knowledge already held at this location.
+        int held = members.size() - (existing != null ? 1 : 0);
+        if (held >= limits.memberObservations() && !compactOne(adjacent)) return -1;
         if (adjacent.isEmpty() && siteCount() >= limits.sites() && !makeSiteRoom()) return -1;
+        if (existing != null) {
+            removeMember(location);
+        }
 
         long id = adjacent.stream().min(Long::compareTo).orElseGet(() -> nextId++);
         MutableSite target = sites.computeIfAbsent(

@@ -11,9 +11,12 @@ class OwnerGiftRetriesTest {
     private static final String APPLE_63 = "minecraft:apple:63";
 
     @Test
-    void aFreshDropMayAlwaysBeTriedOnceEvenWithAFullBag() {
+    void aFreshDropIsTriedOnlyWhenTheBagHasRoom() {
         OwnerGiftRetries retries = new OwnerGiftRetries();
-        assertTrue(retries.mayAttempt(UUID.randomUUID(), APPLE_64, 0, false));
+        assertFalse(
+                retries.mayAttempt(UUID.randomUUID(), APPLE_64, 0, false),
+                "a full bag makes even the first errand pointless");
+        assertTrue(retries.mayAttempt(UUID.randomUUID(), APPLE_64, 0, true));
     }
 
     @Test

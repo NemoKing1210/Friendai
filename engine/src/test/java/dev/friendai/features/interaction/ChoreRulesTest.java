@@ -4,9 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class ChoreRulesTest {
+    @Test
+    void aCarriedSaplingNamesTheWoodItReplants() {
+        assertEquals(Optional.of("minecraft:oak_log"), ChoreRules.woodForSapling("minecraft:oak_sapling"));
+        assertEquals(Optional.of("minecraft:mangrove_log"), ChoreRules.woodForSapling("minecraft:mangrove_propagule"));
+        assertEquals(Optional.empty(), ChoreRules.woodForSapling("minecraft:bone_meal"));
+        assertEquals(Optional.empty(), ChoreRules.woodForSapling(null));
+    }
+
     @Test
     void saplingMatchesWoodAndReplantRefusesProtectedOrUnsafeSpots() {
         assertEquals(

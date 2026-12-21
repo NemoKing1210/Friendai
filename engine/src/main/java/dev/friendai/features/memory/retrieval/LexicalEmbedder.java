@@ -17,7 +17,7 @@ import java.util.Locale;
  */
 public final class LexicalEmbedder implements Embedder {
     /** Versioned backend name persisted with the derived index and used in cache keys. */
-    public static final String ID = "lexical-bow-v2";
+    public static final String ID = "lexical-bow-v3";
 
     /** Vector width; a bucket collision costs a little precision and no correctness. */
     public static final int DIMENSIONS = 128;

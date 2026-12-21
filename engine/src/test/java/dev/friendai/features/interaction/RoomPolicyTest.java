@@ -39,6 +39,16 @@ class RoomPolicyTest {
     }
 
     @Test
+    void anOutsideCompanionEntersToReachAnInsideThreat() {
+        var inside = new RoomPolicy.Threat("zombie-in", 2, 0, 2, true);
+        var door = new RoomPolicy.Door(1, 0, 0, true, true, false, true);
+        assertEquals(
+                RoomPolicy.Action.ENTER,
+                RoomPolicy.decide(facts(false, true, true, true), room(), List.of(inside), door),
+                "an inside threat is a reason to enter, not to circle the house");
+    }
+
+    @Test
     void fightsOnlyInsideThreatsAndHoldsOrExitsByRules() {
         var inside = new RoomPolicy.Threat("zombie-in", 2, 0, 2, true);
         var outside = new RoomPolicy.Threat("zombie-out", 20, 0, 20, true);

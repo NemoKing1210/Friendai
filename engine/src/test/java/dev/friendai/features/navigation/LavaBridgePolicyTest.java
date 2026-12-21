@@ -18,11 +18,12 @@ class LavaBridgePolicyTest {
                 LavaBridgePolicy.Planned.class,
                 LavaBridgePolicy.plan(ok(1), new LavaBridgePolicy.Material("minecraft:cobblestone", true, false, 1)));
         assertEquals(1, one.plan().cost());
-        assertEquals(2, one.plan().cells().size());
+        assertEquals(1, one.plan().cells().size(), "one bridge cell per gap cell");
         var two = assertInstanceOf(
                 LavaBridgePolicy.Planned.class,
                 LavaBridgePolicy.plan(ok(2), new LavaBridgePolicy.Material("minecraft:dirt", true, false, 2)));
         assertEquals(2, two.plan().cost());
+        assertEquals(2, two.plan().cells().size(), "a two-wide gap needs two cells, not three");
     }
 
     @Test

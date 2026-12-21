@@ -141,11 +141,16 @@ public record SocialMemorySave(
         Map<String, Integer> taste = new LinkedHashMap<>();
         for (Map.Entry<String, JsonElement> entry : weights.entrySet()) {
             String topic = entry.getKey();
-            int weight = entry.getValue().getAsInt();
-            if (!valid(topic) || weight <= 0 || weight > MAX_WEIGHT) {
+            JsonElement value = entry.getValue();
+            // A weight that is not a number at all is a malformed record; a number outside the accepted range is
+            // clamped, so one odd weight cannot cost the whole learned taste or the raised ring beside it.
+            if (!valid(topic)
+                    || value == null
+                    || !value.isJsonPrimitive()
+                    || !value.getAsJsonPrimitive().isNumber()) {
                 return null;
             }
-            taste.put(topic, weight);
+            taste.put(topic, TopicTaste.clampWeight(value.getAsInt()));
         }
         return taste;
     }

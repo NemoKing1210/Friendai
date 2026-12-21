@@ -90,6 +90,16 @@ public final class ChoreRules {
         return Optional.empty();
     }
 
+    /** The wood id a carried sapling replants, or empty when the item is not a sapling with a wood form. */
+    public static Optional<String> woodForSapling(String saplingId) {
+        if (saplingId == null) return Optional.empty();
+        String id = saplingId.strip().toLowerCase(Locale.ROOT);
+        String bare = id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id;
+        if (!bare.endsWith("_sapling") && !bare.equals("mangrove_propagule")) return Optional.empty();
+        String wood = bare.equals("mangrove_propagule") ? "minecraft:mangrove_log" : id.replace("_sapling", "_log");
+        return matchingSapling(wood).filter(name -> name.equals(bare)).map(name -> wood);
+    }
+
     public static Optional<ReplantPlan> replan(String woodId, ReplantFacts facts) {
         if (facts == null || !facts.allowed()) return Optional.empty();
         return matchingSapling(woodId)

@@ -2931,7 +2931,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Size replacements from `wanted - taken`; add only `output - supplied` to the trade sim; coalesce identical moves; deduplicate excavation cells and validate dimensions; include trigger items in structure preflight; prefer planks/block ridges and wire `LocalPalette` into resolution; catch malformed generator/blueprint shapes and bound copies; return `hasRoom` for first gift; add unit tests for each named case.
   **Done when.** Each cited planner/policy test proves the expected quantity, cells, block id, preflight refusal or parse failure; existing acquisition/construction/storage tests stay green.
 
-- [ ] **720. Fix interaction, animal, navigation and retrieval policy contract defects.**
+- [x] **720. Fix interaction, animal, navigation and retrieval policy contract defects.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Outside companion with an inside threat never enters; `replant_sapling` without `wood` cannot find carried saplings; bait matching accepts bone meal/cooked fish; bridge plan has an extra cell; `logs` does not fold to `log`; taste weight can break all-or-nothing social save decode; first gift ignores bag room; long astral trade line drops the summary; failed site growth loses the old sighting.
   **Evidence and entry points.** `RoomPolicy.java:116-117`; `ChoreRules.java:78-95` + `ReplantSaplingTask.java:188-194`; `PetBonds.java:108-119`; `LavaBridgePolicy.java:77`; `TokenNorm.java:28-36`; `TopicTaste.java:29` + `SocialMemorySave.java:145-147`; `OwnerGiftRetries.java:49`; `TradePromptSummary.java:262`; `ResourceKnowledge.java:168-174`.

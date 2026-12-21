@@ -113,8 +113,10 @@ public final class RoomPolicy {
             return Action.EXIT;
         }
         if (room == null) return Action.REFUSE;
-        if (nearestInsideThreat(room, threats, 0, 0, 0).isPresent()) return Action.FIGHT_INSIDE;
+        // The companion must be inside before it can hold or fight: a threat inside the room is a reason to come in,
+        // not a reason to keep circling outside the door.
         if (!facts.companionInside()) return Action.ENTER;
+        if (nearestInsideThreat(room, threats, 0, 0, 0).isPresent()) return Action.FIGHT_INSIDE;
         if (shouldCloseBehind(door, facts)) return Action.CLOSE_BEHIND;
         return Action.HOLD;
     }

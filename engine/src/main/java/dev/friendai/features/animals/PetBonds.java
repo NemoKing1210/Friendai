@@ -101,17 +101,26 @@ public final class PetBonds {
     /** Picks the first carried bait suitable for the kind; empty when the companion has none. */
     public static Optional<String> selectBait(Kind kind, List<String> carried) {
         if (carried == null) return Optional.empty();
-        String wanted = switch (kind) {
-            case CAT -> "cod";
-            case DOG -> "bone";
-            case PARROT -> "seeds";
-        };
         for (String item : carried) {
-            if (item == null) continue;
-            String id = item.toLowerCase(Locale.ROOT);
-            if (id.contains(wanted) || (kind == Kind.CAT && id.contains("salmon"))) return Optional.of(item);
+            if (matchesBait(kind, item)) return Optional.of(item);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Whether one carried item is the bait for this kind. The id must name the bait itself: a substring match would
+     * accept bone meal for a dog and cooked fish for a cat, which the animals refuse.
+     */
+    static boolean matchesBait(Kind kind, String item) {
+        if (item == null) return false;
+        String id = item.toLowerCase(Locale.ROOT);
+        int colon = id.indexOf(':');
+        String name = colon < 0 ? id : id.substring(colon + 1);
+        return switch (kind) {
+            case CAT -> name.equals("cod") || name.equals("salmon");
+            case DOG -> name.equals("bone");
+            case PARROT -> name.equals("seeds") || name.endsWith("_seeds") || name.equals("pitcher_pod");
+        };
     }
 
     /** Spends one selected item only when the attempt really happened. */

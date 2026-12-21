@@ -101,9 +101,14 @@ class SocialMemorySaveTest {
         assertTrue(SocialMemorySave.decode(overRing).isEmpty());
         assertTrue(SocialMemorySave.decode(repeated).isEmpty());
         assertTrue(SocialMemorySave.decode(overTaste).isEmpty());
-        assertTrue(SocialMemorySave.decode(unanswered).isEmpty());
-        assertTrue(SocialMemorySave.decode(tooHeavy).isEmpty());
         assertTrue(SocialMemorySave.decode(tooLong).isEmpty());
+        // A numeric weight outside the accepted range is clamped, not a reason to lose the raised ring beside it.
+        assertEquals(
+                Map.of("never answered", 1),
+                SocialMemorySave.decode(unanswered).orElseThrow().taste());
+        assertEquals(
+                Map.of("loved", SocialMemorySave.MAX_WEIGHT),
+                SocialMemorySave.decode(tooHeavy).orElseThrow().taste());
     }
 
     @Test

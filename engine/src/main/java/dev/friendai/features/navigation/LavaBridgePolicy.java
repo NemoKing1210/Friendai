@@ -74,7 +74,8 @@ public final class LavaBridgePolicy {
             return new Refused(Refusal.WRONG_MATERIAL);
         }
         List<int[]> cells = new ArrayList<>();
-        for (int x = 0; x <= facts.gapWidth(); x++) cells.add(new int[] {x, 0, 0});
+        // One block per gap cell: the far side is the landing, not another bridge cell.
+        for (int x = 0; x < facts.gapWidth(); x++) cells.add(new int[] {x, 0, 0});
         return new Planned(new Plan(cells, facts.gapWidth()));
     }
 

@@ -18,6 +18,11 @@ public final class TopicTaste {
     private final Map<String, Integer> weights = new HashMap<>();
     private final Map<String, Integer> answers = new HashMap<>();
 
+    /** A remembered weight outside the accepted range is clamped, never a reason to drop the whole record. */
+    public static int clampWeight(int weight) {
+        return Math.max(1, Math.min(SocialMemorySave.MAX_WEIGHT, weight));
+    }
+
     /** The owner replied after this subject was raised. */
     public void answered(String topic) {
         String key = key(topic);

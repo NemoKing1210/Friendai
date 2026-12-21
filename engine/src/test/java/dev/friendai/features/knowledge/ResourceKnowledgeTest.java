@@ -110,6 +110,21 @@ class ResourceKnowledgeTest {
     }
 
     @Test
+    void aDeferredObservationDoesNotCostTheSightingAlreadyHeld() {
+        // One site is the whole budget and it is pinned, so replacing the coal sighting with iron at the same
+        // location must be refused without removing the coal first.
+        ResourceKnowledge book = new ResourceKnowledge(new KnowledgeLimits(100, 1, 100, 100, 100));
+        Pos at = new Pos(5, 10, 5);
+        long coal = book.observe(observation("minecraft:coal_ore", "minecraft:overworld", at, 1), "coal");
+        book.pin(coal);
+
+        long deferred = book.observe(observation("minecraft:iron_ore", "minecraft:overworld", at, 2), "iron");
+
+        assertEquals(-1, deferred, "the site budget defers the new family");
+        assertEquals(1, book.site(coal, 2).orElseThrow().members().size(), "the held coal sighting survives");
+    }
+
+    @Test
     void removingOneMemberUpdatesTheBlockIndex() {
         ResourceKnowledge book = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);
         Pos first = new Pos(0, 10, 0);

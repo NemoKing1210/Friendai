@@ -258,7 +258,10 @@ public final class TradePromptSummary {
     }
 
     private static String boundedLine(String line) {
-        if (line.length() <= MAX_LINE_CHARS) return line;
+        // Count code points, not chars: a line of astral characters is longer in chars than in code points, and
+        // offsetByCodePoints past the end would throw and cost the whole prompt its market summary.
+        int codePoints = line.codePointCount(0, line.length());
+        if (codePoints <= MAX_LINE_CHARS) return line;
         int end = line.offsetByCodePoints(0, MAX_LINE_CHARS - 1);
         return line.substring(0, end) + "…";
     }

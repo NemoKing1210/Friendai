@@ -7,6 +7,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- The companion now comes inside when the threat it must deal with is in the house, instead of waiting outside; its lava bridge uses exactly the blocks the gap needs; and it no longer walks to your thrown gift when its bag has no room.
+- It no longer offers bone meal to a dog or cooked fish to a cat, and it finds a carried sapling for a replant order that did not name the wood.
+- Remembered facts match "logs" with "log" again, and one odd learned topic weight no longer wipes the whole social memory.
+- A market summary is no longer lost when an offer line contains unusual characters.
 - When the companion needs cobblestone, it searches for stone instead of hunting for a placed cobblestone block, so it no longer repeats the same fruitless search and doubles its work.
 - After the companion walks to a remembered resource site and confirms it is still there, it now mines that resource or searches elsewhere instead of walking to the same remembered place again and failing.
 - A companion in a two-block pit now climbs out only through an exit with room above its head, instead of repeatedly trying a blocked exit it can never pass.

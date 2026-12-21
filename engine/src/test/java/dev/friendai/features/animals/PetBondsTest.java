@@ -45,6 +45,17 @@ class PetBondsTest {
                 PetBonds.selectBait(PetBonds.Kind.CAT, List.of("minecraft:cod", "minecraft:bone")));
         assertEquals(Optional.of("minecraft:bone"), PetBonds.selectBait(PetBonds.Kind.DOG, List.of("minecraft:bone")));
         assertEquals(Optional.empty(), PetBonds.selectBait(PetBonds.Kind.PARROT, List.of("minecraft:cod")));
+        assertEquals(
+                Optional.empty(),
+                PetBonds.selectBait(PetBonds.Kind.DOG, List.of("minecraft:bone_meal")),
+                "bone meal is not the bone a dog accepts");
+        assertEquals(
+                Optional.empty(),
+                PetBonds.selectBait(PetBonds.Kind.CAT, List.of("minecraft:cooked_cod")),
+                "a cat will not take cooked fish as bait");
+        assertEquals(
+                Optional.of("minecraft:wheat_seeds"),
+                PetBonds.selectBait(PetBonds.Kind.PARROT, List.of("minecraft:wheat_seeds")));
         assertEquals(List.of("minecraft:cod"), PetBonds.consumeBait(List.of("minecraft:cod"), "minecraft:cod", false));
         assertEquals(List.of(), PetBonds.consumeBait(List.of("minecraft:cod"), "minecraft:cod", true));
         List<PetBonds.Bond> bonds = List.of(bond(PetBonds.Kind.CAT, UUID.randomUUID(), 4));
