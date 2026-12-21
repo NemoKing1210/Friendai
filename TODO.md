@@ -1848,7 +1848,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `PlanPreviewTest` adds a conditional with both arms and a repeat, asserting the branch labels, `until`/`max_iterations` text, and the character bound, alongside the existing build/site/chest preview assertions; an action-only preview remains unchanged.
 
-- [ ] **628. Correct the planner retry and AUTO-mode documentation drift.**
+- [x] **628. Correct the planner retry and AUTO-mode documentation drift.**
 
   **Priority:** P2. **Depends on:** none.
 

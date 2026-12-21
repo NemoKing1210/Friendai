@@ -251,7 +251,7 @@ Every player message starts from the same bounded set of tools — looking aroun
 | `promptBudget` | `24000` | Character budget of the system prompt; `0` means unlimited. |
 | `planner` | none | Name of a profile to use for planning; empty uses the active profile. |
 | `plannerMode` | `auto` | `auto` plans a troubled plan, an unmet goal and a free-time shift, and lets the model ask for a plan with `request_plan`; `off` never asks the planner, so free time uses its deterministic fallback; `always` also drafts a plan for every owner player message before the model answers, for diagnosis. |
-| `plannerRetries` | `2` | Total planner send attempts (1–4). A plan the planner rejects is not sent again; a transport fault *inside* one send is still retried by the HTTP layer, and the planner re-sends a failed send only while its deadline has time left, so this is a count of sends, not of HTTP requests. |
+| `plannerRetries` | `2` | Total planner send attempts (1–4). A plan the planner rejects as malformed but repairable gets one bounded corrective send with the exact validation error; a reply that names a real blocker or is truncated is not resent. A transport fault *inside* one send is still retried by the HTTP layer, and the planner re-sends a failed send only while its deadline has time left, so this is a count of sends, not of HTTP requests. |
 | `plannerTimeoutSec` | `400` | One deadline for the whole planner consultation, retries included (5–600). The planner keeps its own HTTP budget, so this may be longer than `brain.requestTimeoutSec`. |
 
 ## Routines

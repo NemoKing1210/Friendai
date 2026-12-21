@@ -5,10 +5,11 @@ import java.util.Locale;
 
 /**
  * How eagerly the brain asks the planner before the model answers. The default, {@link #AUTO}, is the policy of
- * {@link PlanningPolicy}: a complex or explicitly requested order, a live troubled plan, an unmet goal and a free-time
- * shift are planned, and a simple action is not. {@link #OFF} never asks, so every subject — an owner order, an unmet
- * goal, a troubled plan and a free-time shift — goes to the model or to the deterministic fallback instead. {@link
- * #ALWAYS} also asks for every actionable owner order, which is the diagnosis setting.
+ * {@link PlanningPolicy}: it plans a live troubled plan, an unmet goal whose work is not queued yet, and a free-time
+ * shift, and never plans an ordinary owner order — that stays with the model's tools. {@link #OFF} never asks, so every
+ * subject — an owner order, an unmet goal, a troubled plan and a free-time shift — goes to the model or to the
+ * deterministic fallback instead. {@link #ALWAYS} additionally asks for every actionable owner order, which is the
+ * diagnosis setting.
  */
 public enum PlannerMode {
     AUTO,

@@ -220,7 +220,7 @@ Eine komplexe Anfrage, eine ausdrückliche Plananfrage, ein gestörter Plan, ein
 | `promptBudget` | `24000` | Zeichenbudget des System-Prompts; `0` bedeutet unbegrenzt. |
 | `planner` | keins | Name eines Profils für die Planung; leer verwendet das aktive Profil. |
 | `plannerMode` | `auto` | `auto` plant einen komplexen oder ausdrücklich verlangten Auftrag, einen gestörten Plan, ein offenes Ziel und eine Freizeit-Schicht; `off` fragt den Planer bei keinem Anlass, und die Freizeit nutzt ihre deterministische Ersatzlösung; `always` fragt bei jedem ausführbaren Auftrag (zur Diagnose). |
-| `plannerRetries` | `2` | Gesamtzahl der Planer-Sendeversuche (1–4). Ein abgelehnter Plan wird nicht erneut gesendet; ein Transportfehler innerhalb eines Versuchs wird weiterhin von der HTTP-Schicht wiederholt. |
+| `plannerRetries` | `2` | Gesamtzahl der Planer-Sendeversuche (1–4). Ein fehlerhafter, aber behebbarer Plan erhält einen begrenzten Korrekturversuch mit dem genauen Validierungsfehler; ein Plan mit echter Blockade oder ein abgeschnittener Plan wird nicht erneut gesendet. Ein Transportfehler innerhalb eines Versuchs wird weiterhin von der HTTP-Schicht wiederholt. |
 | `plannerTimeoutSec` | `400` | Ein Zeitlimit für die gesamte Planer-Beratung, Wiederholungen eingeschlossen (5–600). Der Planer hat sein eigenes HTTP-Budget und darf daher länger laufen als `brain.requestTimeoutSec`. |
 
 ## Zeitpläne

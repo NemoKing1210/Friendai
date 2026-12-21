@@ -220,7 +220,7 @@ Get-Content (Get-ChildItem $ownerLogs -Recurse -File -Filter *.md |
 | `promptBudget` | `24000` | 系统提示词的字符预算；`0` 表示不限制。 |
 | `planner` | none | 用于规划的服务商配置档名称；留空则使用当前配置档。 |
 | `plannerMode` | `auto` | `auto` 为复杂或明确要求的指令、受阻的计划、未完成的目标和空闲时间班次制定计划；`off` 对任何情况都不咨询规划器，空闲时间改用确定性的备用方案；`always` 为每条可执行的指令咨询（用于诊断）。 |
-| `plannerRetries` | `2` | 向规划器的总发送次数（1–4）。被拒绝的计划不会重新发送；单次发送内的传输故障仍由 HTTP 层重试。 |
+| `plannerRetries` | `2` | 向规划器的总发送次数（1–4）。被判定为格式错误但可修复的计划会附带确切的校验错误进行一次有界的纠正发送；带有真实阻塞或已被截断的计划不会重发。单次发送内的传输故障仍由 HTTP 层重试。 |
 | `plannerTimeoutSec` | `400` | 整个规划器会话的总时限，含重试（5–600）。规划器有独立的 HTTP 预算，因此可以比 `brain.requestTimeoutSec` 更长。 |
 
 ## 日程
