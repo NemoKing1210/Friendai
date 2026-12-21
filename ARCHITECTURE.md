@@ -397,12 +397,11 @@ plan; there is no second scheduler.
     only when the follow mode is on and free time is not the companion's own business), `IdleWatchdog`, `ReflexPlans`
     (hunger, sleep, unload, shelter, farm creation, collect and the spent-budget fallbacks; the BUILD fallback caps
     its queued `obtain_item` target at 64 and marks the `build_structure` step `gather:true` so the build gathers the
-    remaining stock), `WishPlans` (the plan for
-    an owner wish the planner never drafted: the wish is read with the same intent vocabulary `TurnRouter` uses, a
-    fixed template is offered only when it answers the groups the wish names — a wish to build, gather, farm, travel
-    home, eat or obtain gear — every step is checked against the tool map it would be queued against and against
-    `autonomy.allowBuilding`, and nothing is queued when no template answers the wish, so the shift's need, which is
-    the general agenda's, cannot become the owner's work), `ShiftOutcome` (record, lesson, cooldown, new stage),
+    remaining stock), `WishPlans` (how an owner wish is read: the same intent vocabulary `TurnRouter` uses names the
+    tool groups the words themselves describe, and the class renders the one honest refusal line a shift ends with
+    when no model-drafted plan exists for those words — it plans nothing deterministically, so a guessed template can
+    never turn a paraphrase into work the owner never asked for, and the shift's need, which is the general agenda's,
+    cannot become the owner's work), `ShiftOutcome` (record, lesson, cooldown, new stage),
     `AwaySummary`, `FreeTimeStatus`/`FreeTimeText` (owner and model lines); at most two model requests per shift, and
     a failed shift is not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
@@ -1649,9 +1648,9 @@ menus and server adapters. Feature services live with their feature; server-faci
   when the owner is offline a structured away fact is stored and with no model answer the companion stays silent;
   the queue's duplicate guard reads `PlanDefinition.executableActions`, so a
   walk or a build hidden in a conditional arm or a repeat body is refused like a top-level one), its report lines, and
-  its reflex templates; a shift that is the owner's own wish may only be answered by a plan for those words —
-  `Fallbacks.forWish` reads the wish's groups through `WishPlans` and the shift ends with one translated line when
-  none exists, while a director-chosen shift keeps its need's template; a late answer is admitted only if the epoch,
+  its reflex templates; a shift that is the owner's own wish may only be answered by a model-drafted plan for those
+  words — `Fallbacks.forWish` offers no deterministic template, and the shift ends with the one line `WishPlans.refusal`
+  renders when none exists, while a director-chosen shift keeps its need's template; a late answer is admitted only if the epoch,
   the runtime, the body and the shift are unchanged *and* `PlanAdmission` still allows the work under the settings
   read now — autonomy off, a passive ceiling, or an owner who left with offline work disabled refuses both the
   proposal and the fallback template, ends the shift with the reason and says nothing), `AgentGatewayFactory`

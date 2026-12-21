@@ -24,6 +24,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 
+- A companion carrying only beetroot seeds no longer starts a wheat farm it cannot sow: the farm pass asks for the seed actually in its bag.
+- A companion no longer starts a shelter it cannot finish from a mixed bag of plank types: only a single plank family reaching the full amount counts, and the gather step covers what that family is short.
 - A companion that carries a water bucket but cannot use it on the ground below now drinks a slow-falling potion instead of taking the full fall damage.
 - A composter that has no room in the bag for the bone meal is no longer fed the seventh item for nothing; the companion stops and says why.
 - A crafting batch now counts the containers a recipe hands back — the buckets from a cake — so it no longer gathers an extra set of buckets for the next craft.

@@ -46,6 +46,9 @@ final class Facts {
     private boolean unlitAndExposed = true;
     private boolean unlitInterior;
     private int oakPlanks;
+    private int planksTotal;
+    private int plankFamilyBlocks;
+    private String seedItem = "minecraft:wheat_seeds";
     private int cobblestone;
     private int dirt;
     private final List<TradeRef> trades = new ArrayList<>();
@@ -265,9 +268,24 @@ final class Facts {
         return this;
     }
 
+    /** One plank family: the oak count is also the largest single family, so a test that sets one sets both. */
     Facts oakPlanks(int count) {
         oakPlanks = count;
+        planksTotal = count;
+        plankFamilyBlocks = count;
         return stock(StockKind.PLANKS, count);
+    }
+
+    /** Planks of mixed families: the total the bag holds and the largest single family, set separately. */
+    Facts planks(int total, int largestFamily) {
+        planksTotal = total;
+        plankFamilyBlocks = largestFamily;
+        return stock(StockKind.PLANKS, total);
+    }
+
+    Facts seedItem(String id) {
+        seedItem = id;
+        return this;
     }
 
     Facts cobblestone(int count) {
@@ -325,7 +343,11 @@ final class Facts {
                         unlitInterior,
                         oakPlanks,
                         cobblestone,
-                        dirt),
+                        dirt,
+                        planksTotal != 0 ? planksTotal : oakPlanks,
+                        "minecraft:oak_planks",
+                        plankFamilyBlocks == 0 ? oakPlanks : plankFamilyBlocks,
+                        seedItem),
                 trades,
                 portalKnown,
                 now);

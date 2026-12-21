@@ -23,7 +23,8 @@ public final class ReflexPlans {
         return switch (need.kind()) {
             case HUNGER -> Optional.of(f.foodPoints() > 0 ? List.of(step("eat")) : List.of(step("get_food")));
             case SLEEP -> f.homeHere().map(home -> List.of(step("go_to_place", "name", home.name()), step("sleep")));
-            case FARM_CREATE -> f.homeHere().map(home -> List.of(step("go_to_place", "name", home.name()), farmStep()));
+            case FARM_CREATE ->
+                f.homeHere().map(home -> List.of(step("go_to_place", "name", home.name()), farmStep(f)));
             case UNLOAD ->
                 f.storageHere()
                         .or(f::homeHere)
@@ -83,10 +84,19 @@ public final class ReflexPlans {
     }
 
     static ReflexStep farmStep() {
+        return farmStep("minecraft:wheat_seeds");
+    }
+
+    /** A farm pass that sows the seed the companion actually carries, not a hard-coded wheat seed. */
+    static ReflexStep farmStep(AutonomyFacts f) {
+        return farmStep(f.self().seedItem());
+    }
+
+    private static ReflexStep farmStep(String crop) {
         JsonObject args = new JsonObject();
         args.addProperty("radius", 4);
         args.addProperty("till", true);
-        args.addProperty("crop", "minecraft:wheat_seeds");
+        args.addProperty("crop", crop);
         return new ReflexStep("farm", args);
     }
 
@@ -103,7 +113,9 @@ public final class ReflexPlans {
 
     private static Optional<String> shelterMaterial(AutonomyFacts f) {
         if (f.self().cobblestone() >= SHELTER_BLOCKS) return Optional.of("minecraft:cobblestone");
-        if (f.self().planks() >= SHELTER_BLOCKS) return Optional.of(f.self().plankBlock());
+        // One blueprint uses one family: forty oak and forty birch is not the eighty blocks a shelter needs.
+        if (f.self().plankFamilyBlocks() >= SHELTER_BLOCKS)
+            return Optional.of(f.self().plankBlock());
         return Optional.empty();
     }
 
@@ -138,7 +150,9 @@ public final class ReflexPlans {
         }
         boolean cobble = f.pickaxe().ordinal() >= Tier.WOOD.ordinal();
         String chosen = cobble ? "minecraft:cobblestone" : f.self().plankBlock();
-        int carried = cobble ? f.self().cobblestone() : f.self().planks();
+        // The selected family's own count decides: mixed families summing past the threshold still leave this
+        // blueprint short, so the gather must cover what the chosen material is actually missing.
+        int carried = cobble ? f.self().cobblestone() : f.self().plankFamilyBlocks();
         int chunkTarget = Math.min(SHELTER_BLOCKS, MAX_OBTAIN_COUNT);
         List<ReflexStep> steps = new ArrayList<>();
         if (carried < chunkTarget) {

@@ -15,6 +15,9 @@ package dev.friendai.agent.autonomy;
  * @param dirt carried dirt, the other block a scaffold climb can spend
  * @param planks carried planks of any wood family
  * @param plankBlock the block id of the most carried planks family, or minecraft:oak_planks by default
+ * @param plankFamilyBlocks carried blocks of the single most carried planks family, so mixed families summing past a
+ *     threshold do not look like one usable family
+ * @param seedItem the seed id actually carried (wheat first, then beetroot), or {@code minecraft:wheat_seeds} when none
  */
 public record SelfFacts(
         int hunger,
@@ -31,7 +34,9 @@ public record SelfFacts(
         int cobblestone,
         int dirt,
         int planks,
-        String plankBlock) {
+        String plankBlock,
+        int plankFamilyBlocks,
+        String seedItem) {
 
     public static final SelfFacts NONE = new SelfFacts(20, 0, 1.0, false, false, false, false, 0, true, false, 0, 0, 0);
 
@@ -43,6 +48,8 @@ public record SelfFacts(
         dirt = Math.max(0, dirt);
         planks = Math.max(0, planks);
         plankBlock = plankBlock == null || plankBlock.isBlank() ? "minecraft:oak_planks" : plankBlock;
+        plankFamilyBlocks = Math.max(0, plankFamilyBlocks);
+        seedItem = seedItem == null || seedItem.isBlank() ? "minecraft:wheat_seeds" : seedItem;
     }
 
     /** A record from a caller that does not distinguish wood families. */
@@ -75,7 +82,9 @@ public record SelfFacts(
                 cobblestone,
                 dirt,
                 oakPlanks,
-                "minecraft:oak_planks");
+                "minecraft:oak_planks",
+                oakPlanks,
+                "minecraft:wheat_seeds");
     }
 
     /** A record from before dirt was counted separately for scaffolds. */
@@ -107,7 +116,9 @@ public record SelfFacts(
                 cobblestone,
                 0,
                 oakPlanks,
-                "minecraft:oak_planks");
+                "minecraft:oak_planks",
+                oakPlanks,
+                "minecraft:wheat_seeds");
     }
 
     /** Dirt and cobblestone carried for a scaffold climb. */

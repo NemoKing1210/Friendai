@@ -94,9 +94,11 @@ final class AutonomyFactsBuilder {
         int planks = 0;
         String plankBlock = "minecraft:oak_planks";
         int bestPlanks = 0;
+        String seedItem = "minecraft:wheat_seeds";
         int cobblestone = 0;
         int dirt = 0;
         double wear = 1.0;
+        boolean carriesWheatSeeds = false;
         List<ItemStack> stacks = new ArrayList<>();
         stacks.add(companion.getMainHandItem());
         for (int i = 0; i < bag.getContainerSize(); i++) {
@@ -134,6 +136,13 @@ final class AutonomyFactsBuilder {
                     bestPlanks = stack.getCount();
                     plankBlock = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
                 }
+            }
+            // The seed a farm pass is asked to sow must be one the companion actually carries: a beetroot-only bag
+            // must not look ready for a wheat farm.
+            if (stack.is(Items.BEETROOT_SEEDS) && !carriesWheatSeeds) seedItem = "minecraft:beetroot_seeds";
+            if (stack.is(Items.WHEAT_SEEDS)) {
+                carriesWheatSeeds = true;
+                seedItem = "minecraft:wheat_seeds";
             }
             if (stack.is(Items.COBBLESTONE)) cobblestone += stack.getCount();
             if (stack.is(Items.DIRT)) dirt += stack.getCount();
@@ -214,7 +223,9 @@ final class AutonomyFactsBuilder {
                 cobblestone,
                 dirt,
                 planks,
-                plankBlock);
+                plankBlock,
+                bestPlanks,
+                seedItem);
         Optional<Place> unloadAt = storages.stream()
                 .filter(PlaceQuery.Result::sameDimension)
                 .findFirst()

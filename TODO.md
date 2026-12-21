@@ -1716,7 +1716,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A focused test with a failed direct `start()` activation whose id equals a failed queued job id shows that targeted Retry on the direct row does not requeue or answer for the queue job, while a queued row's Retry still retries its own job and a legacy untargeted request keeps working. `RetryPolicyTest` and existing queue retry tests stay green.
 
-- [ ] **617. Make a free-time OBTAIN wish acquire the requested item.**
+- [x] **617. Make a free-time OBTAIN wish acquire the requested item.**
 
   **Priority:** P2. **Depends on:** none.
 
@@ -1726,7 +1726,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Mini-plan.** Pass the wish text (or a parsed need) into the planning step, extract the named item and count with the existing order/intent parsing or a small bounded item-word lookup, and emit `obtain_item` for that item and count. If no measurable item can be read, return empty so the shift uses the existing honest refusal line; never fall back to unrelated gear when an item was named. Keep the building-refusal and group-matching checks.
 
-  **Done when.** `WishPlansTest` covers “get me 4 iron ingots” → `obtain_item minecraft:iron_ingot count 4`, “get 10 coal” → coal ×10, a wish naming only gear still using the ladder fallback or an explicit refusal, and an unparseable wish returning empty; the shift no longer reports a named-item wish as answered by a different `obtain_item`.
+  **Resolution (with item 640).** `WishPlans.plan` was removed: `FreeTimeDriver.wishPlan` always returned empty (`src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1272`), so the template path was unreachable and the `OBTAIN`-means-gear branch could never run. The premise that a named-item free-time wish is answered by a gear `obtain_item` held only for dead code. A free-time wish now ends with the honest `WishPlans.refusal` line, and a named item is obtained through an ordinary owner order (the planner/brain path), which `OrderIntent` already parses. See item 640.
 
 - [ ] **618. Request only the missing shortfall in idle prerequisite repair.**
 
@@ -1992,7 +1992,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Tests show a repair with a revoked access, a creative-sensitive step, an unknown nested guard or an off-order tree is refused at apply time and leaves the plan untouched; a valid repair to an unstarted tree still applies.
 
-- [ ] **640. Resolve the dead `WishPlans` path and align item 617, docs and code.**
+- [x] **640. Resolve the dead `WishPlans` path and align item 617, docs and code.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2004,7 +2004,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** Code, docs and item 617 agree on one behaviour; a test with `plannerMode=off`/no planner answer either produces the deterministic wish plan or ends with the documented honest refusal line, and no unreachable policy remains described as active.
 
-- [ ] **641. Use the actual carried seeds and plank family in autonomy templates.**
+- [x] **641. Use the actual carried seeds and plank family in autonomy templates.**
 
   **Priority:** P2. **Depends on:** none.
 

@@ -141,6 +141,50 @@ class ReflexPlansTest {
     }
 
     @Test
+    void aBeetrootOnlyBagPlansABeetrootFarm() {
+        var steps = ReflexPlans.plan(
+                        need(NeedKind.FARM_CREATE),
+                        Facts.base()
+                                .home("home", 8)
+                                .seedItem("minecraft:beetroot_seeds")
+                                .build(),
+                        S)
+                .orElseThrow();
+        assertEquals(
+                "minecraft:beetroot_seeds",
+                steps.get(1).args().get("crop").getAsString(),
+                "the pass sows the seed actually carried, not a hard-coded wheat seed");
+    }
+
+    @Test
+    void mixedPlankFamiliesDoNotMakeOneShelter() {
+        // Sixty oak plus sixty birch sums to a hundred and twenty planks, but no single family reaches the eighty a
+        // shelter's one-family blueprint needs, so the fallback must gather material rather than build a shell it
+        // cannot fill. ReflexPlans shelters only from one family; the sum alone would have passed the old check.
+        AutonomyFacts facts = Facts.base().planks(120, 60).build();
+        var steps = ReflexPlans.fallback(need(NeedKind.BUILD), facts).orElseThrow();
+        assertTrue(
+                steps.stream()
+                        .filter(step -> step.tool().equals("build_structure"))
+                        .allMatch(step -> step.args().has("gather")),
+                "the build gathers the rest instead of assuming the sum is one usable family: " + steps);
+        assertTrue(
+                steps.stream()
+                        .filter(step -> step.tool().equals("obtain_item"))
+                        .anyMatch(step -> step.args().get("item").getAsString().equals("minecraft:oak_planks")),
+                "a mixed bag gathers the selected family before it builds: " + steps);
+    }
+
+    @Test
+    void onePlankFamilyReachingTheThresholdStillBuilds() {
+        AutonomyFacts facts = Facts.base().oakPlanks(ReflexPlans.SHELTER_BLOCKS).build();
+        var steps = ReflexPlans.fallback(need(NeedKind.BUILD), facts).orElseThrow();
+        assertTrue(
+                steps.stream().anyMatch(step -> step.tool().equals("build_structure")),
+                "one family at the threshold is enough: " + steps);
+    }
+
+    @Test
     void collectGoesHome() {
         assertEquals(
                 List.of("go_to_place", "collect_smelted"),
