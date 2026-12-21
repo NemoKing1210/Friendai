@@ -474,7 +474,8 @@ public final class FreeTimeDriver {
         planEpoch.keySet().removeIf(key -> key.owner().equals(owner) && !planRequests.containsKey(key));
     }
 
-    private void invalidatePlanning(UUID owner, CompanionId companion) {
+    /** Invalidates only one companion's planner answer; its siblings' in-flight planning is untouched. */
+    public void invalidatePlanning(UUID owner, CompanionId companion) {
         BodyKey key = new BodyKey(owner, companion);
         planEpoch.merge(key, 1, Integer::sum);
         ShiftPlanRequester.Request request = planRequests.remove(key);

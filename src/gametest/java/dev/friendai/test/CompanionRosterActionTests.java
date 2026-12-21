@@ -403,6 +403,54 @@ public class CompanionRosterActionTests {
         h.succeed();
     }
 
+    /** Dismissing one companion ends only its free-time shift, leaving a sibling's shift running. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aNamedDismissalEndsOnlyThatCompanionsShift(GameTestHelper h) {
+        int floor = 115;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "roster-dismiss-scoped", 2, floor + 1, 2, true)
+                .player();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId firstId = first.companionId().orElseThrow();
+        var service = runtime.freeTime();
+        // Both companions carry their own shift on the owner record.
+        service.start(owner.getUUID(), FreeTime.Origin.COMMAND, "", 0);
+        service.beginShift(
+                owner.getUUID(),
+                first.companionId().orElseThrow(),
+                "mine stone",
+                java.util.List.of(),
+                "",
+                dev.friendai.agent.autonomy.NeedKind.GEAR,
+                false,
+                0,
+                100_000);
+        service.beginShift(
+                owner.getUUID(),
+                second.companionId().orElseThrow(),
+                "chop wood",
+                java.util.List.of(),
+                "",
+                dev.friendai.agent.autonomy.NeedKind.FARM,
+                false,
+                0,
+                100_000);
+
+        CompanionRosterActions.dismiss(runtime, owner, new ControlRequest.DismissNamed(firstId));
+
+        h.assertTrue(manager.findById(firstId).isEmpty(), "the addressed companion is dismissed");
+        h.assertValueEqual(
+                service.state(owner.getUUID())
+                        .shiftFor(second.companionId().orElseThrow())
+                        .goal(),
+                "chop wood",
+                "the sibling's free-time shift is untouched by a named dismissal");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void refusedDismissalKeepsIdentityAndTheRejectedStack(GameTestHelper h) {
         int floor = 110;

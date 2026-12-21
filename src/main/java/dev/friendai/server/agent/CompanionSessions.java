@@ -1080,6 +1080,18 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         }
     }
 
+    /** Cancels only one companion's in-flight turn, leaving its siblings' turns untouched. */
+    public void cancel(UUID owner, CompanionId companion) {
+        if (companion == null) {
+            cancel(owner);
+            return;
+        }
+        lookahead.invalidate(owner, companion);
+        sessions.get(companion).ifPresent(session -> {
+            if (session.brain() != null) session.brain().cancel();
+        });
+    }
+
     /**
      * One companion's body is gone (death, dismissal, unload): drop its brain and any planner answer for it.
      *

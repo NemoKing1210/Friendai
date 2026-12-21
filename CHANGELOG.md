@@ -32,6 +32,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- Dismissing or teleporting one companion no longer cancels a sibling's free-time activity or in-flight turn; only the named companion is affected.
+- Starting a build while an away companion is selected no longer creates the ghost on a different, loaded sibling; the request is refused instead.
 - A companion paused from the menu, or suspended because you logged out, no longer starts a reflex, an automatic errand (fire-fighting, room entry, drop recovery) or an automatic food quest that the runner would then refuse to tick.
 - An irreversible action recorded for one goal no longer satisfies another goal's stage at the same place, so a background goal cannot be closed by a sibling's portal or dragon work.
 - A resource search now approves its outermost ring even when the ground there is higher or lower than the start, instead of failing at zero viewpoints after the inner ring is covered.

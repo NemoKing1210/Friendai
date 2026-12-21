@@ -2628,7 +2628,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With the owner paused or body suspended, none of those automatic/reflex paths starts or interrupts a task (and no hunger/sleep/fire/recovery/room/gift action fires); after resume the parked work is unchanged; existing pause/reflex tests stay green.
 
-- [ ] **693. Refuse a build ghost target when the selected companion is unloaded instead of falling back to the primary.**
+- [x] **693. Refuse a build ghost target when the selected companion is unloaded instead of falling back to the primary.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2640,7 +2640,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions and the selected sibling unloaded, GhostStart returns a refusal and no build preview/session exists; selecting the loaded sibling or having no selection behaves as before; existing build tests stay green.
 
-- [ ] **694. Scope named dismiss and teleport roster actions to the selected companion's free time and turns.**
+- [x] **694. Scope named dismiss and teleport roster actions to the selected companion's free time and turns.**
 
   **Priority:** P1. **Depends on:** none.
 

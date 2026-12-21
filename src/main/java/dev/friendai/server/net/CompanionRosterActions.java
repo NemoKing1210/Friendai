@@ -35,9 +35,21 @@ public final class CompanionRosterActions {
     public static void dismiss(ServerRuntime runtime, ServerPlayer player, ControlRequest.DismissNamed request) {
         CompanionControlResult result =
                 CompanionRosterRequests.dismiss(runtime.companions(), player.getUUID(), request.target());
-        // Only a dismissed companion ends the owner's free time; a refused target leaves the shift running.
+        // Only the dismissed companion's own free-time shift ends; a sibling's shift and a refused target's shift
+        // keep running. When it was the last loaded body, free time as a whole ends.
         if (result.succeeded()) {
-            runtime.sessions().freeTime().stop(player.getUUID(), "dismissed");
+            var freeTime = runtime.sessions().freeTime();
+            boolean anySibling =
+                    !runtime.companions().loadedForOwner(player.getUUID()).isEmpty();
+            if (anySibling) {
+                freeTime.stop(
+                        player.getUUID(),
+                        request.target(),
+                        "dismissed",
+                        dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
+            } else {
+                freeTime.stop(player.getUUID(), "dismissed");
+            }
         }
         Component label = shown(runtime, player, request.target());
         Component message = switch (result) {
@@ -115,8 +127,10 @@ public final class CompanionRosterActions {
         runtime.companions()
                 .findById(request.target())
                 .ifPresent(body -> body.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
-        runtime.sessions().cancel(player.getUUID());
-        runtime.sessions().freeTime().invalidatePlanning(player.getUUID());
+        // A named teleport affects only the addressed companion: its turn and its planner answer are cleared, not
+        // its siblings'.
+        runtime.sessions().cancel(player.getUUID(), request.target());
+        runtime.sessions().freeTime().invalidatePlanning(player.getUUID(), request.target());
         CompanionControlResult result =
                 CompanionRosterRequests.teleport(runtime.companions(), player, request.target());
         if (result instanceof CompanionControlResult.Ok) {

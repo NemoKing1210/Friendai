@@ -4,6 +4,7 @@ import dev.friendai.FriendaiMod;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.construction.catalogue.CatalogueEntry;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.protocol.ProtocolDataException;
 import dev.friendai.protocol.ProtocolFamily;
@@ -145,13 +146,34 @@ public final class BuildRequestHandler {
         }
     }
 
+    /**
+     * The companion a build ghost is started for. An explicit selection with no loaded body is refused by returning
+     * null (the preview then reports NO_COMPANION) instead of silently falling back to the primary: otherwise a ghost
+     * opened while an away sibling was selected would confirm on the wrong companion. With no selection the owner's
+     * primary is used as before.
+     */
     private static CompanionEntity resolveCompanion(ServerRuntime runtime, ServerPlayer player) {
         CompanionManager manager = CompanionManager.get(runtime.server());
         UUID owner = player.getUUID();
-        return SnapshotBuilder.selectedCompanion(runtime, owner)
-                .flatMap(manager::findById)
-                .filter(companion -> owner.equals(companion.ownerUuid()))
-                .orElseGet(() -> manager.find(owner).orElse(null));
+        return resolveCompanion(
+                runtime.debugStream().viewedCompanion(owner).orElse(null),
+                id -> manager.findById(id)
+                        .filter(companion -> owner.equals(companion.ownerUuid()))
+                        .orElse(null),
+                () -> manager.find(owner).orElse(null));
+    }
+
+    /**
+     * Explicit selection semantics for a build ghost: the selected companion's own loaded body, or null when that
+     * body is unloaded (the preview then reports NO_COMPANION). Only with no selection does the primary apply. This
+     * is the same rule the menu's own actions use, so a ghost started on an away sibling is never built by a sibling.
+     */
+    static <T> T resolveCompanion(
+            CompanionId selected,
+            java.util.function.Function<CompanionId, T> loaded,
+            java.util.function.Supplier<T> primary) {
+        if (selected != null) return loaded.apply(selected);
+        return primary.get();
     }
 
     private static BuildGhostView ghostView(

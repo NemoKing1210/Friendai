@@ -142,6 +142,55 @@ public class ProtocolAccessTests {
         h.succeed();
     }
 
+    /**
+     * A ghost started while an unloaded sibling is selected is refused, not started on the primary: otherwise the
+     * confirmation would build with the wrong companion.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aGhostForAnUnloadedSelectedSiblingIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "ghost-unloaded-owner", 4, 2, 4, true)
+                .player();
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "Beck").body().orElseThrow();
+        dev.friendai.foundation.companion.CompanionId secondId =
+                second.companionId().orElseThrow();
+        // Take the body out of the world without retiring its identity: the selection stays live, the body is gone.
+        second.discard();
+        manager.unregister(second);
+        runtime.sessions().debug().subscribe(owner.getUUID());
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), secondId);
+        h.assertTrue(
+                CompanionManager.get(h.getLevel().getServer())
+                        .find(owner.getUUID())
+                        .isPresent(),
+                "the primary is loaded, so a fallback would have produced an ACTIVE ghost");
+        var connections = runtime.protocolConnections();
+        connections.negotiateForTest(owner, ProtocolCapabilities.friendai());
+        connections.setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        connections.setBuildLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        List<byte[]> frames = new ArrayList<>();
+        connections.setViewSenderForTest((player, frame) -> frames.add(frame));
+
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        ServerRequestDispatcher.handle(
+                new AuthenticatedRequestContext(owner, UUID.randomUUID(), 1, runtime),
+                new BuildRequest.GhostStart("generator:platform", origin.getX(), origin.getY(), origin.getZ(), 0));
+
+        var start = BuildProtocolViewCodec.decodeGhost(frames.getLast());
+        @SuppressWarnings("unchecked")
+        var started = ((DecodeResult.Valid<ProtocolView<dev.friendai.protocol.build.BuildGhostView>>) start)
+                .value()
+                .value();
+        h.assertValueEqual(
+                started.outcome(),
+                dev.friendai.protocol.build.BuildGhostView.Outcome.REFUSED,
+                "a selected, unloaded sibling refuses the ghost instead of using the primary");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void buildCatalogueGhostFlowIsOwnerScopedAndStartsTheOrdinaryBuild(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
