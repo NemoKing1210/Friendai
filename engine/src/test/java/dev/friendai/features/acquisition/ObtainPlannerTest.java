@@ -767,6 +767,27 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void aFailedSelfSourceExploreLeavesTheStoneSourceToDoTheWork() {
+        FakeSourceBook both = FakeSourceBook.vanillaLike()
+                .add(COBBLESTONE, new Source.Mine(COBBLESTONE, new ToolNeed(ToolKind.PICKAXE, Tier.WOOD), 1, true, 0));
+        // A local search for the cobblestone block already failed once; the next plan must search for stone.
+        WorldFacts facts = world(Map.of(), true).withAttemptedSources(Map.of(COBBLESTONE, 1));
+
+        ObtainPlan plan = ObtainPlanner.plan(COBBLESTONE, 3, Map.of(), book(), both, facts);
+
+        assertTrue(
+                plan.steps().stream()
+                        .noneMatch(step -> step instanceof ObtainStep.Explore explore
+                                && explore.block().equals(COBBLESTONE)),
+                plan.steps().toString());
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Explore explore
+                                && explore.block().equals(STONE)),
+                plan.steps().toString());
+    }
+
+    @Test
     void cobblestonePrefersTheStoneSourceOverTheCobblestoneBlockItself() {
         FakeSourceBook both = FakeSourceBook.vanillaLike()
                 .add(COBBLESTONE, new Source.Mine(COBBLESTONE, new ToolNeed(ToolKind.PICKAXE, Tier.WOOD), 1, true, 0));

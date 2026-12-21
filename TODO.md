@@ -3036,7 +3036,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Feed `verifiedPresentSites` into planning as excluded visit sites so the planner emits the `Mine` step for that site or picks another source; keep the line-691 guard as a last-resort refusal. Add a test where the first visit verifies present and the next loop iteration mines the site.
   **Done when.** The acquisition test completes the order after a present visit and no `stuck at visit remembered site` failure occurs.
 
-- [ ] **735. Stop re-selecting a failed self-source `Explore` for cobblestone.**
+- [x] **735. Stop re-selecting a failed self-source `Explore` for cobblestone.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** A failed `explore for minecraft:cobblestone` step is not recorded against its source block, so the re-plan keeps choosing the same `Explore(cobblestone)` (work doubles 410 -> 806, `attemptedSources` 1 -> 2) instead of the `stone -> cobblestone` source; `build_structure` for glass panes stalls through two 64-block explore searches and fails after 4157 active ticks (about 208 s).
   **Evidence and entry points.** Owner session `2026-12-21/session-204135-ce0769.jsonl`: seq 1847-1848, 2052-2054, 2110-2113 (Ashspray `242354e1-7b93-4a8f-9146-69e14d6030c7`; `no minecraft:cobblestone within 64 blocks`, `missing materials: minecraft:glass_pane`). Code: `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:50,598-625,717-722,1288-1315`; `src/main/java/dev/friendai/features/acquisition/minecraft/search/DropIndex.java:274-281,411-429`.

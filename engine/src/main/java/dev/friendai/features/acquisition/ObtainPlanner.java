@@ -601,6 +601,13 @@ public final class ObtainPlanner {
                 if (!(source instanceof Source.Mine mine)) {
                     continue;
                 }
+                // A search for the item's own block is a proxy for the item itself; when a real source block (stone
+                // for cobblestone) is known, exploring for the self block only repeats the same ground under a
+                // different name and doubles the work.
+                boolean selfSourceWithAlternative = mine.block().equals(item)
+                        && sources.sourcesOf(item).stream()
+                                .anyMatch(other -> other instanceof Source.Mine otherMine
+                                        && !otherMine.block().equals(mine.block()));
                 // A source that already failed costs more, so another valid recipe member wins the comparison. It is
                 // never removed: a search that found nothing is not proof the block is absent, and a transient route
                 // failure must not make the only route to the item unplannable.
@@ -619,7 +626,7 @@ public final class ObtainPlanner {
                             .sorted(ResourceCandidateRanker.comparator())
                             .forEach(candidate -> providers.add(new VisitProvider(item, mine, candidate)));
                 }
-                if (allowExplore && world.exploreAllowed() && explorable(item, mine)) {
+                if (allowExplore && world.exploreAllowed() && explorable(item, mine) && !selfSourceWithAlternative) {
                     boolean hasRememberedSite = world.resourceCandidates().stream()
                             .anyMatch(candidate -> !candidate.visibleNow()
                                     && candidate.blockId().equals(mine.block())
