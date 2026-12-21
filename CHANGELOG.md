@@ -53,6 +53,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A resumed build no longer asks for another door because the placed one stands open, a fence that connected or a bed that joined its partner; it no longer digs a foundation under a correctly placed base block, and one chest holding a second material is no longer skipped for good when the first material was missing there.
 
+### Fixed
+- A crafting or cooking station is reported as taken back only once its drop is actually in the bag, and the companion no longer breaks a furnace or stonecutter without the right tool (which would destroy it). A pickup round that leaves eligible drops on the ground now says how many were left instead of reporting full success.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -218,6 +218,11 @@ public final class DropCollector {
         return collected;
     }
 
+    /** Eligible drops still inside their vanilla pickup delay when the round ended. */
+    public int delayedLeft() {
+        return delayedLeft;
+    }
+
     /** Exact stacks successfully moved from this collector's eligible entities into inventory. */
     public List<ItemStack> collectedStacks() {
         return receipts.stream().map(ItemStack::copy).toList();
@@ -368,7 +373,10 @@ public final class DropCollector {
                 .getEntitiesOfClass(
                         ItemEntity.class,
                         new AABB(origin, origin).inflate(radius),
-                        item -> intended(item, companion) && !item.hasPickUpDelay())) {
+                        item -> intended(item, companion)
+                                && !item.hasPickUpDelay()
+                                // A drop this round gave up on as unreachable is not a leftover it failed to take.
+                                && !blacklist.contains(item.getUUID()))) {
             left.add(new Leftover(e.blockPosition(), e.getItem()));
         }
         return List.copyOf(left);

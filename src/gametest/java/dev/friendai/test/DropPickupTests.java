@@ -240,6 +240,39 @@ public class DropPickupTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aPickupRoundThatLeavesEligibleDropsFailsHonestly(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemEntity stuck = drop(h, 6.5, 2.0, 2.5, new ItemStack(Items.COBBLESTONE, 3));
+        // The vanilla delay never runs out within the round: the drop stays eligible but untaken.
+        stuck.setPickUpDelay(10_000);
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        TaskStatus[] status = {null};
+        String[] summary = {""};
+        runner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String tool, TaskStatus finished, String text) {
+                status[0] = finished;
+                summary[0] = text;
+            }
+
+            @Override
+            public void onCancelled(int id, String tool, String reason) {}
+
+            @Override
+            public void onDiagnostic(TaskLogEvent event) {}
+        });
+        runner.start(new PickupItemsTask(8), "pickup_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (status[0] == null) return;
+            h.assertValueEqual(companion.inventory().countItem(Items.COBBLESTONE), 0, "nothing was collected");
+            h.assertValueEqual(status[0], TaskStatus.FAILED, "an unfinished pickup is not full success: " + summary[0]);
+            h.assertTrue(summary[0].contains("left on the ground"), summary[0]);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void collectorWalksToADrop(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

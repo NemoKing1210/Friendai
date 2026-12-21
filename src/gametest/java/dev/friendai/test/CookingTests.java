@@ -89,6 +89,8 @@ public class CookingTests {
         BlockPos station = h.absolutePos(new BlockPos(4, 2, 4));
         h.setBlock(new BlockPos(4, 2, 4), Blocks.FURNACE);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 4);
+        // A furnace needs a pickaxe to drop itself; taking it back without one would waste the station.
+        c.inventory().addItem(new ItemStack(Items.WOODEN_PICKAXE));
         CollectStationTask task = new CollectStationTask(Station.FURNACE, station);
         TaskContext context = new TaskContext(c, h.getLevel());
         task.start(context);

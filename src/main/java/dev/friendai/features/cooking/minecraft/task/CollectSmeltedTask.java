@@ -13,7 +13,9 @@ import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.inventory.DropSettle;
 import dev.friendai.task.inventory.InventoryOps;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.movement.Approach;
 import java.util.ArrayList;
@@ -78,6 +80,10 @@ public final class CollectSmeltedTask implements Task {
 
     private BlockPos breakPos;
     private BlockBreaker breaker;
+    /** Waits out the vanilla delay so a taken-back station does not stay on the ground. */
+    private @Nullable DropSettle settle;
+    /** What to report once the take-back drop settles, written before the wait and completed after it. */
+    private String pendingTakeBack;
     /** A loaded furnace that is still cooking: the collection waits for it instead of finishing empty. */
     private boolean pendingCooking;
     /** What the wait is currently about, replaced on every sweep rather than accumulated. */
@@ -416,6 +422,20 @@ public final class CollectSmeltedTask implements Task {
     }
 
     private TaskStatus tickBreak(TaskContext c) {
+        if (settle != null) {
+            if (!settle.tick(c)) {
+                return TaskStatus.RUNNING;
+            }
+            int gathered = settle.collected();
+            settle = null;
+            if (pendingTakeBack != null) {
+                notes.add(
+                        pendingTakeBack + (gathered > 0 ? " and took it back" : " but the drop did not reach the bag"));
+                pendingTakeBack = null;
+            }
+            nextTarget();
+            return TaskStatus.RUNNING;
+        }
         if (breaker == null) {
             Station station = targets.get(index).station();
             breaker = new BlockBreaker(breakPos, state -> state.is(Stations.block(station)));
@@ -427,8 +447,19 @@ public final class CollectSmeltedTask implements Task {
         String why = breaker.reason(state);
         breaker = null;
         if (state == BlockBreaker.State.BROKEN || state == BlockBreaker.State.GONE) {
-            notes.add("placed a " + targets.get(index).station().noun() + " at " + coords(breakPos)
-                    + " and took it back");
+            Station station = targets.get(index).station();
+            if (state == BlockBreaker.State.BROKEN) {
+                pendingTakeBack = "placed a " + station.noun() + " at " + coords(breakPos);
+                String itemId = BuiltInRegistries.ITEM
+                        .getKey(Stations.block(station).asItem())
+                        .toString();
+                settle = new DropSettle(
+                        20,
+                        DropSettle.INTERACT_RADIUS,
+                        ItemMatcher.parse(itemId).orElse(null));
+                return TaskStatus.RUNNING;
+            }
+            notes.add("placed a " + station.noun() + " at " + coords(breakPos) + " and it is gone");
         } else {
             notes.add("placed a " + targets.get(index).station().noun() + " at " + coords(breakPos)
                     + " but couldn't take it back: " + why);
@@ -594,6 +625,8 @@ public final class CollectSmeltedTask implements Task {
             breaker.stop(c);
             breaker = null;
         }
+        settle = null;
+        pendingTakeBack = null;
     }
 
     @Override

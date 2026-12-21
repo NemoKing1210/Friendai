@@ -121,6 +121,8 @@ public final class SmeltTask implements Task {
     private BlockBreaker breaker;
     /** The wait for a taken-back station's drop to land, ticked before moving on to the next one. */
     private DropSettle settle;
+    /** The station take-back line, completed only after its drop settles into the bag. */
+    private String pendingTakeBack;
 
     private int loadedCount;
     private int stationsLoaded;
@@ -1389,7 +1391,13 @@ public final class SmeltTask implements Task {
             if (!settle.tick(c)) {
                 return TaskStatus.RUNNING;
             }
+            int gathered = settle.collected();
             settle = null;
+            if (pendingTakeBack != null) {
+                stationNotes.add(
+                        pendingTakeBack + (gathered > 0 ? " and took it back" : " but the drop did not reach the bag"));
+                pendingTakeBack = null;
+            }
             takeBackIndex++;
             return TaskStatus.RUNNING;
         }
@@ -1408,12 +1416,18 @@ public final class SmeltTask implements Task {
         String why = breaker.reason(state);
         breaker = null;
         if (state == BlockBreaker.State.BROKEN || state == BlockBreaker.State.GONE) {
-            stationNotes.add("placed a " + kind.noun() + " at " + coords(pos) + " and took it back");
             if (state == BlockBreaker.State.BROKEN) {
-                // The drop lands after the vanilla pickup delay: take it before moving on.
-                settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, null);
+                pendingTakeBack = "placed a " + kind.noun() + " at " + coords(pos);
+                String itemId = BuiltInRegistries.ITEM
+                        .getKey(Stations.block(kind).asItem())
+                        .toString();
+                settle = new DropSettle(
+                        SETTLE_TICKS,
+                        DropSettle.INTERACT_RADIUS,
+                        ItemMatcher.parse(itemId).orElse(null));
                 return TaskStatus.RUNNING;
             }
+            stationNotes.add("placed a " + kind.noun() + " at " + coords(pos) + " and it is gone");
         } else {
             stationNotes.add("placed a " + kind.noun() + " at " + coords(pos) + " but couldn't take it back: " + why);
         }

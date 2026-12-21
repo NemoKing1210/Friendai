@@ -114,6 +114,8 @@ public final class CraftTask implements Task {
     private BlockBreaker breaker;
     /** The wait for a taken-back station's drop to land, ticked before moving on to the next one. */
     private DropSettle settle;
+    /** The station take-back line, completed only after its drop settles into the bag. */
+    private String pendingTakeBack;
 
     public CraftTask(String item, int count, StationPolicy policy) {
         this(item, count, policy, "", "");
@@ -605,7 +607,13 @@ public final class CraftTask implements Task {
             if (!settle.tick(c)) {
                 return TaskStatus.RUNNING;
             }
+            int gathered = settle.collected();
             settle = null;
+            if (pendingTakeBack != null) {
+                stationNotes.add(
+                        pendingTakeBack + (gathered > 0 ? " and took it back" : " but the drop did not reach the bag"));
+                pendingTakeBack = null;
+            }
             takeIndex++;
             return TaskStatus.RUNNING;
         }
@@ -623,12 +631,20 @@ public final class CraftTask implements Task {
             String why = breaker.reason(state);
             if (state == BlockBreaker.State.BROKEN || state == BlockBreaker.State.GONE) {
                 breaker = null;
-                stationNotes.add("placed a " + station.noun() + " at " + coords(pos) + " and took it back");
                 if (state == BlockBreaker.State.BROKEN) {
-                    // The drop lands after the vanilla pickup delay: take it before moving on.
-                    settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, null);
+                    // The drop lands after the vanilla pickup delay: take it before reporting the take-back.
+                    pendingTakeBack = "placed a " + station.noun() + " at " + coords(pos);
+                    String itemId = BuiltInRegistries.ITEM
+                            .getKey(Stations.block(station).asItem())
+                            .toString();
+                    settle = new DropSettle(
+                            SETTLE_TICKS,
+                            DropSettle.INTERACT_RADIUS,
+                            dev.friendai.task.inventory.ItemMatcher.parse(itemId)
+                                    .orElse(null));
                     return TaskStatus.RUNNING;
                 }
+                stationNotes.add("placed a " + station.noun() + " at " + coords(pos) + " and it is gone");
             } else {
                 breaker.stop(c);
                 breaker = null;

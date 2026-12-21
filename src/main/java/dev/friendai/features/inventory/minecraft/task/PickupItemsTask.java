@@ -70,6 +70,13 @@ public final class PickupItemsTask implements Task {
             return TaskStatus.RUNNING;
         }
         boolean full = remainsBecauseFull(c);
+        int left = collector.leftovers().size() + collector.delayedLeft();
+        if (left > 0 && !full) {
+            // Eligible drops are still on the ground and the bag has room: this round did not finish the job.
+            summary = "picked up " + collector.collected() + " items; " + left
+                    + " left on the ground where I could not reach them in time";
+            return TaskStatus.FAILED;
+        }
         summary = (full ? "inventory full, picked up " : "picked up ") + collector.collected() + " items";
         return TaskStatus.SUCCESS;
     }

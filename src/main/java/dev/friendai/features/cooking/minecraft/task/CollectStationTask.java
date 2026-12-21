@@ -10,7 +10,9 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropSettle;
 import dev.friendai.world.block.BlockBreaker;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Walks back to a station the companion placed for a craft and did not need again, and puts it in the inventory. It
@@ -48,9 +50,12 @@ public final class CollectStationTask implements Task {
             if (!settle.tick(c)) {
                 return TaskStatus.RUNNING;
             }
+            int gathered = settle.collected();
             settle = null;
-            summary = "put the " + station.noun() + " back";
-            return TaskStatus.SUCCESS;
+            summary = gathered > 0
+                    ? "put the " + station.noun() + " back"
+                    : "broke the " + station.noun() + " at " + coords() + " but the drop did not reach the bag";
+            return gathered > 0 ? TaskStatus.SUCCESS : TaskStatus.FAILED;
         }
         Block block = Stations.block(station);
         if (breaker == null) {
@@ -58,16 +63,28 @@ public final class CollectStationTask implements Task {
                 summary = "the " + station.noun() + " at " + coords() + " is gone";
                 return TaskStatus.SUCCESS;
             }
-            breaker = new BlockBreaker(pos, state -> state.is(block));
+            BlockState state = c.level().getBlockState(pos);
+            if (!SmeltTask.hasPickaxe(c.companion(), state)) {
+                // Breaking it without the right tool wastes the station; leave it standing and say so.
+                summary = "left the " + station.noun() + " at " + coords() + " because I have no tool to pick it up";
+                return TaskStatus.SUCCESS;
+            }
+            breaker = new BlockBreaker(pos, current -> current.is(block));
         }
         BlockBreaker.State state = breaker.tick(c);
         return switch (state) {
             case WORKING -> TaskStatus.RUNNING;
             case BROKEN -> {
-                // The drop lands after the vanilla pickup delay: stay until it is in the inventory.
+                // The drop lands after the vanilla pickup delay: stay until it is in the inventory. Only the station's
+                // own
+                // item is taken, so a nearby unrelated drop is not vacuumed into this quiet errand.
                 breaker.stop(c);
                 breaker = null;
-                settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, null);
+                String itemId = BuiltInRegistries.ITEM.getKey(block.asItem()).toString();
+                settle = new DropSettle(
+                        SETTLE_TICKS,
+                        DropSettle.INTERACT_RADIUS,
+                        dev.friendai.task.inventory.ItemMatcher.parse(itemId).orElse(null));
                 yield TaskStatus.RUNNING;
             }
             case GONE -> {
