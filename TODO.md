@@ -1658,6 +1658,8 @@ Each item reuses the established runtime boundary and must meet the repository's
 
 - [ ] **612. Settle the queue jobs of discarded restored activations on stop.**
 
+  **Raised for the maintainer (2026-12-21).** Implementing this literally — settling a discarded restored activation's queue job in `discardPendingRestored` — breaks `PauseWorkTests.ownerGuardedStepWaitsWhileIndependentStepFinishes`, which deliberately keeps a restored job's queue row while the owner is away so its independent step can finish and its owner-guarded step waits. A safe fix needs a product decision on whether a stop should requeue (not cancel) such a row, or whether the owner-guarded flow should stop tracking it. Not implemented; leaving open.
+
   **Priority:** P1. **Depends on:** none.
 
   **Problem and observable result.** After a reload with the owner paused or a stop order saved, restored activations for `RUNNING` queue jobs wait in `pendingRestored`. An owner Stop calls `stopActive`, which calls `discardPendingRestored()`; that only clears the list, leaving those queue jobs `RUNNING` with no task. The queue then reports active work indefinitely and blocks idle/free time, and on the next reload `settleUnclaimedRunningRows` requeues and runs work the owner stopped.
@@ -2064,7 +2066,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `FreeTimePlanGate` test with an `obtain_items` food row and no local source applies the documented fallback or reports the existing refusal for the right reason; `obtain_item` behaviour is unchanged.
 
-- [ ] **646. Preserve the server trade scope when editing queued spending steps.**
+- [x] **646. Preserve the server trade scope when editing queued spending steps.**
 
   **Priority:** P1. **Depends on:** none.
 

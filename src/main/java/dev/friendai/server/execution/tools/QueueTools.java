@@ -1207,8 +1207,17 @@ public final class QueueTools implements FeatureToolContributor {
                     if (!args.has("args")) return error("queue_edit requires args");
                     long id = required(args, "job");
                     JobData.validateTool(q.job(id).orElse(null), all, caller);
-                    TaskToolDefinition d = all.get(q.job(id).orElseThrow().tool());
+                    Job currentJob = q.job(id).orElse(null);
+                    TaskToolDefinition d = all.get(currentJob.tool());
                     JsonObject obj = updateArgs(d, args.get("args").getAsString());
+                    // A spending step keeps the server-injected scope, and a model-supplied one is refused. An
+                    // ordinary job drops any stale marker.
+                    try {
+                        obj = dev.friendai.execution.queue.QueueTradeScope.preserve(
+                                obj, currentJob.argsView(), d.queueTraits().requiresTradingScope());
+                    } catch (IllegalArgumentException scopeProblem) {
+                        return error("Invalid update: " + scopeProblem.getMessage());
+                    }
                     if (d.creativeSensitive() && !CreativeModeService.mayStartWorldChangingTask(c, caller.uuid()))
                         return error(
                                 "Creative mode is active; only its online operator owner can request world-changing tasks.");
@@ -1251,6 +1260,33 @@ public final class QueueTools implements FeatureToolContributor {
                     List<QueuedStep> steps = parsed.steps().stream()
                             .map(step -> bindCaller(step, allowed.get(step.tool()), caller))
                             .toList();
+                    // A replacement keeps the original job's server-injected trading scope; the model may not supply
+                    // one. Without this a spending step loses its scope and its activation is refused.
+                    List<QueuedStep> scoped = new ArrayList<>(steps.size());
+                    for (QueuedStep step : steps) {
+                        try {
+                            var def = allowed.get(step.tool());
+                            JsonObject args2 = step.args();
+                            JsonObject preserved = dev.friendai.execution.queue.QueueTradeScope.preserve(
+                                    args2,
+                                    old == null ? new JsonObject() : old.argsView(),
+                                    def != null && def.queueTraits().requiresTradingScope());
+                            scoped.add(new QueuedStep(
+                                    step.tool(),
+                                    preserved,
+                                    step.priority(),
+                                    step.guards(),
+                                    step.onUnmet(),
+                                    step.onFailure(),
+                                    step.maxAttempts(),
+                                    step.afterSteps(),
+                                    step.principal(),
+                                    step.creativeSensitive()));
+                        } catch (IllegalArgumentException scopeProblem) {
+                            return error("Invalid replacement: " + scopeProblem.getMessage());
+                        }
+                    }
+                    steps = scoped;
                     if (steps.stream().anyMatch(QueuedStep::creativeSensitive)
                             && !CreativeModeService.mayStartWorldChangingTask(c, caller.uuid()))
                         return error(

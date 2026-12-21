@@ -33,6 +33,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A question the companion asks is now tied to what it is waiting for, and a short answer such as "birch" resolves "oak or birch?" while a status update or a bare "yes" leaves it open instead of approving unrelated work.
 
 ### Fixed
+- Editing a queued spending step (a trade or purchase) now keeps its recorded owner scope instead of losing it and being refused when it runs, and a forged scope supplied by the model is rejected.
 - Dismissing the companion that owns an active goal's plan now releases the goal so it can take a new plan, instead of waiting forever on a companion that is gone.
 - With several companions, a companion now recovers its own death drops and only its own, never a sibling's.
 - Dismissing a companion mid-build or mid-climb now removes its temporary scaffold, supports and water before it leaves, instead of leaving those blocks behind.
