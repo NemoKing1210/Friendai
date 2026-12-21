@@ -6,7 +6,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
-## [0.385.0] - 2026-12-22
+## [0.386.0] - 2026-12-22
 
 ### Fixed
 - A resource search now samples 12 directions around each ring, treats searched ground as fresh for a while instead of closed forever (so an earlier unrelated search cannot block a tree search), and sees a trunk or ore exposed behind leaves instead of counting the foliage as a wall.
