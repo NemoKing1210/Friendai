@@ -54,6 +54,15 @@ public final class ResourceResolver {
         if (id == null) return new Resolution(Set.of(), text, false, "resource id is invalid");
         if (BuiltInRegistries.BLOCK.containsKey(id)) {
             String blockId = id.toString();
+            // A block that is also an item may have a real source chain: cobblestone resolves to stone, which is
+            // what a player would mine, instead of the placed block the id names.
+            if (BuiltInRegistries.ITEM.containsKey(id)) {
+                RecipeChain.Result chain =
+                        RecipeChain.resolve(blockId, RecipeIndex.of(level), DropIndex.of(level), policy);
+                if (chain.executable() && (!chain.blockIds().equals(Set.of(blockId)) || crafted(level, blockId))) {
+                    return fromChain(chain, blockId);
+                }
+            }
             if (crafted(level, blockId)) {
                 return resolveItem(level, blockId, policy);
             }
@@ -85,6 +94,11 @@ public final class ResourceResolver {
 
     private static Resolution resolveItem(ServerLevel level, String itemId, RecipeChain.Policy policy) {
         RecipeChain.Result chain = RecipeChain.resolve(itemId, RecipeIndex.of(level), DropIndex.of(level), policy);
+        return fromChain(chain, itemId);
+    }
+
+    /** The resolution of an executable-or-partial source chain, with the family its block ids share. */
+    private static Resolution fromChain(RecipeChain.Result chain, String fallbackFamily) {
         String reason;
         if (!chain.executable()) {
             reason = "no block source is indexed for this item";
@@ -94,7 +108,7 @@ public final class ResourceResolver {
         } else {
             reason = chain.smelting() ? "source chain includes smelting" : "source chain resolved";
         }
-        String family = ResourceFamily.ofBlocks(chain.blockIds()).orElse(itemId);
+        String family = ResourceFamily.ofBlocks(chain.blockIds()).orElse(fallbackFamily);
         return new Resolution(chain.blockIds(), family, chain.executable(), reason, chain.coverage());
     }
 

@@ -37,6 +37,25 @@ class ResourceFamilyTest {
     }
 
     @Test
+    void aPlankSetIsTheWoodFamily() {
+        assertEquals(
+                Optional.of(ResourceFamily.ANY_WOOD),
+                ResourceFamily.ofBlocks(Set.of("minecraft:oak_planks", "minecraft:birch_planks")));
+        assertEquals(Optional.of(ResourceFamily.ANY_WOOD), ResourceFamily.ofBlocks(Set.of("minecraft:oak_planks")));
+    }
+
+    @Test
+    void stoneAndItsDropsShareOneQuarryFamily() {
+        assertEquals(
+                Optional.of(ResourceFamily.STONE),
+                ResourceFamily.ofBlocks(Set.of("minecraft:stone", "minecraft:cobblestone")));
+        assertEquals(Optional.of(ResourceFamily.STONE), ResourceFamily.ofBlocks(Set.of("minecraft:cobblestone")));
+        assertEquals(
+                Optional.of(ResourceFamily.STONE),
+                ResourceFamily.ofBlocks(Set.of("minecraft:deepslate", "minecraft:cobbled_deepslate")));
+    }
+
+    @Test
     void singleBlockKeepsItsId() {
         assertEquals(Optional.of("minecraft:stone"), ResourceFamily.ofBlocks(Set.of("minecraft:stone")));
     }

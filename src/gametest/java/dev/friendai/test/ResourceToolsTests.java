@@ -11,6 +11,7 @@ import dev.friendai.features.acquisition.RecipeChain;
 import dev.friendai.features.acquisition.minecraft.search.ResourceResolver;
 import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.knowledge.ResourceObservation;
+import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.TargetKind;
 import dev.friendai.features.memory.minecraft.tool.MemoryAccess;
 import dev.friendai.foundation.spatial.Pos;
@@ -208,6 +209,38 @@ public final class ResourceToolsTests {
                         .map(task -> task.type().equals("search_resource"))
                         .orElse(false),
                 "a wood search should start: " + result.content());
+        h.succeed();
+    }
+
+    @GameTest(maxTicks = 20)
+    public void commonBlocksAndPlankTagsResolveToExecutableSearches(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        var cobblestone = ResourceResolver.resolve(h.getLevel(), "minecraft:cobblestone");
+        h.assertTrue(cobblestone.executable(), cobblestone.reason());
+        h.assertValueEqual(cobblestone.family(), "minecraft:stone", "cobblestone comes from stone");
+        h.assertTrue(
+                cobblestone.blockIds().contains("minecraft:stone"),
+                "the search must target stone: " + cobblestone.blockIds());
+
+        var sand = ResourceResolver.resolve(h.getLevel(), "minecraft:sand");
+        h.assertTrue(sand.executable(), sand.reason());
+        h.assertTrue(
+                !ResourceSearchProfile.builtin(sand.family(), "minecraft:overworld")
+                        .strategies()
+                        .isEmpty(),
+                "sand must have a bounded search strategy");
+
+        var planks = ResourceResolver.resolve(h.getLevel(), "#minecraft:planks");
+        h.assertTrue(planks.executable(), planks.reason());
+        h.assertValueEqual(planks.family(), "#minecraft:logs", "every plank is a wood surface search");
+        h.assertTrue(
+                ResourceSearchProfile.builtin(planks.family(), "minecraft:overworld")
+                        .allows("minecraft:overworld", ResourceSearchProfile.Strategy.SURFACE),
+                "planks resolve to a wood surface search");
+
+        var stick = ResourceResolver.resolve(h.getLevel(), "minecraft:stick");
+        h.assertTrue(stick.executable(), "a stick resolves through its plank source: " + stick.reason());
+        h.assertValueEqual(stick.family(), "#minecraft:logs", "a stick is a wood search too");
         h.succeed();
     }
 

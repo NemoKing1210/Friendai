@@ -47,6 +47,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Settings import now keeps your logging choices, a profile action clears the name field, a missing social section no longer breaks the screen, a refused skill change says so instead of "sent", an unreadable skin file is named as a file rather than a network error, and a late microphone failure no longer stops a newer listening session.
 - Trader rows and the local voice model row follow the selected language, and an unsaved voice model choice updates its readiness line.
 
+### Fixed
+- A resource search now understands ordinary blocks and plank tags: cobblestone searches for stone, sand, gravel, dirt and clay get a surface or shallow-mine search, and `#minecraft:planks` and sticks become a wood search instead of "no search strategy".
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -55,6 +55,24 @@ class ResourceSearchProfileTest {
     }
 
     @Test
+    void ordinaryGroundIsSearchableByWalkingOrDigging() {
+        for (String family : new String[] {"minecraft:sand", "minecraft:gravel", "minecraft:dirt", "minecraft:clay"}) {
+            var profile = ResourceSearchProfile.builtin(family, "minecraft:overworld");
+            assertTrue(profile.allows("minecraft:overworld", ResourceSearchProfile.Strategy.SURFACE), family);
+            assertTrue(profile.allows("minecraft:overworld", ResourceSearchProfile.Strategy.MINE), family);
+        }
+        var netherrack = ResourceSearchProfile.builtin("minecraft:netherrack", "minecraft:the_nether");
+        assertTrue(netherrack.allows("minecraft:the_nether", ResourceSearchProfile.Strategy.MINE));
+        assertFalse(netherrack.allows("minecraft:overworld", ResourceSearchProfile.Strategy.MINE));
+    }
+
+    @Test
+    void cobblestoneUsesTheStoneQuarryProfile() {
+        var profile = ResourceSearchProfile.builtin("minecraft:stone", "minecraft:overworld");
+        assertTrue(profile.allows("minecraft:overworld", ResourceSearchProfile.Strategy.MINE));
+    }
+
+    @Test
     void anUnknownTagIsNotTakenForVegetation() {
         assertTrue(ResourceSearchProfile.builtin("#minecraft:base_stone_overworld", "minecraft:overworld")
                 .strategies()

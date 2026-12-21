@@ -10,6 +10,8 @@ public final class ResourceFamily {
     public static final String CROPS = "#minecraft:crops";
     /** Several surface vegetation blocks whose drops share one surface search, such as grass and fern seeds. */
     public static final String SURFACE_PLANTS = "#minecraft:surface_plants";
+    /** The shared family of stone, cobblestone and the other blocks a quarry search reaches. */
+    public static final String STONE = "minecraft:stone";
 
     private ResourceFamily() {}
 
@@ -18,7 +20,8 @@ public final class ResourceFamily {
         if (blockIds == null || blockIds.isEmpty()) {
             return Optional.empty();
         }
-        if (blockIds.stream().allMatch(ResourceFamily::isWoodBlock)) {
+        if (blockIds.stream().allMatch(id -> isWoodBlock(id) || path(id).endsWith("_planks"))) {
+            // A log set, a plank set or a source chain holding both is one wood surface search.
             return Optional.of(ANY_WOOD);
         }
         if (blockIds.stream().allMatch(ResourceFamily::isLeafBlock)) {
@@ -26,6 +29,21 @@ public final class ResourceFamily {
         }
         if (blockIds.stream().allMatch(ResourceFamily::isCropBlock)) {
             return Optional.of(CROPS);
+        }
+        // A plank set is the wood family itself: `#minecraft:planks` and the planks a stick is cut from answer a
+        // wood surface search, not "no search strategy".
+        if (blockIds.stream().allMatch(id -> path(id).endsWith("_planks"))) {
+            return Optional.of(ANY_WOOD);
+        }
+        // A source chain for planks or sticks may list logs, leaves, bamboo and saplings together: they are all the
+        // wood family a surface search looks for.
+        if (blockIds.stream().allMatch(ResourceFamily::isWoodSourceBlock)) {
+            return Optional.of(ANY_WOOD);
+        }
+        // Stone, cobblestone and their relatives share one quarry search; a drop-derived set (stone plus the
+        // cobblestone it drops) is still the stone family.
+        if (blockIds.stream().allMatch(ResourceFamily::isStoneBlock)) {
+            return Optional.of(STONE);
         }
         if (blockIds.stream().allMatch(ResourceFamily::isOreBlock)) {
             String family = oreFamily(blockIds.iterator().next());
@@ -117,6 +135,31 @@ public final class ResourceFamily {
         if (family.startsWith("#")) return false;
         String path = path(family);
         return SURFACE_VEGETATION_PATHS.contains(path) || path.endsWith("_tulip") || path.endsWith("_mushroom");
+    }
+
+    /** Any block that belongs to the wood family: a trunk, a plank, leaves, bamboo or a sapling. */
+    private static boolean isWoodSourceBlock(String blockId) {
+        String path = path(blockId);
+        return isWoodBlock(blockId)
+                || isLeafBlock(blockId)
+                || path.endsWith("_planks")
+                || path.equals("bamboo")
+                || path.equals("bamboo_sapling")
+                || path.equals("potted_bamboo")
+                || path.equals("bamboo_block")
+                || path.equals("stripped_bamboo_block")
+                || path.equals("dead_bush")
+                || path.endsWith("_sapling");
+    }
+
+    /** True for stone, cobblestone and the other blocks one quarry search reaches. */
+    static boolean isStoneBlock(String blockId) {
+        String path = path(blockId);
+        return switch (path) {
+            case "stone", "cobblestone", "deepslate", "cobbled_deepslate", "andesite", "diorite", "granite", "tuff" ->
+                true;
+            default -> false;
+        };
     }
 
     /** Package-visible so {@link CanopyEvidence} can tell a seen trunk from a seen canopy. */

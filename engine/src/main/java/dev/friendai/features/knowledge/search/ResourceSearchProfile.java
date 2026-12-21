@@ -68,6 +68,16 @@ public record ResourceSearchProfile(
         return family.equals("minecraft:stone");
     }
 
+    private static final java.util.Map<String, String> ORDINARY_SURFACE_FAMILIES = java.util.Map.of(
+            "minecraft:sand", "minecraft:overworld",
+            "minecraft:gravel", "minecraft:overworld",
+            "minecraft:dirt", "minecraft:overworld",
+            "minecraft:clay", "minecraft:overworld",
+            "minecraft:netherrack", "minecraft:the_nether",
+            "minecraft:soul_sand", "minecraft:the_nether",
+            "minecraft:soul_soil", "minecraft:the_nether",
+            "minecraft:end_stone", "minecraft:the_end");
+
     /** Conservative built-in policy; a catalogued target Y is a hint, not an optimality claim. */
     public static ResourceSearchProfile builtin(String family, String dimension) {
         OptionalInt depth = OreDepths.depthFor(family);
@@ -80,6 +90,9 @@ public record ResourceSearchProfile(
                     : Set.of(Strategy.CAVE, Strategy.MINE);
         } else if (ResourceFamily.isPlant(family)) {
             allowed = Set.of(Strategy.SURFACE);
+        } else if (ORDINARY_SURFACE_FAMILIES.getOrDefault(family, "").equals(dimension)) {
+            // Common ground and rock a player simply walks to and digs: both a surface sweep and a short mine work.
+            allowed = Set.of(Strategy.SURFACE, Strategy.MINE);
         } else {
             allowed = Set.of();
         }
