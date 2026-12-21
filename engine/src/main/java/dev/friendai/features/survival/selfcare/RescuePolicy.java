@@ -188,14 +188,20 @@ public final class RescuePolicy {
         return null;
     }
 
-    /** A natural, unprotected cell one or two blocks up in any direction that leads out of the pit, nearest first. */
+    /**
+     * A natural, unprotected exit one block up in any direction that leads out of the pit, nearest first. The cell
+     * above the exit must be clear of solid blocks too: the body stands in the exit and its head occupies the cell
+     * above, so an exit with rock above it would only give the retry loop another "pit step blocked".
+     */
     private static Plan climbOut(World world) {
-        for (int count = 1; count <= 2; count++) {
-            for (int[] direction : DIRECTIONS) {
-                if (world.naturalCell(direction[0], count, direction[1])
-                        && !world.protectedCell(direction[0], count, direction[1])) {
-                    return new Plan(Action.CLIMB_OUT_OF_PIT, direction[0], direction[1], 1, DEFAULT_COOLDOWN_TICKS);
-                }
+        for (int[] direction : DIRECTIONS) {
+            int dx = direction[0];
+            int dz = direction[1];
+            if (world.naturalCell(dx, 1, dz)
+                    && world.naturalCell(dx, 2, dz)
+                    && !world.protectedCell(dx, 1, dz)
+                    && !world.protectedCell(dx, 2, dz)) {
+                return new Plan(Action.CLIMB_OUT_OF_PIT, dx, dz, 1, DEFAULT_COOLDOWN_TICKS);
             }
         }
         return null;

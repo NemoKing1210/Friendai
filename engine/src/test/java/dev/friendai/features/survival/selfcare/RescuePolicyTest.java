@@ -155,6 +155,64 @@ class RescuePolicyTest {
     }
 
     @Test
+    void aPitExitNeedsClearanceAboveIt() {
+        var pit = new RescuePolicy.Facts(false, false, 200, 20, true, 25, false, true, false, false, false, 0, 0);
+        // West comes first in the sweep and has a diggable exit but rock above it; east has the same exit with a
+        // clear head cell.
+        RescuePolicy.World mixed = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return true;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return dy == 1 && (dx == 1 || dx == -1) && dz == 0 || dx == 1 && dy == 2 && dz == 0;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+        var plan = RescuePolicy.decide(pit, mixed);
+        assertEquals(RescuePolicy.Action.CLIMB_OUT_OF_PIT, plan.action());
+        assertEquals(1, plan.dx(), "the exit with headroom wins over the blocked one");
+
+        // Only the blocked east exit exists: the companion must not start a climb it cannot finish.
+        RescuePolicy.World noHeadroom = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return true;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return dx == 1 && dy == 1 && dz == 0;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+        assertEquals(
+                RescuePolicy.Action.NONE,
+                RescuePolicy.decide(pit, noHeadroom).action(),
+                "an exit with a solid head cell is not a way out");
+    }
+
+    @Test
     void climbsPitRefusesProtectedBlocksAndDescendsColumn() {
         RescuePolicy.World natural = new RescuePolicy.World() {
             @Override
@@ -210,7 +268,8 @@ class RescuePolicyTest {
 
             @Override
             public boolean naturalCell(int dx, int dy, int dz) {
-                return dx == wantDx && dz == wantDz && dy == wantDy;
+                // An exit also needs its head cell clear, so a natural exit at wantDy implies the cell above it.
+                return dx == wantDx && dz == wantDz && (dy == wantDy || dy == wantDy + 1);
             }
 
             @Override
@@ -324,7 +383,7 @@ class RescuePolicyTest {
 
             @Override
             public boolean naturalCell(int dx, int dy, int dz) {
-                return dx == 0 && dz == -1 && dy == 2 || dx == 1 && dz == 0 && dy == 1;
+                return dx == 0 && dz == -1 && dy == 2 || dx == 1 && dz == 0 && dy >= 1 && dy <= 2;
             }
 
             @Override

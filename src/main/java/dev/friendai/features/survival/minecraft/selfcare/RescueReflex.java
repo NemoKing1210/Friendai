@@ -361,27 +361,15 @@ public final class RescueReflex {
                 finish(false, "pit target lost");
                 return;
             }
-            BlockState state = level.getBlockState(actionTarget);
-            if (!state.isAir() && !state.canBeReplaced()) {
-                if (breaker == null) {
-                    if (!mayDig(level, actionTarget, state)) {
-                        finish(false, "pit dig refused");
-                        return;
-                    }
-                    breakState = state;
-                    breaker = new BreakAction(actionTarget);
-                }
-                BreakAction.State breakResult = breaker.tick(context, current -> current.is(breakState.getBlock()));
-                if (breakResult == BreakAction.State.WORKING) {
-                    return;
-                }
-                if (breakResult == BreakAction.State.BLOCKED) {
-                    finish(false, "pit dig blocked");
-                    return;
-                }
-                breaker = null;
-            }
             BlockPos destination = actionStartFeet.offset(planDx, 1, planDz);
+            // The exit cell and the head cell above it must both be clear before the body may move: the companion
+            // stands in the exit, so a solid cell above it would block the climb even after the floor is dug.
+            Clear foot = clearClimbCell(level, destination, "dig");
+            if (foot == Clear.WORKING) return;
+            if (foot == Clear.FAILED) return;
+            Clear head = clearClimbCell(level, destination.above(), "head");
+            if (head == Clear.WORKING) return;
+            if (head == Clear.FAILED) return;
             if (!passable(level, destination) || !passable(level, destination.above())) {
                 finish(false, "pit step blocked");
                 return;
@@ -469,6 +457,44 @@ public final class RescueReflex {
             return false;
         }
         return companion.getEyePosition().distanceTo(Vec3.atCenterOf(pos)) <= Reach.DISTANCE + 0.75;
+    }
+
+    private enum Clear {
+        DONE,
+        WORKING,
+        FAILED
+    }
+
+    /** Clears one cell of the climb; a refusal or break failure is reported before {@link Clear#FAILED}. */
+    private Clear clearClimbCell(ServerLevel level, BlockPos pos, String what) {
+        if (passable(level, pos)) {
+            return Clear.DONE;
+        }
+        if (!level.hasChunkAt(pos)) {
+            finish(false, "pit target lost");
+            return Clear.FAILED;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (!state.isAir() && !state.canBeReplaced()) {
+            if (breaker == null) {
+                if (!mayDig(level, pos, state)) {
+                    finish(false, "pit " + what + " refused");
+                    return Clear.FAILED;
+                }
+                breakState = state;
+                breaker = new BreakAction(pos);
+            }
+            BreakAction.State result = breaker.tick(context, current -> current.is(breakState.getBlock()));
+            if (result == BreakAction.State.WORKING) {
+                return Clear.WORKING;
+            }
+            if (result == BreakAction.State.BLOCKED) {
+                finish(false, "pit " + what + " blocked");
+                return Clear.FAILED;
+            }
+            breaker = null;
+        }
+        return passable(level, pos) ? Clear.DONE : Clear.FAILED;
     }
 
     private void finish(boolean success, String reason) {

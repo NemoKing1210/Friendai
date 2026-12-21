@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A companion in a two-block pit now climbs out only through an exit with room above its head, instead of repeatedly trying a blocked exit it can never pass.
 - On a server with several players, a crew order that timed out or was stopped no longer keeps its place in the shared turn queue and blocks everyone else's crew orders.
 - A goal, free-time or placement file written by a newer version of the mod no longer crashes the server tick: the file is left untouched and the companion simply sees no saved goals, free time or placements.
 - When the companion cannot walk to a block it is mining, the stop is reported as an unreachable target instead of claiming the passage is unsafe to excavate.
