@@ -61,7 +61,8 @@ public record GoalPickup(List<DropPoint> drops, double reach) implements PathGoa
     /** Whether the bodies overlap for picking up this one drop; the pickup itself uses these same boxes. */
     public static boolean reaches(double bodyX, double feetY, double bodyZ, DropPoint drop, double reach) {
         double horizontal = HORIZONTAL + reach;
-        double lowest = feetY - reach - ITEM_HEIGHT;
+        // The body box (feet to head) inflated by the pickup reach; the drop's own box must overlap it.
+        double lowest = feetY - reach;
         double highest = feetY + BODY_HEIGHT + reach;
         return Math.abs(drop.x() - bodyX) <= horizontal
                 && Math.abs(drop.z() - bodyZ) <= horizontal

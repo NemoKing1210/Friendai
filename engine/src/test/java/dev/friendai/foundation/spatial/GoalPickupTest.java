@@ -34,6 +34,18 @@ class GoalPickupTest {
     }
 
     @Test
+    void theLowerBoundMatchesThePickupBoxExactly() {
+        // Feet at y=2 and reach 1.5: the pickup box's bottom is y=0.5, so a drop whose top is exactly 0.5 is the
+        // closest the body can reach. Its top 0.25 lower is outside the box even though the old bound accepted it.
+        DropPoint atTheBound = new DropPoint(6.5, 0.25, 2.5);
+        DropPoint quarterBelow = new DropPoint(6.5, 0.0, 2.5);
+        GoalPickup goal = new GoalPickup(List.of(atTheBound), 1.5);
+        assertTrue(goal.isGoal(new Node(6, 2, 2), null), "drop top exactly at the pickup box bottom");
+        assertFalse(goal.reaches(6.5, 2, 2.5, quarterBelow, 1.5), "a top 0.25 lower is below the box");
+        assertFalse(new GoalPickup(List.of(quarterBelow), 1.5).isGoal(new Node(6, 2, 2), null));
+    }
+
+    @Test
     void aDropTooDeepToTouchIsNotReachedFromTheRim() {
         DropPoint deep = new DropPoint(6.5, -1.05, 2.5);
         GoalPickup goal = new GoalPickup(List.of(deep), 1.5);

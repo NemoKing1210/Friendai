@@ -319,6 +319,28 @@ public class DropPickupTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 260)
+    public void collectorStepsDownToADropInATwoDeepHole(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        // A ledge at the rim makes the drop's bottom two blocks below the companion's feet, exactly the gap the
+        // path goal used to accept while the pickup box did not reach it.
+        h.setBlock(5, 2, 2, Blocks.STONE);
+        h.setBlock(6, 2, 2, Blocks.AIR);
+        h.setBlock(6, 1, 2, Blocks.AIR);
+        h.setBlock(6, 0, 2, Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 5, 3, 2);
+        drop(h, 6.5, 1.0, 2.5, new ItemStack(Items.COBBLESTONE, 3));
+        DropCollector collector = new DropCollector(companion.position(), 8);
+        TaskContext ctx = ctx(h, companion);
+        h.succeedWhen(() -> {
+            collector.tick(ctx);
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.COBBLESTONE),
+                    3,
+                    "the drop two blocks down was never collected");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 220)
     public void collectorSkipsUnreachableDrop(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
