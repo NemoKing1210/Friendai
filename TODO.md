@@ -2711,3 +2711,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** On roster retirement/dismissal, release goal links owned by the retired identity (and archive/cancel its plans); make `goalPlanLive`/`goalSource`/`goalPlanHolder` treat only a live roster identity as parked, not a retired/missing one. Add a two-companion test where the companion holding the active goal plan is dismissed and the goal can take a new plan, while a sibling dismissal leaves other links intact.
 
   **Done when.** After dismissing the companion that owns an active goal's plan, the goal accepts a new plan (or is released according to the chosen contract) and the prompt no longer reports a parked plan for a gone companion; dismissing an idle sibling leaves sibling goal links untouched; existing goal/roster tests stay green.
+
+- [ ] **700. Recover death drops by the dead companion's identity, not the owner's primary legacy row.**
+
+  **Priority:** P1. **Depends on:** none.
+
+  **Problem and observable result.** `RecoveryReflex`, `RecoverDropsTask` and `SurvivalTools` call owner-keyed `CompanionCarryData.openDrops(owner)`/`clearDrops(owner)`/`refusedRecovery(owner)`, which resolve the roster primary's row (`legacyRow`/`legacyKey`). With multiple companions, a non-primary companion's death drops are never recovered and its recovery view is empty, while a sibling's reflex/task can recover and clear the primary companion's drops.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/RecoveryReflex.java:48-75`; `src/main/java/dev/friendai/features/survival/minecraft/task/RecoverDropsTask.java:80-95,255-295`; `src/main/java/dev/friendai/features/survival/minecraft/tool/SurvivalTools.java:180-210`; `src/main/java/dev/friendai/entity/CompanionCarryData.java:203-211,306-336,355-370,470-476`.
+
+  **Mini-plan.** Use the acting companion's `CompanionId` for `openDrops`/`clearDrops`/`refusedRecovery` and carry that identity through `RecoverDropsTask`/`SurvivalTools`; keep owner-keyed reads only for legacy pre-roster identities. Add a two-companion test where the non-primary dies and its own drops are recovered while the primary's death record remains untouched.
+
+  **Done when.** With two companions, the non-primary's death drops are found and recovered by that companion (or the task it starts), the primary's death record is not read/cleared by a sibling, and legacy single-companion saves still recover their drops; existing recovery tests stay green.
