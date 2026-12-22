@@ -10,6 +10,7 @@ import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.world.movement.Approach;
 import dev.friendai.world.movement.MoveHelper;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -25,6 +26,8 @@ import net.minecraft.world.phys.Vec3;
 public final class TendFarmTask implements Task {
     private static final int DEFAULT_PERIOD = 1200;
     private static final int STORE_RADIUS = 16;
+    /** A chest farther than this is not walked to inside one waiting period; the harvest stays in the bag. */
+    private static final int STORE_TICKS = 200;
     private static final double STAY_DISTANCE = 3.0;
 
     private final BlockPos center;
@@ -33,6 +36,10 @@ public final class TendFarmTask implements Task {
 
     private final MoveHelper mover = new MoveHelper(1.0, 1.0);
     private FarmPass pass;
+    private boolean storePending;
+    private BlockPos storeChest;
+    private Approach storeApproach;
+    private int storeTicks;
     private int waitTicks;
     private FarmReport lastReport;
     private String summary = "";
@@ -68,8 +75,22 @@ public final class TendFarmTask implements Task {
                 lastReport = pass.report();
                 pass = null;
                 waitTicks = period;
-                store(c);
+                beginStore();
                 updateSeedNotice(c);
+            }
+            return TaskStatus.RUNNING;
+        }
+        if (storePending) {
+            storeStep(c);
+            if (!storePending) {
+                stayNear(c);
+                return TaskStatus.RUNNING;
+            }
+            storeTicks++;
+            if (storeTicks > STORE_TICKS) {
+                // A chest this companion cannot reach in time keeps the harvest in the bag for the next pass.
+                stopStore(c);
+                storePending = false;
             }
             return TaskStatus.RUNNING;
         }
@@ -88,6 +109,8 @@ public final class TendFarmTask implements Task {
         if (pass != null) {
             pass.stop(c);
         }
+        stopStore(c);
+        storePending = false;
         c.companion().getNavigation().stop();
     }
 
@@ -135,27 +158,101 @@ public final class TendFarmTask implements Task {
         }
     }
 
-    private void store(TaskContext c) {
+    private void beginStore() {
+        storePending = true;
+        storeTicks = 0;
+        storeChest = null;
+        storeApproach = null;
+    }
+
+    private void stopStore(TaskContext c) {
+        if (storeApproach != null) {
+            storeApproach.stop(c);
+            storeApproach = null;
+        }
+        storeChest = null;
+    }
+
+    /**
+     * One tick of the trip to the farm chest: chooses a real storage block the companion may open, walks into reach of
+     * it through the ordinary approach route, and only then deposits. A chest out of reach, locked or of a kind that
+     * is not storage is never filled from a distance.
+     */
+    private void storeStep(TaskContext c) {
         CompanionEntity companion = c.companion();
         Map<Item, Integer> totals = farmOutputs(companion);
-        Optional<BlockPos> chestPos = ContainerAccess.nearest(c, STORE_RADIUS);
-        Optional<Container> chest = chestPos.flatMap(pos -> ContainerAccess.at(c.level(), pos));
-        if (chest.isEmpty()) {
-            if (!totals.isEmpty()) {
-                notice(c, noChestNotified, "no chest near the farm at " + coords() + "; keeping the harvest");
-                noChestNotified = true;
-            } else {
-                noChestNotified = false;
+        if (storeChest == null) {
+            BlockPos chosen = null;
+            for (BlockPos pos : ContainerAccess.all(c.level(), companion.blockPosition(), STORE_RADIUS)) {
+                if (companion.hands().mayReadStorage(pos)) {
+                    chosen = pos;
+                    break;
+                }
             }
+            if (chosen == null) {
+                if (!totals.isEmpty()) {
+                    notice(c, noChestNotified, "no chest near the farm at " + coords() + "; keeping the harvest");
+                    noChestNotified = true;
+                } else {
+                    noChestNotified = false;
+                }
+                storePending = false;
+                return;
+            }
+            noChestNotified = false;
+            if (totals.isEmpty()) {
+                fullNotified = false;
+                storePending = false;
+                return;
+            }
+            storeChest = chosen;
+            storeApproach = new Approach(chosen);
+        }
+        if (storeApproach != null) {
+            switch (storeApproach.tick(c)) {
+                case MOVING -> {
+                    return;
+                }
+                case UNREACHABLE -> {
+                    stopStore(c);
+                    storePending = false;
+                    if (!totals.isEmpty()) {
+                        notice(
+                                c,
+                                noChestNotified,
+                                "no reachable chest near the farm at " + coords() + "; keeping the harvest");
+                        noChestNotified = true;
+                    }
+                    return;
+                }
+                case IN_REACH -> {}
+            }
+            storeApproach.stop(c);
+            storeApproach = null;
+        }
+        BlockPos selectedChest = storeChest;
+        if (selectedChest == null) {
+            storePending = false;
             return;
         }
-        noChestNotified = false;
+        if (!companion.hands().mayReadStorage(selectedChest)) {
+            storeChest = null;
+            storePending = false;
+            return;
+        }
+        Optional<Container> chest = ContainerAccess.at(c.level(), selectedChest);
+        if (chest.isEmpty()) {
+            storeChest = null;
+            storePending = false;
+            return;
+        }
+        totals = farmOutputs(companion);
         if (totals.isEmpty()) {
             fullNotified = false;
+            stopStore(c);
+            storePending = false;
             return;
         }
-        BlockPos selectedChest = chestPos.orElseThrow();
-        if (!companion.hands().canInteract(selectedChest)) return;
         chest.get().startOpen(companion.hands().player());
 
         int attempted = 0;
@@ -197,6 +294,8 @@ public final class TendFarmTask implements Task {
             fullNotified = false;
             summary = "harvested " + moved + " items and stored them near the farm at " + coords();
         }
+        stopStore(c);
+        storePending = false;
     }
 
     private static Map<Item, Integer> farmOutputs(CompanionEntity companion) {

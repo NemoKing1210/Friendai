@@ -6,6 +6,7 @@ import dev.friendai.features.construction.minecraft.build.NaturalBlocks;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.autonomy.ProtectionText;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.InventoryOps;
@@ -294,7 +295,10 @@ public final class CobbleGenTask implements Task {
                 FluidState belowFluid = belowState.getFluidState();
                 if (!companion.hands().canInteract(top)
                         || !companion.hands().canInteract(above)
-                        || !companion.hands().canInteract(below)) {
+                        || !companion.hands().canInteract(below)
+                        || PlaceGuard.protects(c, top)
+                        || PlaceGuard.protects(c, above)
+                        || PlaceGuard.protects(c, below)) {
                     protectedOrForeign = true;
                 }
                 if (!topFluid.isEmpty() || !aboveFluid.isEmpty() || !belowFluid.isEmpty()) water = true;
@@ -327,7 +331,7 @@ public final class CobbleGenTask implements Task {
         }
         BlockPos holeFloor = new BlockPos(ground.getX() + 3, ground.getY() - 2, ground.getZ());
         BlockState floorState = level.getBlockState(holeFloor);
-        if (!companion.hands().canInteract(holeFloor)) protectedOrForeign = true;
+        if (!companion.hands().canInteract(holeFloor) || PlaceGuard.protects(c, holeFloor)) protectedOrForeign = true;
         if (!floorState.getFluidState().isEmpty()) {
             water = true;
         } else if (!solid(floorState)) {
@@ -430,7 +434,7 @@ public final class CobbleGenTask implements Task {
         CompanionEntity companion = c.companion();
         TaskStatus movement = moveToStand(c, anchor, outputPos.getX() - anchor.getX());
         if (movement != null) return movement;
-        if (!companion.hands().canInteract(outputPos)) {
+        if (!companion.hands().canInteract(outputPos) || PlaceGuard.protects(c, outputPos)) {
             return fail("the generator output is " + ProtectionText.describe(c, outputPos));
         }
         if (!withinReach(companion, outputPos)) {
@@ -533,7 +537,7 @@ public final class CobbleGenTask implements Task {
             }
             TaskStatus movement = moveToStand(c, anchor, cell.x());
             if (movement != null) return movement;
-            if (!companion.hands().canInteract(wallPos)) {
+            if (!companion.hands().canInteract(wallPos) || PlaceGuard.protects(c, wallPos)) {
                 return fail("the generator wall at " + coords(wallPos) + " is " + ProtectionText.describe(c, wallPos));
             }
             if (!withinReach(companion, wallPos)) {
@@ -561,7 +565,7 @@ public final class CobbleGenTask implements Task {
         ServerLevel level = c.level();
         TaskStatus movement = moveToStand(c, anchor, waterPos.getX() - anchor.getX());
         if (movement != null) return movement;
-        if (!companion.hands().canInteract(waterPos)) {
+        if (!companion.hands().canInteract(waterPos) || PlaceGuard.protects(c, waterPos)) {
             return fail("the generator water cell is " + ProtectionText.describe(c, waterPos));
         }
         if (!withinReach(companion, waterPos)) {
@@ -605,7 +609,7 @@ public final class CobbleGenTask implements Task {
         CompanionEntity companion = c.companion();
         TaskStatus movement = moveToStand(c, anchor, waterPos.getX() - anchor.getX());
         if (movement != null) return movement;
-        if (!companion.hands().canInteract(waterPos)) {
+        if (!companion.hands().canInteract(waterPos) || PlaceGuard.protects(c, waterPos)) {
             return fail("the ice in the water hole is " + ProtectionText.describe(c, waterPos));
         }
         if (!withinReach(companion, waterPos)) return fail("I can't reach the ice in the water hole");
@@ -623,7 +627,7 @@ public final class CobbleGenTask implements Task {
         ServerLevel level = c.level();
         TaskStatus movement = moveToStand(c, anchor, lavaPos.getX() - anchor.getX());
         if (movement != null) return movement;
-        if (!companion.hands().canInteract(lavaPos)) {
+        if (!companion.hands().canInteract(lavaPos) || PlaceGuard.protects(c, lavaPos)) {
             return fail("the generator lava cell is " + ProtectionText.describe(c, lavaPos));
         }
         if (!withinReach(companion, lavaPos)) {

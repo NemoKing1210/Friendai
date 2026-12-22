@@ -804,6 +804,28 @@ public class FarmingTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void aProtectedChestIsNotFilledFromTheFarm(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        wheatPlot(h, 4, 4, 5, 5, 7);
+        h.setBlock(10, 2, 10, Blocks.CHEST);
+        BlockPos chestPos = h.absolutePos(new BlockPos(10, 2, 10));
+        Container chest = (Container) h.getLevel().getBlockEntity(chestPos);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.hands().overrideProtection(chestPos::equals);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, chestPos), "protected chest should be directly visible");
+        Result result = new Result();
+        c.executionCoordinator().setEventSink(result);
+        c.executionCoordinator().start(new TendFarmTask(h.absolutePos(new BlockPos(5, 2, 5)), 8, 100), "tend_farm");
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            h.assertTrue(ticks[0] > 300, "waiting for two passes");
+            h.assertValueEqual(countItem(chest, Items.WHEAT), 0, "a protected chest must stay empty");
+            h.assertTrue(c.inventory().countItem(Items.WHEAT) > 0, "the harvest stays in the companion's bag");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
     public void tendWithFullChestNotifiesOnce(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         wheatPlot(h, 4, 4, 5, 5, 7);

@@ -1,6 +1,7 @@
 package dev.friendai.world.block;
 
 import dev.friendai.foundation.mining.FluidSeal;
+import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
@@ -355,6 +356,17 @@ public final class BlockBreaker {
         }
         if (!companion.hands().canInteract(target)) {
             refusal = new MiningRefusal.ServerProtected(target);
+            return State.PROTECTED;
+        }
+        Place protectedPlace = PlaceGuard.protecting(c, target);
+        if (protectedPlace != null) {
+            refusal = new MiningRefusal.PlaceProtected(
+                    target,
+                    protectedPlace.name(),
+                    protectedPlace.kind(),
+                    protectedPlace.radius(),
+                    protectedPlace.anchor().x(),
+                    protectedPlace.anchor().z());
             return State.PROTECTED;
         }
         if (requireSight && !Sight.canSee(c.level(), companion, target)) {

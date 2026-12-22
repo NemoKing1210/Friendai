@@ -12,6 +12,7 @@ import dev.friendai.features.fire.minecraft.FireHands;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.movement.Approach;
@@ -164,6 +165,11 @@ public final class ClearAreaTask implements Task {
                 current = null;
                 return TaskStatus.RUNNING;
             }
+            if (PlaceGuard.protects(c, pos)) {
+                skip(ClearSkip.PROTECTED);
+                current = null;
+                return TaskStatus.RUNNING;
+            }
             currentBlock = state.getBlock();
             breaker = new BlockBreaker(pos, s -> s.is(currentBlock));
             return TaskStatus.RUNNING;
@@ -208,7 +214,15 @@ public final class ClearAreaTask implements Task {
                 wanted.contains(ClearKind.WATER),
                 wanted.contains(ClearKind.BLOCK),
                 c.breakList());
-        ClearPlan plan = ClearPlan.of(result.candidates(), wanted, MAX_CELLS);
+        List<ClearCell> allowed = new ArrayList<>();
+        for (ClearCell cell : result.candidates()) {
+            if (PlaceGuard.protects(c, pos(cell))) {
+                skip(ClearSkip.PROTECTED);
+                continue;
+            }
+            allowed.add(cell);
+        }
+        ClearPlan plan = ClearPlan.of(allowed, wanted, MAX_CELLS);
         queue.addAll(plan.cells());
         planned = plan.cells().size();
         left = plan.skipped();

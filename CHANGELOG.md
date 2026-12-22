@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Farm storage now walks to a chest you can actually open before putting the harvest away, and autonomous clearing, placing and building refuse cells inside protected places.
 - Wake-word listening now tells you when speech recognition is not ready instead of recording silently, a refused crew order is no longer shown as sent, and a spatial reply keeps the position of its own companion while another reply is queued.
 - Ending free time or stopping one companion now leaves siblings and the owner's other planning alone, clearing the conversation no longer lets a stale prepared plan come back, and a failed memory extraction waits its backoff instead of retrying in a tight loop.
 - Cancelling an imported settings file no longer changes your key bindings (they apply only when you save), and a late microphone-open failure from an earlier wake-word attempt no longer stops the new one.

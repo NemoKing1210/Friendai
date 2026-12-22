@@ -10,6 +10,7 @@ import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.autonomy.ProtectionText;
 import dev.friendai.task.interact.PlaceSpot;
 import dev.friendai.task.inventory.CreativeItemLease;
@@ -126,6 +127,10 @@ public final class PlaceBlockTask implements Task {
                 this.against = spot.get().against();
                 this.face = spot.get().face();
             }
+            if (PlaceGuard.protects(c, spot)) {
+                summary = coords(spot) + " is " + ProtectionText.describe(c, spot);
+                return TaskStatus.FAILED;
+            }
             approach = new Approach(spot);
             prepared = true;
         }
@@ -151,7 +156,7 @@ public final class PlaceBlockTask implements Task {
         }
         against = current.get().against();
         face = current.get().face();
-        if (!companion.hands().canInteract(spot)) {
+        if (!companion.hands().canInteract(spot) || PlaceGuard.protects(c, spot)) {
             summary = coords(spot) + " is " + ProtectionText.describe(c, spot);
             return TaskStatus.FAILED;
         }

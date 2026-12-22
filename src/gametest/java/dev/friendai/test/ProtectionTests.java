@@ -9,6 +9,8 @@ import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.construction.minecraft.task.ClearAreaTask;
+import dev.friendai.features.construction.minecraft.task.PlaceBlockTask;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.foundation.places.PlaceKind;
@@ -26,6 +28,7 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
@@ -193,6 +196,44 @@ public class ProtectionTests {
                             + h.getBlockState(new BlockPos(6, 296, 2)));
             h.assertTrue(
                     c.inventory().countItem(Items.DIRT) == 4, "no carried block may be spent in a protected place");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void autonomousClearAndPlaceDoNotTouchAProtectedPlace(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 290, 16);
+        CompanionEntity c = companionAt(h, 290);
+        rememberHome(h, c);
+        BlockPos placeTarget = h.absolutePos(new BlockPos(4, 291, 2));
+        h.setBlock(new BlockPos(3, 291, 2), Blocks.STONE);
+        c.inventory().addItem(Items.STONE.getDefaultInstance());
+
+        Run clear = autonomous(c, new ClearAreaTask(c.blockPosition(), 2, 0, 1, false, true));
+        Run[] placed = new Run[1];
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    clear.result().status == TaskStatus.FAILED,
+                    "clearing inside a protected place reports a failed run: " + clear.result().status + " "
+                            + clear.result().summary);
+            h.assertTrue(h.getBlockState(new BlockPos(3, 291, 2)).is(Blocks.STONE), "the protected block must stay");
+            h.assertTrue(
+                    clear.result().summary.contains("cleared 0 blocks")
+                            && clear.result().summary.contains("protected"),
+                    "the report names the skipped protected cell: " + clear.result().summary);
+            // The same companion cannot place a block inside its own protected home either.
+            if (placed[0] == null) {
+                placed[0] = autonomous(c, new PlaceBlockTask((BlockItem) Blocks.STONE.asItem(), placeTarget));
+            }
+            h.assertTrue(
+                    placed[0].result().status == TaskStatus.FAILED,
+                    "placing inside a protected place must fail: " + placed[0].result().status + " "
+                            + placed[0].result().summary);
+            h.assertTrue(
+                    placed[0].result().summary.contains("place \"home\""),
+                    "the refusal names the place: " + placed[0].result().summary);
+            h.assertTrue(
+                    h.getLevel().getBlockState(placeTarget).isAir(),
+                    "no block may be placed inside the protected place");
         });
     }
 

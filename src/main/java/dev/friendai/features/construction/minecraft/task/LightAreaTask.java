@@ -4,6 +4,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.Approach;
@@ -99,7 +100,7 @@ public final class LightAreaTask implements Task {
             }
             case IN_REACH -> {}
         }
-        if (!companion.hands().canInteract(spot)) {
+        if (!companion.hands().canInteract(spot) || PlaceGuard.protects(c, spot)) {
             return skip();
         }
         if (!companion.placement().ready()) {

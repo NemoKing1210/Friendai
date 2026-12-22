@@ -21,6 +21,7 @@ import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.interact.PlaceSpot;
 import dev.friendai.task.inventory.CreativeItemLease;
 import dev.friendai.task.inventory.InventoryOps;
@@ -269,7 +270,7 @@ public final class SpecialStructureTask implements Task {
         if (companion.getBoundingBox().intersects(site.box(structure))) {
             return stepOut(c, pos);
         }
-        if (!companion.hands().canInteract(pos)) {
+        if (!companion.hands().canInteract(pos) || PlaceGuard.protects(c, pos)) {
             summary = new PlacementRefusal.Protected(toPos(pos), "", "", 0, 0, 0, 0).describe();
             return TaskStatus.FAILED;
         }
