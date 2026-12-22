@@ -333,6 +333,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The companion menu's Log tab and the durable log now show when a plan request actually starts and a warning when a slow planner is still waiting well before its deadline, instead of only recording it when an answer finally arrives.
 
 ### Added
+- `take_items` with `take_all` empties a chest or other container into the companion's bag in one order.
 - The companion now tells a changed preference from a current one: when you correct a preference it keeps the old one in history but stops treating it as current, and a statement condensed from chat can never overwrite something you said directly.
 - An explicit order for a material that only exists in another dimension (nether quartz, for example) now plans the portal trip first, gathers there and brings the result back; a trip you did not authorize is refused before the companion leaves.
 - A separate, cheaper model profile can now answer plain conversation (`agent.chatProfile`), while careful work and planning keep the active profile; without it, everything uses the active profile as before.

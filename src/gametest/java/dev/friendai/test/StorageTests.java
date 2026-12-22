@@ -175,6 +175,33 @@ public class StorageTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void takeAllEmptiesAChestInOneOrder(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Container chest = mergedAt(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 5));
+        chest.setItem(1, new ItemStack(Items.STRING, 3));
+        chest.setItem(2, new ItemStack(Items.BONE, 2));
+        chest.setChanged();
+        BlockPos target = h.absolutePos(new BlockPos(6, 2, 6));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TakeItemsTask(ItemMatcher.any(), 2304, target), "take_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(chest.countItem(Items.IRON_INGOT), 0, "iron should be taken");
+            h.assertValueEqual(chest.countItem(Items.STRING), 0, "string should be taken");
+            h.assertValueEqual(chest.countItem(Items.BONE), 0, "bone should be taken");
+            h.assertValueEqual(c.inventory().countItem(Items.IRON_INGOT), 5, "iron in bag");
+            h.assertValueEqual(c.inventory().countItem(Items.STRING), 3, "string in bag");
+            h.assertValueEqual(c.inventory().countItem(Items.BONE), 2, "bone in bag");
+            h.assertTrue(result.summary.contains("10 of 2304 items"), "summary reports the total: " + result.summary);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void mobileCartAndBoatExchangeExactCountsWithAChest(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(8, 2, 5, Blocks.CHEST);

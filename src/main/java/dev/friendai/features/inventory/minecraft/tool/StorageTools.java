@@ -86,10 +86,13 @@ public final class StorageTools implements FeatureToolContributor {
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(task(
                         "take_items",
-                        "Take items from a chest, barrel or other storage container into the companion's inventory.",
+                        "Take items from a chest, barrel or other storage container into the companion's inventory."
+                                + " With take_all=true it empties the container in one order, stopping honestly when"
+                                + " the inventory is full.",
                         SchemaBuilder.object()
                                 .string("item", "Item id like minecraft:iron_ingot, or a tag like #minecraft:planks")
                                 .integer("count", "How many items to take", 1, 2304)
+                                .bool("take_all", "Take every item from the container instead of one item kind")
                                 .integer("x", "Container X coordinate")
                                 .integer("y", "Container Y coordinate")
                                 .integer("z", "Container Z coordinate")
@@ -97,27 +100,30 @@ public final class StorageTools implements FeatureToolContributor {
                                         "container_entity",
                                         "UUID of a chest boat or chest minecart to use instead of block coordinates")
                                 .bool("ender_chest", "Use your owner's own ender chest")
-                                .required("item", "count")
                                 .build(),
                         (c, a) -> {
                             UUID entity = optionalUuid(a, "container_entity");
                             boolean ender = bool(a, "ender_chest");
                             requireOneEndpoint(a, entity, ender, "");
+                            boolean takeAll = bool(a, "take_all");
+                            if (!takeAll
+                                    && (!a.has("item")
+                                            || a.get("item").isJsonNull()
+                                            || !a.has("count")
+                                            || a.get("count").isJsonNull())) {
+                                throw new IllegalArgumentException("give item and count, or take_all=true");
+                            }
+                            ItemMatcher matcher = takeAll
+                                    ? ItemMatcher.any()
+                                    : matcher(a.get("item").getAsString());
+                            int count = takeAll ? 2304 : a.get("count").getAsInt();
                             if (entity != null) {
-                                return TakeItemsTask.forEntity(
-                                        matcher(a.get("item").getAsString()),
-                                        a.get("count").getAsInt(),
-                                        entity);
+                                return TakeItemsTask.forEntity(matcher, count, entity);
                             }
                             if (ender) {
-                                return TakeItemsTask.forEnderChest(
-                                        matcher(a.get("item").getAsString()),
-                                        a.get("count").getAsInt());
+                                return TakeItemsTask.forEnderChest(matcher, count);
                             }
-                            return new TakeItemsTask(
-                                    matcher(a.get("item").getAsString()),
-                                    a.get("count").getAsInt(),
-                                    optionalPos(a));
+                            return new TakeItemsTask(matcher, count, optionalPos(a));
                         })
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTask(task(

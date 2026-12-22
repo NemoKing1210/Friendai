@@ -26,6 +26,26 @@ public interface ItemMatcher {
                 && test(new ItemStack(BuiltInRegistries.ITEM.getValue(key)));
     }
 
+    /** A matcher that accepts every non-empty stack, for taking whatever a container holds. */
+    static ItemMatcher any() {
+        return new ItemMatcher() {
+            @Override
+            public boolean test(ItemStack stack) {
+                return stack != null && !stack.isEmpty();
+            }
+
+            @Override
+            public String label() {
+                return "items";
+            }
+
+            @Override
+            public boolean accepts(String id) {
+                return true;
+            }
+        };
+    }
+
     /** A matcher for an item id or a {@code #tag}, or empty when the text names neither. */
     static Optional<ItemMatcher> parse(String idOrTag) {
         if (idOrTag == null || idOrTag.isBlank()) {
