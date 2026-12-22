@@ -12,6 +12,8 @@ public final class CompanionRenderState extends HumanoidRenderState {
     public boolean thinking;
     /** The assigned bundled texture, or the custom texture once it has arrived. */
     public Identifier skin = BundledCompanionSkin.GREEN.texture();
+    /** Whether the entity uses the slim arm model; selected per state in submit, never on the shared renderer. */
+    public boolean slim;
     /** The block the companion is placing right now, drawn in its main hand; empty when it is not placing. */
     public ItemStack placeItem = ItemStack.EMPTY;
     /** The synced body language; drawn as a small mark above the head when it is not calm. */

@@ -17,7 +17,9 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.ArmorModelSet;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
+import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -64,10 +66,7 @@ public class CompanionRenderer
         super(context, new CompanionModel(context.bakeLayer(ModelLayers.PLAYER)), 0.5F);
         this.wideModel = this.model;
         this.slimModel = new CompanionModel(context.bakeLayer(ModelLayers.PLAYER_SLIM));
-        this.addLayer(new HumanoidArmorLayer<>(
-                this,
-                ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR, context.getModelSet(), HumanoidModel::new),
-                context.getEquipmentRenderer()));
+        this.addLayer(new CompanionArmorLayer(this, context));
     }
 
     @Override
@@ -91,8 +90,9 @@ public class CompanionRenderer
         state.skin =
                 customSkin != null ? customSkin : companion.syncedBundledSkin().texture();
         showPlacedBlock(companion, state);
-        // The model is only read while this entity is drawn, so picking the arm shape here is safe.
-        this.model = customSkin != null && companion.isSlimSkin() ? slimModel : wideModel;
+        // The arm shape travels in the render state: extraction and submission can be decoupled, so the shared
+        // renderer model must not be chosen here for another companion's draw.
+        state.slim = customSkin != null && companion.isSlimSkin();
         if (outlineVisible(companion)) {
             // The render state's outline colour makes the vanilla pass draw the glow silhouette around the model's
             // own parts, which is what the owner sees through terrain.
@@ -179,6 +179,8 @@ public class CompanionRenderer
     @Override
     public void submit(
             CompanionRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera) {
+        // Pick the arm shape for this draw only, right before the vanilla submit reads the model.
+        this.model = state.slim ? slimModel : wideModel;
         super.submit(state, poseStack, collector, camera);
         if (state.speakingAlpha > 0.01F) {
             // While the voice is playing, the microphone says more than a thought bubble or a face would.
@@ -293,6 +295,41 @@ public class CompanionRenderer
         poseStack.rotateDegrees(Axis.XP, Mth.lerp(swimAmount, 0.0F, targetPitch));
         if (state.isVisuallySwimming) {
             poseStack.translate(0.0F, -1.0F, 0.3F);
+        }
+    }
+    /** Routes armor rendering to the wide or slim armor set that matches the companion's arm shape. */
+    private static final class CompanionArmorLayer
+            extends RenderLayer<CompanionRenderState, HumanoidModel<CompanionRenderState>> {
+        private final HumanoidArmorLayer<
+                        CompanionRenderState, HumanoidModel<CompanionRenderState>, HumanoidModel<CompanionRenderState>>
+                wide;
+        private final HumanoidArmorLayer<
+                        CompanionRenderState, HumanoidModel<CompanionRenderState>, HumanoidModel<CompanionRenderState>>
+                slim;
+
+        CompanionArmorLayer(
+                RenderLayerParent<CompanionRenderState, HumanoidModel<CompanionRenderState>> parent,
+                EntityRendererProvider.Context context) {
+            super(parent);
+            this.wide = new HumanoidArmorLayer<>(
+                    parent,
+                    ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR, context.getModelSet(), HumanoidModel::new),
+                    context.getEquipmentRenderer());
+            this.slim = new HumanoidArmorLayer<>(
+                    parent,
+                    ArmorModelSet.bake(ModelLayers.PLAYER_SLIM_ARMOR, context.getModelSet(), HumanoidModel::new),
+                    context.getEquipmentRenderer());
+        }
+
+        @Override
+        public void submit(
+                PoseStack poseStack,
+                SubmitNodeCollector collector,
+                int lightCoords,
+                CompanionRenderState state,
+                float yRot,
+                float xRot) {
+            (state.slim ? this.slim : this.wide).submit(poseStack, collector, lightCoords, state, yRot, xRot);
         }
     }
 }

@@ -378,7 +378,7 @@ final class SkillEditorScreen extends Screen {
             }
             if (awaitingAction.equals("export")) {
                 awaitingAction = "";
-                minecraft.setScreenAndShow(transfer(parent, v.exportText(), viewState));
+                minecraft.setScreenAndShow(transfer(this, v.exportText(), viewState));
                 return;
             }
             if (mode == Mode.SKILL && v.detail() != null && (awaitingSave || !awaitingAction.isEmpty())) {
