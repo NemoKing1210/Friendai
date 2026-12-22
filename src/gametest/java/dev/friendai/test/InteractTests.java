@@ -1339,6 +1339,14 @@ public class InteractTests {
         missing.start(context);
         h.assertTrue(missing.tick(context) == TaskStatus.FAILED, "missing spyglass fails cleanly");
         h.assertTrue(missing.resultSummary().contains("don't have"), missing.resultSummary());
+        ItemStack map = net.minecraft.world.item.MapItem.create(h.getLevel(), 10, 20, (byte) 1, false, false);
+        c.inventory().addItem(map);
+        var mapTask = new dev.friendai.features.navigation.minecraft.task.ReadNavigationItemTask("filled_map");
+        mapTask.start(context);
+        h.assertTrue(mapTask.tick(context) == TaskStatus.SUCCESS, mapTask.resultSummary());
+        h.assertTrue(mapTask.resultSummary().contains("centered at "), mapTask.resultSummary());
+        h.assertTrue(mapTask.resultSummary().contains("scale 1:2"), mapTask.resultSummary());
+        h.assertTrue(mapTask.resultSummary().contains("this dimension"), mapTask.resultSummary());
         h.succeed();
     }
 

@@ -8,6 +8,7 @@ import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -89,7 +90,31 @@ public final class ReadNavigationItemTask implements Task {
         if (target == Items.SPYGLASS) {
             return finish(TaskStatus.SUCCESS, "carrying a spyglass; use look_at to inspect something far away");
         }
-        return finish(TaskStatus.SUCCESS, "carrying a filled map; I can only confirm it is carried");
+        ItemStack map = carriedMap(companion);
+        if (map == null) {
+            return finish(TaskStatus.FAILED, "I don't have a readable filled map");
+        }
+        var data = net.minecraft.world.item.MapItem.getSavedData(map, c.level());
+        if (data == null) {
+            return finish(
+                    TaskStatus.SUCCESS,
+                    "carrying a filled map with no readable data here; it may be from another world");
+        }
+        String mapDimension = data.dimension.identifier().toString();
+        String where =
+                mapDimension.equals(dim) ? "drawn for this dimension" : "drawn for " + mapDimension + ", not here";
+        return finish(
+                TaskStatus.SUCCESS,
+                "filled map centered at " + data.centerX + " " + data.centerZ + " scale 1:" + (1 << data.scale) + " ("
+                        + where + (data.locked ? ", locked" : "") + ")");
+    }
+
+    private static @Nullable ItemStack carriedMap(CompanionEntity companion) {
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (!stack.isEmpty() && stack.is(Items.FILLED_MAP)) return stack;
+        }
+        return null;
     }
 
     private static @Nullable Item firstCarried(CompanionEntity companion) {
