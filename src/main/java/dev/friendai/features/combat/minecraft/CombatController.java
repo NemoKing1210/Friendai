@@ -1757,7 +1757,7 @@ public final class CombatController implements EatingController {
                 }
                 decision = new CombatDecision(CombatDecision.Action.ATTACK, reasonFor(targetKind));
                 companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
-                if (companion.doHurtTarget(level, enemy)) {
+                if (companion.hands().attack(enemy)) {
                     companion.hunger().addExhaustion(CompanionEntity.EXHAUSTION_ATTACK);
                 }
                 attackCooldown = attackInterval();

@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Melee blows now follow vanilla player attack rules, including critical hits and sweeping attacks.
 - The companion can empty a decorated pot by breaking it through the normal path and collecting the pot and its stored item.
 - The companion can brush suspicious sand or gravel with a carried brush and collect what it uncovers.
 - Combat can now throw harmful lingering potions, not only splash potions.
