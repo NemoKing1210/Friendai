@@ -256,14 +256,75 @@ class ConversationExtractionCoordinatorTest {
                     new Usage(1, 1))));
             coordinator.onOwnerJoined(owner);
             clock.addAndGet(60_000L);
-            // A fresh player line drives the next pass; the retained line is in the same journal.
-            coordinator.observePlayer(session, owner, "spruce is still my favourite wood.");
+            // The retained line alone drives the next pass: a fresh line would prove the test through itself even
+            // if the journal from before the disconnect had been thrown away. The reconnect marks the session start,
+            // so recording any line (even the reply) runs the pass over the retained journal.
+            // The reply is deliberately free of the word: the fact can only come from the retained player line.
+            coordinator.observeReply(session, owner, "Sounds good.");
             assertTrue(
                     memory.book(owner).facts(Subject.player(owner)).stream()
                             .anyMatch(fact -> fact.text()
                                     .toLowerCase(java.util.Locale.ROOT)
                                     .contains("spruce")),
                     "the retained line is condensed after a reconnect: "
+                            + memory.book(owner).facts(Subject.player(owner)));
+        }
+    }
+
+    @Test
+    void aShortSessionWhoseOnlyLineNeverReachedTheProviderSurvivesAReconnect() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000L);
+            java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicInteger failures = new java.util.concurrent.atomic.AtomicInteger();
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run, memory, null, text -> text, () -> cfg, id -> "Owner")
+                    .withClock(clock::get);
+            // The provider is unreachable for the whole first session, so nothing it heard was ever applied.
+            coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run,
+                            memory,
+                            session -> (system, messages, tools) -> {
+                                calls.incrementAndGet();
+                                if (failures.getAndIncrement() < 1) {
+                                    return CompletableFuture.failedFuture(new RuntimeException("down"));
+                                }
+                                // Only a prompt that really carries the disconnected line can yield its fact, so a
+                                // dropped journal cannot pass this test through the reply alone.
+                                boolean carriesLine = messages.stream()
+                                        .anyMatch(message -> message.text() != null
+                                                && message.text().contains("I like birch."));
+                                String body = carriesLine
+                                        ? "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes birch.\"}]}"
+                                        : "{\"facts\":[]}";
+                                return CompletableFuture.completedFuture(
+                                        new LlmResponse(body, List.of(), StopReason.END, new Usage(1, 1)));
+                            },
+                            text -> text,
+                            () -> cfg,
+                            id -> "Owner")
+                    .withClock(clock::get);
+            CompanionSession session = new CompanionSession(CompanionId.create(), owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            coordinator.observePlayer(session, owner, "I like birch.");
+            coordinator.onOwnerLeft(owner);
+            assertTrue(memory.book(owner).facts(Subject.player(owner)).isEmpty(), "the failed pass stored nothing");
+
+            clock.addAndGet(60_000L);
+            coordinator.onOwnerJoined(owner);
+            coordinator.observeReply(session, owner, "Sounds good.");
+
+            assertTrue(
+                    calls.get() >= 2, "the kept line reaches the provider again once it is reachable: " + calls.get());
+            assertTrue(
+                    memory.book(owner).facts(Subject.player(owner)).stream()
+                            .anyMatch(fact -> fact.text()
+                                    .toLowerCase(java.util.Locale.ROOT)
+                                    .contains("birch")),
+                    "the line heard before the disconnect is applied after it: "
                             + memory.book(owner).facts(Subject.player(owner)));
         }
     }

@@ -73,6 +73,14 @@ final class ConversationExtractionCoordinator {
 
         /** Whether one retry callback is already queued, so a repeated failure does not pile them up. */
         boolean retryScheduled;
+
+        /** Takes back a departed session's pending journal and its durable progress markers. */
+        void restore(Retained kept) {
+            journal.copyFrom(kept.journal());
+            clearWatermark = kept.clearWatermark();
+            unreadableRetries = kept.unreadableRetries();
+            notBeforeMillis = kept.notBeforeMillis();
+        }
     }
 
     private final Executor executor;
@@ -140,11 +148,17 @@ final class ConversationExtractionCoordinator {
         return this;
     }
 
+    /** At most this many departed owners keep a pending journal, so a busy server cannot grow the map forever. */
+    private static final int MAX_RETAINED_OWNERS = 64;
+
     void onOwnerJoined(UUID owner) {
+        if (owner == null) return;
+        // A short session's unprocessed lines survive a reconnect: the journal kept by onOwnerLeft is taken back and
+        // continues, so a line that arrived before a disconnect is still condensed instead of being silently lost.
+        Retained kept = retained.remove(owner);
         if (!enabled()) return;
         OwnerState state = states.computeIfAbsent(owner, ignored -> new OwnerState());
-        // A short session's unprocessed lines survive a reconnect: the journal is kept across joins, so a line that
-        // arrived before a disconnect is still condensed next time instead of being silently lost.
+        if (kept != null) state.restore(kept);
         state.journal.markSessionStart();
     }
 
@@ -155,12 +169,26 @@ final class ConversationExtractionCoordinator {
             removed.inFlight = false;
             // Keep the unacknowledged journal and the clear watermark, so a later join condenses what this session
             // never got to. Only the in-flight marker and generation are dropped.
-            retained.put(owner, new Retained(removed.journal, removed.clearWatermark, removed.unreadableRetries));
+            retained.put(
+                    owner,
+                    new Retained(
+                            removed.journal,
+                            removed.clearWatermark,
+                            removed.unreadableRetries,
+                            removed.notBeforeMillis));
+            while (retained.size() > MAX_RETAINED_OWNERS) {
+                // Drop the oldest departure: its journal is the one most likely to be stale by now, and the map
+                // must not grow with the number of players who ever visited.
+                java.util.Iterator<UUID> order = retained.keySet().iterator();
+                if (!order.hasNext()) break;
+                retained.remove(order.next());
+            }
         }
     }
 
     /** A journal kept across a disconnect, so a short session does not lose its valid pending material. */
-    private record Retained(ConversationExtraction.Journal journal, long clearWatermark, int unreadableRetries) {}
+    private record Retained(
+            ConversationExtraction.Journal journal, long clearWatermark, int unreadableRetries, long notBeforeMillis) {}
 
     private final Map<UUID, Retained> retained = new HashMap<>();
 

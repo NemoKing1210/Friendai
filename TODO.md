@@ -1114,7 +1114,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 540, 541, 509; prerequisite for 572, 591, 592 and 595.
 
-- [ ] **572. Make memory extraction retryable and deletion-safe.**
+- [x] **572. Make memory extraction retryable and deletion-safe.**
 
   **Priority:** P0. **Depends on:** 571.
 

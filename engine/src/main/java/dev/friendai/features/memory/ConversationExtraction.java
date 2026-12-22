@@ -109,6 +109,15 @@ public final class ConversationExtraction {
             return List.copyOf(pending);
         }
 
+        /** Takes over another journal's pending lines and counters, so a reconnect continues what was kept. */
+        public void copyFrom(Journal other) {
+            if (other == null) return;
+            pending.clear();
+            pending.addAll(other.pending);
+            playerLines = other.playerLines;
+            sessionStartDue = other.sessionStartDue;
+        }
+
         public void acknowledge() {
             pending.clear();
             playerLines = 0;

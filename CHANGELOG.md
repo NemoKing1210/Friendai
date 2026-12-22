@@ -90,6 +90,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A companion that hears only automatic events now keeps its conversation history bounded instead of growing without limit until a request no longer fits, and after loading a world it no longer quotes outcomes it verified on a previous session as if they were fresh.
 
+
+### Fixed
+- A conversation cut short by a disconnect no longer loses what it never got to remember: the unprocessed lines are kept and condensed after the next login.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
