@@ -143,10 +143,9 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
 
     private void closePage() {
         switch (pages.selected) {
-            case MEMORY -> {
-                CompanionRequests.send(new MemoryRequest.Close());
-                CompanionRequests.skills("close", "{}");
-            }
+            // The Memory tab reads memory views, not skills: opening or closing the skills stream here only added a
+            // second request per page switch for a stream nothing on this tab reads.
+            case MEMORY -> CompanionRequests.send(new MemoryRequest.Close());
             case PLACES -> CompanionRequests.send(new PlaceRequest.Close());
             case RECOVERY -> CompanionRequests.send(new PlaceRequest.RecoveryClose());
             case TRADERS -> {
@@ -160,10 +159,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
 
     private void openPage() {
         switch (pages.selected) {
-            case MEMORY -> {
-                SkillsTab.open();
-                CompanionRequests.send(new MemoryRequest.Open());
-            }
+            case MEMORY -> CompanionRequests.send(new MemoryRequest.Open());
             case PLACES -> CompanionRequests.send(new PlaceRequest.Open());
             case RECOVERY -> CompanionRequests.send(new PlaceRequest.RecoveryOpen());
             case TRADERS -> ((TradersTab) currentTab()).open();

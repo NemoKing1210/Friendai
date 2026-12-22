@@ -3423,7 +3423,9 @@ Each item reuses the established runtime boundary and must meet the repository's
   selection instead of rescanning the buffer twice a frame. Still open: the renderer's shared model/armor baking, the
   skill-editor transfer screen's Back path and the duplicate Skills `Open` requests; the Memory tab's transcript rows
   now keep the row timestamp and format the age at paint, so "2 min ago" advances while the tab stays open (the row
-  cache still keys on the model and width, so no per-frame relayout is added). Note: `runClientGameTest` reports
+  cache still keys on the model and width, so no per-frame relayout is added). The Skills tab no longer sends a second
+  `open` from `init` (the screen already opened the page), and the Memory tab no longer opens or closes the skills
+  stream it never reads, so a page switch is one request per stream. Note: `runClientGameTest` reports
   pre-existing failures in the settings-round-trip and documentation checks (`voice.tts.volume`, "documentation return
   was stale") unrelated to this change.
 

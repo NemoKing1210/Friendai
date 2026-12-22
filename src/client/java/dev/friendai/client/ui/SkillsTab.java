@@ -112,7 +112,8 @@ final class SkillsTab extends StatefulMenuTab {
                 })
                 .bounds(left + (listWidth + 4) / 2, bottom - 23, Math.max(40, (listWidth - 4) / 2), 20)
                 .build());
-        open();
+        // The screen opens this page through `openPage()` before building the tab, so an `open` here would be a
+        // second request for the same view. Only the first tick is needed to read what the server already sent.
         tick();
     }
 

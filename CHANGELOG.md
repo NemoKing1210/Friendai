@@ -258,6 +258,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Repairing a fence, pane, wall or stair now runs the same neighbour update a player's placement does, so the connected shapes around it stay correct.
 
+
+### Fixed
+- Switching to the skills tab no longer asks the server for the same list twice, and the memory tab no longer touches the skills stream it does not use.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
