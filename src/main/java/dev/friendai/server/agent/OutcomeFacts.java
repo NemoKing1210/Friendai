@@ -15,6 +15,7 @@ public final class OutcomeFacts {
     public static WorldSnapshot snapshot(CompanionEntity companion) {
         Map<String, Integer> items = new HashMap<>();
         add(items, companion.getMainHandItem());
+        add(items, companion.getOffhandItem());
         for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
             add(items, companion.inventory().getItem(i));
         }

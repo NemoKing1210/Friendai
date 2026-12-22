@@ -396,10 +396,8 @@ public final class ObtainTools implements FeatureToolContributor {
         }
         account(items, companion.getMainHandItem());
         // The tool scan reads the off hand, so the bag the plan is priced from must see it too: an off-hand-only item
-        // would otherwise be planned a second time.
-        if (!ItemStack.isSameItemSameComponents(companion.getMainHandItem(), companion.getOffhandItem())) {
-            account(items, companion.getOffhandItem());
-        }
+        // would otherwise be planned a second time, and two identical stacks in the two hands are two stacks.
+        account(items, companion.getOffhandItem());
         return items;
     }
 

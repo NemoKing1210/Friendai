@@ -739,7 +739,8 @@ public final class ObtainTask implements Task {
         Set<String> blocks = StepEvidence.blocks(step, level);
         Set<Long> sites = StepEvidence.sites(blocks, facts.resourceCandidates());
         int visible = StepEvidence.blocksInSight(blocks, facts.blocksNearby());
-        return StepVerification.Evidence.of(bag, StepEvidence.products(step, item, level), visible, sites);
+        return StepVerification.Evidence.of(
+                bag, StepEvidence.products(step, item, level, tradingContext), visible, sites);
     }
 
     /** Already-computed evidence: no second scan, no candidate graph, bounded text. */
@@ -806,7 +807,7 @@ public final class ObtainTask implements Task {
         if (pos == null) {
             return blockedRoom();
         }
-        Set<String> keep = itemsUsed(plan);
+        Set<String> keep = itemsUsed(plan, c);
         keep.add(item);
         keep.addAll(demand.keep());
         keep.addAll(c.materialReserve().asMap().keySet());
@@ -857,6 +858,7 @@ public final class ObtainTask implements Task {
         Map<String, Integer> produced = new LinkedHashMap<>();
         Map<String, Integer> consumed = new LinkedHashMap<>();
         Set<String> keep = new LinkedHashSet<>();
+        String product = StepEvidence.productOf(step, item, c.level(), tradingContext);
         switch (step) {
             case ObtainStep.Take take -> produced.put(take.item(), take.count());
             // A pickup adds its own real drop to the bag, exactly like a take from a container.
@@ -869,40 +871,40 @@ public final class ObtainTask implements Task {
             }
             case ObtainStep.Mine mine ->
                 produced.put(
-                        item,
+                        product,
                         producedBy(
                                 c,
-                                item,
+                                product,
                                 mine.count(),
                                 source -> source instanceof Source.Mine candidate
                                         && candidate.block().equals(mine.block()),
                                 source -> ((Source.Mine) source).perBlock()));
             case ObtainStep.Hunt hunt ->
                 produced.put(
-                        item,
+                        product,
                         producedBy(
                                 c,
-                                item,
+                                product,
                                 hunt.count(),
                                 source -> source instanceof Source.Hunt candidate
                                         && candidate.mob().equals(hunt.mob()),
                                 source -> ((Source.Hunt) source).perKill()));
             case ObtainStep.Harvest harvest ->
                 produced.put(
-                        item,
+                        product,
                         producedBy(
                                 c,
-                                item,
+                                product,
                                 harvest.count(),
                                 source -> source instanceof Source.Harvest candidate
                                         && candidate.crop().equals(harvest.crop()),
                                 source -> ((Source.Harvest) source).perBlock()));
             case ObtainStep.Shear shear ->
                 produced.put(
-                        item,
+                        product,
                         producedBy(
                                 c,
-                                item,
+                                product,
                                 shear.count(),
                                 source -> source instanceof Source.Shear candidate
                                         && candidate.mob().equals(shear.mob())
@@ -913,7 +915,7 @@ public final class ObtainTask implements Task {
                 consumed.put("minecraft:bucket", milk.count());
                 keep.add("minecraft:bucket");
             }
-            case ObtainStep.Trade trade -> produced.put(item, trade.count());
+            case ObtainStep.Trade trade -> tradeDemand(trade, produced, consumed, keep, product);
             case ObtainStep.VisitResource ignored -> {}
             case ObtainStep.Explore ignored -> {}
             case ObtainStep.InspectTrader ignored -> {}
@@ -923,6 +925,30 @@ public final class ObtainTask implements Task {
         keep.addAll(produced.keySet());
         keep.addAll(consumed.keySet());
         return new StepDemand(produced, consumed, keep);
+    }
+
+    /**
+     * A trade step's demand from its captured offer: each fill yields the offer's output count and costs its
+     * payment inputs; both the output and the payments stay out of any room-making deposit.
+     */
+    private void tradeDemand(
+            ObtainStep.Trade trade,
+            Map<String, Integer> produced,
+            Map<String, Integer> consumed,
+            Set<String> keep,
+            String product) {
+        dev.friendai.features.trading.TradeOffer offer = StepEvidence.offer(trade, tradingContext);
+        if (offer == null) {
+            produced.put(product, trade.count());
+            return;
+        }
+        int fills = trade.count();
+        int perFill = Math.max(1, offer.output().count());
+        produced.merge(offer.output().itemId(), Math.multiplyExact(perFill, fills), Integer::sum);
+        for (var input : offer.effectiveInputs()) {
+            consumed.merge(input.itemId(), Math.multiplyExact(input.count(), fills), Integer::sum);
+            keep.add(input.itemId());
+        }
     }
 
     /**
@@ -1012,9 +1038,10 @@ public final class ObtainTask implements Task {
         };
     }
 
-    private static Set<String> itemsUsed(ObtainPlan plan) {
+    private Set<String> itemsUsed(ObtainPlan plan, TaskContext c) {
         Set<String> used = new LinkedHashSet<>();
         for (ObtainStep step : plan.steps()) {
+            used.addAll(StepEvidence.products(step, item, c.level(), tradingContext));
             switch (step) {
                 case ObtainStep.Take take -> used.add(take.item());
                 case ObtainStep.Pickup pickup -> used.add(pickup.item());
@@ -1035,7 +1062,15 @@ public final class ObtainTask implements Task {
                 case ObtainStep.Shear shear -> used.add(shear.mob());
                 case ObtainStep.Milk ignored -> {}
                 case ObtainStep.Explore ignored -> {}
-                case ObtainStep.Trade ignored -> {}
+                case ObtainStep.Trade trade -> {
+                    dev.friendai.features.trading.TradeOffer offer = StepEvidence.offer(trade, tradingContext);
+                    if (offer != null) {
+                        used.add(offer.output().itemId());
+                        for (var input : offer.effectiveInputs()) {
+                            used.add(input.itemId());
+                        }
+                    }
+                }
                 case ObtainStep.InspectTrader ignored -> {}
                 case ObtainStep.Travel ignored -> {}
             }

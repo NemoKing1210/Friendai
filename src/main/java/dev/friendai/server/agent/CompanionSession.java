@@ -194,12 +194,18 @@ public final class CompanionSession {
         if (entity == null) return itemId -> -1;
         var inventory = entity.inventory();
         Map<String, Integer> counts = new HashMap<>();
-        List<ItemStack> stacks = new ArrayList<>(inventory.getContainerSize());
+        List<ItemStack> stacks = new ArrayList<>(inventory.getContainerSize() + 2);
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             ItemStack stack = inventory.getItem(slot);
             if (stack.isEmpty()) continue;
             stacks.add(stack);
             counts.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+        }
+        // Both hands live outside the 27-slot bag: a receipt for a held or off-hand item must stay verifiable.
+        for (ItemStack hand : List.of(entity.getMainHandItem(), entity.getOffhandItem())) {
+            if (hand.isEmpty()) continue;
+            stacks.add(hand);
+            counts.merge(BuiltInRegistries.ITEM.getKey(hand.getItem()).toString(), hand.getCount(), Integer::sum);
         }
         return itemId -> {
             if (!itemId.startsWith("#")) return counts.getOrDefault(itemId, 0);

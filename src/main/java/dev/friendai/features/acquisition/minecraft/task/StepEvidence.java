@@ -2,8 +2,11 @@ package dev.friendai.features.acquisition.minecraft.task;
 
 import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.ResourceCandidate;
+import dev.friendai.features.acquisition.TradingContext;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
 import dev.friendai.features.acquisition.minecraft.search.ResourceResolver;
+import dev.friendai.features.trading.TradeOffer;
+import dev.friendai.features.trading.TraderRecord;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -14,6 +17,7 @@ import java.util.Set;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * What one acquisition step can change, named from the plan and the world's drop tables: the items it may add to the
@@ -35,27 +39,98 @@ final class StepEvidence {
      * step names exactly its declared product.
      */
     static List<String> products(ObtainStep step, String target, ServerLevel level) {
-        String declared = switch (step) {
-            case ObtainStep.Take take -> take.item();
-            case ObtainStep.Craft craft -> craft.item();
-            case ObtainStep.Smelt smelt -> smelt.output();
-            case ObtainStep.Milk ignored -> "minecraft:milk_bucket";
-            case ObtainStep.InspectTrader ignored -> "";
-            default -> target;
-        };
-        DropIndex drops = level == null ? null : DropIndex.of(level);
+        return products(step, target, level, null);
+    }
+
+    /**
+     * The item ids the step may add to the bag, with the traded output resolved from the captured trading context
+     * when the plan's final target is only an intermediate consumer.
+     */
+    static List<String> products(ObtainStep step, String target, ServerLevel level, @Nullable TradingContext trading) {
+        String product = productOf(step, target, level, trading);
         Set<String> products = new LinkedHashSet<>();
-        if (declared != null && !declared.isBlank()) {
-            products.add(declared);
+        if (product != null && !product.isBlank()) {
+            products.add(product);
         }
+        DropIndex drops = level == null ? null : DropIndex.of(level);
         if (drops != null) {
             switch (step) {
                 case ObtainStep.Mine mine -> products.addAll(drops.blockDrops(mine.block()));
                 case ObtainStep.Hunt hunt -> products.addAll(drops.mobDrops(hunt.mob()));
+                case ObtainStep.Harvest harvest -> {
+                    products.add(harvest.crop());
+                    products.addAll(drops.blockDrops(harvest.crop()));
+                }
+                case ObtainStep.Shear shear -> {
+                    products.addAll(drops.mobDrops(shear.mob()));
+                    if (shear.variant() != null && shear.variant().contains(":")) {
+                        products.add(shear.variant());
+                    }
+                }
                 default -> {}
             }
         }
         return List.copyOf(products);
+    }
+
+    /**
+     * The item the step itself yields. Most steps name it; a drop step takes its own block or mob drops and prefers
+     * the order's target when it is one of them, so an intermediate step in a longer plan is judged by its own
+     * product instead of the final one.
+     */
+    static String productOf(ObtainStep step, String target, ServerLevel level, @Nullable TradingContext trading) {
+        return switch (step) {
+            case ObtainStep.Take take -> take.item();
+            case ObtainStep.Pickup pickup -> pickup.item();
+            case ObtainStep.Craft craft -> craft.item();
+            case ObtainStep.Smelt smelt -> smelt.output();
+            case ObtainStep.Milk ignored -> "minecraft:milk_bucket";
+            case ObtainStep.Trade trade -> tradeProduct(trade, trading, target);
+            case ObtainStep.Mine mine ->
+                sourceProduct(target, level == null ? null : DropIndex.of(level).blockDrops(mine.block()));
+            case ObtainStep.Hunt hunt ->
+                sourceProduct(target, level == null ? null : DropIndex.of(level).mobDrops(hunt.mob()));
+            case ObtainStep.Harvest harvest ->
+                sourceProduct(target, level == null ? null : DropIndex.of(level).blockDrops(harvest.crop()));
+            case ObtainStep.Shear shear ->
+                sourceProduct(target, level == null ? null : DropIndex.of(level).mobDrops(shear.mob()));
+            default -> target;
+        };
+    }
+
+    private static String sourceProduct(String target, List<String> drops) {
+        if (drops == null || drops.isEmpty()) {
+            return target;
+        }
+        if (target != null && drops.contains(target)) {
+            return target;
+        }
+        return drops.getFirst();
+    }
+
+    static @Nullable TradeOffer offer(ObtainStep.Trade trade, @Nullable TradingContext trading) {
+        if (trade == null || trading == null) {
+            return null;
+        }
+        for (TraderRecord record : trading.traders()) {
+            if (!record.id().equals(trade.trader())) {
+                continue;
+            }
+            for (TradeOffer offer : record.offers()) {
+                if (offer.ref().equals(trade.offerRef())) {
+                    return offer;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String tradeProduct(ObtainStep.Trade trade, @Nullable TradingContext trading, String target) {
+        TradeOffer offer = offer(trade, trading);
+        if (offer != null && offer.output() != null && offer.output().itemId() != null) {
+            return offer.output().itemId();
+        }
+        return target;
     }
 
     /** The one block or family the step looks at; empty when it does not look for a block. */
