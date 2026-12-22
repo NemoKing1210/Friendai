@@ -77,6 +77,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Walking out of a cave now follows the recorded descent back towards the entrance instead of taking a step deeper first, and one family's or dimension's searches no longer fill another's sector limit.
 - A resource search stops after the number of sightings it was asked for, and a cave inspection no longer ends a search as failed at the start before trying to dig for the resource.
 
+
+### Fixed
+- Searching for a stronghold no longer spends an eye of ender on an order that is refused or resumed, and a cave search now continues after a reload instead of stopping because its entrance was no longer in sight.
+- A search that has failed or been stopped no longer leaves a saved checkpoint behind for the next start.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -850,6 +850,9 @@ public final class ResourceSearchDriver implements Task {
         travelNeeds = java.util.Map.of();
         safeReturnRoute = List.of();
         returnSupports = 0;
+        // A failed search is terminal: without this the session stayed open, so the task kept offering a checkpoint
+        // for a search that was over and the ledger never pruned the row.
+        session.interrupt();
         recordStats(context, false);
         summary = reason.startsWith("phase=") ? reason : diagnostic(reason);
         return TaskStatus.FAILED;

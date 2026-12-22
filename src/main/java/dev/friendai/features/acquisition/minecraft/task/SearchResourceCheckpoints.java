@@ -29,6 +29,7 @@ public final class SearchResourceCheckpoints {
                 saved.get().scope(),
                 saved.get().heading(),
                 caller,
-                saved.get().session()));
+                saved.get().session(),
+                saved.get().caveEntrance()));
     }
 }

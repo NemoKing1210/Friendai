@@ -27,6 +27,18 @@ public interface ResourceSearchTaskFactory {
             String heading,
             Caller caller,
             UUID sessionId) {
+        return restore(fixedTarget, requestedStrategy, scope, heading, caller, sessionId, null);
+    }
+
+    /** The same restore with the cave entrance the checkpoint carried, for a cave search's transient evidence. */
+    default Task restore(
+            TargetKind fixedTarget,
+            String requestedStrategy,
+            String scope,
+            String heading,
+            Caller caller,
+            UUID sessionId,
+            dev.friendai.perception.resource.CaveEntranceObservation caveEntrance) {
         return create(fixedTarget, null, requestedStrategy, scope, heading, caller);
     }
 }

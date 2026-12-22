@@ -1253,11 +1253,19 @@ public final class ResourceSearchTests {
         var state = GameTestSupport.runtime(h.getLevel().getServer());
         String dimension = h.getLevel().dimension().identifier().toString();
         long now = h.getLevel().getServer().overworld().getGameTime();
+        // The evidence must sit in the world the companion is in, so the arena-relative offsets are made absolute.
+        BlockPos approach = h.absolutePos(new BlockPos(3, 2, 2));
+        BlockPos opening = h.absolutePos(new BlockPos(4, 2, 2));
+        BlockPos interior = h.absolutePos(new BlockPos(5, 1, 2));
         state.resourceCandidates()
                 .observeCaveEntrance(
                         companion,
                         new CaveEntranceObservation(
-                                dimension, new Pos(3, 3, 2), new Pos(4, 2, 2), new Pos(5, 1, 2), now));
+                                dimension,
+                                new Pos(approach.getX(), approach.getY(), approach.getZ()),
+                                new Pos(opening.getX(), opening.getY(), opening.getZ()),
+                                new Pos(interior.getX(), interior.getY(), interior.getZ()),
+                                now));
 
         var result = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)
@@ -1276,7 +1284,13 @@ public final class ResourceSearchTests {
                         .current()
                         .map(task -> task.type().equals("search_resource") && task.saveData() != null)
                         .orElse(false),
-                "the active cave search must carry a resumable checkpoint");
+                "the active cave search must carry a resumable checkpoint: save="
+                        + companion
+                                .executionCoordinator()
+                                .current()
+                                .map(task -> "save=" + task.saveData())
+                                .orElse("none")
+                        + " session=" + session);
         companion.executionCoordinator().stop("test cleanup");
         h.succeed();
     }

@@ -34,6 +34,7 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.StructureTags;
+import org.jetbrains.annotations.Nullable;
 
 /** Caller-scoped search for one target kind; the engine is shared, only the target data differs. */
 public final class SearchResourceTask implements Task {
@@ -47,6 +48,10 @@ public final class SearchResourceTask implements Task {
     private final ExploreTaskFactory exploreTaskFactory;
     /** The session a checkpoint named; null for a fresh request. */
     private final UUID restoreSessionId;
+    /** The cave entrance a checkpoint carried; evidence itself is transient and gone after a reload. */
+    private final @Nullable CaveEntranceObservation restoredCaveEntrance;
+    /** The entrance this search actually uses, kept so the checkpoint can carry it forward. */
+    private @Nullable CaveEntranceObservation caveEntranceUsed;
 
     private Task driver;
     /** A meal the search is taking before it gives up for hunger; null when it is not eating. */
@@ -76,7 +81,7 @@ public final class SearchResourceTask implements Task {
     private Map<String, Integer> kitSupplies = Map.of();
 
     public SearchResourceTask(String resource, String requestedStrategy, String scope, String heading, Caller caller) {
-        this(null, resource, requestedStrategy, scope, heading, caller, ExploreTaskFactory.UNAVAILABLE, null);
+        this(null, resource, requestedStrategy, scope, heading, caller, ExploreTaskFactory.UNAVAILABLE, null, null);
     }
 
     public SearchResourceTask(
@@ -86,12 +91,12 @@ public final class SearchResourceTask implements Task {
             String heading,
             Caller caller,
             ExploreTaskFactory exploreTaskFactory) {
-        this(null, resource, requestedStrategy, scope, heading, caller, exploreTaskFactory, null);
+        this(null, resource, requestedStrategy, scope, heading, caller, exploreTaskFactory, null, null);
     }
 
     public SearchResourceTask(
             TargetKind target, String requestedStrategy, String scope, String heading, Caller caller) {
-        this(target, null, requestedStrategy, scope, heading, caller, ExploreTaskFactory.UNAVAILABLE, null);
+        this(target, null, requestedStrategy, scope, heading, caller, ExploreTaskFactory.UNAVAILABLE, null, null);
     }
 
     public SearchResourceTask(
@@ -101,7 +106,7 @@ public final class SearchResourceTask implements Task {
             String heading,
             Caller caller,
             ExploreTaskFactory exploreTaskFactory) {
-        this(target, null, requestedStrategy, scope, heading, caller, exploreTaskFactory, null);
+        this(target, null, requestedStrategy, scope, heading, caller, exploreTaskFactory, null, null);
     }
 
     /** Rebuilds a checkpointed search that resumes the named session with its remaining budget. */
@@ -113,7 +118,29 @@ public final class SearchResourceTask implements Task {
             Caller caller,
             ExploreTaskFactory exploreTaskFactory,
             UUID restoreSessionId) {
-        this(target, null, requestedStrategy, scope, heading, caller, exploreTaskFactory, restoreSessionId);
+        this(target, null, requestedStrategy, scope, heading, caller, exploreTaskFactory, restoreSessionId, null);
+    }
+
+    /** Rebuilds a checkpointed search, including the cave entrance the checkpoint carried. */
+    public SearchResourceTask(
+            TargetKind target,
+            String requestedStrategy,
+            String scope,
+            String heading,
+            Caller caller,
+            ExploreTaskFactory exploreTaskFactory,
+            UUID restoreSessionId,
+            @Nullable CaveEntranceObservation restoredCaveEntrance) {
+        this(
+                target,
+                null,
+                requestedStrategy,
+                scope,
+                heading,
+                caller,
+                exploreTaskFactory,
+                restoreSessionId,
+                restoredCaveEntrance);
     }
 
     private SearchResourceTask(
@@ -124,7 +151,8 @@ public final class SearchResourceTask implements Task {
             String heading,
             Caller caller,
             ExploreTaskFactory exploreTaskFactory,
-            UUID restoreSessionId) {
+            UUID restoreSessionId,
+            @Nullable CaveEntranceObservation restoredCaveEntrance) {
         this.fixedTarget = target;
         this.resource = resource;
         this.requestedStrategy = requestedStrategy == null ? "auto" : requestedStrategy;
@@ -133,6 +161,7 @@ public final class SearchResourceTask implements Task {
         this.caller = caller;
         this.exploreTaskFactory = exploreTaskFactory;
         this.restoreSessionId = restoreSessionId;
+        this.restoredCaveEntrance = restoredCaveEntrance;
     }
 
     @Override
@@ -150,8 +179,8 @@ public final class SearchResourceTask implements Task {
         var owner = context.companion().ownerUuid();
         if (owner == null || caller == null || caller.access().ordinal() < AccessLevel.TRUSTED.ordinal())
             throw new IllegalArgumentException("resource search is unavailable to this caller");
-        // An eye of ender is spent once per order; a resumed search must not consume another clue.
-        if (restoreSessionId == null) useStrongholdClue(context, owner);
+        // The eye of ender is spent only after every gate below accepts the search and the ledger has decided that
+        // this is a new session: a refused order must not cost the clue, and a resumed one must not spend a second.
         var policy = context.resourceSearchSettings();
         var ledger = context.ownerKnowledge().searchLedger();
         if (!scope.equals("local") && !scope.equals("expedition"))
@@ -209,6 +238,9 @@ public final class SearchResourceTask implements Task {
             caveEntrance = context.resources().observedCaveEntrances(context.companion()).stream()
                     .findFirst()
                     .orElse(null);
+            // Entrance evidence is transient and gone after a reload; the checkpoint carries the one the search
+            // already accepted, so a restored cave search resumes instead of failing on its first tick.
+            if (caveEntrance == null) caveEntrance = restoredCaveEntrance;
             if (caveEntrance == null) {
                 summary = "no directly observed cave entrance is available for this search";
                 return;
@@ -244,9 +276,12 @@ public final class SearchResourceTask implements Task {
                     ledger.acquire(owner, dimension, target.identity(), now, requested, here);
             session = admission.session();
             session.clampLimits(requested);
+            boolean fresh = !admission.resumed();
             recoveryNote = restoreSessionId != null
                     ? "the interrupted search could not be resumed exactly; continuing under the ordinary budget"
                     : admission.resumed() ? "continuing the interrupted trip with its spent budget" : "";
+            // Only a genuinely new session spends the clue: an admitted resume already has the hint it stored.
+            if (fresh) useStrongholdClue(context, owner);
         }
         // A resumed trip returns to the base it started from, not to wherever the restart put the companion.
         Pos base = resumed == null ? null : session.snapshot().origin();
@@ -262,6 +297,7 @@ public final class SearchResourceTask implements Task {
             escortCapped = capped < radius;
             radius = capped;
         }
+        caveEntranceUsed = caveEntrance;
         driver = new ResourceSearchDriver(
                 session,
                 target,
@@ -618,9 +654,13 @@ public final class SearchResourceTask implements Task {
     public String saveData() {
         if (driver == null || session == null || target == null || caller == null || caller.uuid() == null) return null;
         SearchSession.Snapshot snapshot = session.snapshot();
+        // A live search (and one a reload interrupted) gets a checkpoint; a completed or failed search must not
+        // come back from the save with a spent budget, and a deliberate stop has no interrupted leg to resume.
         if (snapshot.phase() == SearchSession.Phase.COMPLETE || snapshot.phase() == SearchSession.Phase.FAILED)
             return null;
-        return new Saved(target, requestedStrategy, scope, heading, caller.uuid(), snapshot.id()).encode();
+        if (snapshot.phase() == SearchSession.Phase.INTERRUPTED && !session.resumable()) return null;
+        return new Saved(target, requestedStrategy, scope, heading, caller.uuid(), snapshot.id(), caveEntranceUsed)
+                .encode();
     }
 
     /**
@@ -629,9 +669,20 @@ public final class SearchResourceTask implements Task {
      * re-derived from current data before the restored task may act.
      */
     public record Saved(
-            TargetKind target, String strategy, String scope, String heading, UUID principal, UUID session) {
-        static final int VERSION = 1;
+            TargetKind target,
+            String strategy,
+            String scope,
+            String heading,
+            UUID principal,
+            UUID session,
+            @Nullable CaveEntranceObservation caveEntrance) {
+        static final int VERSION = 2;
         static final int MAX_LENGTH = 8_192;
+
+        /** A checkpoint written before the cave entrance was carried. */
+        public Saved(TargetKind target, String strategy, String scope, String heading, UUID principal, UUID session) {
+            this(target, strategy, scope, heading, principal, session, null);
+        }
 
         String encode() {
             JsonObject json = new JsonObject();
@@ -642,8 +693,43 @@ public final class SearchResourceTask implements Task {
             if (heading != null && !heading.isBlank()) json.addProperty("heading", heading);
             json.addProperty("principal", principal.toString());
             json.addProperty("session", session.toString());
+            if (caveEntrance != null) {
+                JsonObject cave = new JsonObject();
+                cave.addProperty("dimension", caveEntrance.dimension());
+                cave.add("approach", pos(caveEntrance.approach()));
+                cave.add("opening", pos(caveEntrance.opening()));
+                cave.add("interior", pos(caveEntrance.interior()));
+                cave.addProperty("tick", caveEntrance.observedTick());
+                json.add("caveEntrance", cave);
+            }
             String encoded = json.toString();
             return encoded.length() <= MAX_LENGTH ? encoded : null;
+        }
+
+        private static JsonObject pos(Pos value) {
+            JsonObject json = new JsonObject();
+            json.addProperty("x", value.x());
+            json.addProperty("y", value.y());
+            json.addProperty("z", value.z());
+            return json;
+        }
+
+        private static Pos pos(JsonObject json) {
+            return new Pos(
+                    json.get("x").getAsInt(),
+                    json.get("y").getAsInt(),
+                    json.get("z").getAsInt());
+        }
+
+        private static CaveEntranceObservation caveEntrance(JsonObject json) {
+            if (!json.has("caveEntrance") || !json.get("caveEntrance").isJsonObject()) return null;
+            JsonObject cave = json.getAsJsonObject("caveEntrance");
+            return new CaveEntranceObservation(
+                    cave.get("dimension").getAsString(),
+                    pos(cave.getAsJsonObject("approach")),
+                    pos(cave.getAsJsonObject("opening")),
+                    pos(cave.getAsJsonObject("interior")),
+                    cave.get("tick").getAsLong());
         }
 
         /** Returns empty for malformed, oversized or unknown-version data; the job is then retried from its args. */
@@ -651,7 +737,8 @@ public final class SearchResourceTask implements Task {
             if (data == null || data.isBlank() || data.length() > MAX_LENGTH) return java.util.Optional.empty();
             try {
                 JsonObject json = JsonParser.parseString(data).getAsJsonObject();
-                if (!json.has("v") || json.get("v").getAsInt() != VERSION) return java.util.Optional.empty();
+                // Version 1 checkpoints are still readable: they simply carry no cave entrance.
+                if (!json.has("v") || json.get("v").getAsInt() > VERSION) return java.util.Optional.empty();
                 TargetKind target = TargetKind.parse(json.getAsJsonObject("target"));
                 UUID principal = UUID.fromString(json.get("principal").getAsString());
                 UUID session = UUID.fromString(json.get("session").getAsString());
@@ -664,7 +751,8 @@ public final class SearchResourceTask implements Task {
                         text(json, "scope", "local"),
                         heading,
                         principal,
-                        session));
+                        session,
+                        caveEntrance(json)));
             } catch (RuntimeException invalid) {
                 return java.util.Optional.empty();
             }

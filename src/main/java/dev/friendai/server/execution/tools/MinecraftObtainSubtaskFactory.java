@@ -172,7 +172,20 @@ public final class MinecraftObtainSubtaskFactory
             String heading,
             Caller caller,
             UUID sessionId) {
-        return new SearchResourceTask(fixedTarget, requestedStrategy, scope, heading, caller, this, sessionId);
+        return restore(fixedTarget, requestedStrategy, scope, heading, caller, sessionId, null);
+    }
+
+    @Override
+    public Task restore(
+            dev.friendai.features.knowledge.search.TargetKind fixedTarget,
+            String requestedStrategy,
+            String scope,
+            String heading,
+            Caller caller,
+            UUID sessionId,
+            dev.friendai.perception.resource.CaveEntranceObservation caveEntrance) {
+        return new SearchResourceTask(
+                fixedTarget, requestedStrategy, scope, heading, caller, this, sessionId, caveEntrance);
     }
 
     @Override
