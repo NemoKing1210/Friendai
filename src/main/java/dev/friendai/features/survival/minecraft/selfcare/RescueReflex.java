@@ -164,13 +164,13 @@ public final class RescueReflex {
                 busy,
                 paused,
                 cooldown,
-                stallTicks);
+                stallTicks,
+                companion.canBreatheUnderwater(),
+                companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING));
     }
 
     private void resetStallIfSafe(RescuePolicy.Facts facts) {
-        boolean hazard = facts.inLava()
-                || facts.headUnderwater()
-                || (facts.airTicks() >= 0 && facts.airTicks() <= 40)
+        boolean hazard = RescuePolicy.urgent(facts)
                 || facts.walledPit()
                 || facts.onOwnColumn()
                 || (!facts.onGround() && facts.ownerY() < facts.feetY() - 1);

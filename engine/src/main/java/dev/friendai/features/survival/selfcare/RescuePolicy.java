@@ -19,6 +19,9 @@ public final class RescuePolicy {
     /** The horizontal reach of an air-pocket, pit-exit or bank sweep; bounded so no decision scans further. */
     public static final int SWEEP_RADIUS = 2;
 
+    /** Air is at most this low before a submerged companion without water breathing counts as drowning. */
+    public static final int DIVING_AIR_THRESHOLD = 100;
+
     public enum Action {
         NONE,
         MOVE_TO_LAVA_BANK,
@@ -46,12 +49,47 @@ public final class RescuePolicy {
             boolean busy,
             boolean paused,
             int cooldownTicks,
-            int stallTicks) {
+            int stallTicks,
+            boolean canBreatheUnderwater,
+            boolean waterBreathing) {
         /**
          * A fact set from before an owner pause was a separate field. The old flag meant "another reflex holds the
          * body", so it maps to busy only: a hazard may still preempt a busy sibling, which is the whole point of the
-         * split. Callers that know about an owner pause pass it explicitly.
+         * split. Callers that know about an owner pause pass it explicitly. Breathing defaults to ordinary lungs, so
+         * callers that do not model water effects keep the immediate drowning rescue.
          */
+        public Facts(
+                boolean inLava,
+                boolean headUnderwater,
+                int airTicks,
+                int feetY,
+                boolean onGround,
+                int ownerY,
+                boolean enclosed,
+                boolean walledPit,
+                boolean onOwnColumn,
+                boolean busy,
+                boolean paused,
+                int cooldownTicks,
+                int stallTicks) {
+            this(
+                    inLava,
+                    headUnderwater,
+                    airTicks,
+                    feetY,
+                    onGround,
+                    ownerY,
+                    enclosed,
+                    walledPit,
+                    onOwnColumn,
+                    busy,
+                    paused,
+                    cooldownTicks,
+                    stallTicks,
+                    false,
+                    false);
+        }
+
         public Facts(
                 boolean inLava,
                 boolean headUnderwater,
@@ -78,7 +116,14 @@ public final class RescuePolicy {
                     busy,
                     false,
                     cooldownTicks,
-                    stallTicks);
+                    stallTicks,
+                    false,
+                    false);
+        }
+
+        /** True when this body keeps its air under water without needing to surface. */
+        public boolean breathesWater() {
+            return canBreatheUnderwater || waterBreathing;
         }
     }
 
@@ -129,10 +174,17 @@ public final class RescuePolicy {
         return Plan.NONE;
     }
 
-    /** Lava, drowning or a nearly empty air bar: the hazards a rescue must act on immediately. */
+    /**
+     * Lava, a nearly empty air bar, or a submerged companion whose breath reserve is actually running low: the hazards
+     * a rescue must act on immediately. A dive with air above the safety threshold, or any dive under a water
+     * breathing effect or natural water breathing, is allowed to continue instead of being interrupted.
+     */
     public static boolean urgent(Facts facts) {
         if (facts == null) return false;
-        return facts.inLava() || facts.headUnderwater() || (facts.airTicks() >= 0 && facts.airTicks() <= 40);
+        if (facts.inLava()) return true;
+        if (facts.breathesWater()) return false;
+        if (facts.airTicks() >= 0 && facts.airTicks() <= 40) return true;
+        return facts.headUnderwater() && facts.airTicks() <= DIVING_AIR_THRESHOLD;
     }
 
     private static Plan urgentPlan(Facts facts, World world) {

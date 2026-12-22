@@ -403,4 +403,47 @@ class RescuePolicyTest {
         assertEquals(1, climb.dx());
         assertEquals(0, climb.dz());
     }
+
+    @Test
+    void submergedWithPlentyOfAirOrWaterBreathingIsNotUrgent() {
+        RescuePolicy.World open = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return true;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return true;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return true;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+        };
+        var plenty = new RescuePolicy.Facts(
+                false, true, 300, 20, false, 20, false, false, false, false, false, 0, 0, false, false);
+        assertEquals(RescuePolicy.Action.NONE, RescuePolicy.decide(plenty, open).action());
+        assertTrue(!RescuePolicy.urgent(plenty), "a full breath bar is not a drowning emergency");
+
+        var low = new RescuePolicy.Facts(
+                false, true, 60, 20, false, 20, false, false, false, false, false, 0, 0, false, false);
+        assertTrue(RescuePolicy.urgent(low), "low air without water breathing is urgent");
+        assertEquals(
+                RescuePolicy.Action.SURFACE_WATER,
+                RescuePolicy.decide(low, open).action());
+
+        var potion = new RescuePolicy.Facts(
+                false, true, 20, 20, false, 20, false, false, false, false, false, 0, 0, false, true);
+        assertTrue(!RescuePolicy.urgent(potion), "water breathing lets the dive continue even with low air");
+        var natural = new RescuePolicy.Facts(
+                false, true, 10, 20, false, 20, false, false, false, false, false, 0, 0, true, false);
+        assertTrue(!RescuePolicy.urgent(natural), "natural underwater breathing is not drowning");
+    }
 }
