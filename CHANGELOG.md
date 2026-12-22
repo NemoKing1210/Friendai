@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- The companion can use a cauldron through the normal block interaction: fill it with a bucket, bottle water, wash banners or leather, or apply dye.
 - The companion can now brew leaping, slow-falling, turtle-master, weakness, invisibility, harming and slowness potions using their real vanilla recipes.
 - Configuring a beacon on a four-level pyramid can now also set a secondary effect alongside the primary one.
 

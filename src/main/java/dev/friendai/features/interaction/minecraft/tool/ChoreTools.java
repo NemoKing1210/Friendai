@@ -5,6 +5,7 @@ import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.execution.tool.SchemaBuilder;
+import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
 import dev.friendai.features.interaction.minecraft.task.ComposterTask;
 import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
@@ -46,6 +47,22 @@ public final class ChoreTools implements FeatureToolContributor {
                         .build(),
                 (c, a) -> new ComposterTask(
                         optionalPos(a), a.has("count") ? a.get("count").getAsInt() : 32)));
+        registry.registerTask(task(
+                "use_cauldron",
+                "Use one carried item on a cauldron at x, y, z or the nearest one nearby through the real vanilla"
+                        + " interaction: fill an empty cauldron with a bucket, fill glass bottles from water, wash"
+                        + " banners or leather, or apply dye. Refuses protected cauldrons and missing items cleanly.",
+                SchemaBuilder.object()
+                        .integer("x", "Cauldron X coordinate")
+                        .integer("y", "Cauldron Y coordinate")
+                        .integer("z", "Cauldron Z coordinate")
+                        .string(
+                                "item",
+                                "Item id to use on the cauldron, like minecraft:water_bucket or"
+                                        + " minecraft:glass_bottle")
+                        .required("item")
+                        .build(),
+                (c, a) -> new CauldronTask(optionalPos(a), a.get("item").getAsString())));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",

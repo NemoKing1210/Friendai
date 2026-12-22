@@ -78,7 +78,7 @@ const CATS = [
     desc: "A 27-slot inventory plus six gear slots, shared container logic, and a bounded memory of containers the companion has opened.",
     items: [
       "get_inventory|List carried items, equipment and experience.", "show_inventory|Open the inventory view.", "equip_item|Equip gear.", "give_items|Hand items to a player from what the companion carries; strict orders can reserve the companion's share and wait for a safe handover.", "bring_like_held|Bring more of the item in the owner's main hand from carried stock, containers or nearby ground, asking before crafting a shortfall.", "request_owner_item|Ask the owner for a missing item and wait for their real drop or inventory handover.",
-      "drop_items|Drop items.", "throw_item|Throw an item.", "store_items|Store up to two stacks in one call.", "take_items|Take items out of a container.",
+      "drop_items|Drop items.", "throw_item|Throw an item.", "store_items|Store up to two stacks in one call.", "take_items|Take items out of a container, or all of them with take_all.",
       "check_container|Look inside a container.", "check_containers|Look through the nearby chests not opened in the last five minutes.", "deposit_items|Deposit into the nearest storage.",
       "find_stored_item|Report where an item is stored, separating containers checked now from ones only remembered.", "move_items|Move a known quantity between two containers in one call, delivering only what it withdrew.", "sort_chests|Sort nearby chests and barrels by item group, merging partial stacks without losing items.",
       "~Equipment picker|Armor and weapon loadout.", "~Owner-only window|Within 8 blocks, same dimension." ] },
@@ -98,9 +98,9 @@ const CATS = [
     desc: "Expression and contact: looking, gesturing, sitting, riding and using entities.",
     items: [
       "look_at|Look at a target.", "point_at|Point at something.", "turn|Turn the body.", "sneak|Sneak.", "emote|Play an emote.", "sit|Sit down.",
-      "stand|Stand up.", "enter_room|Walk through a door to the owner, close it behind and guard the room while the owner stays inside.", "replant_sapling|Replant a felled tree's sapling on safe dirt.", "feed_composter|Feed a carried compostable item into a nearby composter.", "collect_eggs|Collect laid eggs within reach.", "strip_log|Strip a log the companion placed itself, returning the stripped item on cancel.", "wait|Wait some ticks.", "swap_hands|Swap main and off hand.", "interact_entity|Use an entity.", "use_bucket|Fill a bucket from a water source or pour it into a prepared field cell.", "mount|Ride a mount.",
+      "stand|Stand up.", "enter_room|Walk through a door to the owner, close it behind and guard the room while the owner stays inside.", "replant_sapling|Replant a felled tree's sapling on safe dirt.", "feed_composter|Feed a carried compostable item into a nearby composter.", "use_cauldron|Use one carried item on a cauldron through the real vanilla interaction: fill it, bottle water, wash or dye.", "collect_eggs|Collect laid eggs within reach.", "strip_log|Strip a log the companion placed itself, returning the stripped item on cancel.", "wait|Wait some ticks.", "swap_hands|Swap main and off hand.", "interact_entity|Use an entity.", "use_bucket|Fill a bucket from a water source or pour it into a prepared field cell.", "mount|Ride a mount.",
       "dismount|Get off.", "set_idle_behavior|What to do when idle.",
-      "activate_end_portal|Fill missing End portal frames with Eyes of Ender.", "open_vault|Open a trial vault with a matching carried key.", "configure_beacon|Set a beacon effect and pay one payment item.", "~Single facing policy|One writer for body yaw, head and pitch." ] },
+      "activate_end_portal|Fill missing End portal frames with Eyes of Ender.", "open_vault|Open a trial vault with a matching carried key.", "configure_beacon|Set a beacon primary effect, and a secondary one on a four-level pyramid, paying one payment item.", "~Single facing policy|One writer for body yaw, head and pitch." ] },
   { id: "creative", domain: "hands", name: "Creative Mode", icon: "🌟", color: COLORS.sand,
     desc: "Gated abilities for creative worlds. The owner decides; the mode revision is checked on every action.",
     items: [
@@ -201,6 +201,7 @@ const CODE = {
   "activate_end_portal": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/ActivateEndPortalTask.java"],
   "open_vault": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/OpenVaultTask.java"],
   "configure_beacon": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/ConfigureBeaconTask.java"],
+  "use_cauldron": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/ChoreTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/CauldronTask.java"],
   "explore_ocean_monument": ["src/main/java/dev/friendai/features/acquisition/minecraft/tool/ResourceTools.java", "src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java"],
   "explore_end_city": ["src/main/java/dev/friendai/features/acquisition/minecraft/tool/ResourceTools.java", "src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreEndCityTask.java"],
   "jump": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/JumpTask.java"],

@@ -1255,4 +1255,46 @@ public class InteractTests {
         h.assertTrue(c.hands().player().getInventory().isEmpty(), "the fake player inventory must be empty");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void fillsAnEmptyCauldronWithAWaterBucket(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos cauldron = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.CAULDRON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.WATER_BUCKET, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task =
+                new dev.friendai.features.interaction.minecraft.task.CauldronTask(cauldron, "minecraft:water_bucket");
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.WATER_CAULDRON), "cauldron holds water");
+                h.assertValueEqual(c.inventory().countItem(Items.WATER_BUCKET), 0, "the water was poured out");
+                h.assertValueEqual(c.inventory().countItem(Items.BUCKET), 1, "the empty bucket came back");
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aMissingCauldronItemFailsCleanly(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos cauldron = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.WATER_CAULDRON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task =
+                new dev.friendai.features.interaction.minecraft.task.CauldronTask(cauldron, "minecraft:glass_bottle");
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+                h.assertTrue(task.resultSummary().contains("don't have"), task.resultSummary());
+                h.assertTrue(h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.WATER_CAULDRON), "cauldron untouched");
+            });
+        });
+    }
 }
