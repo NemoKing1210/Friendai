@@ -107,6 +107,18 @@ class PlannerPromptTest {
     }
 
     @Test
+    void systemPromptAsksForACompactJsonReply() {
+        String system = PlannerPrompt.system();
+        assertTrue(system.contains("Keep the JSON compact"), system);
+        assertTrue(system.contains("rationale at most 15 words"), system);
+        assertTrue(system.contains("expected_outcome at most 20 words"), system);
+        assertTrue(system.contains("stage.objective at most 12 words"), system);
+        assertTrue(system.contains("each condition or string argument at most 120 characters"), system);
+        assertTrue(system.contains("Omit optional arguments and prose"), system);
+        assertTrue(system.contains("Aim for the whole reply under 2000 tokens"), system);
+    }
+
+    @Test
     void systemPromptAsksForOneBoundedStageWithATypedResult() {
         String system = PlannerPrompt.system();
         assertTrue(system.contains("Plan one bounded stage of the objective at a time"), system);
