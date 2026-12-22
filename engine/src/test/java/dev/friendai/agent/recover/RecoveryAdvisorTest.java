@@ -251,6 +251,52 @@ class RecoveryAdvisorTest {
     }
 
     @Test
+    void failedShiftBlockersGetTypedDiagnoses() {
+        Diagnosis night = advisor.diagnose(
+                "", "stuck at explore for #minecraft:logs: it is night and there is no shelter", Set.of());
+        assertEquals(FailureKind.DANGER, night.kind());
+        assertEquals("night without shelter", night.detail());
+        assertTrue(
+                night.remedies().stream().anyMatch(r -> r.contains("shelter")),
+                night.remedies().toString());
+        assertFalse(night.needsPlayer());
+
+        Diagnosis directNight = advisor.diagnose("find_target", "it is night and there is no shelter", Set.of());
+        assertEquals(FailureKind.DANGER, directNight.kind());
+        assertEquals("night without shelter", directNight.detail());
+
+        Diagnosis pickup = advisor.diagnose(
+                "obtain_item",
+                "stuck at pick up 16 × minecraft:cobblestone: picked up 0 items; 9 left on the ground where I could"
+                        + " not reach them in time",
+                Set.of());
+        assertEquals(FailureKind.UNREACHABLE, pickup.kind());
+        assertEquals("pickup left drops on the ground", pickup.detail());
+        assertFalse(pickup.remedies().isEmpty());
+        assertFalse(pickup.needsPlayer());
+
+        Diagnosis standing = advisor.diagnose("place_block", "something is standing at -508 75 57", Set.of());
+        assertEquals(FailureKind.UNREACHABLE, standing.kind());
+        assertTrue(standing.detail().contains("-508 75 57"), standing.detail());
+        assertFalse(standing.remedies().isEmpty());
+
+        Diagnosis timeout = advisor.diagnose(
+                "obtain_items",
+                "waited 150s, past the 150s it allowed: step 1/40 explore for #minecraft:logs have=0/64 tries=1",
+                Set.of());
+        assertEquals(FailureKind.UNREACHABLE, timeout.kind());
+        assertTrue(timeout.detail().contains("time limit"), timeout.detail());
+        assertFalse(timeout.remedies().isEmpty());
+
+        Diagnosis food = advisor.diagnose(
+                "",
+                "no plan: no local food source (cooking=carried, chest=16) and no safe food can be obtained from here",
+                Set.of());
+        assertEquals(FailureKind.RESOURCE_NOT_FOUND, food.kind());
+        assertTrue(food.detail().contains("food"), food.detail());
+    }
+
+    @Test
     void unrecognizedTextIsUnknownWithNoRemedies() {
         Diagnosis d = advisor.diagnose("stay", "the moon is in the wrong phase", Set.of());
         assertEquals(FailureKind.UNKNOWN, d.kind());

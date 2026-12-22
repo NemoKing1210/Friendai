@@ -43,6 +43,41 @@ public final class RecoveryAdvisor {
                     List.of("obtain_item minecraft:dirt", "obtain_item minecraft:cobblestone"),
                     false),
             new Rule(
+                    Pattern.compile("it is night and there is no shelter"),
+                    FailureKind.DANGER,
+                    0,
+                    "night without shelter",
+                    List.of("build or find a shelter before continuing", "wait in a sheltered place until daylight"),
+                    false),
+            new Rule(
+                    Pattern.compile("left on the ground where i could not reach them in time"),
+                    FailureKind.UNREACHABLE,
+                    0,
+                    "pickup left drops on the ground",
+                    List.of("pickup_items for the drops left behind", "try another source for the remaining items"),
+                    false),
+            new Rule(
+                    Pattern.compile("something is standing at ([0-9 -]+)"),
+                    FailureKind.UNREACHABLE,
+                    1,
+                    "something stands at ",
+                    List.of("wait for it to move, then retry the build", "choose another cell or build site"),
+                    false),
+            new Rule(
+                    Pattern.compile("waited \\d+s, past the \\d+s it allowed"),
+                    FailureKind.UNREACHABLE,
+                    0,
+                    "the step ran past its time limit",
+                    List.of("go_to a nearer area first", "split the request into smaller steps"),
+                    false),
+            new Rule(
+                    Pattern.compile("no local food source"),
+                    FailureKind.RESOURCE_NOT_FOUND,
+                    0,
+                    "no local food source",
+                    List.of("search_resource for food", "obtain_item for a safe food item"),
+                    false),
+            new Rule(
                     Pattern.compile("can't find any food here: no food in chests, no crops, no animals "
                             + "and no way to fish"),
                     FailureKind.RESOURCE_NOT_FOUND,
