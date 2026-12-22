@@ -142,6 +142,9 @@ public final class StructureMarkers {
                                 "minecraft:end_rod"),
                         2));
         entries.put("minecraft:mineshaft", new Entry(Set.of("minecraft:rail", "minecraft:cobweb"), 1));
+        entries.put(
+                "minecraft:monster_room",
+                new Entry(Set.of("minecraft:spawner", "minecraft:mossy_cobblestone", "minecraft:cobblestone"), 1));
         return Map.copyOf(entries);
     }
 }

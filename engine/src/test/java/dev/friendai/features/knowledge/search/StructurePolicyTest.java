@@ -172,4 +172,11 @@ class StructurePolicyTest {
                         .filter(id -> id.endsWith("ancient_city") || id.endsWith("bastion_remnant"))
                         .toList());
     }
+
+    @Test
+    void aMonsterRoomIsCataloguedWithItsSpawnerClue() {
+        var entry = StructureMarkers.get("minecraft:monster_room").orElseThrow();
+        assertTrue(entry.markers().contains("minecraft:spawner"));
+        assertEquals(Set.of(StructurePolicy.OVERWORLD), StructurePolicy.dimensions("minecraft:monster_room"));
+    }
 }
