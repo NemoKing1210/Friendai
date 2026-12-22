@@ -45,6 +45,12 @@ public final class VoiceTranscriptHandler {
             return;
         }
         boolean ownNear = CompanionRouting.ownWithinHearing(runtime, player);
+        // A spoken yes or no to a pending small-chore offer resolves exactly as the typed one does: the owner's
+        // answer must not depend on whether they typed it or said it.
+        if (runtime.activityOffers().answer(runtime, player, clean)) {
+            acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
+            return;
+        }
         // A yes/no answer to a pending trust request is handled before the line reaches any companion,
         // but only when the companion is close enough to have heard it.
         if (ownNear && runtime.trust().answer(player, clean)) {

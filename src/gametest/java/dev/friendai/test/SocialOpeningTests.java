@@ -1186,6 +1186,43 @@ public class SocialOpeningTests {
         });
     }
 
+    /**
+     * A spoken yes accepts the offer exactly as a typed one does: the owner's answer must not depend on the input
+     * mode, and the voice path used to skip the offer check entirely.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aSpokenYesAcceptsTheChoreOffer(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var online = GameTestSupport.onlinePlayer(h, "offer-voice-owner", 2, 2, 2, true);
+        ServerPlayer owner = online.player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        runtime.sessions().setGatewayOverride(owner.getUUID(), new Script());
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.inventory().addItem(new net.minecraft.world.item.ItemStack(Items.BUCKET));
+        h.setBlock(4, 2, 4, Blocks.WATER);
+        h.runAfterDelay(10, () -> {
+            runtime.socialDirector().tickOpeningsFor(owner.getUUID(), runtime, 1_000L);
+            h.assertTrue(runtime.activityOffers().hasOpen(owner.getUUID()), "the idle companion should offer a chore");
+            runtime.protocolConnections().voiceLimiter().forget(owner.getUUID());
+            dev.friendai.server.net.VoiceTranscriptHandler.handle(
+                    new dev.friendai.server.net.AuthenticatedRequestContext(
+                            owner, java.util.UUID.randomUUID(), 1, runtime),
+                    "yes");
+            h.succeedWhen(() -> {
+                boolean queued = companion.executionCoordinator().queue().jobs().stream()
+                                .anyMatch(job -> "use_bucket".equals(job.tool()))
+                        || companion
+                                .executionCoordinator()
+                                .current()
+                                .map(task -> "use_bucket".equals(task.type()))
+                                .orElse(false);
+                h.assertTrue(queued, "a spoken yes starts the ordinary use_bucket task");
+            });
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aQuietMomentTellsAStoryAndChatterMustBeOn(GameTestHelper h) {
         GameTestSupport.platform(h, 12);

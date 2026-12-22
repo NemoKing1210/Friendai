@@ -214,6 +214,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - Looting an End city no longer re-scans the whole structure for its markers on every tick while collecting.
 
+
+### Fixed
+- Saying "yes" to a small chore the companion offers now works by voice as well as in chat.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
