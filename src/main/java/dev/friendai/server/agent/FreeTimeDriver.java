@@ -482,6 +482,11 @@ public final class FreeTimeDriver {
         planEpoch.keySet().removeIf(key -> key.owner().equals(owner) && !planRequests.containsKey(key));
     }
 
+    /** The current planning epoch of one body; it moves when a stale planner answer is invalidated. */
+    public int planningEpoch(UUID owner, CompanionId companion) {
+        return planEpoch.getOrDefault(new BodyKey(owner, companion), 0);
+    }
+
     /** Invalidates only one companion's planner answer; its siblings' in-flight planning is untouched. */
     public void invalidatePlanning(UUID owner, CompanionId companion) {
         BodyKey key = new BodyKey(owner, companion);

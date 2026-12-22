@@ -198,6 +198,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Gathering something the companion already carries in its off hand no longer sends it out to make another, and a lucky-drop step such as gravel for flint is retried instead of failing the order.
 
+
+### Fixed
+- A menu teleport that names somebody else's companion is refused before it touches that companion, so it can no longer stop or cancel work the caller does not own.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -124,16 +124,18 @@ public final class CompanionRosterActions {
     }
 
     public static void teleport(ServerRuntime runtime, ServerPlayer player, ControlRequest.TeleportNamed request) {
-        runtime.companions()
-                .findById(request.target())
-                .ifPresent(body -> body.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
-        // A named teleport affects only the addressed companion: its turn and its planner answer are cleared, not
-        // its siblings'.
-        runtime.sessions().cancel(player.getUUID(), request.target());
-        runtime.sessions().freeTime().invalidatePlanning(player.getUUID(), request.target());
+        // The target is resolved before any side effect: a foreign, retired or unloaded identity has no work to stop,
+        // and stopping first let a client cancel another owner's companion with a name the request had not verified.
         CompanionControlResult result =
                 CompanionRosterRequests.teleport(runtime.companions(), player, request.target());
         if (result instanceof CompanionControlResult.Ok) {
+            runtime.companions()
+                    .findById(request.target())
+                    .ifPresent(body -> body.executionCoordinator().stopWithoutCleanup("teleported to the owner"));
+            // A named teleport affects only the addressed companion: its turn and its planner answer are cleared, not
+            // its siblings'.
+            runtime.sessions().cancel(player.getUUID(), request.target());
+            runtime.sessions().freeTime().invalidatePlanning(player.getUUID(), request.target());
             runtime.sessions().onEntityReplaced(player.getUUID(), request.target());
         }
         Component message = switch (result) {

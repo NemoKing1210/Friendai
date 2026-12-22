@@ -3014,6 +3014,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `CompanionRosterActions.java:126-131`; `CompanionRosterRequests.java:178-190`; `CompanionSessions.java:1052,1074-1082,1093-1102`; `FreeTimeTools.java:71-81`; `FreeTimeDriver.java:478-485`; `VoiceTranscriptHandler.java:29-55` vs `ChatRouter.java:37-48`; `ConversationExtractionCoordinator.java:221-227,268-277,328-337`; tests `ConversationExtractionCoordinatorTest.java:232-268`.
   **Mini-plan.** Resolve/validate the target before any stop/cancel/planning side effect and scope `CompanionSessions.cancel` by owner; use body-scoped free-time/lookahead invalidation; on transcript clear invalidate lookahead/free-time planning; mirror `activityOffers().answer` in voice; schedule extraction retry after `delayMs` on the tick/delayed scheduler with one timer per owner; add cross-owner teleport, scoped free-time/lookahead, voice-offer and delayed-failure tests.
   **Done when.** A request naming a foreign/retired companion has no side effects; ending one companion's free time/stop/clear leaves siblings and owner-wide plans intact; a transcript clear cannot revive a prepared plan; spoken and typed yes/no resolve offers identically; a failed extraction schedules one retry after the delay with no recursion/spin.
+  **Partial 2026-12-22.** `CompanionRosterActions.teleport` now resolves and validates the target through
+  `CompanionRosterRequests.teleport` *before* it stops the body, cancels the turn or invalidates the planner answer, so a
+  foreign, retired or unloaded identity has no side effect
+  (`CompanionRosterActionTests.aTeleportToAForeignIdentityStopsNothing` fails with the old order, verified by mutating
+  the order and watching the victim's planning epoch move); `companion_roster_action_tests` is 16/16. Still open: the
+  body-scoped free-time/lookahead for stop and `end_free_time`, transcript-clear invalidation, the voice yes/no offer
+  path, and the extraction retry schedule.
 
 - [x] **725. Bound remaining server per-tick costs and state leaks.**
   **Priority:** P2. **Depends on:** none.

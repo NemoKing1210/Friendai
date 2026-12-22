@@ -137,6 +137,36 @@ public class CompanionRosterActionTests {
         h.succeed();
     }
 
+    /**
+     * A teleport naming another owner's or an unlisted identity has no side effect at all: it must be refused before
+     * the addressed body is stopped, or any client could cancel work it does not own by naming a body it guessed.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aTeleportToAForeignIdentityStopsNothing(GameTestHelper h) {
+        int floor = 68;
+        GameTestSupport.platformAt(h, floor, 16);
+        ServerPlayer caller = GameTestSupport.onlinePlayer(h, "roster-teleport-foreign", 2, floor + 1, 2, true)
+                .player();
+        ServerPlayer other = GameTestSupport.onlinePlayer(h, "roster-teleport-victim", 6, floor + 1, 6, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity victim = manager.create(other, "Victim").body().orElseThrow();
+        CompanionId victimId = victim.companionId().orElseThrow();
+        // The victim has an in-flight planner answer, the exact state a teleport invalidates.
+        int epochBefore = runtime.sessions().freeTime().planningEpoch(other.getUUID(), victimId);
+
+        CompanionRosterActions.teleport(runtime, caller, new ControlRequest.TeleportNamed(victimId));
+
+        h.assertValueEqual(
+                epochBefore,
+                runtime.sessions().freeTime().planningEpoch(other.getUUID(), victimId),
+                "a foreign teleport must not invalidate the victim's planning; before=" + epochBefore + " after="
+                        + runtime.sessions().freeTime().planningEpoch(other.getUUID(), victimId));
+        h.assertTrue(victim.isAlive() && !victim.isRemoved(), "and must not remove or move its body");
+        h.succeed();
+    }
+
     /** A menu stop ends the selected body's work and leaves a sibling's alone. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aMenuStopStopsOnlyTheNamedBody(GameTestHelper h) {
