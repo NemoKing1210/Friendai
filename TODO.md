@@ -2872,6 +2872,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `MemoryBook.java:480-510,541-567,613-624,525-532`; `MemoryAudit.java:156-166,211`; `MemoryPromptRenderer.java:64-75`; `MemoryRetrieval.java:173`; `MemoryCompactor.java:187-200,226`; `FactProvenance.java:49-60`; `MemoryActions.java:104-118`; `Fact.java:7-73`.
   **Mini-plan.** Duplicate lookup should ignore superseded facts or reactivate a matching one; preserve `source`/`supersededBy` through `editFact` and compaction; clear all facts for a subject and count/cap all stored facts (or explicitly bound history); make owner visible/retrieval use active facts only; base decay decisions on `Fact.source` (not authorUuid alone); guard `supersede` against inferred→direct replacement; add focused book/prompt/retrieval/compaction tests.
   **Done when.** Re-remembering a retired preference makes it active, editing preserves provenance, clearing removes all subject facts, prompts/retrieval show only active facts, stale inferred conversation facts decay under auto-compaction while direct owner facts stay, and 592's tests remain green.
+  **Partial 2026-12-22.** `MemoryBook.addFact` now clears a duplicate's `supersededBy`, so remembering a retired
+  preference again makes it active (`MemoryBookTest.rememberingARetiredPreferenceAgainBringsItBackActive` fails
+  without it); `editFact` keeps the existing `source` and `supersededBy`, so an edit neither promotes an inferred fact
+  to direct nor revives a retired one (`anEditKeepsProvenanceAndRetirement`); `clearFacts` removes the subject's
+  superseded history too (`clearingASubjectAlsoRemovesItsSupersededHistory`). `MemoryPromptRenderer` already renders
+  `activeFacts()`. Still open: the active-fact cap counting stored history, conversation-fact decay by `Fact.source`,
+  the inferred→direct guard in `supersede`, and the audit's superseded count.
 
 - [x] **707. Refuse explicit-coordinate `fell_tree` targets only when a previously known tree is actually gone.**
   **Priority:** P1. **Depends on:** none.

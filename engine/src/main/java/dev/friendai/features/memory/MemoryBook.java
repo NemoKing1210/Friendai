@@ -483,19 +483,12 @@ public final class MemoryBook {
                 .findFirst();
         if (duplicate.isPresent()) {
             Fact old = duplicate.get();
-            // The same text keeps its id and its active/superseded state; provenance only rises, never silently drops
-            // from DIRECT to INFERRED, so a later extraction cannot erase who really said it.
+            // Remembering a retired preference again brings it back: the owner just said it, so keeping it superseded
+            // would store an inactive fact and answer nothing. Provenance only rises, never silently drops from DIRECT
+            // to INFERRED, so a later extraction cannot erase who really said it.
             Fact.Source keptSource = old.source() == Fact.Source.DIRECT ? Fact.Source.DIRECT : effectiveSource;
-            Fact updated = new Fact(
-                    old.id(),
-                    subject,
-                    category,
-                    normalized,
-                    authorUuid,
-                    authorName,
-                    now,
-                    keptSource,
-                    old.supersededBy());
+            Fact updated =
+                    new Fact(old.id(), subject, category, normalized, authorUuid, authorName, now, keptSource, 0);
             facts.put(old.id(), updated);
             dirty = true;
             revision++;
@@ -560,7 +553,19 @@ public final class MemoryBook {
                     "This is already remembered as [" + otherId + "].",
                     List.of(otherId));
         }
-        Fact updated = new Fact(id, existing.subject(), category, normalized, authorUuid, authorName, now);
+        // An edit changes the wording, not the fact's history: its provenance and the fact that superseded it are
+        // preserved, so an edited inferred fact does not become a direct owner claim and a superseded one stays
+        // retired.
+        Fact updated = new Fact(
+                id,
+                existing.subject(),
+                category,
+                normalized,
+                authorUuid,
+                authorName,
+                now,
+                existing.source(),
+                existing.supersededBy());
         facts.put(id, updated);
         dirty = true;
         revision++;
@@ -611,7 +616,10 @@ public final class MemoryBook {
 
     /** Removes every fact about the subject and, for a player, the learned language. Returns the facts removed. */
     public int clearFacts(Subject subject) {
-        List<Fact> matching = facts(subject);
+        // Every stored fact about the subject goes, including the superseded history: clearing is the owner asking to
+        // forget a subject, and leaving retired rows behind kept them in the file and out of the active-fact cap.
+        List<Fact> matching =
+                facts.values().stream().filter(f -> f.subject().equals(subject)).toList();
         matching.forEach(f -> facts.remove(f.id()));
         boolean languageCleared = subject instanceof Subject.Player player && forgetLanguage(player.uuid());
         if (!matching.isEmpty() || languageCleared) {

@@ -197,6 +197,17 @@ class MemoryBookTest {
     }
 
     @Test
+    void clearingASubjectAlsoRemovesItsSupersededHistory() {
+        var b = new MemoryBook();
+        var older = b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch", A, "Alice", 1, L);
+        var newer = b.addFact(Subject.player(A), Category.PREFERENCE, "prefers oak", A, "Alice", 2, L);
+        b.supersede(older.id(), newer.id());
+
+        assertEquals(2, b.clearFacts(Subject.player(A)), "both the active and the retired fact are cleared");
+        assertTrue(b.allFacts().isEmpty(), "nothing of the subject survives a clear: " + b.allFacts());
+    }
+
+    @Test
     void ensurePlayerKeepsTrustAndLastSeen() {
         var b = new MemoryBook();
         b.setTrusted(A, "Bob", true, 7);
@@ -491,6 +502,44 @@ class MemoryBookTest {
         var copy = MemoryBook.fromFile(b.toFile());
         assertEquals(1, copy.facts(Subject.player(A)).size(), "still superseded after reload");
         assertEquals(newer.id(), copy.fact(older.id()).orElseThrow().supersededBy());
+    }
+
+    @Test
+    void rememberingARetiredPreferenceAgainBringsItBackActive() {
+        var b = new MemoryBook();
+        var older = b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch", A, "Alice", 1, L);
+        var newer = b.addFact(Subject.player(A), Category.PREFERENCE, "prefers oak", A, "Alice", 2, L);
+        b.supersede(older.id(), newer.id());
+
+        // The owner says it again: the same text must become the active preference, not stay retired.
+        b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch", A, "Alice", 3, L);
+
+        assertTrue(
+                b.facts(Subject.player(A)).stream().anyMatch(f -> f.text().equals("likes birch")),
+                "a re-stated preference is active again: " + b.facts(Subject.player(A)));
+        assertEquals(0, b.fact(older.id()).orElseThrow().supersededBy(), "its retirement is cleared");
+    }
+
+    @Test
+    void anEditKeepsProvenanceAndRetirement() {
+        var b = new MemoryBook();
+        var inferred = b.addFact(
+                Subject.player(A),
+                Category.PREFERENCE,
+                "likes redstone",
+                null,
+                "conversation",
+                1,
+                L,
+                Fact.Source.INFERRED);
+        Fact edited = b.editFact(inferred.id(), Category.PREFERENCE, "likes redstone dust", A, "Alice", 2, L);
+        assertEquals(Fact.Source.INFERRED, edited.source(), "an edit does not promote an inferred fact to direct");
+
+        var older = b.addFact(Subject.player(A), Category.PLACE, "the lake is south", A, "Alice", 3, L);
+        var newer = b.addFact(Subject.player(A), Category.PLACE, "the lake is north", A, "Alice", 4, L);
+        b.supersede(older.id(), newer.id());
+        Fact reworded = b.editFact(older.id(), Category.PLACE, "the pond is south", A, "Alice", 5, L);
+        assertEquals(newer.id(), reworded.supersededBy(), "a superseded fact stays retired after an edit");
     }
 
     @Test
