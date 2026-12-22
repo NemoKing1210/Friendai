@@ -18,7 +18,7 @@ import net.minecraft.world.item.ItemStack;
  * <p>While the use runs the runner is held, so the task cannot re-equip its tool mid-drink (which vanilla would treat
  * as letting go of the item).
  */
-final class SelfCareUse {
+public final class SelfCareUse {
     /** Far past any consumable's use duration; past it the use is ended and the item returned. */
     private static final int MAX_USE_TICKS = 200;
 
@@ -33,7 +33,7 @@ final class SelfCareUse {
     private int ticks;
 
     /** True while an item is in use, so another consumer must keep its hands off. */
-    boolean busy() {
+    public boolean busy() {
         return active;
     }
 
@@ -41,7 +41,7 @@ final class SelfCareUse {
      * Starts consuming {@code stack}; false when a use is already running or the item refused to be used (nothing is
      * lost: the stack is handed back).
      */
-    boolean start(CompanionEntity companion, ItemStack stack) {
+    public boolean start(CompanionEntity companion, ItemStack stack) {
         if (active || stack.isEmpty()) {
             return false;
         }
@@ -62,7 +62,7 @@ final class SelfCareUse {
     }
 
     /** Advances a running use; true while it still owns the hands. */
-    boolean tick(CompanionEntity companion) {
+    public boolean tick(CompanionEntity companion) {
         if (!active) {
             return false;
         }
@@ -82,7 +82,7 @@ final class SelfCareUse {
     }
 
     /** Ends a use in progress (stop, dismiss) and gives the item back. */
-    void stop(CompanionEntity companion) {
+    public void stop(CompanionEntity companion) {
         if (!active) {
             return;
         }

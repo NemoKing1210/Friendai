@@ -47,6 +47,7 @@ public final class ExploreOceanMonumentTask implements Task {
     private static final int MIN_HEALTH = 6;
     private static final int MAX_TICKS = 12_000;
     private static final double EXIT_REACHED = 2.5;
+    private static final int SelfCarePlannerLOW_AIR = 150;
 
     private final String item;
     private final int count;
@@ -63,6 +64,7 @@ public final class ExploreOceanMonumentTask implements Task {
     private String retreatReason = "";
     private int ticks;
     private boolean failed;
+    private dev.friendai.features.survival.minecraft.selfcare.SelfCareUse preDive;
 
     public ExploreOceanMonumentTask(String item, int count) {
         if (item == null || item.isBlank()) throw new IllegalArgumentException("an item to bring back is required");
@@ -90,6 +92,7 @@ public final class ExploreOceanMonumentTask implements Task {
         approach = null;
         retreat = null;
         take = null;
+        preDive = null;
         exit = c.companion().blockPosition().immutable();
         if (!safeExit(c.level(), exit)) {
             fail("there is no safe place to come back to from here");
@@ -156,6 +159,24 @@ public final class ExploreOceanMonumentTask implements Task {
 
     private TaskStatus tickDive(TaskContext c) {
         CompanionEntity companion = c.companion();
+        if (preDive != null) {
+            preDive.tick(companion);
+            if (preDive.busy()) return TaskStatus.RUNNING;
+            preDive = null;
+        }
+        if (!companion.hasEffect(MobEffects.WATER_BREATHING) && companion.getAirSupply() > SelfCarePlannerLOW_AIR) {
+            int slot = waterBreathingPotionSlot(companion);
+            if (slot >= 0) {
+                ItemStack stack = companion.inventory().getItem(slot);
+                ItemStack one = stack.copyWithCount(1);
+                stack.shrink(1);
+                if (stack.isEmpty()) companion.inventory().setItem(slot, ItemStack.EMPTY);
+                companion.inventory().setChanged();
+                preDive = new dev.friendai.features.survival.minecraft.selfcare.SelfCareUse();
+                if (preDive.start(companion, one)) return TaskStatus.RUNNING;
+                preDive = null;
+            }
+        }
         MonumentExpeditionPolicy.Decision decision = MonumentExpeditionPolicy.decide(facts(c, companion));
         if (decision == MonumentExpeditionPolicy.Decision.RETREAT_NO_EXIT) {
             stopChild(c);
@@ -220,6 +241,24 @@ public final class ExploreOceanMonumentTask implements Task {
         return false;
     }
 
+    private static int waterBreathingPotionSlot(CompanionEntity companion) {
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (!stack.is(Items.POTION)) continue;
+            PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+            if (contents == null) continue;
+            boolean breath = false;
+            boolean harmful = false;
+            for (MobEffectInstance instance : contents.getAllEffects()) {
+                MobEffectCategory category = instance.getEffect().value().getCategory();
+                if (category == MobEffectCategory.HARMFUL) harmful = true;
+                if (instance.getEffect().is(MobEffects.WATER_BREATHING)) breath = true;
+            }
+            if (breath && !harmful) return i;
+        }
+        return -1;
+    }
+
     private void startRetreat(String reason) {
         retreating = true;
         retreatReason = reason == null ? "" : reason;
@@ -251,6 +290,10 @@ public final class ExploreOceanMonumentTask implements Task {
     }
 
     private void stopChild(TaskContext c) {
+        if (preDive != null) {
+            preDive.stop(c.companion());
+            preDive = null;
+        }
         if (take != null) {
             take.stop(c);
             take = null;
