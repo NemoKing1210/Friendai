@@ -2988,7 +2988,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   legitimately wide mobs; see item 755). A route opens a closed door or gate only when `hands().canInteract` and
   `PlaceGuard` allow it at the moment of the click (`PathExecutor.opensDoors`;
   `PathingTests.aProtectedDoorIsNotOpenedOnTheWay` fails without it, `pathing_tests` 88/88). Still open: the `tend_farm`
-  distant deposit and the construction/fire protection findings below. `UseBlockTask` re-reads `canInteract` and
+  distant deposit and the construction/fire protection findings below. Routing `tend_farm`'s store through
+  `ContainerSession` was attempted and reverted: it made the companion walk to the chest, which broke
+  `farming_tests_tend_stores_harvest_in_chest` and `tend_with_full_chest_notifies_once` because those fixtures never move
+  the body, so the behaviour needs a coordinated test-fixture change rather than a code-only one. `UseBlockTask`
+  re-reads `canInteract` and
   `PlaceGuard` immediately before `hands().use`, so a site that becomes protected while the body walks stops the use
   (`UseBlockTests.protectionAppearingDuringTheApproachStopsTheUse`; `use_block_tests` 19/19), and `ReplantSaplingTask`
   and `FightDragonTask` already go through the same `canInteract`/reach helpers.
