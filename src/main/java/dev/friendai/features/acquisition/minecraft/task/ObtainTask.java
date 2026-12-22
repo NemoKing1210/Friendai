@@ -143,6 +143,10 @@ public final class ObtainTask implements Task {
     private String summary = "";
     private int ticks;
     private int stepsRun;
+    /** The dimension the owner's order started in; a trip out returns here once the item is in the bag. */
+    private String originDimension;
+
+    private boolean returnTried;
     /** Failed child attempts and unverified no-yield settlements; they share the step budget. */
     private int failedSteps;
     /**
@@ -373,6 +377,8 @@ public final class ObtainTask implements Task {
         summary = "";
         ticks = 0;
         stepsRun = 0;
+        originDimension = c.level().dimension().identifier().toString();
+        returnTried = false;
         failedSteps = 0;
         lastNoticeTick = -NOTICE_INTERVAL;
         verifiedProgress = 0L;
@@ -539,6 +545,13 @@ public final class ObtainTask implements Task {
                 stepsRun++;
                 history.add(pastText(settledStep));
                 settledStep = null;
+            }
+            String here = c.level().dimension().identifier().toString();
+            if (explore && !returnTried && originDimension != null && !originDimension.equals(here)) {
+                // The order was given in another dimension: bring the companion and the item back through a portal
+                // instead of leaving it stranded where the material was found.
+                returnTried = true;
+                return startReturn(c);
             }
             return succeed();
         }
@@ -722,6 +735,26 @@ public final class ObtainTask implements Task {
         if (ticks - lastNoticeTick >= NOTICE_INTERVAL) {
             lastNoticeTick = ticks;
             c.debug("obtain " + item + ": " + ObtainText.stepText(currentStep) + " (step " + (stepsRun + 1) + ")");
+        }
+        current.start(childContext == null ? c : childContext);
+        lastChildStamp = current.progressStamp();
+        childTicks = 0;
+        return TaskStatus.RUNNING;
+    }
+
+    /** Starts the single return trip to the dimension the order began in, with the gathered item in the bag. */
+    private TaskStatus startReturn(TaskContext c) {
+        ObtainStep travel = new ObtainStep.Travel(originDimension);
+        currentStep = travel;
+        stepStart = StepVerification.Evidence.NONE;
+        try {
+            current = subtask(c, travel);
+        } catch (IllegalArgumentException refused) {
+            return fail(ObtainText.stepText(travel) + " refused: " + refused.getMessage());
+        }
+        if (ticks - lastNoticeTick >= NOTICE_INTERVAL) {
+            lastNoticeTick = ticks;
+            c.debug("obtain " + item + ": " + ObtainText.stepText(travel) + " (returning with the item)");
         }
         current.start(childContext == null ? c : childContext);
         lastChildStamp = current.progressStamp();
