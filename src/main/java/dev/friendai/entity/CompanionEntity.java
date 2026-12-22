@@ -15,6 +15,7 @@ import dev.friendai.features.fire.minecraft.FireReflex;
 import dev.friendai.features.inventory.OwnerGiftRetries;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.survival.ExperienceModel;
+import dev.friendai.features.survival.minecraft.AreaEffectMirror;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
 import dev.friendai.features.survival.minecraft.SleepTogetherReflex;
 import dev.friendai.features.survival.minecraft.selfcare.AutoMealReflex;
@@ -248,6 +249,7 @@ public class CompanionEntity extends PathfinderMob {
     private final FireReflex fireReflex = new FireReflex(this);
     private final SelfCareReflex selfCare = new SelfCareReflex(this);
     private final RescueReflex rescue = new RescueReflex(this);
+    private final AreaEffectMirror areaEffectMirror = new AreaEffectMirror(this);
     private final AutoMealReflex autoMeal = new AutoMealReflex(this);
     private final dev.friendai.features.survival.minecraft.RecoveryReflex recoveryReflex =
             new dev.friendai.features.survival.minecraft.RecoveryReflex(this);
@@ -619,6 +621,10 @@ public class CompanionEntity extends PathfinderMob {
     }
 
     /** The bounded self-rescue movement reflex; ticked before the task runner. */
+    public AreaEffectMirror areaEffectMirror() {
+        return areaEffectMirror;
+    }
+
     public RescueReflex rescueReflex() {
         return rescue;
     }

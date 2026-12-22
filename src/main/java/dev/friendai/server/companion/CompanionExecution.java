@@ -12,6 +12,7 @@ public final class CompanionExecution {
         companion.fireReflex().tick();
         companion.selfCare().tick();
         companion.rescueReflex().tick();
+        companion.areaEffectMirror().tick();
         companion.autoMeal().tick();
         companion.recoveryReflex().tick();
         companion.executionCoordinator().tick();
