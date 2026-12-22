@@ -1424,11 +1424,18 @@ public final class BuildTask implements Task {
         return cursor < queue.size() ? queue.get(cursor++) : null;
     }
 
+    /** Rotated and parsed cells, resolved once per blueprint cell instead of re-parsed on every tick and claim query. */
+    private final Map<BlockSpec, Placement.PlacedSpec> placedSpecs = new HashMap<>();
+
     private Placement.PlacedSpec specOf(BlockSpec spec) {
+        Placement.PlacedSpec cached = placedSpecs.get(spec);
+        if (cached != null) return cached;
         BlockPos pos = origin.offset(Placement.rotate(
                 new BlockPos(spec.x(), spec.y(), spec.z()), rotation, blueprint.width(), blueprint.depth()));
         BlockState wanted = Placement.parseState(spec.state()).rotate(rotation);
-        return new Placement.PlacedSpec(pos, wanted);
+        Placement.PlacedSpec built = new Placement.PlacedSpec(pos, wanted);
+        placedSpecs.put(spec, built);
+        return built;
     }
 
     /** A spot for pos: a full support face first, then any placed block that can be clicked. */
