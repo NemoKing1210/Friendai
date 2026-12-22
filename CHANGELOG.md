@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- The companion can find a nearby monster spawner, disable it with a pickaxe, or light the floor around it while saying that light alone does not stop it.
 - The companion can fill an empty glass bottle from a water source or a water cauldron.
 - The companion can mine and collect a submerged block without a dry stance or carried sealing blocks.
 - An underwater companion no longer has to carry sealing blocks to mine a block beside water.

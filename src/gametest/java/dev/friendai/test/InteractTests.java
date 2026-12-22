@@ -1633,4 +1633,45 @@ public class InteractTests {
             });
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void disablesAMonsterSpawnerWithAPickaxe(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos spawner = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.SPAWNER);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_PICKAXE, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.HandleSpawnerTask(
+                dev.friendai.features.combat.minecraft.task.HandleSpawnerTask.Mode.DISABLE, spawner);
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                if (status == TaskStatus.RUNNING) {
+                    h.assertTrue(false, "waiting for the spawner to be disabled");
+                }
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertFalse(h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SPAWNER), "the spawner is gone");
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aProtectedSpawnerIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos spawner = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.SPAWNER);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_PICKAXE, 1));
+        c.hands().overrideProtection(spawner::equals);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.HandleSpawnerTask(
+                dev.friendai.features.combat.minecraft.task.HandleSpawnerTask.Mode.DISABLE, spawner);
+        task.start(context);
+        h.assertTrue(task.tick(context) == TaskStatus.FAILED, task.resultSummary());
+        h.assertTrue(task.resultSummary().contains("protected"), task.resultSummary());
+        h.assertTrue(h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SPAWNER), "the spawner is untouched");
+        h.succeed();
+    }
 }

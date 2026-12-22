@@ -5,6 +5,7 @@ import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.execution.tool.SchemaBuilder;
+import dev.friendai.features.combat.minecraft.task.HandleSpawnerTask;
 import dev.friendai.features.interaction.minecraft.task.BrushBlockTask;
 import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
@@ -130,6 +131,24 @@ public final class ChoreTools implements FeatureToolContributor {
                         .required("x", "y", "z")
                         .build(),
                 (c, a) -> new FillBottleTask(pos(a))));
+        registry.registerTask(task(
+                "handle_spawner",
+                "Handle an ordinary monster spawner at x, y, z or the nearest one within 16 blocks. Action disable breaks"
+                        + " it through the normal mining path (pickaxe, reach, protection and drops); action light places"
+                        + " up to 8 carried torches on dark floor cells around its spawn volume and reports that vanilla"
+                        + " light does not disable the spawner.",
+                SchemaBuilder.object()
+                        .enumeration("action", "What to do with the spawner", "disable", "light")
+                        .integer("x", "Spawner X coordinate")
+                        .integer("y", "Spawner Y coordinate")
+                        .integer("z", "Spawner Z coordinate")
+                        .required("action")
+                        .build(),
+                (c, a) -> new HandleSpawnerTask(
+                        "light".equals(a.get("action").getAsString())
+                                ? HandleSpawnerTask.Mode.LIGHT
+                                : HandleSpawnerTask.Mode.DISABLE,
+                        optionalPos(a))));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",
