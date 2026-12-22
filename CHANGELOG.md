@@ -226,6 +226,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A block that becomes protected while the companion is walking to it is no longer used.
 
+
+### Fixed
+- A finished build reports the scaffold it actually used and the blocks it could not take down, instead of counting blocks that were already removed.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

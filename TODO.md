@@ -3346,7 +3346,10 @@ Each item reuses the established runtime boundary and must meet the repository's
   calls `setThrower(companion)`, so the companion cannot reclaim a handover it already reported as given. `BoatTests`
   and `ItemTaskTests` stay green. Still open: scaffold cleanup materials, chest-sort ordering/layout, boat-drop walking,
   `GoToPlaceTask` vertical containment, `StripLogTask` protection/rollback, bounded excavation checkpoints and the
-  cached `depositable`.
+  cached `depositable`. Scaffold bookkeeping is now honest: `Scaffold.forget` drops a removed position from the live set
+  while `used()` reports a running total of every block the scaffold ever placed, and a block the cleanup could not
+  remove because it is protected (or unreachable) stays counted as left behind. `build_tests` is 107/107 with the
+  existing `used N scaffold blocks (removed)` and `left 1 scaffold blocks behind` cases.
 
 - [ ] **758. Isolate shared GameTest protocol/skin seams and fix configuration-cached world cleanup.**
   **Priority:** P2. **Depends on:** none.

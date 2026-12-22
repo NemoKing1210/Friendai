@@ -59,6 +59,9 @@ public final class Scaffold {
     private final CompanionEntity companion;
     private final PlacementClearance clearance;
     private final List<BlockPos> placed = new ArrayList<>();
+    /** Every position ever placed, so {@link #used()} reports the cost even after the scaffold is removed. */
+    private int placedTotal;
+
     private Map<Item, Integer> reserved = Map.of();
     private String failure = "";
     private boolean climbing;
@@ -140,9 +143,9 @@ public final class Scaffold {
         }
     }
 
-    /** How many blocks the scaffold placed in total. */
+    /** How many blocks the scaffold placed in total, including ones already removed again. */
     public int used() {
-        return placed.size();
+        return placedTotal;
     }
 
     /** Why the last {@link #support} or {@link #pillarTo} failed. */
@@ -537,17 +540,25 @@ public final class Scaffold {
         if (failure.isEmpty()) {
             failure = reason;
         }
-        forget(removal.get(removalIndex));
+        // The block stays in the world when the scaffold cannot remove it, so it must still count as left behind; only
+        // the placement record (which the next build would otherwise adopt) is dropped.
+        BlockPos blocked = removal.get(removalIndex);
+        companion.hands().forgetPlacement(blocked);
         breaker = null;
         removalIndex++;
         return State.CLIMBING;
     }
 
     /** A scaffold block is temporary ground, never a permanent landmark, even if an older ledger recorded it. */
+    /**
+     * Stops tracking one position: the block is gone or was never ours, so it no longer counts as a placed or a left
+     * block. Dropping the placement record alone left {@link #used()}/{@link #left()} counting blocks that had already
+     * been removed.
+     */
     private void forget(BlockPos pos) {
-        if (pos != null) {
-            companion.hands().forgetPlacement(pos);
-        }
+        if (pos == null) return;
+        placed.remove(pos);
+        companion.hands().forgetPlacement(pos);
     }
 
     /** How many of the placed blocks still hold the scaffold material. */
@@ -626,7 +637,9 @@ public final class Scaffold {
 
     private void remember(BlockPos pos) {
         if (!placed.contains(pos)) {
+            // `placed` is the live set; the total survives removal so the build report still says what it cost.
             placed.add(pos);
+            placedTotal++;
         }
     }
 
