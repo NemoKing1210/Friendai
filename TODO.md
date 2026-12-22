@@ -3229,9 +3229,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   parser leaves; a guest's repair can no longer later read as the owner's
   (`QueueToolsTest.aRepairedTreeCarriesTheConsultingPrincipalOnEveryAction` fails without it). The free-time
   owner-stop release is already gated on `FreeTime.Origin.COMMAND`, so an event turn cannot reach it. Still open: the
-  zero-job principal derivation from definition action principals (and refusing mixed principals in
-  `holdsTree`/`ownsPlan`/lookahead), plus the GameTests for a guest/revoked zero-job plan and an EVENT-turn
-  `request_plan` under an owner stop.
+  `PlanAuthority.soleActionPrincipal` now derives a zero-job plan's authority from the principal stored on its own
+  actions and refuses a tree that names none or mixes principals, and `ownsPlan` uses it instead of falling back to the
+  owner (`PlanAuthorityTest.aZeroJobPlanRunsAsThePrincipalOnItsOwnActions`; `queue_tests` 22/22). Still open: the
+  lookahead's tree check, the GameTests for a guest/revoked zero-job plan, and an EVENT-turn `request_plan` under an
+  owner stop.
 
 - [x] **747. Isolate malformed plan rows and validate worst-case budgets and cursors.**
   **Priority:** P2. **Depends on:** none.

@@ -69,6 +69,47 @@ class PlanAuthorityTest {
         assertEquals(OWNER, PlanAuthority.principal(List.of(), OWNER));
     }
 
+    private static dev.friendai.execution.queue.QueuedStep step(String tool, UUID principal) {
+        return new dev.friendai.execution.queue.QueuedStep(
+                tool,
+                new JsonObject(),
+                null,
+                List.of(),
+                GuardAction.WAIT,
+                FailurePolicy.ASK,
+                1,
+                List.of(),
+                principal,
+                true);
+    }
+
+    @Test
+    void aZeroJobPlanRunsAsThePrincipalOnItsOwnActions() {
+        var guestTree = new dev.friendai.execution.queue.PlanDefinition(
+                List.of(new dev.friendai.execution.queue.PlanNode.Action(step("mine_blocks", GUEST))));
+        assertEquals(java.util.Optional.of(GUEST), PlanAuthority.soleActionPrincipal(guestTree));
+
+        var ownerTree = new dev.friendai.execution.queue.PlanDefinition(
+                List.of(new dev.friendai.execution.queue.PlanNode.Action(step("mine_blocks", OWNER))));
+        assertEquals(
+                java.util.Optional.of(OWNER),
+                PlanAuthority.soleActionPrincipal(ownerTree),
+                "a zero-job plan must not silently run as the owner when its actions name a guest");
+
+        var mixed = new dev.friendai.execution.queue.PlanDefinition(List.of(
+                new dev.friendai.execution.queue.PlanNode.Action(step("mine_blocks", GUEST)),
+                new dev.friendai.execution.queue.PlanNode.Action(step("go_to", OWNER))));
+        assertTrue(
+                PlanAuthority.soleActionPrincipal(mixed).isEmpty(),
+                "a tree that mixes principals cannot be attributed to one actor");
+
+        var unbound = new dev.friendai.execution.queue.PlanDefinition(
+                List.of(new dev.friendai.execution.queue.PlanNode.Action(step("mine_blocks", null))));
+        assertTrue(
+                PlanAuthority.soleActionPrincipal(unbound).isEmpty(),
+                "a tree with no stored principal proves nothing about who may run it");
+    }
+
     @Test
     void anOwnerHoldsAPlanOfTrustedWork() {
         List<Job> jobs = List.of(job(1, "mine_blocks", JobState.PENDING, OWNER));

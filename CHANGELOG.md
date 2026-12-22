@@ -246,6 +246,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A spoken number that could have been heard as a neighbouring number is now clarified before an order spends it.
 
+
+### Fixed
+- A structured plan with no job queued yet now runs only as the player whose actions it stores, instead of falling back to the owner.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

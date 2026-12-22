@@ -296,15 +296,19 @@ final class PlannerFacade {
             var plan = queue.plan(planId);
             if (plan.isEmpty()) return false;
             List<dev.friendai.execution.queue.Job> jobs = queue.jobsOfPlan(planId);
+            if (jobs.isEmpty()) {
+                // A structured plan materializes its jobs lazily, so an empty job list is not proof of access. Its
+                // authority is the principal stored on its own actions: a tree that names no principal, or names more
+                // than one, cannot be attributed to the owner and is not held.
+                var definition = plan.get().definition();
+                var soleAction = dev.friendai.agent.plan.PlanAuthority.soleActionPrincipal(definition);
+                if (soleAction.isEmpty()) return false;
+                Caller resolved = callerFor.apply(companion, soleAction.get());
+                return definition != null
+                        && dev.friendai.agent.plan.PlanAuthority.holdsTree(definition, resolved, this::requiredAccess);
+            }
             UUID principal = dev.friendai.agent.plan.PlanAuthority.principal(jobs, owner);
             Caller resolved = callerFor.apply(companion, principal);
-            if (jobs.isEmpty()) {
-                // A structured plan materializes its jobs lazily, so an empty job list is not proof of access: check
-                // the tree's own action tools against the principal, or the vacuous pass accepts a revoked repair.
-                return plan.get().definition() != null
-                        && dev.friendai.agent.plan.PlanAuthority.holdsTree(
-                                plan.get().definition(), resolved, this::requiredAccess);
-            }
             return dev.friendai.agent.plan.PlanAuthority.holds(jobs, resolved, this::requiredAccess);
         }
 

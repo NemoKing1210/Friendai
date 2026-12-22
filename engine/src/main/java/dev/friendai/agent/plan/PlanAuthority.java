@@ -54,6 +54,30 @@ public final class PlanAuthority {
         return true;
     }
 
+    /**
+     * The principals stored on a plan's own actions, in tree order and deduplicated. A structured plan has no jobs
+     * until it starts, so this is the only place its authority is recorded; an action with no principal is left out.
+     */
+    public static java.util.Set<UUID> actionPrincipals(dev.friendai.execution.queue.PlanDefinition definition) {
+        if (definition == null) return java.util.Set.of();
+        java.util.LinkedHashSet<UUID> principals = new java.util.LinkedHashSet<>();
+        for (var step : definition.executableActions()) {
+            if (step.principal() != null) principals.add(step.principal());
+        }
+        return java.util.Set.copyOf(principals);
+    }
+
+    /**
+     * The one principal a zero-job plan runs as, or empty when it cannot be decided: no action carries a principal,
+     * or the tree mixes principals and could not be attributed to one actor.
+     */
+    public static java.util.Optional<UUID> soleActionPrincipal(dev.friendai.execution.queue.PlanDefinition definition) {
+        java.util.Set<UUID> principals = actionPrincipals(definition);
+        return principals.size() == 1
+                ? java.util.Optional.of(principals.iterator().next())
+                : java.util.Optional.empty();
+    }
+
     /** True when the caller may still run every step of the plan; a step whose requirement is unknown is not held. */
     public static boolean holds(List<Job> jobs, Caller caller, Function<String, AccessLevel> required) {
         if (caller == null) return false;
