@@ -138,8 +138,7 @@ public final class DropCollector {
                 return roundDone(c);
             }
         }
-        if (!Threats.dangersNear(c.level(), companion.position(), THREAT_RADIUS, companion)
-                .isEmpty()) {
+        if (Threats.hasDangerNear(c.level(), companion.position(), THREAT_RADIUS, companion)) {
             resetNavigation(c);
             return State.COLLECTING;
         }

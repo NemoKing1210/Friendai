@@ -39,6 +39,14 @@ public final class Threats {
                 .toList();
     }
 
+    /** Whether any danger stands in range, stopping at the first one instead of allocating a list. */
+    public static boolean hasDangerNear(ServerLevel level, Vec3 center, double radius, CompanionEntity companion) {
+        for (LivingEntity entity : nearby(level, center, radius)) {
+            if (assess(entity, companion, false).danger()) return true;
+        }
+        return false;
+    }
+
     /** Mobs to avoid or retreat from: attackable threats plus warden, dragon and a provoked group. */
     public static List<LivingEntity> dangersNear(
             ServerLevel level, Vec3 center, double radius, CompanionEntity companion) {
