@@ -210,6 +210,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A fact the companion inferred from a conversation can no longer retire something the owner said outright.
 
+
+### Changed
+- Looting an End city no longer re-scans the whole structure for its markers on every tick while collecting.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

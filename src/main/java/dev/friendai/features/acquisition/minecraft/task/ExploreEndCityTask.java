@@ -51,6 +51,9 @@ public final class ExploreEndCityTask implements Task {
     private MoveHelper approach;
     private ContainerTakeRun take;
     private boolean reached;
+    /** The site's markers were confirmed once after arrival; they do not change while the body loots it. */
+    private boolean markersConfirmed;
+
     private boolean usedGateway;
     private boolean gatewayEntered;
     private int ticks;
@@ -95,6 +98,7 @@ public final class ExploreEndCityTask implements Task {
         mover = null;
         approach = null;
         reached = false;
+        markersConfirmed = false;
         exit = c.companion().blockPosition().immutable();
         if (!c.level().dimension().identifier().toString().equals(END)) {
             fail("the End city expedition must start in the End; use travel_through_portal first");
@@ -128,8 +132,13 @@ public final class ExploreEndCityTask implements Task {
                 reached = true;
             }
         }
-        if (!hasMarkers(c.level(), anchor)) {
-            return fail("the remembered " + shortName() + " has no confirming markers");
+        // The markers are a property of the site, not of the work: scanning a 35x35x33 box again on every collection
+        // tick read tens of thousands of blocks for an answer that cannot change while the body loots it.
+        if (!markersConfirmed) {
+            if (!hasMarkers(c.level(), anchor)) {
+                return fail("the remembered " + shortName() + " has no confirming markers");
+            }
+            markersConfirmed = true;
         }
         if (take == null) {
             take = new ContainerTakeRun(
