@@ -1436,8 +1436,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   ambiguity when two items share it; `VoiceTranscriptHandler` records it to the debug log and never runs the line on the
   local fast path, so the brain asks which item was meant (`VoiceTests.anAmbiguousSpokenItemStillReachesTheBrainToBeClarified`).
   Clear local controls (stop/stay/…) keep their immediate path. **Still open:** carrying recognizer alternatives/confidence
-  over the protocol (the recognizers still return a bare `Future<String>`), and resolving ambiguous quantities and
-  companion names the same way.
+  over the protocol (the recognizers still return a bare `Future<String>`), and resolving ambiguous quantities the
+  same way. **Companion names (2026-12-22):** `VoiceUncertainty.ambiguousCompanion` resolves a spoken opening name
+  against the crew's names one slip at a time, and `VoiceTranscriptHandler` treats it like an item ambiguity: the line
+  reaches the brain to be clarified instead of routing to the nearest body; `VoiceUncertaintyTest` pins exact, unique,
+  near-miss and no-name cases.
 
   **Priority:** P2. **Depends on:** 576, 603.
 

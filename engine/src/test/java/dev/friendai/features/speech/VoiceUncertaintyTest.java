@@ -1,5 +1,6 @@
 package dev.friendai.features.speech;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,5 +54,28 @@ class VoiceUncertaintyTest {
         assertTrue(VoiceUncertainty.oneEdit("gold", "gild"), "one substitution");
         assertFalse(VoiceUncertainty.oneEdit("iron", "gold"), "unrelated words do not match");
         assertTrue(VoiceUncertainty.oneEdit("coal", "coals"), "one insertion is allowed");
+    }
+
+    @Test
+    void aSpokenNameOneSlipFromTwoCompanionsIsAmbiguous() {
+        Set<String> names = Set.of("Ada", "Ado", "Rex");
+        var ambiguity = VoiceUncertainty.ambiguousCompanion("Ad come here", names);
+        assertTrue(ambiguity.isPresent(), "a name one slip from two companions must be asked about");
+        assertEquals(2, ambiguity.get().candidates().size(), ambiguity.toString());
+        assertFalse(ambiguity.get().candidates().contains("Rex"), "an unrelated name is not a candidate");
+    }
+
+    @Test
+    void anExactOrUniqueSpokenNameIsNotAmbiguous() {
+        Set<String> names = Set.of("Ada", "Adam", "Rex");
+        assertFalse(
+                VoiceUncertainty.ambiguousCompanion("Ada, follow me", names).isPresent(),
+                "a clearly spoken exact name wins over a near miss");
+        assertFalse(
+                VoiceUncertainty.ambiguousCompanion("Rex mine stone", names).isPresent(),
+                "a name matched by only one companion is clear");
+        assertFalse(
+                VoiceUncertainty.ambiguousCompanion("dig straight down", names).isPresent(),
+                "a line that names nobody is not an ambiguity");
     }
 }

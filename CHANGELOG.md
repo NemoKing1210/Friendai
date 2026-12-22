@@ -102,6 +102,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A task restored after a restart now counts the time it already spent before it stalls or times out, and a declared wait that runs past its deadline is reported as that wait instead of as unexplained silence.
 
+
+### Fixed
+- A spoken name that could be two companions' names is now clarified instead of being sent to whoever happens to be nearest.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

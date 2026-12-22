@@ -99,6 +99,12 @@ public final class VoiceTranscriptHandler {
         // A near-miss on an item name is not acted on locally: it is recorded and handed to the brain, which asks which
         // item was meant before an expensive order runs. A clear line keeps its immediate local-control fast path.
         var ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousItem(heard, itemRegistryIds());
+        // A spoken companion name may be a slip from two crew members' names ("Ad" for Ada or Ado); the line is
+        // handed to the brain as an ambiguity rather than routed to whoever happens to be nearest.
+        if (ambiguity.isEmpty()) {
+            ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousCompanion(
+                    heard, spokenCompanionNames(runtime, player));
+        }
         if (ambiguity.isEmpty()
                 && LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
             return;
@@ -120,6 +126,15 @@ public final class VoiceTranscriptHandler {
                 heard,
                 BrainEvent.Source.VOICE,
                 AudienceOrigin.of(true));
+    }
+
+    /** The names the crew around this speaker answers to, for the spoken-name resolver. */
+    private static java.util.Set<String> spokenCompanionNames(ServerRuntime runtime, ServerPlayer player) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (var candidate : CompanionRouting.candidates(runtime, player)) {
+            if (candidate.name() != null && !candidate.name().isBlank()) names.add(candidate.name());
+        }
+        return names;
     }
 
     /** Every registered item id, read once from the world registry for the spoken-name resolver. */

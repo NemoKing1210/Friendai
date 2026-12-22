@@ -67,6 +67,39 @@ public final class VoiceUncertainty {
     }
 
     /** The clarification question for an ambiguity, in the speaker's own words: two short options and a way out. */
+    /**
+     * The companion names a spoken line could mean when its opening word is one slip from two of them: "Ad" may be
+     * Ada or Adam. A name that is exactly one companion is not ambiguous, and a line that names no companion at all
+     * returns empty, so clearance is never guessed for a consequential order.
+     */
+    public static java.util.Optional<Ambiguity> ambiguousCompanion(String transcript, Set<String> names) {
+        if (transcript == null || transcript.isBlank() || names == null || names.size() < 2) {
+            return java.util.Optional.empty();
+        }
+        java.util.List<String> spoken = words(transcript);
+        if (spoken.isEmpty()) return java.util.Optional.empty();
+        String first = spoken.getFirst();
+        if (first.length() < 2) return java.util.Optional.empty();
+        Set<String> exact = new LinkedHashSet<>();
+        Set<String> near = new LinkedHashSet<>();
+        for (String name : names) {
+            if (name == null || name.isBlank()) continue;
+            String clean = name.strip();
+            if (clean.equalsIgnoreCase(first)) exact.add(clean);
+            else if (clean.length() <= MAX_FUZZY_WORD && oneEdit(clean.toLowerCase(java.util.Locale.ROOT), first))
+                near.add(clean);
+        }
+        // An exact name wins: a misheard prefix never overrides what the speaker clearly said.
+        if (exact.size() == 1) return java.util.Optional.empty();
+        if (exact.size() > 1) {
+            return java.util.Optional.of(new Ambiguity(first, new java.util.ArrayList<>(exact)));
+        }
+        if (near.size() > 1) {
+            return java.util.Optional.of(new Ambiguity(first, new java.util.ArrayList<>(near)));
+        }
+        return java.util.Optional.empty();
+    }
+
     public static String question(Ambiguity ambiguity) {
         List<String> names =
                 ambiguity.candidates().stream().map(VoiceUncertainty::itemName).toList();
