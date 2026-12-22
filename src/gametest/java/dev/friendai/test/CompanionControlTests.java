@@ -22,7 +22,6 @@ import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import dev.friendai.foundation.diagnostics.LogKind;
-import dev.friendai.foundation.limits.RateLimiter;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.protocol.DecodeResult;
@@ -394,9 +393,9 @@ public class CompanionControlTests {
     }
 
     private static void noControlRateLimit(GameTestHelper h) {
-        ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer())
-                .protocolConnections()
-                .setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        // The original interval is put back by the next test that opens a seam, so parallel tests stay independent.
+        GameTestSupport.openControlLimit(
+                ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer()));
     }
 
     private static dev.friendai.server.runtime.ServerRuntime runtime(ServerPlayer player) {

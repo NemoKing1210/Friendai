@@ -15,7 +15,6 @@ import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptBook;
-import dev.friendai.foundation.limits.RateLimiter;
 import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayDeque;
@@ -220,7 +219,7 @@ public class SelfKnowledgeTests {
         ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         ServerPlayer other = GameTestSupport.mockPlayerAt(h, 4, 2, 2);
         ServerRuntime state = GameTestSupport.runtime(h.getLevel().getServer());
-        state.protocolConnections().setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        GameTestSupport.openControlLimit(state);
         TranscriptBook mine = state.transcripts().book(owner.getUUID());
         TranscriptBook theirs = state.transcripts().book(other.getUUID());
         long now = System.currentTimeMillis();

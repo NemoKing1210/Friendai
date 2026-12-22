@@ -11,6 +11,11 @@ public final class RateLimiter {
     private final LongSupplier clock;
     private final Map<UUID, Long> last = new ConcurrentHashMap<>();
 
+    /** The interval one key must wait between actions; zero means every action is allowed. */
+    public long minIntervalMs() {
+        return minIntervalMs;
+    }
+
     public RateLimiter(long minIntervalMs, LongSupplier clock) {
         this.minIntervalMs = minIntervalMs;
         this.clock = clock;

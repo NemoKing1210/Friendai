@@ -39,9 +39,8 @@ public class SkinRenameTests {
 
     private static ServerPlayer owner(GameTestHelper h) {
         GameTestSupport.platformAt(h, FLOOR, 16);
-        ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer())
-                .protocolConnections()
-                .setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        GameTestSupport.openControlLimit(
+                ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer()));
         return GameTestSupport.mockPlayerAt(h, 2, FLOOR + 1, 2);
     }
 
@@ -169,7 +168,8 @@ public class SkinRenameTests {
     private static ServerPlayer skinOwner(GameTestHelper h) {
         ServerPlayer owner = owner(h);
         ServerRuntime runtime = GameTestSupport.runtime(h);
-        runtime.protocolConnections().setSkinLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        var connections = runtime.protocolConnections();
+        connections.setSkinLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
         runtime.skinHandler().setSenderForTest((player, payload) -> SENT.add(new Sent(player, payload)));
         return owner;
     }

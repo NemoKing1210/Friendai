@@ -317,6 +317,11 @@ public final class ServerProtocolConnections implements AutoCloseable {
         controlLimiter = replacement;
     }
 
+    /** The appearance limiter a test must restore, so a shared runtime is not left throttled for the next test. */
+    public RateLimiter skinLimiterForTest() {
+        return skinLimiter;
+    }
+
     /** Test hook for a per-server appearance limiter; production state remains scoped to this runtime. */
     public void setSkinLimiterForTest(RateLimiter replacement) {
         skinLimiter = replacement;

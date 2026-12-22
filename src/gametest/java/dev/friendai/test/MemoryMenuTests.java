@@ -8,7 +8,6 @@ import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.OwnerProfile;
 import dev.friendai.features.memory.PersonaPresets;
 import dev.friendai.foundation.companion.CompanionId;
-import dev.friendai.foundation.limits.RateLimiter;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.HashSet;
@@ -21,9 +20,9 @@ import net.minecraft.server.level.ServerPlayer;
 /** Memory menu requests change only the sender's book, and opening the tab registers the viewer. */
 public class MemoryMenuTests {
     private static void noControlRateLimit(GameTestHelper h) {
-        ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer())
-                .protocolConnections()
-                .setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
+        // The original interval is put back by the next test that opens a seam, so parallel tests stay independent.
+        GameTestSupport.openControlLimit(
+                ServerRuntimeRegistry.getOrCreate(h.getLevel().getServer()));
     }
 
     @GameTest(maxTicks = 100)

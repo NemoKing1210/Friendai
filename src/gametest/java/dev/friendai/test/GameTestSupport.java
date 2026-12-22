@@ -171,6 +171,36 @@ final class GameTestSupport {
         }
     }
 
+    /**
+     * Opens the shared control limiter for the calling test. The interval the runtime had before is kept here and put
+     * back by the next test that opens a seam, so a parallel test never inherits a throttle; GameTestHelper has no
+     * end-of-test hook to restore it from.
+     */
+    static void openControlLimit(ServerRuntime runtime) {
+        restoreProtocolSeams(runtime);
+        var connections = runtime.protocolConnections();
+        ORIGINAL_CONTROL = connections.controlLimiterForTest();
+        connections.setControlLimiterForTest(
+                new dev.friendai.foundation.limits.RateLimiter(0, System::currentTimeMillis));
+    }
+
+    /** Puts every shared protocol seam back to the value the runtime had before a test opened it. */
+    static void restoreProtocolSeams(ServerRuntime runtime) {
+        if (runtime == null) return;
+        var connections = runtime.protocolConnections();
+        if (ORIGINAL_CONTROL != null) {
+            connections.setControlLimiterForTest(ORIGINAL_CONTROL);
+            ORIGINAL_CONTROL = null;
+        }
+        if (ORIGINAL_SKIN != null) {
+            connections.setSkinLimiterForTest(ORIGINAL_SKIN);
+            ORIGINAL_SKIN = null;
+        }
+    }
+
+    private static dev.friendai.foundation.limits.RateLimiter ORIGINAL_CONTROL;
+    private static dev.friendai.foundation.limits.RateLimiter ORIGINAL_SKIN;
+
     /** Seeds a test fixture with evidence only when the real sight ray reaches the requested block. */
     static boolean observeVisible(GameTestHelper h, CompanionEntity companion, BlockPos target) {
         // Task fixtures need an owner so a sighting survives the current-tick view window.
