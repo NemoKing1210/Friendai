@@ -1907,6 +1907,101 @@ public class ActiveTaskLifecycleTests {
     }
 
     /**
+     * An urgent interrupt replaces the running task with its own; the replaced task's cleanup must still run, once the
+     * successor has finished, or a poured water source or scaffold blocks are left behind.
+     */
+    @GameTest(maxTicks = 200)
+    public void anUrgentInterruptRunsTheReplacedTasksCleanupAfterItsSuccessor(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        boolean[] cleaned = {false};
+        dev.friendai.task.Task cleanup = new dev.friendai.task.Task() {
+            public String type() {
+                return "leaky_cleanup";
+            }
+
+            public void start(dev.friendai.task.TaskContext c) {}
+
+            public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+                cleaned[0] = true;
+                return dev.friendai.task.TaskStatus.SUCCESS;
+            }
+
+            public void stop(dev.friendai.task.TaskContext c) {}
+
+            public String describe() {
+                return "cleanup";
+            }
+
+            public String resultSummary() {
+                return "";
+            }
+        };
+        dev.friendai.task.Task leaky = new dev.friendai.task.Task() {
+            public String type() {
+                return "leaky_worker";
+            }
+
+            public void start(dev.friendai.task.TaskContext c) {}
+
+            public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+                return dev.friendai.task.TaskStatus.RUNNING;
+            }
+
+            public void stop(dev.friendai.task.TaskContext c) {}
+
+            public String describe() {
+                return "leaky worker";
+            }
+
+            public String resultSummary() {
+                return "";
+            }
+
+            public boolean interrupt() {
+                return true;
+            }
+
+            public dev.friendai.task.Task cleanupAfterCancel(dev.friendai.task.TaskContext c) {
+                return cleanup;
+            }
+        };
+        dev.friendai.task.Task successor = new dev.friendai.task.Task() {
+            public String type() {
+                return "successor";
+            }
+
+            public void start(dev.friendai.task.TaskContext c) {}
+
+            public dev.friendai.task.TaskStatus tick(dev.friendai.task.TaskContext c) {
+                return dev.friendai.task.TaskStatus.SUCCESS;
+            }
+
+            public void stop(dev.friendai.task.TaskContext c) {}
+
+            public String describe() {
+                return "successor";
+            }
+
+            public String resultSummary() {
+                return "done";
+            }
+        };
+        // An interrupt-start task has no queue job, which is the group whose replacement used to drop its cleanup.
+        runner.interrupt(leaky, "leaky_worker");
+        runner.tick();
+        runner.interrupt(successor, "urgent_successor");
+        java.util.List<String> trace = new java.util.ArrayList<>();
+        for (int i = 0; i < 8 && !cleaned[0]; i++) {
+            runner.tick();
+            trace.add(i + ":" + runner.current().map(t -> t.type()).orElse("none"));
+        }
+        h.assertTrue(cleaned[0], "the replaced task's cleanup ran after its successor finished: " + trace);
+        h.succeed();
+    }
+
+    /**
      * A restored RUNNING row with no activation and no readable checkpoint is not blindly requeued: a committing tool
      * may already have applied its effect, so it asks the owner to decide instead.
      */

@@ -94,6 +94,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A conversation cut short by a disconnect no longer loses what it never got to remember: the unprocessed lines are kept and condensed after the next login.
 
+
+### Fixed
+- A task interrupted by an urgent order or replaced by a new one now still cleans up after itself, so a poured water source or leftover scaffold blocks are removed once the new work is done.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

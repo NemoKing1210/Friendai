@@ -2209,7 +2209,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** `PlannerPromptTest` checks every guard type from `Guard.toJson()` appears in the prompt vocabulary, the prompt still fits its budget, and `LlmPlannerTest`/`PlannerPromptTest` prompt goldens are updated deliberately.
 
-- [ ] **656. Preserve cleanup tasks on every cancellation path.**
+- [x] **656. Preserve cleanup tasks on every cancellation path.**
 
   **Priority:** P1. **Depends on:** none.
 

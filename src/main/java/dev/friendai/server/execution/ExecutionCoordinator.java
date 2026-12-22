@@ -1353,7 +1353,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             // tick, so the old one must stop driving it here rather than when it is resumed.
             companion.withdrawMovement();
         } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by a direct task");
-        else if (current != null) cancelCurrent("replaced by a new task");
+        else if (current != null) {
+            // The successor owns the body the moment begin returns, so the cleanup is queued behind it rather than
+            // started as a task the successor would replace before it could tick.
+            Task cleanup = cleanupOf(current);
+            cancelCurrent("replaced by a new task");
+            int id = begin(task, toolName, task.emitsEvents(), false, caller, actionContext, creativeSensitive, origin);
+            deferCleanup(cleanup);
+            return id;
+        }
         return begin(task, toolName, task.emitsEvents(), false, caller, actionContext, creativeSensitive, origin);
     }
 
@@ -1403,17 +1411,24 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         requireCreativeAuthorization(actionContext == null ? null : actionContext.principal(), creativeSensitive);
         ActiveTask current = activeTask();
         if (current != null && current.interrupt()) {
-            // A new urgent task is started right below and owns the body, so a cleanup task would be replaced before
-            // it ticks; the old task's own end path reports what it left. Only the branches with no successor start a
-            // cleanup (see startActive and the owner stop path).
+            // A new urgent task is started right below and owns the body, so the cleanup is deferred until that task
+            // finishes instead of being replaced before it ticks.
+            deferredAfterBegin = cleanupOf(current);
             cancelCurrent("replaced by urgent task");
         } else if (current != null && current.jobId() > 0) {
             parkActiveTask();
             companion.withdrawMovement();
         } else if (current != null && current.defaultActivity()) clearDefaultActivity("replaced by an urgent task");
-        else if (current != null) cancelCurrent("interrupted by urgent task");
+        else if (current != null) {
+            deferredAfterBegin = cleanupOf(current);
+            cancelCurrent("interrupted by urgent task");
+        }
         startFailed = false;
         begin(task, toolName, task.emitsEvents(), true, caller, actionContext, creativeSensitive, origin);
+        // Queued after the successor's own begin, so the cancellation above cannot start it early.
+        Task queued = deferredAfterBegin;
+        deferredAfterBegin = null;
+        deferCleanup(queued);
         return !startFailed;
     }
 
@@ -1768,6 +1783,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             queueDriver.refreshFacts(companion);
         }
         // A save may carry more than one activation; as the body frees, the next one starts with its own budget.
+        // A cleanup deferred by an urgent replacement owns the body before any new work, queued or restored.
+        if (activeTask() == null && runDeferredCleanup()) return;
         if (activeTask() == null && hasPendingRestored()) startPendingRestoredTask();
         if (activeTask() == null) {
             if (frozenTask() != null) {
@@ -1871,7 +1888,9 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                         result,
                         workResult,
                         active.execution()));
-            resumeFrozen();
+            // The replaced task's own cleanup goes first; only a cleanup that cannot start right now lets the
+            // frozen work resume instead.
+            if (!runDeferredCleanup()) resumeFrozen();
             return;
         }
         if (active.jobId() > 0) {
@@ -1938,6 +1957,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                     active.execution()));
         if (frozenTask() != null) {
             resumeFrozen();
+            return;
+        }
+        // A cleanup deferred by an urgent replacement runs before the body takes on anything else: it is the work of
+        // the task that gave the body up, not optional idle time.
+        if (runDeferredCleanup()) {
+            startNextOrDefault();
             return;
         }
         // The same order the idle path uses: ready queued work, a restored activation still waiting for the body,
@@ -2027,6 +2052,32 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         Task cleanup = a == null ? null : a.task().cleanupAfterCancel(context(a));
         cancelCurrent(reason);
         if (cleanup != null) begin(cleanup, "scaffold_cleanup", false, false);
+    }
+
+    /** The cleanup an activation owes when it is cancelled; null when it leaves nothing behind. */
+    private Task cleanupOf(ActiveTask active) {
+        return active == null ? null : active.task().cleanupAfterCancel(context(active));
+    }
+
+    /** Queues a cancelled task's cleanup behind the successor that replaced it. */
+    private void deferCleanup(Task cleanup) {
+        if (cleanup == null) return;
+        deferredCleanup = deferredCleanup == null ? cleanup : combineCleanup(deferredCleanup, cleanup);
+    }
+
+    /** The cleanup of the task an urgent interrupt is about to replace, until its successor has begun. */
+    private Task deferredAfterBegin;
+
+    /** A cancelled task's cleanup that waits for the successor to finish. */
+    private Task deferredCleanup;
+
+    /** Runs the cleanup an interrupted successor left behind, once the body is free again. */
+    private boolean runDeferredCleanup() {
+        if (deferredCleanup == null || activeTask() != null || frozenTask() != null) return false;
+        Task cleanup = deferredCleanup;
+        deferredCleanup = null;
+        begin(cleanup, "scaffold_cleanup", false, false);
+        return true;
     }
 
     void cancelCurrent(String reason) {
