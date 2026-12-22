@@ -354,4 +354,15 @@ class MoveGeneratorWalkTest {
         assertTrue(MoveGenerator.underwaterRunLimit(300, false) > MoveGenerator.MAX_UNDERWATER_RUN);
         assertTrue(MoveGenerator.underwaterRunLimit(80, false) < 8);
     }
+
+    @Test
+    void aShortBreathBudgetRefusesALongSubmergedRun() {
+        GridCellView view = new GridCellView("####", "~~~~", "~~~~");
+        Node from = new Node(1, 1, 0);
+        List<PathStep> steps = new ArrayList<>();
+        new MoveGenerator(view, COSTS, new GoalPoint(99, 99, 99, 0, 0), 1, true, 3)
+                .neighbours(from, 0, 0, 3, steps::add);
+        assertNull(stepTo(steps, 2, 1, 0), "at the breath limit a lateral submerged stroke is refused");
+        assertTrue(MoveGenerator.underwaterRunLimit(50, false) < MoveGenerator.underwaterRunLimit(300, false));
+    }
 }
