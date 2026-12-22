@@ -71,6 +71,31 @@ class WhisperLocalSttTest {
     }
 
     @Test
+    void aSlowNativeOpenDoesNotBlockIsReadyOrClose() throws Exception {
+        var backend = new BlockingBackend();
+        var executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            var stt = new WhisperLocalStt(Path.of("fake-model.bin"), backend, executor, () -> true);
+            var first = stt.transcribe(new float[] {0.5f}, "en");
+            backend.opening.await(5, java.util.concurrent.TimeUnit.SECONDS);
+
+            // While the native load runs, the client thread must still be able to ask readiness and to disconnect.
+            long start = System.nanoTime();
+            assertTrue(stt.isReady(), "readiness is answered without waiting for the model load");
+            stt.close();
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+            assertTrue(elapsedMs < 1_000L, "isReady/close waited for the native open: " + elapsedMs + " ms");
+
+            backend.release.countDown();
+            // The in-flight call was accepted before the disconnect, so it runs and settles once the open returns.
+            assertEquals("recognized speech", first.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            backend.release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void aFailedVerificationNeverOpensTheModel() {
         var backend = new FakeBackend();
         var executor = new ManualExecutorService();
@@ -156,5 +181,30 @@ class WhisperLocalSttTest {
             Runnable next;
             while ((next = queue.poll()) != null) next.run();
         }
+    }
+
+    /** Holds {@code open} until the test releases it, so the monitor-free path is observable. */
+    private static final class BlockingBackend implements WhisperLocalStt.Backend {
+        final java.util.concurrent.CountDownLatch opening = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+
+        @Override
+        public Object open(Path model) {
+            opening.countDown();
+            try {
+                release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return new Object();
+        }
+
+        @Override
+        public String transcribe(Object context, float[] samples16k, String language) {
+            return "recognized speech";
+        }
+
+        @Override
+        public void close(Object context) {}
     }
 }

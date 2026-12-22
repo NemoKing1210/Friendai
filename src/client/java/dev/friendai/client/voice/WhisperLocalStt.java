@@ -25,7 +25,6 @@ public final class WhisperLocalStt implements SpeechToText, AutoCloseable {
     private final ExecutorService executor;
     private final BooleanSupplier verified;
     private Object context;
-    private boolean closed;
 
     public WhisperLocalStt(Path model) {
         this(model, () -> true);
@@ -54,8 +53,11 @@ public final class WhisperLocalStt implements SpeechToText, AutoCloseable {
         this.verified = Objects.requireNonNull(verified, "verified");
     }
 
+    /** Set once the backend is opened, so readiness does not have to hold the monitor while a model loads. */
+    private volatile boolean closed;
+
     @Override
-    public synchronized boolean isReady() {
+    public boolean isReady() {
         return !closed;
     }
 
@@ -84,7 +86,7 @@ public final class WhisperLocalStt implements SpeechToText, AutoCloseable {
 
     /** Work accepted before a disconnect still finishes; a context opened for it is then closed instead of leaked. */
     private synchronized void closeIfClosedWithPendingWork() {
-        if (!closed || context == null) {
+        if (!closed || context == null || opening) {
             return;
         }
         Object closing = context;
@@ -96,22 +98,50 @@ public final class WhisperLocalStt implements SpeechToText, AutoCloseable {
         }
     }
 
-    /** Runs on the worker: verify once, then open once. */
-    private synchronized Object prepare() {
-        if (context != null) {
-            return context;
+    /**
+     * Runs on the worker: verify once, then open once. The monitor is not held across {@code backend.open}: a native
+     * model load takes seconds, and the client thread asks {@link #isReady()} from push-to-talk and wake handling.
+     */
+    private Object prepare() {
+        synchronized (this) {
+            if (context != null) return context;
+            if (opening) {
+                // Another worker is already loading: this call reuses its result rather than opening twice.
+                while (opening && context == null && !closed) {
+                    try {
+                        wait();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        return null;
+                    }
+                }
+                return closed ? null : context;
+            }
+            if (!verified.getAsBoolean()) {
+                FriendaiMod.LOGGER.warn("The local speech model failed verification; not loading it");
+                return null;
+            }
+            opening = true;
         }
-        if (!verified.getAsBoolean()) {
-            FriendaiMod.LOGGER.warn("The local speech model failed verification; not loading it");
-            return null;
-        }
+        Object opened = null;
         try {
-            context = backend.open(model);
+            opened = backend.open(model);
         } catch (Exception | UnsatisfiedLinkError failure) {
             FriendaiMod.LOGGER.warn("Could not start local speech recognition", failure);
+        } finally {
+            synchronized (this) {
+                // The context is recorded even if a disconnect arrived during the load: the call that asked for it
+                // still has to transcribe with it, and closeIfClosedWithPendingWork closes it afterwards.
+                context = opened;
+                opening = false;
+                notifyAll();
+            }
         }
-        return context;
+        return opened;
     }
+
+    /** True while one worker is inside the native open; guarded by the monitor. */
+    private boolean opening;
 
     @Override
     public synchronized void close() {

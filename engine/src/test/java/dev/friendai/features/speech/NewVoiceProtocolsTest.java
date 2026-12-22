@@ -93,6 +93,23 @@ class NewVoiceProtocolsTest {
                         false, "openrouter", "https://openrouter.ai/api/v1", "sk", "m"))
                 .isEmpty());
         assertFalse(OpenRouterSttFallback.AUTOMATIC_RETRY);
+    }
+
+    @Test
+    void plainHttpIsAllowedOnlyForARealLoopbackHost() {
+        // A prefix match on "http://localhost" also accepted a remote host, which would receive audio and the key.
+        assertFalse(OpenRouterSttFallback.plainHttpIsLoopback("http://localhost.attacker.example/v1"));
+        assertFalse(OpenRouterSttFallback.plainHttpIsLoopback("http://localhost@attacker.example/v1"));
+        assertFalse(OpenRouterSttFallback.plainHttpIsLoopback("http://192.168.1.10:8080/v1"));
+        assertFalse(OpenRouterSttFallback.plainHttpIsLoopback("ftp://localhost/v1"));
+        assertTrue(OpenRouterSttFallback.plainHttpIsLoopback("http://localhost:8080/v1"));
+        assertTrue(OpenRouterSttFallback.plainHttpIsLoopback("http://127.0.0.1:1234/v1"));
+        assertTrue(OpenRouterSttFallback.plainHttpIsLoopback("http://[::1]:8080/v1"));
+        assertTrue(OpenRouterSttFallback.plainHttpIsLoopback("https://openrouter.ai/api/v1"));
+        assertFalse(OpenRouterSttFallback.eligible(new OpenRouterSttFallback.Eligibility(
+                true, "openrouter", "http://localhost.attacker.example/v1", "sk-secret", "m")));
+        assertFalse(OpenRouterSttFallback.eligible(new OpenRouterSttFallback.Eligibility(
+                true, "openrouter", "http://localhost@attacker.example/v1", "sk-secret", "m")));
 
         var request = new OpenRouterSttFallback()
                 .prepare(

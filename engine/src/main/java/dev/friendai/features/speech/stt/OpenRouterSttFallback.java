@@ -64,11 +64,37 @@ public final class OpenRouterSttFallback implements SttProtocol {
                 ? ""
                 : eligibility.dialogueProvider().toLowerCase(Locale.ROOT);
         String base = eligibility.baseUrl().toLowerCase(Locale.ROOT);
-        if (!base.startsWith("https://") && !base.startsWith("http://localhost")) return false;
+        if (!plainHttpIsLoopback(eligibility.baseUrl())) return false;
         boolean openRouter = provider.contains("openrouter") || base.contains("openrouter.ai");
         boolean openAiCompatible =
                 provider.contains("openai") || provider.contains("groq") || provider.contains("compatible");
         return openRouter || openAiCompatible;
+    }
+
+    /**
+     * Whether a base URL may be used: HTTPS anywhere, plain HTTP only for a real loopback host. A prefix check on
+     * "http://localhost" also accepted "http://localhost.attacker.example" and "http://localhost@attacker.example",
+     * which send microphone audio and the dialogue key over plain HTTP to a remote host.
+     */
+    public static boolean plainHttpIsLoopback(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) return false;
+        java.net.URI uri;
+        try {
+            uri = new java.net.URI(baseUrl.strip());
+        } catch (java.net.URISyntaxException invalid) {
+            return false;
+        }
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if ("https".equals(scheme)) return true;
+        if (!"http".equals(scheme)) return false;
+        if (uri.getUserInfo() != null) return false;
+        String host = uri.getHost();
+        if (host == null) return false;
+        String normalised = host.toLowerCase(Locale.ROOT);
+        return normalised.equals("localhost")
+                || normalised.equals("127.0.0.1")
+                || normalised.equals("[::1]")
+                || normalised.equals("::1");
     }
 
     public static Optional<Destination> destination(Eligibility eligibility) {

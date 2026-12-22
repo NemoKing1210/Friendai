@@ -138,6 +138,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Bone meal is never spent on a planted crop the companion may not touch, an animal it cannot reach is skipped instead of being retried every tick, and a brewing stand that still holds powder brews instead of refusing.
 
+
+### Fixed
+- A local speech model no longer freezes the game while it loads, and the optional dialogue-key speech fallback now refuses lookalike "localhost" addresses instead of sending audio and the key to a remote host.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
