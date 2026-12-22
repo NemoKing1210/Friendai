@@ -769,6 +769,69 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void configuresBothBeaconEffectsOnAFourLevelPyramid(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos beacon = new BlockPos(8, 5, 8);
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) h.setBlock(new BlockPos(x, 4, z), Blocks.IRON_BLOCK);
+        }
+        for (int x = 6; x <= 10; x++) {
+            for (int z = 6; z <= 10; z++) h.setBlock(new BlockPos(x, 3, z), Blocks.IRON_BLOCK);
+        }
+        for (int x = 5; x <= 11; x++) {
+            for (int z = 5; z <= 11; z++) h.setBlock(new BlockPos(x, 2, z), Blocks.IRON_BLOCK);
+        }
+        for (int x = 4; x <= 12; x++) {
+            for (int z = 4; z <= 12; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.IRON_BLOCK);
+        }
+        h.setBlock(beacon, Blocks.BEACON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 5, 7);
+        c.inventory().addItem(new ItemStack(Items.IRON_INGOT, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask(
+                h.absolutePos(beacon), "speed", "regeneration");
+        h.runAfterDelay(120, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(task.resultSummary().contains("speed"), task.resultSummary());
+                h.assertTrue(task.resultSummary().contains("regeneration"), task.resultSummary());
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aSecondaryBeaconEffectNeedsAFourLevelPyramid(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos beacon = new BlockPos(8, 2, 8);
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.IRON_BLOCK);
+        }
+        h.setBlock(beacon, Blocks.BEACON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.IRON_INGOT, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask(
+                h.absolutePos(beacon), "speed", "haste");
+        h.runAfterDelay(60, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.FAILED, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(task.resultSummary().contains("four-level pyramid"), task.resultSummary());
+                h.assertValueEqual(
+                        dev.friendai.task.inventory.InventoryOps.count(
+                                c.inventory(),
+                                dev.friendai.task.inventory.ItemMatcher.parse("minecraft:iron_ingot")
+                                        .orElseThrow()),
+                        1,
+                        "a refused secondary selection spends no payment");
+            });
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void beaconConfigurationRefusesUnknownEffectOrMissingPayment(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

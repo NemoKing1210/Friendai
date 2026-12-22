@@ -6,6 +6,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+- Configuring a beacon on a four-level pyramid can now also set a secondary effect alongside the primary one.
+
 ## [0.387.0] - 2026-12-22
 
 ### Fixed

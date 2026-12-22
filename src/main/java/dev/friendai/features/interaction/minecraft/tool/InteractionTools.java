@@ -66,7 +66,7 @@ public final class InteractionTools implements FeatureToolContributor {
         registerTask(
                 registry,
                 "configure_beacon",
-                "Configure a built beacon at the given coordinates with a primary effect (speed, haste, resistance, jump_boost, strength, regeneration), paying one carried payment item.",
+                "Configure a built beacon at the given coordinates with a primary effect (speed, haste, resistance, jump_boost, strength, regeneration), paying one carried payment item. A four-level pyramid can also take a different secondary effect.",
                 SchemaBuilder.object()
                         .integer("x", "Beacon X coordinate")
                         .integer("y", "Beacon Y coordinate")
@@ -74,6 +74,15 @@ public final class InteractionTools implements FeatureToolContributor {
                         .enumeration(
                                 "effect",
                                 "Primary beacon effect",
+                                "speed",
+                                "haste",
+                                "resistance",
+                                "jump_boost",
+                                "strength",
+                                "regeneration")
+                        .enumeration(
+                                "secondary",
+                                "Optional secondary beacon effect (needs a four-level pyramid)",
                                 "speed",
                                 "haste",
                                 "resistance",
@@ -202,7 +211,10 @@ public final class InteractionTools implements FeatureToolContributor {
         return new ConfigureBeaconTask(
                 new BlockPos(
                         a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()),
-                a.get("effect").getAsString());
+                a.get("effect").getAsString(),
+                a.has("secondary") && !a.get("secondary").isJsonNull()
+                        ? a.get("secondary").getAsString()
+                        : null);
     }
 
     private static Task openVault(CompanionEntity companion, JsonObject a) {

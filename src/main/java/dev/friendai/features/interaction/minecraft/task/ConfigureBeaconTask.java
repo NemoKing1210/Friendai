@@ -29,6 +29,7 @@ public final class ConfigureBeaconTask implements Task {
 
     private final BlockPos beacon;
     private final String effectName;
+    private final String secondaryName;
     private Approach approach;
     private String summary = "";
     private boolean failed;
@@ -36,8 +37,13 @@ public final class ConfigureBeaconTask implements Task {
     private int waiting;
 
     public ConfigureBeaconTask(BlockPos beacon, String effectName) {
+        this(beacon, effectName, null);
+    }
+
+    public ConfigureBeaconTask(BlockPos beacon, String effectName, String secondaryName) {
         this.beacon = beacon.immutable();
         this.effectName = effectName == null ? "" : effectName.strip().toLowerCase(Locale.ROOT);
+        this.secondaryName = secondaryName == null ? "" : secondaryName.strip().toLowerCase(Locale.ROOT);
     }
 
     @Override
@@ -57,6 +63,13 @@ public final class ConfigureBeaconTask implements Task {
         }
         Holder<MobEffect> effect = effect(effectName);
         if (effect == null) return fail("unknown beacon effect: " + effectName);
+        Holder<MobEffect> secondary = secondaryName.isEmpty() ? null : effect(secondaryName);
+        if (!secondaryName.isEmpty() && secondary == null) {
+            return fail("unknown beacon effect: " + secondaryName);
+        }
+        if (secondary != null && secondary == effect) {
+            return fail("the secondary beacon effect must differ from the primary one");
+        }
         if (approach == null) approach = new Approach(beacon);
         switch (approach.tick(c)) {
             case UNREACHABLE -> {
@@ -90,18 +103,25 @@ public final class ConfigureBeaconTask implements Task {
                 if (++waiting < 100) return TaskStatus.RUNNING;
                 return fail("the beacon at " + coords() + " has no pyramid levels");
             }
+            if (secondary != null && beaconMenu.getLevels() < 4) {
+                companion.hands().closeMenu();
+                return fail("a secondary beacon effect needs a four-level pyramid");
+            }
             List<ItemStack> taken = InventoryOps.remove(companion.inventory(), payment, 1);
             if (taken.isEmpty() || taken.get(0).isEmpty()) {
                 companion.hands().closeMenu();
                 return fail("I could not take the beacon payment item");
             }
             beaconMenu.getSlot(0).set(taken.get(0));
-            updated = beaconMenu.updateEffects(Optional.of(effect), Optional.empty());
+            updated = beaconMenu.updateEffects(
+                    Optional.of(effect), secondary == null ? Optional.empty() : Optional.of(secondary));
         } finally {
             companion.hands().closeMenu();
         }
         if (!updated) return fail("the beacon at " + coords() + " rejected the " + effectName + " effect");
-        summary = "configured the beacon at " + coords() + " with " + effectName;
+        summary = secondary == null
+                ? "configured the beacon at " + coords() + " with " + effectName
+                : "configured the beacon at " + coords() + " with " + effectName + " and " + secondaryName;
         done = true;
         return TaskStatus.SUCCESS;
     }
