@@ -32,6 +32,28 @@ public final class ResourcePlacePolicy {
     private static final Set<String> GENERAL_PLANT_BIOMES =
             Set.of("plains", "meadow", "forest", "flower_forest", "sunflower_plains", "birch_forest", "taiga");
 
+    /** Wooded biomes for a generic wood family such as {@code #minecraft:logs} that names no tree species. */
+    private static final List<String> WOODED_BIOMES = List.of(
+            "forest",
+            "plains",
+            "meadow",
+            "taiga",
+            "jungle",
+            "savanna",
+            "swamp",
+            "mangrove",
+            "cherry",
+            "grove",
+            "old_growth",
+            "bamboo",
+            "sparse_jungle",
+            "wooded_badlands",
+            "snowy_taiga");
+
+    /** Biomes where a surface wood search finds no trees; the frontier is skipped unless it crosses a biome edge. */
+    private static final List<String> TREELESS_BIOMES =
+            List.of("desert", "badlands", "beach", "stony_shore", "ice_spikes", "frozen_peaks", "stony_peaks");
+
     private ResourcePlacePolicy() {}
 
     /**
@@ -48,7 +70,10 @@ public final class ResourcePlacePolicy {
             if (hints != null) {
                 return hints.stream().anyMatch(biome::contains) ? 12.0 : -2.0;
             }
-            return GENERAL_PLANT_BIOMES.contains(biome) ? 8.0 : 0.0;
+            if (WOODED_BIOMES.stream().anyMatch(biome::contains)) {
+                return 8.0;
+            }
+            return TREELESS_BIOMES.stream().anyMatch(biome::contains) ? -2.0 : 0.0;
         }
         for (Map.Entry<String, List<String>> entry : BIOME_HINTS.entrySet()) {
             if (path.contains(entry.getKey())) {

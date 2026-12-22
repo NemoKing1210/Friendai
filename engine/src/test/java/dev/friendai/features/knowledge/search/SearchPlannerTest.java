@@ -232,6 +232,67 @@ class SearchPlannerTest {
     }
 
     @Test
+    void surfaceWoodSkipsTreelessBiomeFrontiersButKeepsABiomeEdge() {
+        var woodProfile = new ResourceSearchProfile(
+                ResourceFamily.ANY_WOOD,
+                Set.of("minecraft:overworld"),
+                OptionalInt.empty(),
+                Set.of(ResourceSearchProfile.Strategy.SURFACE));
+        var desert = new SearchPlanner.Frontier(
+                new Pos(-16, 64, 0),
+                new Pos(-16, 64, 0),
+                ResourceSearchProfile.Strategy.SURFACE,
+                10,
+                20,
+                new SearchPlanner.Terrain(false, 0, 0, false, "minecraft:desert"));
+        var edge = new SearchPlanner.Frontier(
+                new Pos(16, 64, 0),
+                new Pos(16, 64, 0),
+                ResourceSearchProfile.Strategy.SURFACE,
+                1,
+                20,
+                new SearchPlanner.Terrain(true, 0, 0, false, "minecraft:desert"));
+        var forest = new SearchPlanner.Frontier(
+                new Pos(0, 64, 16),
+                new Pos(0, 64, 16),
+                ResourceSearchProfile.Strategy.SURFACE,
+                1,
+                20,
+                new SearchPlanner.Terrain(false, 0, 0, false, "minecraft:forest"));
+        var desertOnly = new SearchPlanner.Request(
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                List.of(desert),
+                woodProfile,
+                new SearchCoverage(),
+                1_000,
+                0,
+                SearchPlanner.Heading.NORTH);
+        assertTrue(
+                new SearchPlanner().choose(desertOnly).isEmpty(), "a treeless surface has no wood frontier to walk to");
+        var withOptions = new SearchPlanner.Request(
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                List.of(desert, edge),
+                woodProfile,
+                new SearchCoverage(),
+                1_000,
+                0,
+                SearchPlanner.Heading.NORTH);
+        assertEquals(edge, new SearchPlanner().choose(withOptions).orElseThrow());
+        var forestOnly = new SearchPlanner.Request(
+                "minecraft:overworld",
+                new Pos(0, 64, 0),
+                List.of(forest),
+                woodProfile,
+                new SearchCoverage(),
+                1_000,
+                0,
+                SearchPlanner.Heading.NORTH);
+        assertEquals(forest, new SearchPlanner().choose(forestOnly).orElseThrow());
+    }
+
+    @Test
     void knownTrailGetsTheDiscount() {
         var trail = withTerrain(16, 1, new SearchPlanner.Terrain(false, 0, 0, true, ""));
         assertEquals(

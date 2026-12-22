@@ -1040,7 +1040,10 @@ Server adapter: `server/instructions/SkillService`; `SkillTurnSession` is the tu
   exactly that interrupted trip and refuses another goal, owner, or a session stopped on purpose. Coverage is a bounded
   freshness window, not a permanent record: `SearchCoverage.covered`/`coveredAcrossFamilies` suppress a sector only
   while its last visit is within `SearchPlanner.COVERAGE_FRESHNESS_TICKS`, so an earlier unrelated sweep cannot keep a
-  later search out of a sector forever and the ground is revisited after the window. Sight is honest about foliage: an
+  later search out of a sector forever and the ground is revisited after the window. `SearchPlanner` ranks observed
+  frontiers with `ResourcePlacePolicy` biome affinity and skips a surface wood candidate in a clearly treeless biome
+  unless it crosses a biome edge, so a local wood search in a desert does not walk its whole budget with nothing to
+  inspect. Sight is honest about foliage: an
   aimed `ResourceSight` ray passes through leaves to an exposed target, while a broad sweep and any solid block still
   occlude it. A running search steers the passive sweep's attention: `ObservationScheduler.scheduleSweep` passes the
   search target to `ResourceObserver`, which adds a bounded fan of horizon rays (and treeline rays for block-family

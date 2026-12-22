@@ -136,6 +136,7 @@ public final class SearchPlanner {
                 .thenComparingInt(ranked -> ranked.frontier().approach().y());
         return request.frontiers().stream()
                 .filter(frontier -> request.profile().allows(request.dimension(), frontier.strategy()))
+                .filter(frontier -> !mismatchedWoodSurface(request.profile().family(), frontier))
                 .filter(frontier -> frontier.estimatedTravelTicks() <= request.budgetTicks())
                 .filter(frontier -> !request.coverage()
                         .covered(
@@ -156,6 +157,18 @@ public final class SearchPlanner {
                 .map(frontier -> new Ranked(frontier, score(request, frontier)))
                 .sorted(order)
                 .toList();
+    }
+
+    /**
+     * A surface wood search does not walk to a treeless biome candidate: nothing grows there and the leg would only
+     * burn the local tick budget before the same conclusion arrives later. A frontier that crosses a biome edge stays
+     * eligible, and cave or mine strategies are untouched because shafts under a desert can still hold planks.
+     */
+    private static boolean mismatchedWoodSurface(String family, Frontier frontier) {
+        return ResourceFamily.isWood(family)
+                && frontier.strategy() == ResourceSearchProfile.Strategy.SURFACE
+                && !frontier.terrain().biomeTransition()
+                && ResourcePlacePolicy.affinity(family, frontier.terrain().biomeId()) < 0;
     }
 
     private static double score(Request request, Frontier f) {
