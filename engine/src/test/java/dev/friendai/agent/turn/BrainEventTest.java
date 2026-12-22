@@ -43,6 +43,19 @@ class BrainEventTest {
         assertEquals(
                 "[event] teammate Ada says: I've got three logs.",
                 new BrainEvent.TeammateSaid(sender, "Ada", "I've got three logs.", 43).toPromptLine());
+        // An answer to the companion's own question reads differently from an unprompted remark: only the answer is
+        // offered as context the asker can verify and act on.
+        assertEquals(
+                "[event] teammate Ada answers: spruce trees by the river at 30 70 12",
+                new BrainEvent.TeammateSaid(
+                                sender,
+                                "Ada",
+                                "spruce trees by the river at 30 70 12",
+                                44,
+                                false,
+                                java.util.List.of(),
+                                true)
+                        .toPromptLine());
     }
 
     @Test

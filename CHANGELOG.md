@@ -230,6 +230,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A finished build reports the scaffold it actually used and the blocks it could not take down, instead of counting blocks that were already removed.
 
+
+### Changed
+- A teammate's reply to the companion's own question is now marked as an answer in its context, so it can be told apart from an unprompted remark.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

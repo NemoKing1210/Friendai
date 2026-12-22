@@ -559,7 +559,10 @@ public sealed interface BrainEvent {
 
         @Override
         public String toPromptLine() {
-            return "[event] teammate " + senderName + (expectsReply ? " asks: " : " says: ") + text;
+            // The model must be able to tell an answer to its own question from an unprompted remark: only the answer
+            // is offered as grounded context the asker can act on after verifying it.
+            String verb = expectsReply ? " asks: " : answersQuestion ? " answers: " : " says: ";
+            return "[event] teammate " + senderName + verb + text;
         }
     }
 

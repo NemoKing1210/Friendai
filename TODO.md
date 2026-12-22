@@ -3075,6 +3075,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `TeamDelegationTests.java:1778-1814`; `CompanionBrain.java:424-427,975-991,2668-2677`; `ServerCoordination.java:954-986`; `README`/`CHANGELOG` claims; item 701 text.
   **Mini-plan.** Extend the GameTest with a real tree only in B's sight, assert B's grounded reply names it and A's next plan selects it, add a no-evidence refusal/fallback case; keep or wake the asker's decision via a bounded event or verified place fact, with a tested expiry/verification policy; keep no-authority/no-transfer semantics.
   **Done when.** The scripted world test proves grounded naming from B's own sight, A's planning on the named target (or honest fallback), and bounded exchange; the test fails when the reply is invented without evidence.
+  **Partial 2026-12-22.** `BrainEvent.TeammateSaid.toPromptLine` now labels an answer to the asker's own question as
+  "answers:" instead of the generic "says:", so the model can tell grounded context it may verify from an unprompted
+  remark (`BrainEventTest.teammateMessageIsCrewTalkNotAnOwnerOrder` pins all three verbs). The exchange itself is
+  bounded (`TeammateConversations.MAX_MESSAGES`/`MAX_SPAN_TICKS`, and an expired exchange drops its prior lines, which
+  `TeammateConversationsTest` covers). Still open: the world-backed GameTest that seeds a tree in B's sight and asserts
+  A plans on it, plus the invented-answer negative case. Note:
+  `team_delegation_tests_failed_delegation_recovers_once_on_an_eligible_sibling` is red on the unmodified tree too.
 
 - [x] **729. Reconcile guides, capability site and changelog with the shipped code.**
   **Priority:** P2. **Depends on:** none.
