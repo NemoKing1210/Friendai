@@ -1492,6 +1492,15 @@ public class InteractTests {
         GameTestSupport.platform(h, 16);
         BlockPos suspicious = h.absolutePos(new BlockPos(8, 2, 8));
         h.setBlock(new BlockPos(8, 2, 8), Blocks.SUSPICIOUS_SAND);
+        var blockEntity = h.getLevel().getBlockEntity(suspicious);
+        if (blockEntity instanceof net.minecraft.world.level.block.entity.BrushableBlockEntity brushable) {
+            brushable.setLootTable(
+                    net.minecraft.resources.ResourceKey.create(
+                            net.minecraft.core.registries.Registries.LOOT_TABLE,
+                            net.minecraft.resources.Identifier.fromNamespaceAndPath(
+                                    "friendai-gametest", "test_archaeology")),
+                    0L);
+        }
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
         c.inventory().addItem(new ItemStack(Items.BRUSH, 1));
         TaskContext context = new TaskContext(c, h.getLevel());
@@ -1504,6 +1513,7 @@ public class InteractTests {
                 h.assertTrue(
                         h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SAND),
                         "brushed suspicious sand turns into ordinary sand");
+                h.assertValueEqual(c.inventory().countItem(Items.EMERALD), 1, "the uncovered emerald was collected");
                 boolean worn = c.inventory().countItem(Items.BRUSH) == 0;
                 for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
                     ItemStack brush = c.inventory().getItem(slot);

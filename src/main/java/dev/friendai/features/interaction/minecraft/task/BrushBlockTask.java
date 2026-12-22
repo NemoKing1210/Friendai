@@ -58,6 +58,10 @@ public final class BrushBlockTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         if (done) return status;
+        if (collector != null) {
+            if (collector.tick(c) == DropCollector.State.COLLECTING) return TaskStatus.RUNNING;
+            return finish(TaskStatus.SUCCESS, "brushed the block at " + coords(target));
+        }
         CompanionEntity companion = c.companion();
         ServerLevel level = c.level();
         if (target == null) {
@@ -112,7 +116,7 @@ public final class BrushBlockTask implements Task {
         cooldown = BRUSH_INTERVAL;
         if (!completed) return TaskStatus.RUNNING;
         wearBrush(companion);
-        if (collector == null) collector = new DropCollector(Vec3.atCenterOf(target), 2);
+        collector = new DropCollector(Vec3.atCenterOf(target), 2);
         if (collector.tick(c) == DropCollector.State.COLLECTING) return TaskStatus.RUNNING;
         return finish(TaskStatus.SUCCESS, "brushed the block at " + coords(target));
     }
