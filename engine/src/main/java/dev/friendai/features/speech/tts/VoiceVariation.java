@@ -58,6 +58,9 @@ public final class VoiceVariation {
         if (compatible == null || compatible.isEmpty()) {
             return baseVoice;
         }
+        // A configured voice the provider accepts for this language is kept when it is already one of the compatible
+        // choices; when it is not (a Google studio voice, a custom OpenAI-compatible id) the list's first entry is
+        // used, because the caller built that list from voices this language really has.
         int index = baseVoice == null ? -1 : compatible.indexOf(baseVoice);
         int origin = index < 0 ? 0 : index;
         return compatible.get(Math.floorMod(origin + Math.floorMod(slot, SLOT_COUNT), compatible.size()));
@@ -89,6 +92,16 @@ public final class VoiceVariation {
             String tag = voiceLanguage(voice);
             if (tag != null && matchesLanguage(tag, wanted)) {
                 matching.add(voice);
+            }
+        }
+        // A configured voice that the provider accepts for this language but the preset list omits (a Google studio
+        // voice, a newer catalogue entry) is still the owner's choice: keep it first instead of rotating it away.
+        if (baseVoice != null && !baseVoice.isBlank()) {
+            String baseTag = voiceLanguage(baseVoice);
+            if (baseTag != null && matchesLanguage(baseTag, wanted) && !matching.contains(baseVoice)) {
+                List<String> withBase = new ArrayList<>(matching);
+                withBase.add(0, baseVoice);
+                return List.copyOf(withBase);
             }
         }
         if (matching.isEmpty()) {

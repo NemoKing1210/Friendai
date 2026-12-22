@@ -82,6 +82,13 @@ public final class SpeechRuntime {
         thread.setDaemon(true);
         return thread;
     });
+    /** Native local synthesis runs here, so the playback worker stays free to start the current clip. */
+    private static final ExecutorService LOCAL_SYNTHESIS = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "friendai-tts-local");
+        thread.setDaemon(true);
+        return thread;
+    });
+
     private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.ALWAYS)
@@ -337,6 +344,7 @@ public final class SpeechRuntime {
         invalidate();
         OUTPUT.close();
         MODELS.close();
+        LOCAL_SYNTHESIS.shutdownNow();
         WORKER.shutdown();
         try {
             WORKER.awaitTermination(2, TimeUnit.SECONDS);
@@ -996,8 +1004,9 @@ public final class SpeechRuntime {
                 if (!MODELS.isInstalled(model)) {
                     throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.no_voice"));
                 }
-                // Runs inline on the speech worker, which is already off the client thread.
-                built = new LocalTtsEngine(model, MODELS.dir(model), settings.speed(), Runnable::run);
+                // The native synthesizer has its own worker, so a long sentence cannot hold the speech worker that
+                // plays the previous clip and prefetches the next one.
+                built = new LocalTtsEngine(model, MODELS.dir(model), settings.speed(), LOCAL_SYNTHESIS);
             } else {
                 built = new CloudTtsEngine(settings, TTS);
             }

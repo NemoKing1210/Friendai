@@ -56,6 +56,26 @@ class VoiceVariationTest {
     }
 
     @Test
+    void aConfiguredVoiceOutsideThePresetListIsNeverReplaced() {
+        // The preset lists a comparable German voice; the configured studio voice is still valid for German and must
+        // lead the rotation instead of being replaced by the listed one.
+        List<String> listed = List.of("en-US-Neural2-F", "de-DE-Neural2-F", "de-DE-Neural2-M");
+        List<String> compatible = VoiceVariation.compatibleVoices("de-DE-Studio-O", listed, "de-DE");
+
+        assertEquals("de-DE-Studio-O", compatible.getFirst(), "the configured voice leads the rotation");
+        for (int slot = 0; slot < VoiceVariation.SLOT_COUNT; slot++) {
+            String chosen = VoiceVariation.selectVoice("de-DE-Studio-O", compatible, slot);
+            assertTrue(
+                    chosen.startsWith("de-DE-"),
+                    "rotation stays in the configured language: slot " + slot + " chose " + chosen);
+        }
+        assertEquals(
+                "de-DE-Studio-O",
+                VoiceVariation.selectVoice("de-DE-Studio-O", compatible, 0),
+                "slot zero keeps the owner's voice");
+    }
+
+    @Test
     void googleVoicesRotateOnlyWithinTheResolvedLanguage() {
         List<String> google = List.of(
                 "en-US-Neural2-F",

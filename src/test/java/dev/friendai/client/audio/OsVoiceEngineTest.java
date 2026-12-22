@@ -64,6 +64,37 @@ class OsVoiceEngineTest {
     }
 
     @Test
+    void aBlockingSystemProcessDoesNotHoldTheCallingThread() throws Exception {
+        // A system voice can take seconds. The call has to return a pending future immediately and synthesize on the
+        // engine's own thread, or the speech worker's lookahead and playback would both stall behind it.
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        OsVoiceEngine engine = engine(
+                OsVoice.Platform.MAC,
+                "en_US",
+                List.of(new OsVoice.Voice("David", "en-US")),
+                (command, file, timeout) -> {
+                    started.countDown();
+                    try {
+                        assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS), "the test released it");
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return WavCodec.encode(PCM, 16_000);
+                });
+
+        long begin = System.nanoTime();
+        var pending = engine.synthesize("Hello");
+        long returnedMs = (System.nanoTime() - begin) / 1_000_000L;
+        assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS), "synthesis started on its own thread");
+        assertFalse(pending.isDone(), "a blocking system process must not complete the call inline");
+        assertTrue(returnedMs < 1_000L, "synthesize returned without waiting for the process: " + returnedMs + " ms");
+        release.countDown();
+        assertEquals(16_000, pending.join().sampleRate());
+        engine.close();
+    }
+
+    @Test
     void macSynthesisUsesSayWithTheMatchingLanguage() throws Exception {
         AtomicReference<OsVoice.Command> seen = new AtomicReference<>();
         OsVoiceEngine engine = engine(

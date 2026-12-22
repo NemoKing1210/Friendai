@@ -14,9 +14,10 @@ import java.util.function.Supplier;
 
 /**
  * Operating-system voices running through the fixed {@code powershell.exe}/SAPI or {@code /usr/bin/say} commands in
- * {@link OsVoice}. Synthesis runs inline on the speech worker that calls it, so the process timeout bounds one
- * utterance and the result enters the normal PCM playback queue, spatial mix and stop path. The installed voice list
- * is read once through the supplier and only a voice matching the configured language is ever used.
+ * {@link OsVoice}. Synthesis runs on a private single-thread daemon executor, so the speech worker stays free for
+ * playback and lookahead while a slow system voice (up to the process timeout) is still bounded to one utterance at
+ * a time. The result enters the normal PCM playback queue, spatial mix and stop path. The installed voice list is read
+ * once through the supplier and only a voice matching the configured language is ever used.
  */
 public final class OsVoiceEngine implements SpeechEngine {
     private final OsVoice.Platform platform;
@@ -24,6 +25,12 @@ public final class OsVoiceEngine implements SpeechEngine {
     private final Duration timeout;
     private final Supplier<List<OsVoice.Voice>> voices;
     private final OsVoice.ProcessRunner runner;
+    private final java.util.concurrent.ExecutorService worker =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "friendai-os-voice");
+                thread.setDaemon(true);
+                return thread;
+            });
     private final Object lock = new Object();
     private boolean closed;
 
@@ -54,13 +61,17 @@ public final class OsVoiceEngine implements SpeechEngine {
                 return CompletableFuture.failedFuture(uf("friendai.voice.tts.error.failed"));
             }
         }
-        try {
-            return CompletableFuture.completedFuture(generate(text));
-        } catch (UserFacingException error) {
-            return CompletableFuture.failedFuture(error);
-        } catch (RuntimeException | LinkageError error) {
-            return CompletableFuture.failedFuture(uf("friendai.voice.tts.error.failed"));
-        }
+        return CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        return generate(text);
+                    } catch (UserFacingException error) {
+                        throw new java.util.concurrent.CompletionException(error);
+                    } catch (RuntimeException | LinkageError error) {
+                        throw new java.util.concurrent.CompletionException(uf("friendai.voice.tts.error.failed"));
+                    }
+                },
+                worker);
     }
 
     private TtsClip generate(String text) {
@@ -90,6 +101,7 @@ public final class OsVoiceEngine implements SpeechEngine {
         synchronized (lock) {
             closed = true;
         }
+        worker.shutdownNow();
     }
 
     private static UserFacingException uf(String key) {

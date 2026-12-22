@@ -68,6 +68,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A resource site the companion only remembers in outline form is no longer offered as a place to walk to and wait at, and a large remembered site is checked from a bounded sample of its blocks instead of every one.
 
+
+### Fixed
+- A system voice or a downloaded local voice now synthesizes on its own thread, so the next sentence is prepared while the current one plays instead of stalling between sentences; and a voice you configured that the provider accepts for your language is no longer replaced by the first voice in its list.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
