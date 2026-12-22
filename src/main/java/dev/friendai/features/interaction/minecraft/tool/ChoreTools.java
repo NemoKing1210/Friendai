@@ -10,6 +10,7 @@ import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
 import dev.friendai.features.interaction.minecraft.task.ComposterTask;
 import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
 import dev.friendai.features.interaction.minecraft.task.StripLogTask;
+import dev.friendai.features.survival.minecraft.task.ChargeRespawnAnchorTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -63,6 +64,17 @@ public final class ChoreTools implements FeatureToolContributor {
                         .required("item")
                         .build(),
                 (c, a) -> new CauldronTask(optionalPos(a), a.get("item").getAsString())));
+        registry.registerTask(task(
+                "charge_respawn_anchor",
+                "Charge a respawn anchor at x, y, z or the nearest one nearby with one carried glowstone through the"
+                        + " real block interaction. In the Nether the anchor also becomes the companion respawn"
+                        + " checkpoint; a full anchor or missing glowstone fails cleanly.",
+                SchemaBuilder.object()
+                        .integer("x", "Respawn anchor X coordinate")
+                        .integer("y", "Respawn anchor Y coordinate")
+                        .integer("z", "Respawn anchor Z coordinate")
+                        .build(),
+                (c, a) -> new ChargeRespawnAnchorTask(optionalPos(a))));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",

@@ -18,6 +18,7 @@ import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.phys.Vec3;
 
 public class InteractTests {
@@ -1339,5 +1340,28 @@ public class InteractTests {
         h.assertTrue(missing.tick(context) == TaskStatus.FAILED, "missing spyglass fails cleanly");
         h.assertTrue(missing.resultSummary().contains("don't have"), missing.resultSummary());
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void chargesARespawnAnchorWithGlowstone(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.RESPAWN_ANCHOR);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.GLOWSTONE, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.survival.minecraft.task.ChargeRespawnAnchorTask(anchor);
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertValueEqual(
+                        h.getBlockState(new BlockPos(8, 2, 8)).getValue(RespawnAnchorBlock.CHARGE),
+                        1,
+                        "one glowstone charges the anchor once");
+                h.assertValueEqual(c.inventory().countItem(Items.GLOWSTONE), 0, "the glowstone was spent");
+            });
+        });
     }
 }

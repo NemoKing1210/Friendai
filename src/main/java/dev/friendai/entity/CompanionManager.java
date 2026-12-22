@@ -439,7 +439,7 @@ public final class CompanionManager {
         if (point != null) {
             ServerLevel checkpointLevel = server.getLevel(point.dimension());
             if (checkpointLevel != null) {
-                spawn = bedSpawnSpot(checkpointLevel, point.bed());
+                spawn = checkpointSpawnSpot(checkpointLevel, point.bed());
                 if (spawn != null) {
                     level = checkpointLevel;
                 }
@@ -483,6 +483,34 @@ public final class CompanionManager {
             companion.stationLease().restore(carried.leases());
         }
         CompanionCarryData.get(server).clearCarry(id);
+    }
+
+    /** A saved checkpoint may be a bed or a charged respawn anchor in a dimension where anchors work. */
+    @Nullable
+    private BlockPos checkpointSpawnSpot(ServerLevel level, BlockPos point) {
+        if (!level.hasChunkAt(point)) return null;
+        BlockState state = level.getBlockState(point);
+        if (state.is(BlockTags.BEDS)) return bedSpawnSpot(level, point);
+        if (state.getBlock() instanceof net.minecraft.world.level.block.RespawnAnchorBlock
+                && state.getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE) > 0
+                && net.minecraft.world.level.block.RespawnAnchorBlock.canSetSpawn(level, point)) {
+            List<BlockPos> candidates = new ArrayList<>();
+            candidates.add(point.above());
+            for (Direction direction : Direction.Plane.HORIZONTAL) {
+                candidates.add(point.relative(direction));
+                candidates.add(point.relative(direction).above());
+            }
+            BlockPos spawn = safeSpawnSpot(level, candidates);
+            if (spawn != null) {
+                int charge = state.getValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE);
+                level.setBlock(
+                        point,
+                        state.setValue(net.minecraft.world.level.block.RespawnAnchorBlock.CHARGE, charge - 1),
+                        3);
+            }
+            return spawn;
+        }
+        return null;
     }
 
     @Nullable

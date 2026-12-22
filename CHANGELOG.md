@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- The companion can charge a respawn anchor with glowstone and use it as its respawn checkpoint in the Nether.
 - The companion can read a carried compass, clock, spyglass or filled map and report what it actually shows, including that a compass spins outside the overworld.
 - The companion can use a cauldron through the normal block interaction: fill it with a bucket, bottle water, wash banners or leather, or apply dye.
 - The companion can now brew leaping, slow-falling, turtle-master, weakness, invisibility, harming and slowness potions using their real vanilla recipes.
