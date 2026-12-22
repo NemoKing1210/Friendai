@@ -103,6 +103,31 @@ public final class Equipment {
         return bow && companion.inventory().countItem(Items.ARROW) > 0;
     }
 
+    /**
+     * Moves a carried Totem of Undying to the free offhand, keeping whatever was there in the bag; a shield already in
+     * the offhand stays put (the shield hold swap restores it after a raised block).
+     */
+    public static void ensureTotemOffhand(CompanionEntity companion) {
+        if (companion.getItemBySlot(EquipmentSlot.OFFHAND).is(Items.TOTEM_OF_UNDYING)
+                || companion.getItemBySlot(EquipmentSlot.OFFHAND).is(Items.SHIELD)) {
+            return;
+        }
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (!stack.is(Items.TOTEM_OF_UNDYING)) continue;
+            ItemStack totem = companion.inventory().removeItemNoUpdate(i);
+            ItemStack previous = companion.getItemBySlot(EquipmentSlot.OFFHAND);
+            companion.setItemSlot(EquipmentSlot.OFFHAND, totem);
+            if (!previous.isEmpty()) {
+                ItemStack leftover = companion.inventory().addItem(previous);
+                if (!leftover.isEmpty() && companion.level() instanceof ServerLevel level) {
+                    companion.spawnAtLocation(level, leftover);
+                }
+            }
+            return;
+        }
+    }
+
     private static final EquipmentSlot[] ARMOR_SLOTS = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };

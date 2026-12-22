@@ -393,6 +393,14 @@ public final class CombatController implements EatingController {
         int now = companion.tickCount;
         tickArmor();
         tickCarry();
+        if (state != State.IDLE
+                && now % 20 == 0
+                && shieldSwap == null
+                && !companion
+                        .getItemBySlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND)
+                        .is(Items.SHIELD)) {
+            Equipment.ensureTotemOffhand(companion);
+        }
         // Once a wall is no longer needed and the area is calm, take it back down; never while a creeper is swelling.
         if (state == State.IDLE && swellingCreeper(level) == null) tickCreeperWallCleanup(level, now);
         if (companion.creativeMode() && !taskDriven) {

@@ -1470,4 +1470,18 @@ public class CombatTests {
             }
         }
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void aCarriedTotemMovesToTheFreeOffhand(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.TOTEM_OF_UNDYING, 1));
+        Equipment.ensureTotemOffhand(c);
+        h.assertTrue(
+                c.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND)
+                        .is(Items.TOTEM_OF_UNDYING),
+                "the totem is worn in the offhand");
+        h.assertValueEqual(c.inventory().countItem(Items.TOTEM_OF_UNDYING), 0, "the totem left the bag");
+        h.succeed();
+    }
 }
