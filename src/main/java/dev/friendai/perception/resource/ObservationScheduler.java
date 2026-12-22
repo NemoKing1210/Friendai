@@ -3,6 +3,7 @@ package dev.friendai.perception.resource;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.knowledge.KnowledgeLimits;
 import dev.friendai.features.knowledge.ResourceObservation;
+import dev.friendai.features.knowledge.search.TargetKind;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -76,6 +77,14 @@ public final class ObservationScheduler {
         companions.put(companion.getUUID(), companion);
         return observers.computeIfAbsent(
                 companion.getUUID(), ignored -> new ResourceObserver(companion, observationRadius));
+    }
+
+    /**
+     * Schedules one companion's sweep from the scheduler (the shared owner of the observation budget), optionally
+     * steering attention rays toward the running search's target.
+     */
+    public int scheduleSweep(CompanionEntity companion, long tick, TargetKind target) {
+        return observer(companion).scheduleSweep(tick, target);
     }
 
     public TickMetrics lastMetrics() {

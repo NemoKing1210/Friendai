@@ -236,7 +236,7 @@ public final class ResourceSearchDriver implements Task {
         }
         if (selectedStrategy == ResourceSearchProfile.Strategy.SURFACE) {
             localWaitTicks = 0;
-            context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
+            context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
         }
         if (selectedStrategy == ResourceSearchProfile.Strategy.CAVE) {
             if (caveEntrance == null
@@ -414,7 +414,7 @@ public final class ResourceSearchDriver implements Task {
             return TaskStatus.RUNNING;
         }
         if (!returning && awaitingArrival) {
-            context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
+            context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
             if (targetFound(context)) {
                 awaitingArrival = false;
             } else if (++arrivalWaitTicks <= ARRIVAL_WAIT_TICKS) {
@@ -440,7 +440,7 @@ public final class ResourceSearchDriver implements Task {
                 && journey == null
                 && miningSearch == null
                 && ++localWaitTicks <= LOCAL_INSPECT_TICKS) {
-            context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
+            context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
             return TaskStatus.RUNNING;
         }
         // A target observed while walking home is a real find too: the return sweep passes the same blocks, and
@@ -520,11 +520,11 @@ public final class ResourceSearchDriver implements Task {
                     awaitingArrival = true;
                     pendingFrontier = activeFrontier;
                     arrivalWaitTicks = 0;
-                    context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
+                    context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
                     summary = diagnostic("inspecting the reached surface viewpoint by direct sight");
                     return TaskStatus.RUNNING;
                 }
-                context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
+                context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
                 context.ownerKnowledge()
                         .recordCoverage(
                                 context.level().dimension().identifier().toString(),
@@ -600,7 +600,7 @@ public final class ResourceSearchDriver implements Task {
         if (returning) return TaskStatus.RUNNING;
         if (caveScanning) {
             caveScanTicks++;
-            context.observations().observer(context.companion()).scheduleSweep(logicalTick(context));
+            context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
             if (caveScanTicks < 240 && !budgetReturn) return TaskStatus.RUNNING;
             caveScanning = false;
             String dimension = context.level().dimension().identifier().toString();
@@ -913,8 +913,12 @@ public final class ResourceSearchDriver implements Task {
         // The frontier starts at the origin's height, which is only the walking surface directly under the body.
         Pos point = SearchFrontierFacts.ground(context.companion(), new Pos(x, y, z));
         var terrain = SearchFrontierFacts.sample(context.companion(), origin, point, trails);
-        return new SearchPlanner.Frontier(
-                point, point, strategy(), 1, Math.max(1, Math.round(distance(origin, point) * 2)), terrain);
+        // A recorded trail route is the real walked distance; without one the straight-line estimate stands in.
+        double oneWay = trails == null
+                ? distance(origin, point)
+                : trails.routeLength(context.level().dimension().identifier().toString(), origin, point)
+                        .orElse(distance(origin, point));
+        return new SearchPlanner.Frontier(point, point, strategy(), 1, Math.max(1, Math.round(oneWay * 2)), terrain);
     }
 
     /** A frontier at the companion's own position, used only for the initial mining leg. */

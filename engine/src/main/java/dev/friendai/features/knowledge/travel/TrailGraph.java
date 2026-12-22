@@ -116,6 +116,30 @@ public final class TrailGraph {
         return List.copyOf(path);
     }
 
+    /**
+     * The walked length of a known route from {@code from} to {@code to} in blocks, including the connectors from the
+     * exact endpoint positions to the nearest recorded waypoints; empty when the graph holds no connecting route.
+     */
+    public synchronized java.util.OptionalDouble routeLength(String dimension, Pos from, Pos to) {
+        List<Pos> path = route(dimension, from, to);
+        if (path.isEmpty()) return java.util.OptionalDouble.empty();
+        double length = 0.0;
+        Pos previous = from;
+        for (Pos point : path) {
+            length += straightDistance(previous, point);
+            previous = point;
+        }
+        length += straightDistance(previous, to);
+        return java.util.OptionalDouble.of(length);
+    }
+
+    private static double straightDistance(Pos a, Pos b) {
+        double dx = a.x() - b.x();
+        double dy = a.y() - b.y();
+        double dz = a.z() - b.z();
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
     public synchronized int nodeCount() {
         return nodes.size();
     }

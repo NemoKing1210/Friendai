@@ -117,4 +117,19 @@ class TrailGraphTest {
         assertTrue(!graph.hasNodeNear("minecraft:overworld", new Pos(2, 64, 0), 1));
         assertTrue(!graph.hasNodeNear("minecraft:the_nether", new Pos(2, 64, 0), 8));
     }
+
+    @Test
+    void routeLengthMeasuresTheRecordedDetourPlusEndpoints() {
+        TrailGraph graph = new TrailGraph();
+        graph.recordSegment(
+                "minecraft:overworld", List.of(new Pos(0, 64, 0), new Pos(0, 64, 8), new Pos(8, 64, 8)), 40, false);
+
+        double length = graph.routeLength("minecraft:overworld", new Pos(0, 64, 0), new Pos(8, 64, 8))
+                .orElseThrow();
+        assertEquals(16.0, length, 1e-9, "the route follows the recorded corner instead of a straight line");
+        assertTrue(
+                graph.routeLength("minecraft:overworld", new Pos(0, 64, 0), new Pos(99, 64, 99))
+                        .isEmpty(),
+                "no recorded waypoint near the goal has no route length");
+    }
 }

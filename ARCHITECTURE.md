@@ -1042,7 +1042,10 @@ Server adapter: `server/instructions/SkillService`; `SkillTurnSession` is the tu
   while its last visit is within `SearchPlanner.COVERAGE_FRESHNESS_TICKS`, so an earlier unrelated sweep cannot keep a
   later search out of a sector forever and the ground is revisited after the window. Sight is honest about foliage: an
   aimed `ResourceSight` ray passes through leaves to an exposed target, while a broad sweep and any solid block still
-  occlude it.
+  occlude it. A running search steers the passive sweep's attention: `ObservationScheduler.scheduleSweep` passes the
+  search target to `ResourceObserver`, which adds a bounded fan of horizon rays (and treeline rays for block-family
+  targets) charged against the shared scheduler budget, and `ResourceSearchDriver` estimates each frontier's travel
+  from `TrailGraph.routeLength` when a recorded route exists instead of a straight-line guess.
 
 ### Persistence, places, trading, appearance, conversation and speech
 

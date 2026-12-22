@@ -2,6 +2,7 @@ package dev.friendai.perception.resource;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.knowledge.ResourceObservation;
+import dev.friendai.features.knowledge.search.TargetKind;
 import dev.friendai.foundation.spatial.Pos;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /** Produces only direct, geometrically visible block evidence. */
 public final class ResourceObserver {
@@ -64,6 +66,14 @@ public final class ResourceObserver {
 
     /** Schedules a deterministic, viewpoint-based sweep at most once per second. */
     public int scheduleSweep(long tick) {
+        return scheduleSweep(tick, null);
+    }
+
+    /**
+     * Schedules the passive sweep and, when a search is running, a bounded set of target-directed attention rays
+     * along the horizon and treeline so a family search looks where its target lives first.
+     */
+    public int scheduleSweep(long tick, @Nullable TargetKind target) {
         if (!activeLevel()) return 0;
         Vec3 eye = companion.getEyePosition();
         // Sweep rays are valid only within two blocks of their source. A moving follower can
@@ -87,12 +97,14 @@ public final class ResourceObserver {
         nextSweep = tick + SWEEP_INTERVAL;
         lastSweepEye = eye;
         BlockPos center = BlockPos.containing(eye);
+        BlockPos foot = companion.blockPosition();
         int scheduled = 0;
         double reach = radius();
         // Cardinal rays are the shortest route to current surface evidence, so put them
         // ahead of the broad scan while keeping the scan itself in FIFO order.
         for (Vec3 direction : CARDINALS)
             if (enqueue(eye, eye.add(direction.scale(reach)), null, false, false, true)) scheduled++;
+        if (target != null) scheduled += scheduleAttention(eye, foot, reach, target, tick);
         // Aim a bounded set of near-field checks at geometric face centers. These targets are
         // selected without reading block identity; ResourceSight emits a block only when it is
         // the first visible obstruction on the ray.
@@ -104,7 +116,6 @@ public final class ResourceObserver {
         }
         // Trunks are taller than the eye line: inspect the first three body heights and the diagonals so a tree
         // standing beside the companion is not missed by horizontal rays alone.
-        BlockPos foot = companion.blockPosition();
         for (int dy = 0; dy <= 2; dy++) {
             BlockPos level = foot.above(dy);
             for (int[] direction : NEAR_DIRECTIONS) {
@@ -141,6 +152,44 @@ public final class ResourceObserver {
             double angle = i * golden + rotation;
             Vec3 direction = new Vec3(Math.cos(angle) * ring, y, Math.sin(angle) * ring);
             if (enqueue(eye, eye.add(direction.scale(reach)), null, false, false, true)) scheduled++;
+        }
+        return scheduled;
+    }
+
+    /**
+     * A bounded fan of target-directed attention rays over candidate regions: horizontal horizon rays at eye level
+     * and treeline rays a few blocks higher, evenly spaced (12 headings) and rotated per companion and tick so two
+     * standing companions do not repeat the same gaze. Block-family searches (logs, plants, crops) get both bands,
+     * other targets the horizon band. Every ray is an ordinary sight ray charged against the shared scheduler budget.
+     */
+    private int scheduleAttention(Vec3 eye, BlockPos foot, double reach, TargetKind target, long tick) {
+        boolean canopy = target instanceof TargetKind.BlockFamily;
+        int headings = 12;
+        int scheduled = 0;
+        double offset = ((companion.getId() * 0.6180339887498949 + tick * 0.017) % 1.0) * Math.PI * 2.0;
+        for (int i = 0; i < headings; i++) {
+            double angle = offset + i * (Math.PI * 2.0 / headings);
+            double dx = Math.cos(angle);
+            double dz = Math.sin(angle);
+            if (enqueue(
+                    eye,
+                    new Vec3(eye.x + dx * reach, foot.getY() + 1.5, eye.z + dz * reach),
+                    null,
+                    false,
+                    true,
+                    true)) {
+                scheduled++;
+            }
+            if (canopy
+                    && enqueue(
+                            eye,
+                            new Vec3(eye.x + dx * reach, foot.getY() + 5.0, eye.z + dz * reach),
+                            null,
+                            false,
+                            true,
+                            true)) {
+                scheduled++;
+            }
         }
         return scheduled;
     }

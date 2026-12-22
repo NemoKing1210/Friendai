@@ -1000,4 +1000,32 @@ public class ResourceObservationTests {
     private static dev.friendai.foundation.spatial.Pos pos(BlockPos pos) {
         return new dev.friendai.foundation.spatial.Pos(pos.getX(), pos.getY(), pos.getZ());
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void targetAttentionRaysAreBoundedAndAddCanopyForBlockFamily(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+
+        int plain = new ResourceObserver(companion).scheduleSweep(0);
+        ResourceObserver horizon = new ResourceObserver(companion);
+        int withBiome = horizon.scheduleSweep(
+                0, new dev.friendai.features.knowledge.search.TargetKind.Biome("minecraft:plains", 64));
+        ResourceObserver canopy = new ResourceObserver(companion);
+        int withFamily = canopy.scheduleSweep(
+                0,
+                new dev.friendai.features.knowledge.search.TargetKind.BlockFamily(
+                        "minecraft:logs",
+                        java.util.Set.of("minecraft:oak_log"),
+                        dev.friendai.features.knowledge.search.ResourceSearchProfile.builtin(
+                                "minecraft:logs", "minecraft:overworld")));
+
+        h.assertTrue(withBiome > plain, "a target adds horizon attention rays: " + plain + " -> " + withBiome);
+        h.assertTrue(withBiome - plain <= 12, "horizon attention rays stay bounded: " + (withBiome - plain));
+        h.assertTrue(
+                withFamily > withBiome,
+                "a block-family target adds treeline rays too: " + withBiome + " -> " + withFamily);
+        h.assertTrue(withFamily - plain <= 24, "canopy attention rays stay bounded: " + (withFamily - plain));
+        h.assertTrue(horizon.queuedJobs() <= 512, "attention rays respect the observer queue cap");
+        h.succeed();
+    }
 }
