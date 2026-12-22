@@ -58,6 +58,22 @@ class AutoMealPolicyTest {
     }
 
     @Test
+    void anInjuredCompanionWithFoodEatsForRegenerationEvenAtAHungerBarItCouldFill() {
+        // Health below 75% and food under 18 needs regeneration: eating is the only way back to natural healing.
+        assertEquals(
+                AutoMealPolicy.Action.EAT_SAFE,
+                AutoMealPolicy.decide(facts(16, 0.7f, true, false, false, false, false, false, false)));
+        // A healthy but hungry companion eats too; neither case is gated by the other.
+        assertEquals(
+                AutoMealPolicy.Action.EAT_SAFE,
+                AutoMealPolicy.decide(facts(12, 1f, true, false, false, false, false, false, false)));
+        // Injured, hungry and empty-bagged: nothing to do until food arrives, and no golden apple as a routine meal.
+        assertEquals(
+                AutoMealPolicy.Action.NONE,
+                AutoMealPolicy.decide(facts(10, 0.5f, false, false, false, false, false, false, false)));
+    }
+
+    @Test
     void goldenAppleIsEmergencyOnlyAndMealHandlesRemainderAndCap() {
         assertEquals(
                 AutoMealPolicy.Action.NONE,
