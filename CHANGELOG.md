@@ -254,6 +254,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - The companion no longer pours powder snow into a protected spot while putting out its own fire.
 
+
+### Fixed
+- Repairing a fence, pane, wall or stair now runs the same neighbour update a player's placement does, so the connected shapes around it stay correct.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

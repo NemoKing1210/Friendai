@@ -313,7 +313,10 @@ public final class Parts {
 
     private static void write(ServerLevel level, BlockPos pos, BlockState wanted, Set<BlockPos> changed) {
         if (!level.getBlockState(pos).equals(wanted)) {
-            level.setBlock(pos, wanted, Block.UPDATE_CLIENTS);
+            // A fence, pane, wall or stair computes its shape from its neighbours. `UPDATE_CLIENTS` alone left the
+            // reciprocal shapes of an already placed neighbour stale, so the build wrote a state vanilla would have
+            // corrected; `UPDATE_ALL_IMMEDIATE` runs the same neighbour update a player's placement does.
+            level.setBlock(pos, wanted, Block.UPDATE_ALL_IMMEDIATE);
             changed.add(pos);
         }
     }

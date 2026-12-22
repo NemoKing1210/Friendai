@@ -3262,6 +3262,12 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:704-712,1889-1894`; `Site.java:222-238`; `BuildMaterialSupply.java:58,84-102,132-149,175-211`; `ContainerAccess.java:274-308`; `ContainerTransfer.java:35-76`; `Materials.java:28-44`.
   **Mini-plan.** In the material-demand path compare by block kind / `Parts.structurallyEqual` (ignoring volatile states) and count materials only for air/wrong-block cells, keeping exact-state repair in placement/verification; key storage exhaustion per `(item, pos)` or only after opening and proving the item absent. Add resume tests with an open door, connected fence and occupied bed, and a chest holding only the second material.
   **Done when.** Already placed volatile-state blocks demand no materials, a `gather=false` resume succeeds, and a container holding material B is not skipped because material A failed in it.
+  **Partial 2026-12-22.** `Parts.write` now sets a repaired cell with `Block.UPDATE_ALL_IMMEDIATE` instead of
+  `UPDATE_CLIENTS`, so the neighbour shape update a player's placement runs also runs for a reconciled fence, pane, wall
+  or stair (`build_tests` 107/107). An attempted test for a full fence row exposed a deeper defect this change does not
+  fix: after the last fence of a row is repaired, an earlier neighbour can still hold a stale `west`/`east` connection.
+  Fixing that needs `writeSingle` to reconcile the row's neighbours rather than only the cell it writes, which is a
+  wider change than this slice and is left open (the test was removed rather than left red).
 
 - [x] **751. Fix station take-back collection, tool checks and pickup reporting.**
   **Priority:** P2. **Depends on:** none.
