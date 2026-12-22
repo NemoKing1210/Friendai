@@ -236,6 +236,11 @@ public final class ServerProtocolConnections implements AutoCloseable {
         return buildLimiter.tryAcquire(owner);
     }
 
+    /** The build limiter a test must restore, so a shared runtime is not left throttled for the next test. */
+    public RateLimiter buildLimiterForTest() {
+        return buildLimiter;
+    }
+
     /** Test hook for a per-server build limiter; production state remains scoped to this runtime. */
     public void setBuildLimiterForTest(RateLimiter replacement) {
         buildLimiter = replacement;
@@ -300,6 +305,11 @@ public final class ServerProtocolConnections implements AutoCloseable {
         if (subscribe) return openTradeQuery(owner, queryId, null);
         if (close) return closeTradeQuery(owner, queryId);
         return activeTradeQuery(owner, queryId).isPresent() && allowTradeAction(owner);
+    }
+
+    /** The limiter a test must restore, so a shared runtime is not left throttled for the next test. */
+    public RateLimiter controlLimiterForTest() {
+        return controlLimiter;
     }
 
     /** Test hook for a per-server control limiter; production state remains scoped to this runtime. */

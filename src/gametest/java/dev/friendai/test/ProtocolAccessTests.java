@@ -204,6 +204,7 @@ public class ProtocolAccessTests {
         var connections = runtime.protocolConnections();
         connections.negotiateForTest(owner, ProtocolCapabilities.friendai());
         RateLimiter originalLimiter = connections.controlLimiter();
+        RateLimiter originalBuildLimiter = connections.buildLimiterForTest();
         connections.setControlLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
         connections.setBuildLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
         List<byte[]> frames = new ArrayList<>();
@@ -328,7 +329,8 @@ public class ProtocolAccessTests {
         } finally {
             connections.setViewSenderForTest(null);
             connections.setControlLimiterForTest(originalLimiter);
-            connections.setBuildLimiterForTest(new RateLimiter(50, System::currentTimeMillis));
+            // Restore the limiter this test replaced, not a new default: the runtime is shared by every parallel test.
+            connections.setBuildLimiterForTest(originalBuildLimiter);
             companion.executionCoordinator().stopWithoutCleanup("test");
         }
         h.succeed();

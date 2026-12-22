@@ -3276,6 +3276,12 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `src/gametest/java/dev/friendai/test/ProtocolAccessTests.java:170-191,328-334`; `MemoryMenuTests.java:23-27`; `CompanionControlTests.java:396-400`; `SelfKnowledgeTests.java:218-235`; `SkinRenameTests.java:40-45,169-175`; `ServerProtocolConnections.java:220-242,305-313`; `SkinHandler.java:83,141`; `build.gradle:55-81`; `gradle.properties:4`.
   **Mini-plan.** Capture and restore every swapped protocol/skin seam in `try/finally` (or reset per test in `GameTestSupport`), returning originals from helpers and adding a cleanup assertion; move `resetGameTestWorld` stale-world listing/validation/deletion into `doFirst` and keep the marker/log in `doLast`. Verify with the affected GameTest shards and a configuration-cache `resetGameTestWorld` check.
   **Done when.** No GameTest leaves a shared limiter/sender changed, parallel/sharded runs are order-independent, and `resetGameTestWorld` removes stale worlds with the configuration cache enabled.
+  **Partial 2026-12-22.** `ProtocolAccessTests` now restores the *original* build limiter it replaced instead of
+  installing a fresh `RateLimiter(50)` the runtime never had; the new
+  `ServerProtocolConnections.buildLimiterForTest()`/`controlLimiterForTest()` getters are what make that capture
+  possible, and the same test already restored its control limiter and view sender in `finally`. `ProtocolAccessTests`
+  is 8/8 green. Still open: the other four classes' limiter/sender swaps, a shared per-test reset helper, and moving
+  `resetGameTestWorld`'s stale-world work into `doFirst`.
 
 - [x] **759. Fix recovery tab localization keys and stale mixin/build guide claims.**
   **Priority:** P2. **Depends on:** none.
