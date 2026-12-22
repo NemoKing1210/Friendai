@@ -57,6 +57,66 @@ public final class VoiceUncertainty {
         return java.util.Optional.empty();
     }
 
+    /**
+     * The bounded set of counts a spoken number could mean, or empty when the word is not a count or is unambiguous.
+     * Recognisers routinely confuse counts that differ by one digit ("20" and "22", "100" and "10"); a quantity that
+     * could be either must be asked about before an expensive order spends that many items.
+     */
+    public static java.util.Optional<Ambiguity> ambiguousCount(String transcript) {
+        if (transcript == null || transcript.isBlank()) return java.util.Optional.empty();
+        for (String word : words(transcript)) {
+            String digits = digitsOf(word);
+            if (digits.isEmpty() || digits.length() > MAX_COUNT_DIGITS) continue;
+            int value = Integer.parseInt(digits);
+            java.util.List<String> near = new java.util.ArrayList<>();
+            // Only a real confusable pair counts: the digits must be one transcription slip from each other, so a
+            // number is not "ambiguous" merely because some unrelated value happens to sit nearby.
+            for (int offset : new int[] {-1, 1, -10, 10, -100, 100}) {
+                int candidate = value + offset;
+                if (candidate > 0 && oneEdit(digits, Integer.toString(candidate)))
+                    near.add(Integer.toString(candidate));
+            }
+            if (!near.isEmpty()) {
+                java.util.List<String> options = new java.util.ArrayList<>();
+                options.add(digits);
+                options.addAll(near);
+                return java.util.Optional.of(new Ambiguity(word, options));
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** Small English number words a recogniser returns as words rather than digits. */
+    private static final java.util.Map<String, Integer> NUMBER_WORDS = java.util.Map.ofEntries(
+            java.util.Map.entry("one", 1),
+            java.util.Map.entry("two", 2),
+            java.util.Map.entry("three", 3),
+            java.util.Map.entry("four", 4),
+            java.util.Map.entry("five", 5),
+            java.util.Map.entry("six", 6),
+            java.util.Map.entry("seven", 7),
+            java.util.Map.entry("eight", 8),
+            java.util.Map.entry("nine", 9),
+            java.util.Map.entry("ten", 10),
+            java.util.Map.entry("eleven", 11),
+            java.util.Map.entry("twelve", 12),
+            java.util.Map.entry("fifteen", 15),
+            java.util.Map.entry("twenty", 20),
+            java.util.Map.entry("thirty", 30),
+            java.util.Map.entry("forty", 40),
+            java.util.Map.entry("fifty", 50),
+            java.util.Map.entry("sixty", 60));
+
+    /** The digits of a numeric token or a small number word, or an empty string when the word is not a number. */
+    private static String digitsOf(String word) {
+        if (word.isEmpty()) return "";
+        if (word.chars().allMatch(Character::isDigit)) return word;
+        Integer value = NUMBER_WORDS.get(word);
+        return value == null ? "" : Integer.toString(value);
+    }
+
+    private static final int MAX_COUNT_DIGITS = 3;
+
     /** The significant tokens of an item's short name, e.g. {@code ["iron", "ore"]} for {@code minecraft:iron_ore}. */
     private static List<String> nameTokens(String id) {
         List<String> tokens = new ArrayList<>();

@@ -242,6 +242,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Pressing push-to-talk again while the previous line is still being recognised no longer throws that first utterance away.
 
+
+### Fixed
+- A spoken number that could have been heard as a neighbouring number is now clarified before an order spends it.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

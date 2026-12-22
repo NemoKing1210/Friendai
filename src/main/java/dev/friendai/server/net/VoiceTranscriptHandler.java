@@ -111,6 +111,11 @@ public final class VoiceTranscriptHandler {
             ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousCompanion(
                     heard, spokenCompanionNames(runtime, player));
         }
+        // A count one transcription slip from another ("twenty" against "twenty-one") is clarified the same way: an
+        // expensive order must not spend a number the speaker never said.
+        if (ambiguity.isEmpty()) {
+            ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousCount(heard);
+        }
         if (ambiguity.isEmpty()
                 && LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
             return;

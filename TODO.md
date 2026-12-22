@@ -1447,7 +1447,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   same way. **Companion names (2026-12-22):** `VoiceUncertainty.ambiguousCompanion` resolves a spoken opening name
   against the crew's names one slip at a time, and `VoiceTranscriptHandler` treats it like an item ambiguity: the line
   reaches the brain to be clarified instead of routing to the nearest body; `VoiceUncertaintyTest` pins exact, unique,
-  near-miss and no-name cases.
+  near-miss and no-name cases. **Counts:** `VoiceUncertainty.ambiguousCount` resolves a number one transcription slip
+  from another (20 against 21, 100 against 110) for digits and small number words, and `VoiceTranscriptHandler` asks the
+  same way it does for items and names (`VoiceUncertaintyTest.aCountThatCouldBeMisheardIsAskedAbout`, `voice_tests` 9/9).
+  The recognizer confidence/alternative channel is still the open part, since it is a protocol change across the STT
+  ports.
 
   **Priority:** P2. **Depends on:** 576, 603.
 

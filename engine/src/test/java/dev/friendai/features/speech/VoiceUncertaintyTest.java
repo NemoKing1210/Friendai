@@ -78,4 +78,21 @@ class VoiceUncertaintyTest {
                 VoiceUncertainty.ambiguousCompanion("dig straight down", names).isPresent(),
                 "a line that names nobody is not an ambiguity");
     }
+
+    @Test
+    void aCountThatCouldBeMisheardIsAskedAbout() {
+        // "20" and "22" are one transcription slip apart, as are "100" and "10"; an order for twenty must not silently
+        // become twenty-two.
+        var twenty = VoiceUncertainty.ambiguousCount("bring twenty logs");
+        assertTrue(twenty.isPresent(), "a count with a one-slip neighbour is asked about before the order runs");
+        assertTrue(twenty.get().candidates().contains("20"), twenty.toString());
+        assertTrue(twenty.get().candidates().contains("21"), twenty.toString());
+        var hundred = VoiceUncertainty.ambiguousCount("bring 100 logs");
+        assertTrue(hundred.isPresent(), "digits are read the same way");
+        assertTrue(hundred.get().candidates().contains("110"), hundred.toString());
+        assertFalse(
+                VoiceUncertainty.ambiguousCount("bring a hundred logs").isPresent(),
+                "a count with no confusable neighbour is clear");
+        assertFalse(VoiceUncertainty.ambiguousCount("come here").isPresent(), "a line with no count is not a count");
+    }
 }
