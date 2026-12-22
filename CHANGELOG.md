@@ -270,6 +270,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Resetting a companion's skin now says so only when the request actually left the client.
 
+
+### Fixed
+- Sorting chests now lays them out from the first group (stone and earth) instead of from the miscellaneous pile.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

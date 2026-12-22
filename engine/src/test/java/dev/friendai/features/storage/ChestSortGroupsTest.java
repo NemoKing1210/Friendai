@@ -83,15 +83,24 @@ class ChestSortGroupsTest {
 
     @Test
     void fullFirstChestRetargetsToTheNextChestAndNeverLoops() {
-        var full = new ChestSortGroups.Container(
-                "a-full", 1, true, List.of(new ChestSortGroups.Stack("minecraft:cobblestone", 64, 64)));
-        var open = new ChestSortGroups.Container(
-                "b-open", 2, true, List.of(new ChestSortGroups.Stack("minecraft:oak_log", 32, 64)));
-        var plan = ChestSortGroups.plan(List.of(open, full), List.of());
-        assertTrue(plan.moves().stream()
-                .anyMatch(
-                        m -> m.toContainer().equals("a-full") || m.toContainer().equals("b-open")));
-        assertTrue(plan.moves().stream().noneMatch(m -> m.toContainer().equals("b-open") && m.count() <= 0));
+        // The declared group order is stone/earth first, so the cobblestone takes the first chest and the bread has to
+        // move on to the second; the fit is retargeted instead of looping on the full chest.
+        var first = new ChestSortGroups.Container(
+                "a-first", 1, true, List.of(new ChestSortGroups.Stack("minecraft:bread", 4, 64)));
+        var second = new ChestSortGroups.Container(
+                "b-second", 1, true, List.of(new ChestSortGroups.Stack("minecraft:cobblestone", 16, 64)));
+        var plan = ChestSortGroups.plan(List.of(second, first), List.of());
+        assertTrue(
+                plan.moves().stream()
+                        .anyMatch(m -> m.itemId().equals("minecraft:cobblestone")
+                                && m.toContainer().equals("a-first")),
+                "the cobblestone takes the first chest: " + plan.moves());
+        assertTrue(
+                plan.moves().stream()
+                        .anyMatch(m -> m.itemId().equals("minecraft:bread")
+                                && m.toContainer().equals("b-second")),
+                "the bread is retargeted to the second chest: " + plan.moves());
+        assertTrue(plan.moves().stream().noneMatch(m -> m.count() <= 0));
     }
 
     @Test
@@ -194,6 +203,7 @@ class ChestSortGroupsTest {
         var plan = ChestSortGroups.plan(List.of(tiny), List.of(new ChestSortGroups.Stack("minecraft:bone", 3, 64)));
         assertTrue(plan.moves().isEmpty());
         assertTrue(plan.leftovers().stream().anyMatch(s -> s.itemId().equals("minecraft:bone")));
-        assertTrue(plan.leftovers().stream().anyMatch(s -> s.itemId().equals("minecraft:cobblestone")));
+        // The cobblestone is first in the declared group order and takes the only slot; the bread is what does not fit.
+        assertTrue(plan.leftovers().stream().anyMatch(s -> s.itemId().equals("minecraft:bread")));
     }
 }

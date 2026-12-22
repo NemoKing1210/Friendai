@@ -187,9 +187,10 @@ public final class ChestSortGroups {
             }
         }
         for (List<String> ids : layout.values()) java.util.Collections.sort(ids);
-        // A stable order: the group order is fixed, ties by item id and source container.
+        // A stable order: the declared group order (STONE_EARTH first), ties by item id and source container. The
+        // minus sign here sorted the groups backwards, so a chest began with the miscellaneous pile.
         portions.sort(java.util.Comparator.<Portion, Integer>comparing(
-                        portion -> -portion.group().ordinal())
+                        portion -> portion.group().ordinal())
                 .thenComparing(portion -> portion.stack().itemId())
                 .thenComparing(portion -> portion.origin())
                 .thenComparingInt(Portion::order));
