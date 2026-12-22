@@ -32,6 +32,27 @@ class CaveTrailTest {
     }
 
     @Test
+    void aCurrentPositionAlreadyOnTheDescentIsNotPrependedAgain() {
+        CaveTrail trail = new CaveTrail(64);
+        CaveTrail.Cell a = new CaveTrail.Cell(0, 30, 0);
+        CaveTrail.Cell b = new CaveTrail.Cell(1, 29, 0);
+        CaveTrail.Cell c = new CaveTrail.Cell(2, 28, 0);
+        CaveTrail.Cell d = new CaveTrail.Cell(3, 27, 0);
+        for (CaveTrail.Cell cell : java.util.List.of(a, b, c, d)) trail.sample(cell, true, true);
+
+        // The descent is the recorded walk a -> b -> c -> d; from d the way out is the reverse of that walk.
+        java.util.List<CaveTrail.Cell> route = trail.routeOut(d);
+
+        assertEquals(java.util.List.of(d, c, b, a), route, "the walk out is the reversed descent");
+        for (CaveTrail.Cell cell : java.util.List.of(a, b, c, d)) {
+            assertEquals(
+                    route.indexOf(cell),
+                    route.lastIndexOf(cell),
+                    "a position already on the descent must appear once: " + route);
+        }
+    }
+
+    @Test
     void stairPlanNeedsDryNaturalGroundAndRefusesPlayerBuiltFluidAndUnsafeDrops() {
         CaveTrail.Cell start = new CaveTrail.Cell(0, 30, 1);
         CaveTrail.BlockProbe open = new CaveTrail.BlockProbe() {

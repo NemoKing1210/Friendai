@@ -72,6 +72,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A system voice or a downloaded local voice now synthesizes on its own thread, so the next sentence is prepared while the current one plays instead of stalling between sentences; and a voice you configured that the provider accepts for your language is no longer replaced by the first voice in its list.
 
+
+### Fixed
+- Walking out of a cave now follows the recorded descent back towards the entrance instead of taking a step deeper first, and one family's or dimension's searches no longer fill another's sector limit.
+- A resource search stops after the number of sightings it was asked for, and a cave inspection no longer ends a search as failed at the start before trying to dig for the resource.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

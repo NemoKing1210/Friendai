@@ -77,13 +77,17 @@ public final class CaveTrail {
         return List.copyOf(descent);
     }
 
-    /** The walk back from the current position along the recorded descent to the earliest surviving cell. */
+    /**
+     * The walk back from the current position along the recorded descent to the earliest surviving cell. The current
+     * position is already on the descent when it is the last cell walked, so it is only prepended when absent; adding
+     * it again made the route step away from the exit and back before leaving.
+     */
     public List<Cell> routeOut(Cell current) {
         if (descent.isEmpty()) return List.of();
         List<Cell> route = new ArrayList<>(descent.size() + 1);
         route.addAll(descent);
         java.util.Collections.reverse(route);
-        if (current != null && !current.equals(route.getFirst())) route.addFirst(current);
+        if (current != null && !route.contains(current)) route.addFirst(current);
         return List.copyOf(route);
     }
 

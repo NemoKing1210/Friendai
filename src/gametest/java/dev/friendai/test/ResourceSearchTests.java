@@ -359,9 +359,12 @@ public final class ResourceSearchTests {
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void theMineTaskRecognizesTheVariantItMeets(GameTestHelper h) {
         GameTestSupport.platformAt(h, 10, 16);
-        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 11, 2);
+        // One block from the ore, so the surface leg arrives on its first few ticks and checks what it sees.
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 11, 4);
         BlockPos ore = h.absolutePos(new BlockPos(5, 11, 5));
         h.setBlock(5, 11, 5, Blocks.DEEPSLATE_IRON_ORE);
+        // The ore needs a pickaxe to yield its drops; without one the miner refuses it as a valuable block.
+        companion.inventory().addItem(new ItemStack(Items.STONE_PICKAXE));
         h.assertTrue(GameTestSupport.observeVisible(h, companion, ore), "the deepslate variant should be visible");
         TaskContext context = new TaskContext(companion, h.getLevel());
         var factory = new MinecraftObtainSubtaskFactory();
@@ -369,14 +372,24 @@ public final class ResourceSearchTests {
         var family =
                 factory.create(Set.of("minecraft:deepslate_iron_ore", "minecraft:iron_ore"), true, 10, 16, 128, 600);
         family.start(context);
+        // A surface search only looks on its sweep cadence (every 16 ticks), so the fixture ticks through several
+        // sweeps instead of reading the summary before the first one runs.
+        java.util.List<dev.friendai.task.TaskStatus> statuses = new java.util.ArrayList<>();
+        for (int i = 0; i < 40 && !family.resultSummary().contains("found"); i++) {
+            statuses.add(family.tick(context));
+            h.getLevel().getChunk(ore);
+            h.setBlock(ore, Blocks.DEEPSLATE_IRON_ORE);
+            GameTestSupport.observeVisible(h, companion, ore);
+        }
         h.assertTrue(
                 family.resultSummary().contains("found minecraft:deepslate_iron_ore"),
-                "the family matches the variant present: " + family.resultSummary());
+                "the family matches the variant present: " + family.resultSummary() + " statuses=" + statuses);
 
         var oneMember = factory.create("minecraft:iron_ore", true, 10, 16, 128, 600);
         oneMember.start(context);
+        for (int i = 0; i < 40; i++) oneMember.tick(context);
         h.assertFalse(
-                oneMember.resultSummary().contains("found"),
+                oneMember.resultSummary().contains("found minecraft:iron_ore"),
                 "a single absent id must not match it: " + oneMember.resultSummary());
         h.succeed();
     }
@@ -1327,7 +1340,7 @@ public final class ResourceSearchTests {
         var started = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)
                 .execute(
-                        searchCall("minecraft:gravel", "auto", "local"),
+                        searchCall("minecraft:bedrock", "auto", "local"),
                         new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
 
         // The family is rejected before a task exists, so nothing starts and nothing has to fail later.

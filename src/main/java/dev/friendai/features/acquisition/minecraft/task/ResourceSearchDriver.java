@@ -614,8 +614,8 @@ public final class ResourceSearchDriver implements Task {
                             logicalTick(context));
             activeFrontier = null;
             inspected++;
-            session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
-            session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
+            // One leg is one observation: three advances skipped the inspect/evaluate phases the session expects,
+            // which could mark a search FAILED with NO_FRONTIER at the origin before the mining fallback ran.
             session.advance(input(context, null, SearchSession.LegOutcome.NONE, false, 0));
             int remainingExcavation = Math.max(
                     0,

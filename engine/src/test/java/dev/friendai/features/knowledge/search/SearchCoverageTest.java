@@ -37,6 +37,35 @@ class SearchCoverageTest {
     }
 
     @Test
+    void anotherFamilysVisitsDoNotFillThisSectorsCap() {
+        SearchCoverage coverage = new SearchCoverage();
+        Pos vp = new Pos(16, 64, 16);
+        // Eight visits from another family share the sector; the wood family's own cap must still be open.
+        for (int i = 0; i < 8; i++) {
+            coverage.record(
+                    "minecraft:overworld",
+                    vp,
+                    "minecraft:cow",
+                    ResourceSearchProfile.Strategy.SURFACE,
+                    SearchCoverage.Outcome.INSPECTED,
+                    i);
+        }
+
+        coverage.record(
+                "minecraft:overworld",
+                vp,
+                "minecraft:oak_log",
+                ResourceSearchProfile.Strategy.SURFACE,
+                SearchCoverage.Outcome.INSPECTED,
+                9);
+
+        assertTrue(
+                coverage.inspected(
+                        "minecraft:overworld", vp, "minecraft:oak_log", ResourceSearchProfile.Strategy.SURFACE),
+                "the wood visit was recorded instead of being dropped by the cow family's count");
+    }
+
+    @Test
     void coverageRoundTripsWithoutInventingViewpoints() {
         SearchCoverage coverage = new SearchCoverage();
         coverage.record(

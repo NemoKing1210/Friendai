@@ -329,10 +329,15 @@ public final class ResourceCandidates {
                 || radius < 0
                 || limit < 1) return Map.of();
         Map<BlockPos, String> result = new java.util.LinkedHashMap<>();
-        confirmedRecentBlockIds(companion, radius).entrySet().stream()
+        for (Map.Entry<BlockPos, String> entry : confirmedRecentBlockIds(companion, radius).entrySet().stream()
                 .sorted(Comparator.comparingDouble(
                         entry -> companion.position().distanceToSqr(Vec3.atCenterOf(entry.getKey()))))
-                .forEach(entry -> result.putIfAbsent(entry.getKey(), entry.getValue()));
+                .toList()) {
+            // The caller's limit bounds the recent evidence too: returning every confirmed sighting ignored it and
+            // let a busy scan hand back far more than the planner asked for.
+            if (result.size() >= limit) break;
+            result.putIfAbsent(entry.getKey(), entry.getValue());
+        }
         if (result.size() >= limit) return Map.copyOf(result);
         String dimension = level.dimension().identifier().toString();
         double radiusSquared = (double) radius * radius;

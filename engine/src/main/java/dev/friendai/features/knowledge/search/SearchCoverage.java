@@ -39,9 +39,12 @@ public final class SearchCoverage {
         if (dimension == null || dimension.isBlank() || family == null || family.isBlank() || tick < 0)
             throw new IllegalArgumentException("invalid coverage record");
         String sector = sector(dimension, viewpoint, family, strategy);
+        // Count only visits that share this visit's own dimension, family and strategy: filtering with the new
+        // values counted another family's or dimension's visits against this one's cap.
+        String mine = sector(dimension, viewpoint, family, strategy);
         if (visits.stream()
-                        .filter(v -> sector(dimension, v.viewpoint(), family, strategy)
-                                .equals(sector))
+                        .filter(v -> sector(v.dimension(), v.viewpoint(), v.family(), v.strategy())
+                                .equals(mine))
                         .count()
                 >= MAX_PER_SECTOR) return;
         if (visits.size() == MAX_VISITS) visits.remove(0);
