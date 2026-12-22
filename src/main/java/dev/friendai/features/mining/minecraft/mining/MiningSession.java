@@ -955,7 +955,16 @@ public final class MiningSession {
             }
         };
         List<PathStep> options = new ArrayList<>();
-        new MoveGenerator(view, CostModel.DEFAULTS, goal, 1.0, companion.canSprint())
+        new MoveGenerator(
+                        view,
+                        CostModel.DEFAULTS,
+                        goal,
+                        1.0,
+                        companion.canSprint(),
+                        MoveGenerator.underwaterRunLimit(
+                                companion.getAirSupply(),
+                                companion.canBreatheUnderwater()
+                                        || companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING)))
                 .neighbours(from, 0, 32, 0, options::add);
         PathStep best = null;
         for (PathStep option : options) {
@@ -1360,7 +1369,16 @@ public final class MiningSession {
                 CostModel.DEFAULTS,
                 goal,
                 node(),
-                new SearchOptions(context.pathingConfig().maxNodes(), bounds.radius(), 0, 1, companion.canSprint()),
+                new SearchOptions(
+                        context.pathingConfig().maxNodes(),
+                        bounds.radius(),
+                        0,
+                        1,
+                        companion.canSprint(),
+                        MoveGenerator.underwaterRunLimit(
+                                companion.getAirSupply(),
+                                companion.canBreatheUnderwater()
+                                        || companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING))),
                 policy);
     }
 

@@ -85,8 +85,7 @@ public final class RescueReflex {
         if (cooldown > 0) {
             return;
         }
-        boolean urgent =
-                companion.isInLava() || companion.isEyeInFluid(FluidTags.WATER) || companion.getAirSupply() <= 40;
+        boolean urgent = rescueUrgent();
         if (!urgent && ++checkTicker % CHECK_INTERVAL != 0) {
             return;
         }
@@ -111,12 +110,25 @@ public final class RescueReflex {
      * choice the companion may make. An explicit owner pause or stop still wins, as does riding a mount, where the
      * key controls belong to the vehicle rather than to the body.
      */
+    private boolean rescueUrgent() {
+        boolean breathesWater = companion.canBreatheUnderwater()
+                || companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING);
+        if (companion.isInLava()) return true;
+        if (breathesWater) return false;
+        if (companion.getAirSupply() <= 40) return true;
+        return companion.isEyeInFluid(FluidTags.WATER) && companion.getAirSupply() <= RescuePolicy.DIVING_AIR_THRESHOLD;
+    }
+
     private boolean externalBusy(boolean urgent) {
         TaskExecutionPort runner = companion.taskExecution();
         if (runner.paused() || runner.suspended()) {
             return true;
         }
         if (companion.isPassenger()) {
+            return true;
+        }
+        if (companion.selfCare().busy()) {
+            // A use in progress already holds the body and the hands; the rescue must not fight it for the same hold.
             return true;
         }
         if (urgent) {
@@ -142,8 +154,7 @@ public final class RescueReflex {
                 companion.owner().filter(player -> player.level() == level).orElse(null);
         int ownerY = owner == null ? feetY : owner.blockPosition().getY();
         boolean idle = companion.idle();
-        boolean urgent =
-                companion.isInLava() || companion.isEyeInFluid(FluidTags.WATER) || companion.getAirSupply() <= 40;
+        boolean urgent = rescueUrgent();
         // Pit and column recovery stay idle-only: they are conveniences, not hazards, and must not interrupt work.
         boolean walledPit = idle && isWalledPit(level, feet);
         boolean onOwnColumn = idle && !walledPit && isOnOwnColumn(level, feet);

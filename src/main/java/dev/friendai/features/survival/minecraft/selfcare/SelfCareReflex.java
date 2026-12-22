@@ -95,6 +95,9 @@ public final class SelfCareReflex implements dev.friendai.world.food.BodyUse {
         if (runner.paused() || runner.suspended()) {
             return false;
         }
+        if (companion.rescueReflex().busy()) {
+            return false;
+        }
         String tool = runner.currentToolName();
         return !FIRE_TOOL.equals(tool) && !RECOVER_TOOL.equals(tool);
     }
