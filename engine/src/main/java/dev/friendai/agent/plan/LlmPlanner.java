@@ -224,7 +224,7 @@ public final class LlmPlanner implements Planner {
                     RequestTelemetry telemetry = new RequestTelemetry(
                             requestId, 0L, number, attempt -> {}, "planner", active.providerName(), active.modelName());
                     signal(new Signal(
-                            requestId, number, STAGE_START, promptChars, active.modelName(), deadlineNanos, -1L));
+                            requestId, number, STAGE_START, promptChars, active.modelName(), deadlineEpochMs(), -1L));
                     request =
                             Objects.requireNonNull(active.completeJson(system, messages, OUTPUT_MULTIPLIER, telemetry));
                     pending = request;
@@ -277,8 +277,20 @@ public final class LlmPlanner implements Planner {
                     warned = true;
                 }
                 signal(new Signal(
-                        requestId, attemptNumber, STAGE_TIMEOUT_WARNING, promptChars, "", deadlineNanos, elapsedMs()));
+                        requestId,
+                        attemptNumber,
+                        STAGE_TIMEOUT_WARNING,
+                        promptChars,
+                        "",
+                        deadlineEpochMs(),
+                        elapsedMs()));
             });
+        }
+
+        /** The consultation deadline as a millisecond epoch timestamp, matching the other durable log times. */
+        private long deadlineEpochMs() {
+            long remainingNanos = Math.max(0L, deadlineNanos - System.nanoTime());
+            return System.currentTimeMillis() + TimeUnit.NANOSECONDS.toMillis(remainingNanos);
         }
 
         private void finish(LlmResponse response, int number) {
@@ -381,7 +393,7 @@ public final class LlmPlanner implements Planner {
                     RequestTelemetry telemetry = new RequestTelemetry(
                             requestId, 0L, number, attempt -> {}, "planner", active.providerName(), active.modelName());
                     signal(new Signal(
-                            requestId, number, STAGE_START, promptChars, active.modelName(), deadlineNanos, -1L));
+                            requestId, number, STAGE_START, promptChars, active.modelName(), deadlineEpochMs(), -1L));
                     request = Objects.requireNonNull(
                             active.completeJson(system, List.copyOf(corrective), OUTPUT_MULTIPLIER, telemetry));
                     pending = request;

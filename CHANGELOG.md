@@ -47,6 +47,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Planner replies are asked to be compact and stay under a small token target, so planning requests return sooner and fail less often at the output limit.
 
 ### Fixed
+- The follower's status now reports that it is idle or in range instead of claiming there is no route while standing beside the owner, and the planner's logged deadline is now a real millisecond timestamp.
 - Speech now plays an owner-directed reply ahead of guest lines, drops a companion's older waiting chunks when a newer reply from it arrives, and discards a line that waited over ten seconds with a logged drop instead of speaking it late.
 - When looking for wood, the companion now skips surface viewpoints in treeless biomes such as deserts and ends the local search quickly or heads for a nearby biome edge with trees, instead of spending its whole search budget wandering.
 - Free-time plans no longer start or retry a search when the companion is unsheltered at night; it shelters or waits for daylight first.

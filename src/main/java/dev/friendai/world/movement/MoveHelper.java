@@ -235,7 +235,7 @@ public final class MoveHelper {
             return "flight " + flightNavigator.debugStatus();
         }
         if (navigator == null) {
-            return "no route";
+            return "idle";
         }
         String search = navigator.lastSearch();
         return navigator.state()

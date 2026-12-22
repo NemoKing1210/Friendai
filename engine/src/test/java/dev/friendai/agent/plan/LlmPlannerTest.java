@@ -287,11 +287,17 @@ class LlmPlannerTest {
         LlmPlanner planner =
                 new LlmPlanner(() -> gateway, text -> text, 30, 12, 8192, 49152, 2, events::add, signals::add);
 
+        long beforeStart = System.currentTimeMillis();
         CompletableFuture<PlanProposal> future = planner.propose(input());
+        long afterStart = System.currentTimeMillis();
         future.cancel(true);
 
         assertEquals(1, signals.size(), "the send is visible before it finishes: " + signals);
         assertEquals(LlmPlanner.STAGE_START, signals.getFirst().stage());
+        long deadlineMs = signals.getFirst().deadlineMs();
+        assertTrue(
+                deadlineMs >= beforeStart && deadlineMs <= afterStart + 31_000L,
+                "the signal carries the deadline as a millisecond epoch timestamp: " + deadlineMs);
         assertEquals(1, events.size(), "a cancelled consultation closes exactly once: " + events);
         assertEquals("given up", events.getFirst().disposition());
         assertEquals(PlanFailure.Code.CANCELLED, events.getFirst().failure().code());
