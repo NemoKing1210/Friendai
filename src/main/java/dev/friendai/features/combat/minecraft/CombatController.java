@@ -2465,11 +2465,12 @@ public final class CombatController implements EatingController {
 
     private void shoot(ServerLevel level, LivingEntity enemy) {
         ItemStack bow = companion.getMainHandItem();
-        if (!bow.is(Items.BOW) || companion.inventory().countItem(Items.ARROW) <= 0) {
+        ItemStack projectile = ArrowChoice.best(companion);
+        if (!bow.is(Items.BOW) || projectile.isEmpty()) {
             cancelBow();
             return;
         }
-        AbstractArrow arrow = ProjectileUtil.getMobArrow(companion, new ItemStack(Items.ARROW), ARROW_SPEED, bow);
+        AbstractArrow arrow = ProjectileUtil.getMobArrow(companion, projectile, ARROW_SPEED, bow);
         Vec3 eye = companion.getEyePosition();
         Vec3 velocity = enemy.getDeltaMovement();
         CombatPolicy.Lead lead = CombatPolicy.leadPoint(
@@ -2506,13 +2507,7 @@ public final class CombatController implements EatingController {
     }
 
     private void consumeArrow() {
-        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
-            if (!companion.inventory().getItem(i).is(Items.ARROW)) {
-                continue;
-            }
-            companion.inventory().removeItem(i, 1);
-            return;
-        }
+        ArrowChoice.consumeOne(companion);
     }
 
     private static boolean isFlying(LivingEntity entity) {

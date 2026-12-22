@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Bow shots now use a carried harmful tipped arrow first, then a spectral arrow, before plain arrows.
 - Before an ocean monument dive the companion now drinks a carried water-breathing potion instead of waiting for its air to run low.
 - Mining can now plan from a submerged stance when the companion can breathe water or still has enough air, instead of refusing every wet stance.
 - The companion can now cure a zombie villager with a splash potion of weakness and a golden apple.

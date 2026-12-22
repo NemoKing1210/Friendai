@@ -223,4 +223,21 @@ public class CombatRangedTests {
             h.assertValueEqual(c.inventory().countItem(Items.BOW), 1, "the bow went back to the inventory");
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void bowShotPrefersASpectralArrowOverAPlainOne(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemStack bow = new ItemStack(Items.BOW);
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, bow);
+        c.inventory().addItem(new ItemStack(Items.ARROW, 2));
+        c.inventory().addItem(new ItemStack(Items.SPECTRAL_ARROW, 1));
+        var husk = h.spawnWithNoFreeWill(EntityTypes.HUSK, 10, 2, 2);
+        husk.setNoAi(true);
+        AbstractArrow shot = c.hands().shootAt(husk, bow, 1.6f, 0.0f);
+        h.assertTrue(shot != null, "the bow shot must fire");
+        h.assertValueEqual(c.inventory().countItem(Items.SPECTRAL_ARROW), 0, "spectral arrow spent first");
+        h.assertValueEqual(c.inventory().countItem(Items.ARROW), 2, "plain arrows stay for later shots");
+        h.succeed();
+    }
 }

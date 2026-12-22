@@ -287,13 +287,13 @@ public final class CompanionHands {
         if (bow == null || !bow.is(Items.BOW)) return null;
         ServerLevel level = level();
         boolean infinity = hasInfinity(level, bow);
-        if (!infinity && InventoryOps.count(companion.inventory(), ARROW_MATCHER) < 1) return null;
+        ItemStack projectile = dev.friendai.features.combat.minecraft.ArrowChoice.best(companion);
+        if (projectile.isEmpty()) return null;
         FakePlayer hands = handsPlayer();
         sync(hands, aim);
         hands.setItemInHand(InteractionHand.MAIN_HAND, bow);
         AbstractArrow arrow;
         try {
-            ItemStack projectile = new ItemStack(Items.ARROW);
             ArrowItem arrowItem = projectile.getItem() instanceof ArrowItem item ? item : (ArrowItem) Items.ARROW;
             arrow = arrowItem.createArrow(level, projectile, hands, bow);
             arrow.setCritArrow(true);
@@ -305,7 +305,7 @@ public final class CompanionHands {
             hands.getInventory().clearContent();
             hands.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         }
-        if (!infinity) InventoryOps.remove(companion.inventory(), ARROW_MATCHER, 1);
+        if (!infinity) dev.friendai.features.combat.minecraft.ArrowChoice.consumeOne(companion);
         bow.hurtAndBreak(1, companion, EquipmentSlot.MAINHAND);
         return arrow;
     }
