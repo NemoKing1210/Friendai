@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- An active conduit now gives the companion conduit power when it is in water within range.
 - Before a dive the companion now wears a carried turtle shell or Respiration helmet when it has one.
 - Melee blows now follow vanilla player attack rules, including critical hits and sweeping attacks.
 - The companion can empty a decorated pot by breaking it through the normal path and collecting the pot and its stored item.

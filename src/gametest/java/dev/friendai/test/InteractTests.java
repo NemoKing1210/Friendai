@@ -1558,4 +1558,35 @@ public class InteractTests {
         h.assertValueEqual(c.inventory().countItem(Items.TURTLE_HELMET), 0, "the helmet left the bag");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void activeConduitGivesConduitPowerInWaterWithinRange(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 6; x <= 10; x++) {
+            for (int y = 2; y <= 6; y++) {
+                for (int z = 6; z <= 10; z++) {
+                    boolean shell = Math.max(Math.abs(x - 8), Math.max(Math.abs(y - 4), Math.abs(z - 8))) == 2;
+                    h.setBlock(new BlockPos(x, y, z), shell ? Blocks.PRISMARINE : Blocks.WATER);
+                }
+            }
+        }
+        h.setBlock(
+                new BlockPos(8, 4, 8),
+                Blocks.CONDUIT
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.ConduitBlock.WATERLOGGED, true));
+        h.setBlock(new BlockPos(4, 2, 8), Blocks.WATER);
+        h.setBlock(new BlockPos(4, 3, 8), Blocks.WATER);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 8);
+        h.succeedWhen(() -> {
+            var conduit = h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(8, 4, 8)));
+            h.assertTrue(
+                    conduit instanceof net.minecraft.world.level.block.entity.ConduitBlockEntity entity
+                            && entity.isActive(),
+                    "the framed conduit is active");
+            h.assertTrue(
+                    c.hasEffect(net.minecraft.world.effect.MobEffects.CONDUIT_POWER),
+                    "the companion in water receives conduit power");
+        });
+    }
 }
