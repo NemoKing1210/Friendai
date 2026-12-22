@@ -31,6 +31,7 @@ public final class RescuePolicy {
         SURFACE_WATER,
         DIG_AIR_POCKET,
         SWIM_TO_DRY_EXIT,
+        PLACE_AIR_POCKET,
         CLIMB_OUT_OF_PIT,
         DESCEND_COLUMN,
         STEP_DOWN
@@ -148,6 +149,14 @@ public final class RescuePolicy {
         default boolean dryExit(int dx, int dy, int dz) {
             return false;
         }
+
+        /**
+         * True when the water cell offset from the companion's head can hold a placed door or block (it has a sturdy
+         * neighbour face and protection allows it) and the companion carries a suitable block.
+         */
+        default boolean placeablePocket(int dx, int dy, int dz) {
+            return false;
+        }
     }
 
     public record Plan(Action action, int dx, int dz, int dy, int cooldownTicks) {
@@ -212,7 +221,21 @@ public final class RescuePolicy {
         Plan pocket = airPocket(world);
         if (pocket != null) return pocket;
         Plan dry = nearestDryExit(world);
-        return dry == null ? Plan.NONE : dry;
+        if (dry != null) return dry;
+        Plan placed = placeablePocket(world);
+        return placed == null ? Plan.NONE : placed;
+    }
+
+    /** One adjacent water cell where a carried block can be placed as a breathing pocket. */
+    private static Plan placeablePocket(World world) {
+        for (int[] direction : DIRECTIONS) {
+            for (int dy = 0; dy <= 1; dy++) {
+                if (world.placeablePocket(direction[0], dy, direction[1])) {
+                    return new Plan(Action.PLACE_AIR_POCKET, direction[0], direction[1], dy, DEFAULT_COOLDOWN_TICKS);
+                }
+            }
+        }
+        return null;
     }
 
     /** The most cells above the head one drowning decision inspects. */

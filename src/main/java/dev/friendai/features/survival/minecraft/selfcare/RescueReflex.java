@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -35,6 +36,7 @@ public final class RescueReflex {
     private static final int SURFACE_CAP = 240;
     private static final int POCKET_CAP = 260;
     private static final int DRY_EXIT_CAP = 280;
+    private static final int PLACE_POCKET_CAP = 80;
     private static final int CLIMB_CAP = 220;
     private static final int DESCEND_CAP = 260;
     private static final int STEP_DOWN_CAP = 100;
@@ -207,7 +209,7 @@ public final class RescueReflex {
         planCooldown = plan.cooldownTicks() > 0 ? plan.cooldownTicks() : RescuePolicy.DEFAULT_COOLDOWN_TICKS;
         switch (action) {
             case MOVE_TO_LAVA_BANK -> actionTarget = findBank(probe, plan.dx(), plan.dz());
-            case DIG_AIR_POCKET, CLIMB_OUT_OF_PIT, SWIM_TO_DRY_EXIT ->
+            case DIG_AIR_POCKET, CLIMB_OUT_OF_PIT, SWIM_TO_DRY_EXIT, PLACE_AIR_POCKET ->
                 actionTarget = actionStartFeet.offset(plan.dx(), plan.dy(), plan.dz());
             case DESCEND_COLUMN -> actionTarget = actionStartFeet.below();
             case SURFACE_WATER, STEP_DOWN, NONE -> {}
@@ -216,6 +218,7 @@ public final class RescueReflex {
                 || ((action == RescuePolicy.Action.MOVE_TO_LAVA_BANK
                                 || action == RescuePolicy.Action.DIG_AIR_POCKET
                                 || action == RescuePolicy.Action.SWIM_TO_DRY_EXIT
+                                || action == RescuePolicy.Action.PLACE_AIR_POCKET
                                 || action == RescuePolicy.Action.CLIMB_OUT_OF_PIT
                                 || action == RescuePolicy.Action.DESCEND_COLUMN)
                         && actionTarget == null)) {
@@ -259,6 +262,7 @@ public final class RescueReflex {
             case SURFACE_WATER -> tickSurface(level);
             case DIG_AIR_POCKET -> tickDigPocket(level);
             case SWIM_TO_DRY_EXIT -> tickSwimToDryExit(level);
+            case PLACE_AIR_POCKET -> tickPlaceAirPocket(level);
             case CLIMB_OUT_OF_PIT -> tickClimb(level);
             case DESCEND_COLUMN -> tickDescend(level);
             case STEP_DOWN -> tickStepDown(level);
@@ -397,6 +401,52 @@ public final class RescueReflex {
         if (actionTicks > DRY_EXIT_CAP) {
             finish(false, "dry exit stalled");
         }
+    }
+
+    private void tickPlaceAirPocket(ServerLevel level) {
+        BlockPos cell = actionTarget;
+        if (cell == null || !level.hasChunkAt(cell)) {
+            finish(false, "air pocket lost");
+            return;
+        }
+        if (!level.getFluidState(cell).is(FluidTags.WATER)) {
+            finish(true, "air pocket open");
+            return;
+        }
+        if (placeBlockInPocket(level, cell)) {
+            finish(true, "placed an air pocket");
+            return;
+        }
+        if (actionTicks > PLACE_POCKET_CAP) finish(false, "air pocket placement stalled");
+    }
+
+    /** Places one carried block into the water cell against a sturdy neighbour face through vanilla placement. */
+    private boolean placeBlockInPocket(ServerLevel level, BlockPos cell) {
+        if (!companion.hands().canInteract(cell)) return false;
+        Direction face = null;
+        BlockPos against = null;
+        for (Direction direction : Direction.values()) {
+            BlockPos neighbour = cell.relative(direction);
+            if (!level.hasChunkAt(neighbour)) continue;
+            BlockState state = level.getBlockState(neighbour);
+            if (state.isFaceSturdy(level, neighbour, direction.getOpposite())) {
+                against = neighbour;
+                face = direction.getOpposite();
+                break;
+            }
+        }
+        if (against == null || face == null) return false;
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.world.item.BlockItem)) continue;
+            ItemStack one = stack.copyWithCount(1);
+            stack.shrink(1);
+            if (stack.isEmpty()) companion.inventory().setItem(slot, ItemStack.EMPTY);
+            companion.inventory().setChanged();
+            companion.hands().place(one, against, face);
+            return !level.getFluidState(cell).is(FluidTags.WATER);
+        }
+        return false;
     }
 
     private void tickClimb(ServerLevel level) {
@@ -794,6 +844,21 @@ public final class RescueReflex {
                 return false;
             }
             return true;
+        }
+
+        @Override
+        public boolean placeablePocket(int dx, int dy, int dz) {
+            BlockPos cell = feet.above().offset(dx, dy, dz);
+            if (!level.hasChunkAt(cell) || cell.equals(feet) || cell.equals(feet.above())) return false;
+            if (!level.getFluidState(cell).is(FluidTags.WATER)) return false;
+            if (!companion.hands().canInteract(cell) || dev.friendai.task.autonomy.PlaceGuard.protects(context, cell)) {
+                return false;
+            }
+            for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+                ItemStack stack = companion.inventory().getItem(slot);
+                if (!stack.isEmpty() && stack.getItem() instanceof net.minecraft.world.item.BlockItem) return true;
+            }
+            return false;
         }
 
         BlockPos bankCell(int dx, int dz) {

@@ -485,4 +485,42 @@ class RescuePolicyTest {
         assertEquals(-2, plan.dz(), "the nearer bank lies north");
         assertEquals(0, plan.dy());
     }
+
+    @Test
+    void placesAnAirPocketWhenNoDryExitOrDiggablePocketExists() {
+        RescuePolicy.World world = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return false;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean placeablePocket(int dx, int dy, int dz) {
+                return dx == 0 && dz == 1 && dy == 0;
+            }
+        };
+        var low = new RescuePolicy.Facts(
+                false, true, 60, 20, false, 20, false, false, false, false, false, 0, 0, false, false);
+
+        var plan = RescuePolicy.decide(low, world);
+
+        assertEquals(RescuePolicy.Action.PLACE_AIR_POCKET, plan.action());
+        assertEquals(1, plan.dz());
+        assertEquals(0, plan.dy());
+    }
 }
