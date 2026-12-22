@@ -273,6 +273,68 @@ public class BuildSiteBoardTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
+    public void boardCancelAlsoCancelsAPendingBuildJobForTheSameSite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "board-cancel-pending-owner", 14, 2, 1, true)
+                .player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint blueprint = platform(2, 2);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        deploy(h, owner, companion, task, blueprint, origin);
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        runner.start(task, "build_structure");
+        runner.tick();
+        com.google.gson.JsonObject buildArgs = new com.google.gson.JsonObject();
+        buildArgs.addProperty("x", origin.getX());
+        buildArgs.addProperty("y", origin.getY());
+        buildArgs.addProperty("z", origin.getZ());
+        long pending = runner.queue()
+                .addPlan(
+                        "same site build later",
+                        List.of(new dev.friendai.execution.queue.QueuedStep(
+                                "build_structure",
+                                buildArgs,
+                                null,
+                                List.of(),
+                                dev.friendai.execution.queue.GuardAction.WAIT,
+                                dev.friendai.execution.queue.FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .planId();
+        long unrelated = runner.queue()
+                .addPlan(
+                        "gather later",
+                        List.of(new dev.friendai.execution.queue.QueuedStep(
+                                "wait",
+                                new com.google.gson.JsonObject(),
+                                null,
+                                List.of(),
+                                dev.friendai.execution.queue.GuardAction.WAIT,
+                                dev.friendai.execution.queue.FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .planId();
+        long tick = h.getLevel().getGameTime();
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick),
+                BuildSiteBoardService.CancelResult.ARMED,
+                "the first board cancel click arms");
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick + 2),
+                BuildSiteBoardService.CancelResult.CANCELLED,
+                "the second board cancel click cancels");
+        h.assertTrue(runner.queue().plan(pending).isEmpty(), "the pending build job for the cancelled site is gone");
+        h.assertTrue(
+                runner.queue().plan(unrelated).isPresent(), "an unrelated queued plan survives a build-board cancel");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
     public void buildStartDeploysBoardAndInteractOwnsControls(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerPlayer owner = GameTestSupport.onlinePlayer(h, "board-build-owner", 14, 2, 1, true)

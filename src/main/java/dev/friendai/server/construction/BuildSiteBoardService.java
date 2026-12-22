@@ -252,12 +252,31 @@ public final class BuildSiteBoardService {
             // Cancel only this build's own activation and plan: a whole-queue stop from the board would throw away
             // unrelated owner work and skip the build's cleanup.
             companion.executionCoordinator().setManualPause(false);
-            companion.executionCoordinator().cancelBuild(buildId, "cancelled from build site board");
+            BlueprintStore.InProgress record = tracked.record;
+            companion
+                    .executionCoordinator()
+                    .cancelBuild(buildId, job -> matchesPendingBuild(job, record), "cancelled from build site board");
         }
         BlueprintStore.forLevel(level).deleteInProgress(buildId);
         untrack(tracked, true);
         log(tracked, "cancelled");
         return CancelResult.CANCELLED;
+    }
+
+    /**
+     * A queued or retrying build_structure job belongs to this board when its explicit origin matches the record's
+     * site; a job with no explicit origin cannot be tied to one site safely and is left alone.
+     */
+    private static boolean matchesPendingBuild(dev.friendai.execution.queue.Job job, BlueprintStore.InProgress record) {
+        if (record == null || !"build_structure".equals(job.tool())) return false;
+        var args = job.argsView();
+        if (!args.has("x") || !args.has("y") || !args.has("z")) return false;
+        if (args.get("x").isJsonNull()
+                || args.get("y").isJsonNull()
+                || args.get("z").isJsonNull()) return false;
+        return args.get("x").getAsInt() == record.origin().getX()
+                && args.get("y").getAsInt() == record.origin().getY()
+                && args.get("z").getAsInt() == record.origin().getZ();
     }
 
     /** Periodic server tick: filters active site chests, returns unneeded stacks and retires finished boards. */

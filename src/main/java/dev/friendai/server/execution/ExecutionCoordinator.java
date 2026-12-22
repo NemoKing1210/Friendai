@@ -1448,6 +1448,11 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         mutations.cancelBuild(buildId, reason);
     }
 
+    /** Cancels one build and any queued job the caller matches as the same site's build. */
+    public void cancelBuild(String buildId, java.util.function.Predicate<Job> pendingMatch, String reason) {
+        mutations.cancelBuild(buildId, pendingMatch, reason);
+    }
+
     /** Cancels stale work during a capability transition without reporting task failures to the brain. */
     public void cancelForCapabilityChange() {
         mutations.cancelForCapabilityChange();

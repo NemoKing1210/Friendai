@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The runner's cancel, skip and clear operations. Every one of them runs inside the coordinator's transition, keeps
@@ -80,6 +81,14 @@ final class QueueMutationService {
      * board's cancel must not clear unrelated queued work the way a whole-queue stop does; this is the narrow path.
      */
     void cancelBuild(String buildId, String reason) {
+        cancelBuild(buildId, job -> false, reason);
+    }
+
+    /**
+     * Cancels one build's own activation and plan and any queued build jobs the caller identifies as belonging to
+     * the same site, running the active build's cleanup and leaving unrelated queued work alone.
+     */
+    void cancelBuild(String buildId, Predicate<Job> pendingMatch, String reason) {
         coordinator.inTransition(() -> {
             ActiveTask active = coordinator.activeTask();
             ActiveTask target = active != null && isBuild(active.task(), buildId) ? active : null;
@@ -91,7 +100,34 @@ final class QueueMutationService {
                     }
                 }
             }
-            if (target == null) return;
+            long targetPlan = target == null ? -1 : target.planId();
+            List<Job> pending = uncancelledJobs(
+                            coordinator.queueDriver().queue().jobs(), activeAndFrozenIds())
+                    .stream()
+                    .filter(pendingMatch)
+                    .filter(job -> targetPlan <= 0 || job.planId() != targetPlan)
+                    .toList();
+            if (!pending.isEmpty()) {
+                publishCancelled(pending, reason);
+                Set<Long> plans = new HashSet<>();
+                for (Job job : pending) {
+                    if (job.planId() > 0) {
+                        plans.add(job.planId());
+                    } else {
+                        coordinator.queueDriver().cancelJob(job.id());
+                        coordinator.queueDriver().remove(job.id());
+                        coordinator.queueDriver().clearFactory(job.id());
+                    }
+                }
+                for (long plan : plans) {
+                    coordinator.queueDriver().cancelPlan(plan);
+                    coordinator.queueDriver().finishPlan(plan, reason, TaskDisposition.CANCELLED);
+                }
+            }
+            if (target == null) {
+                if (!pending.isEmpty() && coordinator.activeTask() == null) coordinator.startNextOrDefault();
+                return;
+            }
             Task cleanup = target.task().cleanupAfterCancel(coordinator.context(target));
             long planId = target.planId();
             if (target == active) coordinator.cancelCurrent(reason);

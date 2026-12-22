@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.387.0] - 2026-12-22
 
 ### Fixed
+- Cancelling a build from its site board now also cancels a queued build order for the same site instead of letting it start later.
 - A drowning companion now swims toward the nearest dry bank within reach instead of giving up when no adjacent pocket can be dug.
 - A resource search now steers its sight rays along the horizon and treeline toward the kind of resource it is looking for, so distant trees and canopy edges are noticed sooner within the shared observation budget.
 - Frontier travel estimates follow recorded trail routes when a path already exists, so a search ranks and budgets its legs by the real walked distance.
