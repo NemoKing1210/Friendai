@@ -745,6 +745,36 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void aCarriedNetherStarIsNotTheWithersKill(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_SWORD));
+        c.inventory().addItem(new ItemStack(Items.NETHER_STAR));
+        var wither = h.spawn(net.minecraft.world.entity.EntityTypes.WITHER, 8, 2, 8);
+        wither.setInvulnerableTicks(0);
+        wither.setInvulnerableTime(0);
+        wither.setHealth(5.0f);
+        wither.setNoAi(true);
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 2);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.DefeatWitherTask();
+        task.start(context);
+        boolean[] killed = {false};
+        h.succeedWhen(() -> {
+            if (!killed[0]) {
+                h.assertValueEqual(task.tick(context), TaskStatus.RUNNING, "the task waits for the Wither");
+                h.assertTrue(wither.isAlive(), "the Wither must still be alive before the other blow");
+                wither.hurtServer(h.getLevel(), h.getLevel().damageSources().playerAttack(owner), 1000.0F);
+                h.assertFalse(wither.isAlive(), "the other fighter's blow killed the Wither");
+                killed[0] = true;
+            }
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(task.resultSummary().contains("another fighter"), task.resultSummary());
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void stoppingAWitherExpeditionEndsTheFight(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
@@ -762,7 +792,9 @@ public class InteractTests {
         h.succeedWhen(() -> {
             if (!stopped[0]) {
                 task.tick(context);
-                if (c.combatController().target().isEmpty()) return;
+                if (c.combatController().target().isEmpty()) {
+                    h.assertTrue(false, "waiting for the fight to begin");
+                }
                 task.stop(context);
                 stopped[0] = true;
             }
@@ -855,6 +887,33 @@ public class InteractTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aCarriedTrialKeyDoesNotCompleteAFreshSpawner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos spawnerPos = new BlockPos(8, 2, 8);
+        h.setBlock(spawnerPos, Blocks.TRIAL_SPAWNER);
+        var spawner = h.getLevel().getBlockEntity(h.absolutePos(spawnerPos));
+        h.assertTrue(
+                spawner instanceof net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity, "trial spawner");
+        ((net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity) spawner)
+                .setEntityId(net.minecraft.world.entity.EntityTypes.ZOMBIE, net.minecraft.util.RandomSource.create());
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.TRIAL_KEY));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.CompleteTrialChamberTask(h.absolutePos(spawnerPos));
+        task.start(context);
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            h.assertValueEqual(
+                    task.tick(context),
+                    TaskStatus.RUNNING,
+                    "a carried key must not complete a fresh spawner: " + task.resultSummary());
+            h.assertValueEqual(c.inventory().countItem(Items.TRIAL_KEY), 1, "the carried key was not spent");
+            ticks[0]++;
+            h.assertTrue(ticks[0] >= 40, "waiting until the task has had time to finish");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void stoppingATrialChamberTaskEndsTheFight(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
@@ -877,7 +936,9 @@ public class InteractTests {
         h.succeedWhen(() -> {
             if (!stopped[0]) {
                 task.tick(context);
-                if (c.combatController().target().isEmpty()) return;
+                if (c.combatController().target().isEmpty()) {
+                    h.assertTrue(false, "waiting for a trial mob to fight");
+                }
                 task.stop(context);
                 stopped[0] = true;
             }

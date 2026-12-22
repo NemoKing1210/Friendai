@@ -272,13 +272,16 @@ public final class BarterTask implements Task {
         collector = null;
         if (navigator != null) TraderTaskNavigation.stop(navigator, context);
         navigator = null;
-        if (attempt != null
-                && finalState != BarterProgress.State.INTERRUPTED
-                && finalState != BarterProgress.State.UNCERTAIN) {
-            context.barterDropTracker().finish(attempt);
-        }
+        releaseAttempt(context);
         record(context);
         return terminal;
+    }
+
+    /** Retires the attribution window: nothing reads its outputs once this task is over, and the piglin stays free. */
+    private void releaseAttempt(TaskContext context) {
+        if (attempt == null) return;
+        context.barterDropTracker().finish(attempt);
+        attempt = null;
     }
 
     private void record(TaskContext context) {
@@ -299,7 +302,7 @@ public final class BarterTask implements Task {
         captureCollector(context);
         if (navigator != null) TraderTaskNavigation.stop(navigator, context);
         navigator = null;
-        // A pending attempt stays in the tracker briefly so a late vanilla output can still be recovered by UUID.
+        releaseAttempt(context);
         record(context);
     }
 

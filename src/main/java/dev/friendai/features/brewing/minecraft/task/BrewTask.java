@@ -46,6 +46,9 @@ public final class BrewTask extends MenuBlockTask {
     private @Nullable BrewingStandBlockEntity observedStand;
     private int stepIndex;
     private boolean staged;
+    /** True once a staged step was observed actually brewing in the stand. */
+    private boolean brewObserved;
+
     private String addedFuel;
     private int fuelBefore;
     private int waited;
@@ -203,6 +206,7 @@ public final class BrewTask extends MenuBlockTask {
             observedStand = stand;
             stepIndex++;
             staged = false;
+            brewObserved = false;
             addedFuel = "";
             if (stepIndex == steps.size()) {
                 return finish(c, stand);
@@ -219,6 +223,9 @@ public final class BrewTask extends MenuBlockTask {
         observedStand = stand;
         if (!staged) {
             return stage(c.companion().inventory(), menu, stand);
+        }
+        if (menu.getBrewingTicks() > 0) {
+            brewObserved = true;
         }
         waitLimit = Math.max(waitLimit, menu.getTotalBrewingTicks() + WAIT_MARGIN);
         if (waited >= waitLimit) {
@@ -262,6 +269,7 @@ public final class BrewTask extends MenuBlockTask {
         menu.getSlot(INGREDIENT_SLOT)
                 .set(InventoryOps.remove(inventory, step.ingredient(), 1).getFirst());
         staged = true;
+        brewObserved = false;
         waited = 0;
         waitLimit = BrewRecipe.OPERATION_TICKS + WAIT_MARGIN;
         return TaskStatus.RUNNING;
@@ -340,7 +348,9 @@ public final class BrewTask extends MenuBlockTask {
         boolean pending =
                 staged && ingredient.getCount() == 1 && step.ingredient().test(ingredient);
         boolean input = standMatches(stand, step.input()) && (pending || !staged && ingredient.isEmpty());
-        if (!input) {
+        // A brew observed running can finish before the next verification tick; its output is still this batch's.
+        boolean finished = staged && brewObserved && !pending && standMatches(stand, step.output());
+        if (!input && !finished) {
             return;
         }
         for (int slot = 0; slot < bottles; slot++) {

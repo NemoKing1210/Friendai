@@ -180,6 +180,36 @@ public class BrewingTests {
     }
 
     /**
+     * A brew that finishes while the task is not polling leaves its finished potion in the stand; stopping the batch
+     * must still bring that output back instead of stranding it in the stand.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aStoppedBatchReturnsItsFinishedOutput(GameTestHelper h) {
+        CompanionEntity companion = setup(h);
+        supplies(companion, 1);
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        BrewTask task = new BrewTask("minecraft:strength", 1, h.absolutePos(STAND));
+        task.start(context);
+        int[] polls = {0};
+        h.succeedWhen(() -> {
+            if (polls[0] < 60) {
+                h.assertValueEqual(task.tick(context), TaskStatus.RUNNING, task.resultSummary());
+                polls[0]++;
+                if (polls[0] == 60) {
+                    h.assertValueEqual(potions(stand(h), Potions.WATER), 1, "the batch was staged");
+                }
+                h.assertTrue(false, "polling the stand while the first step brews");
+            }
+            h.assertTrue(
+                    potions(stand(h), Potions.AWKWARD) == 1 || potions(stand(h), Potions.STRENGTH) == 1,
+                    "waiting for the vanilla brew to finish with the task not polling");
+            task.stop(context);
+            h.assertValueEqual(potions(companion.inventory(), Potions.AWKWARD), 1, "finished output came back");
+            h.assertTrue(stand(h).isEmpty(), "the stand is empty after the stop");
+        });
+    }
+
+    /**
      * A stand that still holds blaze powder is fuelled rather than occupied: the leftover powder must not block the
      * brew, which is what the "is occupied" check used to do because it counted the fuel slot as content.
      */

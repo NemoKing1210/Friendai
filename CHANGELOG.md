@@ -7,6 +7,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Cancelling a brewing order now brings back the potion that finished while the companion was not looking, and a fish counts only once the companion has actually picked it up, so reloading during the pickup no longer counts a fish it never got.
+- The companion no longer claims a trial chamber was completed from a trial key it already carried, nor a Wither from a Nether Star it already carried or one killed by someone else.
+- A stopped or failed piglin barter order no longer keeps that piglin marked busy for a new barter order for ten minutes.
 - With two companions, the Feeling tab shows the selected one's own mood, each Memory sidebar group opens its own group, a Slim choice made before picking an image sticks, and clearing a companion's skin no longer brings back the old owner skin.
 - When you pause the companion or leave the server, its automatic bed rest, station pick-up, hunger errand, trader visit and look-ahead planning now stay stopped instead of starting work the runner then refuses to tick.
 - A corrupted goal or free-time row now drops only itself instead of clearing the whole saved board; a board that holds only finished goals still saves them, and a changed replan limit applies without a restart.

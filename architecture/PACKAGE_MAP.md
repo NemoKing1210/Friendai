@@ -284,7 +284,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `transport/payload` | Fabric payload wrappers for protocol frames | `ProtocolViewS2CPayload`, `ProtocolRequestC2SPayload`, `ProtocolHelloS2CPayload`, `ProtocolAcceptC2SPayload`, `SkinRequestC2SPayload` |
 | `transport/protocol` | View/protocol adapters | `CompanionSnapshotProtocolAdapter`, `MovementDebugProtocolAdapter` |
 | `world/biome` | Biome lookup adapter | `BiomeLookup` |
-| `world/block` | Block breaking, matching, search, scaffolding, tool selection, fluid sealing | `BlockBreaker`, `BlockMatcher`, `BlockSearch`, `ToolSelector`, `Scaffold`, `FluidSealer`, `MiningRefusal` |
+| `world/block` | Block breaking, matching, search, scaffolding, tool selection, fluid sealing, open-water search | `BlockBreaker`, `BlockMatcher`, `BlockSearch`, `ToolSelector`, `Scaffold`, `FluidSealer`, `MiningRefusal`, `OpenWater` |
 | `world/equipment` | Combat loadout selection | `Equipment` |
 | `world/food` | Food item facts and the eating loop | `Food`, `EatingController`, `BodyUse` |
 | `world/item` | Fuel burn timings | `FuelTimings` |

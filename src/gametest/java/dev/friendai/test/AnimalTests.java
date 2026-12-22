@@ -954,6 +954,42 @@ public class AnimalTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aCheckpointDuringCollectingDoesNotCountTheUncollectedCatch(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                h.setBlock(x, 1, z, Blocks.WATER);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.FISHING_ROD));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        FishTask task = new FishTask(1, () -> 20);
+        runner.start(task, "fish");
+        boolean[] sawDrop = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            boolean drop = !h.getLevel()
+                    .getEntitiesOfClass(
+                            net.minecraft.world.entity.item.ItemEntity.class,
+                            new AABB(c.blockPosition()).inflate(12),
+                            e -> e.isAlive() && !e.isRemoved() && !e.getItem().is(Items.FISHING_ROD))
+                    .isEmpty();
+            if (!sawDrop[0] && drop && result.status == null) {
+                sawDrop[0] = true;
+                h.assertValueEqual(
+                        task.saveData(),
+                        "v1|1|0",
+                        "an uncollected catch is not credited in a checkpoint taken while collecting");
+            }
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(nonRodCount(c), 1, "one catch collected");
+            h.assertTrue(sawDrop[0], "the catch was seen on the ground before pickup");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
     public void companionAdoptsWildCatWithBait(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

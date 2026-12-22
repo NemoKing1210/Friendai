@@ -3348,27 +3348,31 @@ Each item reuses the established runtime boundary and must meet the repository's
   whole `combat_tests` class runs in parallel (each passes alone, 3/3), which is the shared-world interference pattern
   from item 758 rather than the combat code.
 
-- [ ] **756. Fix recovery, encounter completion, brewing, fishing and trading task defects.**
+- [x] **756. Fix recovery, encounter completion, brewing, fishing and trading task defects.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `RecoverDropsTask` calls `finish(c)` (clearing the death record) when `DropCollector` is `DONE` even with leftovers/delayed drops, so timed-out/unreachable/full-inventory drops can despawn unseen. `CompleteTrialChamberTask`/`DefeatWitherTask` treat any already-carried trial key or nether star as proof of completion, even with a fresh spawner or another killer. `BrewTask.returnBatch` ignores finished output potions in a stand after stop/failure, stranding them and blocking later brewing. `FishTask`/`GetFoodTask` water scans are unbounded and `FishTask` lacks `hasChunkAt`, causing tick hitches/chunk loads. `TradeTask.tickActive` and the `inspect_trader` factory ignore `context.tradingEnabled()`. `FishTask` increments `caughtCount` before the catch drop is collected, so a checkpoint saved during `COLLECTING` double-credits/abandons the drop.
   **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/RecoverDropsTask.java:175-212,262-278`; `features/combat/minecraft/task/CompleteTrialChamberTask.java:110-129`; `DefeatWitherTask.java:77-86`; `features/brewing/minecraft/task/BrewTask.java:321-352`; `features/animals/minecraft/task/FishTask.java:190-207,303-309,346-432`; `FishCheckpoints.java:16-33`; `features/survival/minecraft/task/GetFoodTask.java:522-558`; `features/trading/minecraft/task/TradeTask.java:94-102`; `TradingTools.java:96-108,269-275`; `BarterTask.java:78-82`.
   **Mini-plan.** Keep the death record when recovery ends with leftovers/delayed drops and report partial progress; snapshot pre-task key/star counts and require a fresh collector/receipt and kill evidence for trial/Wither; return finished output potions in `BrewTask.returnBatch`; bound water scans with `hasChunkAt`/candidate budgets or sliced steps; check `tradingEnabled()` in `TradeTask.tickActive` and the `inspect_trader` factory; credit fish only after `tickCollecting` confirms pickup or checkpoint the collecting phase/drop. Add focused GameTests for each.
   **Done when.** The new tests prove leftovers preserve recovery, pre-carried items don't fake completion, stranded potions/fish drops are handled, water scans are bounded, and trading-off stops active/inspection tasks.
   **Additional findings (2026-12-22 audit 2).** Also in these task families: stopped/failed `BarterTask` leaves a pending `BarterDropTracker` attempt for up to 12,000 ticks (piglin marked busy for new barter); `BrewTask` rejects a stand holding only leftover blaze powder; `HoneyTask` checks only the nearest visible hive and fails if it is immature/unsmoked although another usable hive exists. Finish/scope tracker attempts on terminal paths, accept leftover fuel, and choose a usable visible hive; add tests.
-  **Partial 2026-12-22.** `RecoverDropsTask` now keeps the death record and reports `FAILED` when the round ends with
-  eligible drops still on the ground or still settling, instead of clearing the record and letting them despawn unseen
-  (`RecoveryTests.aPartialRecoveryKeepsTheDeathRecord` fails without it; the fixture fills the bag so the drop cannot be
-  taken). `BrewTask` accepting leftover blaze powder is the same change recorded under item 763. Still open: trial and
-  Wither completion evidence, `returnBatch` for finished potions, water-scan bounds, trading-enabled checks, the fish
-  double-credit while collecting, and the barter tracker on terminal paths. `TradeTask.tickActive` and the
-  `inspect_trader` factory now both refuse work while `tasks.trading.enabled` is off
-  (`TradingToolsTests.anInspectionIsRefusedWhileTradingIsOff` fails without the factory gate; `trading_tools_tests`
-  green). Note: `trading_menu_tests_merchant_close_preserves_xp_collected_while_open` and
-  `villager_trade_uses_real_result_slot` are red on the unmodified tree too. `BrewTask.returnBatch` no longer calls
-  `removeItem` on an empty bottle slot (a stopped batch with fewer bottles than slots touched a slot that held
-  nothing), while a batch that was never confirmed as brewed still leaves the stand untouched, which
-  `BrewingTests.matchingPotionWithoutAConsumedFuelUseIsNotCollected` requires. The honey hive choice is fixed under item
-  763.
+  **Done 2026-12-22.** `RecoverDropsTask` keeps the death record and reports `FAILED` when the round ends with eligible
+  drops still on the ground or settling (`RecoveryTests.aPartialRecoveryKeepsTheDeathRecord`). `CompleteTrialChamberTask`
+  snapshots the carried trial keys at `start` and only accepts a fresh key in a reward phase
+  (`InteractTests.aCarriedTrialKeyDoesNotCompleteAFreshSpawner`). `DefeatWitherTask` snapshots the carried Nether Stars
+  and requires `CombatController.creditedKill` (`InteractTests.aCarriedNetherStarIsNotTheWithersKill`); the test helper
+  `creditedKill` is now static and shared. `BrewTask` tracks whether a staged step was observed brewing and returns the
+  finished output when the task stops before the next verification tick
+  (`BrewingTests.aStoppedBatchReturnsItsFinishedOutput`); a foreign replacement without a verified brew still stays
+  (`matchingPotionWithoutAConsumedFuelUseIsNotCollected`), and leftover blaze powder is accepted (item 763).
+  `FishTask` and `GetFoodTask` use the bounded `world/block/OpenWater` search (loaded chunks only, nearest-first with
+  early stop); `FishTask` credits a catch in `tickCollecting` after the pickup, so a checkpoint saved while collecting
+  no longer counts an uncollected catch (`AnimalTests.aCheckpointDuringCollectingDoesNotCountTheUncollectedCatch`).
+  `BarterTask` finishes its `BarterDropTracker` attempt on every terminal path, including `stop`
+  (`TradingBarterTaskTests.oneAuthorizedOrderPaysAtMostOneInFlightIngot`). `TradeTask.tickActive` and the `inspect_trader`
+  factory refuse work while `tasks.trading.enabled` is off (`TradingToolsTests.anInspectionIsRefusedWhileTradingIsOff`).
+  Honey hive choice is under item 763. Note: `interact_tests_completes_areal_trial_spawner_and_collects_its_key`,
+  `hunger_tests_owner_gift_full_bag_attempts_once_and_keeps_mood_calm`, `trading_menu_tests_merchant_close_preserves_xp_collected_while_open`
+  and `villager_trade_uses_real_result_slot` are red on the unmodified tree too.
 
 - [ ] **757. Fix vehicle, delivery, scaffold, sorting, strip-log and checkpoint world paths.**
   **Priority:** P2. **Depends on:** none.

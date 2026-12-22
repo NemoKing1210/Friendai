@@ -1,6 +1,7 @@
 package dev.friendai.features.combat.minecraft.task;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.combat.minecraft.CombatController;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -22,6 +23,7 @@ public final class DefeatWitherTask implements Task {
     private DropCollector collector;
     private EntityApproach approach;
     private int ticks;
+    private int starsAtStart;
     private String summary = "";
     private boolean failed;
     private boolean done;
@@ -32,13 +34,17 @@ public final class DefeatWitherTask implements Task {
     }
 
     @Override
-    public void start(TaskContext c) {}
+    public void start(TaskContext c) {
+        // A Nether Star carried before this task is not proof that this Wither was defeated.
+        starsAtStart = InventoryOps.count(c.companion().inventory(), STAR);
+    }
 
     @Override
     public TaskStatus tick(TaskContext c) {
         if (done || failed) return failed ? TaskStatus.FAILED : TaskStatus.SUCCESS;
         if (++ticks > MAX_TICKS) return fail("I could not finish the Wither in time");
         CompanionEntity companion = c.companion();
+        CombatController controller = companion.combatController();
         if (target == null) {
             List<WitherBoss> found = c.level()
                     .getEntitiesOfClass(
@@ -53,7 +59,7 @@ public final class DefeatWitherTask implements Task {
         if (target.isAlive() && !target.isRemoved()) {
             if (approach == null
                     && companion.distanceTo(target) > 3.0
-                    && companion.combatController().target().orElse(null) != target) {
+                    && controller.target().orElse(null) != target) {
                 approach = new EntityApproach(3.0);
                 approach.reset(c);
             }
@@ -69,8 +75,8 @@ public final class DefeatWitherTask implements Task {
                     case TARGET_GONE -> approach = null;
                 }
             }
-            if (companion.combatController().target().orElse(null) != target) {
-                companion.combatController().fight(target, true);
+            if (controller.target().orElse(null) != target) {
+                controller.fight(target, true);
             }
             return TaskStatus.RUNNING;
         }
@@ -78,7 +84,10 @@ public final class DefeatWitherTask implements Task {
             collector = new DropCollector(target.position(), 12, STAR);
         }
         if (collector.tick(c) == DropCollector.State.COLLECTING) return TaskStatus.RUNNING;
-        if (InventoryOps.count(companion.inventory(), STAR) < 1) {
+        if (!CombatController.creditedKill(companion, target)) {
+            return fail("the Wither was killed by another fighter, so its Nether Star is not my victory");
+        }
+        if (InventoryOps.count(companion.inventory(), STAR) <= starsAtStart) {
             return fail("the Wither is defeated, but I have no Nether Star from it");
         }
         summary = "defeated the Wither and collected the Nether Star";

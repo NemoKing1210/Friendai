@@ -9,6 +9,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.interact.ContainerAccess;
 import dev.friendai.task.interact.ContainerSession;
+import dev.friendai.world.block.OpenWater;
 import dev.friendai.world.food.Food;
 import dev.friendai.world.targeting.Threats;
 import java.util.EnumSet;
@@ -20,7 +21,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.FluidTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
@@ -33,6 +33,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Gets ready food the cheapest way available: cook what it carries, take it from a chest, bake bread, harvest,
@@ -520,41 +521,8 @@ public final class GetFoodTask implements Task {
     }
 
     private static boolean hasOpenWater(ServerLevel level, BlockPos origin) {
-        for (int dx = -WATER_RADIUS; dx <= WATER_RADIUS; dx++) {
-            for (int dz = -WATER_RADIUS; dz <= WATER_RADIUS; dz++) {
-                if (!level.hasChunkAt(origin.getX() + dx, origin.getZ() + dz)) {
-                    continue;
-                }
-                for (int dy = -4; dy <= 4; dy++) {
-                    if (openWater(level, origin.offset(dx, dy, dz))) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
-    }
-    /** A source block with air above and a 2×2 patch of source water around it, required for fishing. */
-    private static boolean openWater(ServerLevel level, BlockPos pos) {
-        if (!sourceWater(level, pos) || !level.getBlockState(pos.above()).isAir()) {
-            return false;
-        }
-        return sourceWater(level, pos.east())
-                        && sourceWater(level, pos.south())
-                        && sourceWater(level, pos.east().south())
-                || sourceWater(level, pos.west())
-                        && sourceWater(level, pos.south())
-                        && sourceWater(level, pos.west().south())
-                || sourceWater(level, pos.east())
-                        && sourceWater(level, pos.north())
-                        && sourceWater(level, pos.east().north())
-                || sourceWater(level, pos.west())
-                        && sourceWater(level, pos.north())
-                        && sourceWater(level, pos.west().north());
-    }
-
-    private static boolean sourceWater(ServerLevel level, BlockPos pos) {
-        return level.getFluidState(pos).isSource() && level.getFluidState(pos).is(FluidTags.WATER);
+        return OpenWater.nearest(level, Vec3.atCenterOf(origin), WATER_RADIUS, pos -> true)
+                .isPresent();
     }
 
     /** The wheat the quest may bake with: carried wheat minus what the queued work has committed. */

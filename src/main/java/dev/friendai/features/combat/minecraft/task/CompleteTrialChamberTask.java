@@ -28,6 +28,7 @@ public final class CompleteTrialChamberTask implements Task {
     private LivingEntity fighting;
     private DropCollector keyCollector;
     private int ticks;
+    private int trialKeysAtStart;
     private String summary = "";
     private boolean failed;
     private boolean done;
@@ -42,7 +43,10 @@ public final class CompleteTrialChamberTask implements Task {
     }
 
     @Override
-    public void start(TaskContext c) {}
+    public void start(TaskContext c) {
+        // A key carried before this task is not proof that this spawner was completed.
+        trialKeysAtStart = InventoryOps.count(c.companion().inventory(), TRIAL_KEY);
+    }
 
     @Override
     public TaskStatus tick(TaskContext c) {
@@ -108,17 +112,12 @@ public final class CompleteTrialChamberTask implements Task {
         }
         fighting = null;
         TrialSpawnerState phase = spawnerEntity.getState();
-        if (InventoryOps.count(companion.inventory(), TRIAL_KEY) > 0) {
-            summary = "completed the trial spawner at " + coords() + " and collected a trial key";
-            done = true;
-            return TaskStatus.SUCCESS;
-        }
         if (phase == TrialSpawnerState.EJECTING_REWARD
                 || phase == TrialSpawnerState.WAITING_FOR_REWARD_EJECTION
                 || phase == TrialSpawnerState.COOLDOWN) {
             if (keyCollector == null) keyCollector = new DropCollector(Vec3.atCenterOf(spawner), 8, TRIAL_KEY);
             DropCollector.State collectorState = keyCollector.tick(c);
-            if (InventoryOps.count(companion.inventory(), TRIAL_KEY) > 0) {
+            if (InventoryOps.count(companion.inventory(), TRIAL_KEY) > trialKeysAtStart) {
                 summary = "completed the trial spawner at " + coords() + " and collected a trial key";
                 done = true;
                 return TaskStatus.SUCCESS;

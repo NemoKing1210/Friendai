@@ -6,6 +6,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.InventoryOps;
+import dev.friendai.world.block.OpenWater;
 import dev.friendai.world.movement.Approach;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -200,7 +201,6 @@ public final class FishTask implements Task {
         if (spawned.isEmpty()) {
             return stop(c, "the catch dropped nothing", false);
         }
-        caughtCount++;
         collector = new DropCollector(hookPosition, COLLECT_RADIUS, null, spawned);
         phase = Phase.COLLECT;
         return TaskStatus.RUNNING;
@@ -225,6 +225,9 @@ public final class FishTask implements Task {
         if (collected == 0) {
             return stop(c, "could not pick up the catch", false);
         }
+        // The catch counts only once the drop is in the inventory: a checkpoint saved while collecting must not
+        // credit a catch it may never pick up.
+        caughtCount++;
         if (rodBroke || caughtCount >= count) {
             return finish();
         }
@@ -263,7 +266,7 @@ public final class FishTask implements Task {
     }
 
     private static boolean liveWater(ServerLevel level, BlockPos pos) {
-        return level.getFluidState(pos).isSource() && level.getFluidState(pos).is(FluidTags.WATER);
+        return OpenWater.source(level, pos);
     }
 
     private TaskStatus stop(TaskContext c, String reason, boolean abortCast) {
@@ -344,64 +347,13 @@ public final class FishTask implements Task {
     }
 
     private WaterSpot findWater(ServerLevel level) {
-        BlockPos originPos = BlockPos.containing(origin);
-        BlockPos bestWater = null;
-        BlockPos bestStand = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (int dx = -RADIUS; dx <= RADIUS; dx++) {
-            for (int dz = -RADIUS; dz <= RADIUS; dz++) {
-                if (dx * dx + dz * dz > RADIUS * RADIUS) {
-                    continue;
-                }
-                for (int dy = -4; dy <= 4; dy++) {
-                    BlockPos pos = originPos.offset(dx, dy, dz);
-                    if (!openWater(level, pos)) {
-                        continue;
-                    }
-                    double distance = Vec3.atCenterOf(pos).distanceToSqr(origin);
-                    if (distance >= bestDistance) {
-                        continue;
-                    }
-                    BlockPos stand = standNear(level, pos);
-                    if (stand == null) {
-                        continue;
-                    }
-                    bestDistance = distance;
-                    bestWater = pos.immutable();
-                    bestStand = stand;
-                }
-            }
+        BlockPos bestWater = OpenWater.nearest(level, origin, RADIUS, pos -> standNear(level, pos) != null)
+                .orElse(null);
+        if (bestWater == null) {
+            return null;
         }
-        return bestWater == null ? null : new WaterSpot(bestWater, bestStand);
-    }
-
-    private static boolean openWater(ServerLevel level, BlockPos pos) {
-        if (!level.getFluidState(pos).isSource() || !level.getFluidState(pos).is(FluidTags.WATER)) {
-            return false;
-        }
-        if (!level.getBlockState(pos.above()).isAir()) {
-            return false;
-        }
-        return water(level, pos)
-                        && water(level, pos.east())
-                        && water(level, pos.south())
-                        && water(level, pos.east().south())
-                || water(level, pos)
-                        && water(level, pos.west())
-                        && water(level, pos.south())
-                        && water(level, pos.west().south())
-                || water(level, pos)
-                        && water(level, pos.east())
-                        && water(level, pos.north())
-                        && water(level, pos.east().north())
-                || water(level, pos)
-                        && water(level, pos.west())
-                        && water(level, pos.north())
-                        && water(level, pos.west().north());
-    }
-
-    private static boolean water(ServerLevel level, BlockPos pos) {
-        return level.getFluidState(pos).isSource() && level.getFluidState(pos).is(FluidTags.WATER);
+        BlockPos stand = standNear(level, bestWater);
+        return stand == null ? null : new WaterSpot(bestWater, stand);
     }
 
     private static @Nullable BlockPos standNear(ServerLevel level, BlockPos water) {
@@ -410,7 +362,8 @@ public final class FishTask implements Task {
         for (int dx = -2; dx <= 2; dx++) {
             for (int dz = -2; dz <= 2; dz++) {
                 BlockPos solid = water.offset(dx, 0, dz);
-                if (water(level, solid)
+                if (!level.hasChunkAt(solid)
+                        || OpenWater.source(level, solid)
                         || level.getBlockState(solid)
                                 .getCollisionShape(level, solid)
                                 .isEmpty()) {

@@ -63,6 +63,9 @@ public final class TradingBarterTaskTests {
                     "no second payment is allowed while the first output is pending");
         }
         task.stop(context);
+        h.assertFalse(
+                state.barterDropTracker().hasAttemptFor(piglin.getUUID()),
+                "stopping the order must release the piglin's attribution window");
         h.succeed();
     }
 

@@ -73,6 +73,7 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 /** Reflex combat, ticked before the task runner: fight back, defend the owner, guard. */
 public final class CombatController implements EatingController {
@@ -2568,6 +2569,15 @@ public final class CombatController implements EatingController {
      * thrower, while an owner or another mob's blow names that actor. No source means the target merely went away.
      */
     private boolean creditedKill(LivingEntity ended) {
+        return creditedKill(companion, ended);
+    }
+
+    /**
+     * Records whether the companion itself dealt the fatal blow. The target's last damage source names the causing
+     * entity: melee names the companion, an arrow names its owner, and a splash potion's harmful effect names its
+     * thrower, while an owner or another mob's blow names that actor. No source means the target merely went away.
+     */
+    public static boolean creditedKill(CompanionEntity companion, @Nullable LivingEntity ended) {
         if (ended == null) {
             return false;
         }
