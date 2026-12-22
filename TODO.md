@@ -3360,7 +3360,10 @@ Each item reuses the established runtime boundary and must meet the repository's
   `HoneyTask.nearestHive` now scans the visible hives and picks the nearest *usable* one (full, smoked or bee-free), so
   an unripe hive no longer hides a full neighbour (`AnimalTests.aHoneyHuntSkipsAnUnripeHiveForAUsableOne` fails
   without it, with both hives seeded as direct sight so the filter is what is under test). The
-  fire/water/powder-snow protection, berry/crop credit and FarmSnapshotBuilder defects remain open.
+  `FarmSnapshotBuilder` reads the water blocks once per farm scan (keyed by position) instead of running a 9×9 water
+  disc for every tillable candidate, with the direct per-cell check kept for a farm wider than the prepared box;
+  `FarmingTests` is 37/37 and `AnimalTests` 48/48. The fire/water/powder-snow protection, berry/crop credit and
+  FarmPass revalidation defects remain open.
   **Done when.** The cited cases pass tests: verified offers survive presence scans, protected crops/animals are skipped safely, fire/water/snow respect protection and track sources, stopped barter is reusable, leftover fuel works, honey picks a usable hive, berry/crop credits match pickup, rain waits, and farm planning does bounded reads.
 
 - [ ] **764. Fix construction persistence, generator palette, placement state and site-board gaps.**

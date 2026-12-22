@@ -174,6 +174,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Collecting honey skips a hive that is not ready and uses a full, smoked one in sight instead of giving up.
 
+
+### Changed
+- Planning a farm reads the ground once instead of re-checking the water around every cell, so a large field no longer costs a burst of world reads on the tick it plans.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
