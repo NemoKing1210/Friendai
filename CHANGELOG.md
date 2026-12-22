@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A farm harvest now reports only the crops and berries that really landed in the companion's bag, and it no longer picks berries from a plant that was replaced while it walked over; a fire task waits for rain to finish instead of giving up while the target still burns.
 - Cancelling a dig, mine order or tree felling now takes down the plank, stone and andesite bridges and pillars it placed and reports only the blocks it really removed; cancelling a strip-log order leaves a protected or replaced block alone and drops the log at the companion's feet when its bag is full.
 - Sorting nearby chests now keeps each kind in its own chest while spare chests remain, a boat trip brings back only the boat it broke, and going to a remembered place counts only when the companion is actually inside it.
 - Cancelling a brewing order now brings back the potion that finished while the companion was not looking, and a fish counts only once the companion has actually picked it up, so reloading during the pickup no longer counts a fish it never got.

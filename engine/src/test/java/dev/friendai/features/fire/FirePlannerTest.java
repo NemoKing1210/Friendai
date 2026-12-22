@@ -163,6 +163,19 @@ class FirePlannerTest {
     }
 
     @Test
+    void rainLeavesSelfAndOwnerWithoutStepsSoTheTaskCanWait() {
+        FireFacts raining = new FireFacts(false, true, SELF, 0, 0, null, null, true);
+
+        ExtinguishPlan self = FirePlanner.plan(new FireTarget.Self(), raining, List.of());
+        ExtinguishPlan owner = FirePlanner.plan(new FireTarget.Owner(), raining, List.of());
+
+        assertTrue(self.steps().isEmpty(), "rain does the work: " + self.steps());
+        assertTrue(owner.steps().isEmpty(), "rain does the work: " + owner.steps());
+        assertTrue(self.giveUp().isEmpty(), "waiting for rain is not a refusal");
+        assertTrue(owner.giveUp().isEmpty(), "waiting for rain is not a refusal");
+    }
+
+    @Test
     void rainingDoesNotStopABlock() {
         FireFacts facts = new FireFacts(false, true, SELF, 0, 0, null, null, true);
 

@@ -51,6 +51,7 @@ public final class ExtinguishFireTask implements Task {
     private int cursor;
     private int ticks;
     private int replans;
+    private int nextRainCheck;
     private Approach approach;
     private MoveHelper mover;
     private BlockBreaker breaker;
@@ -121,6 +122,14 @@ public final class ExtinguishFireTask implements Task {
         if (cursor >= plan.steps().size()) {
             if (resolved(c)) {
                 return settle();
+            }
+            if (plan.steps().isEmpty()) {
+                // Rain is putting the fire out on its own: wait while it still burns and look again periodically.
+                if (ticks >= nextRainCheck) {
+                    replan(c);
+                    nextRainCheck = ticks + ENTITY_SCAN_INTERVAL;
+                }
+                return TaskStatus.RUNNING;
             }
             if (replans++ < REPLANS) {
                 replan(c);

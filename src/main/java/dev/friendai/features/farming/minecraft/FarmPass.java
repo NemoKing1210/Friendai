@@ -101,6 +101,8 @@ public final class FarmPass {
     private BlockBreaker breaker;
     private BlockPos breakerPos;
     private Map<String, Integer> breakerDrops;
+    private @Nullable BlockPos pendingHarvestPos;
+    private Map<String, Integer> pendingHarvestBefore = Map.of();
     private Approach berryApproach;
     private BlockPos berryPos;
     /** The wait for a just-harvested block's drops, if the pass is in one. */
@@ -113,6 +115,7 @@ public final class FarmPass {
     private ItemMatcher berryMatcher = BERRIES;
 
     private BlockPos berrySettling;
+    private Harvestable.Kind berryKind = Harvestable.Kind.BERRIES;
 
     private Approach approach;
     private int meals;
@@ -404,9 +407,28 @@ public final class FarmPass {
                 int gained = c.companion().inventory().countItem(berryItem) - berryBefore;
                 if (gained > 0) {
                     harvested.merge(itemId(berryItem), gained, Integer::sum);
+                    harvestsDone++;
                 }
                 attempted.add(berrySettling);
                 berrySettling = null;
+            }
+            if (pendingHarvestPos != null) {
+                // Credit only what the bag really received after the drops settled, never the loot-table estimate.
+                int gained = 0;
+                for (Map.Entry<String, Integer> entry : pendingHarvestBefore.entrySet()) {
+                    int now = c.companion().inventory().countItem(itemOf(entry.getKey()));
+                    int add = now - entry.getValue();
+                    if (add > 0) {
+                        harvested.merge(entry.getKey(), add, Integer::sum);
+                        gained += add;
+                    }
+                }
+                if (gained > 0) {
+                    harvestsDone++;
+                }
+                attempted.add(pendingHarvestPos);
+                pendingHarvestPos = null;
+                pendingHarvestBefore = Map.of();
             }
             return Step.IDLE;
         }
@@ -416,10 +438,12 @@ public final class FarmPass {
                 return Step.BUSY;
             }
             if (state == BlockBreaker.State.BROKEN && breakerDrops != null) {
-                for (Map.Entry<String, Integer> entry : breakerDrops.entrySet()) {
-                    harvested.merge(entry.getKey(), entry.getValue(), Integer::sum);
+                Map<String, Integer> before = new LinkedHashMap<>();
+                for (String id : breakerDrops.keySet()) {
+                    before.put(id, c.companion().inventory().countItem(itemOf(id)));
                 }
-                harvestsDone++;
+                pendingHarvestPos = breakerPos;
+                pendingHarvestBefore = before;
             }
             breaker.stop(c);
             attempted.add(breakerPos);
@@ -438,10 +462,13 @@ public final class FarmPass {
             BlockPos berries = berryPos;
             berryPos = null;
             berryApproach = null;
-            if (state == Approach.State.IN_REACH && c.companion().hands().canInteract(berries)) {
+            boolean stillRipe = c.level() != null
+                    && Crops.harvestable(c.level(), berries)
+                            .map(harvestable -> harvestable.kind() == berryKind)
+                            .orElse(false);
+            if (state == Approach.State.IN_REACH && c.companion().hands().canInteract(berries) && stillRipe) {
                 berryBefore = c.companion().inventory().countItem(berryItem);
                 berrySettling = berries;
-                harvestsDone++;
                 c.companion().hands().use(berries);
                 settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, berryMatcher);
                 return Step.BUSY;
@@ -460,7 +487,8 @@ public final class FarmPass {
             return Step.IDLE;
         }
         if (found.get().kind() == Harvestable.Kind.BERRIES || found.get().kind() == Harvestable.Kind.GLOW_BERRIES) {
-            berryItem = found.get().kind() == Harvestable.Kind.GLOW_BERRIES ? Items.GLOW_BERRIES : Items.SWEET_BERRIES;
+            berryKind = found.get().kind();
+            berryItem = berryKind == Harvestable.Kind.GLOW_BERRIES ? Items.GLOW_BERRIES : Items.SWEET_BERRIES;
             berryMatcher = berryItem == Items.GLOW_BERRIES ? GLOW_BERRIES : BERRIES;
             berryPos = pos;
             berryApproach = new Approach(pos).onFarmland();

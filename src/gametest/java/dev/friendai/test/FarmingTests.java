@@ -138,6 +138,68 @@ public class FarmingTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void aBerryBushReplacedDuringApproachIsNotRightClicked(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos bush = new BlockPos(8, 2, 8);
+        h.setBlock(bush.below(), Blocks.DIRT);
+        h.setBlock(
+                bush,
+                Blocks.SWEET_BERRY_BUSH
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.SweetBerryBushBlock.AGE, 3));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        FarmPass pass = new FarmPass(h.absolutePos(bush), 8, null, false);
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+        boolean[] replaced = {false};
+        h.succeedWhen(() -> {
+            boolean done = pass.tick(ctx);
+            if (!replaced[0]) {
+                // The pass has picked the berry bush and is still walking to it; someone else swaps the block.
+                h.setBlock(bush, Blocks.LEVER);
+                replaced[0] = true;
+                h.assertTrue(false, "replaced the bush while the companion was approaching");
+            }
+            h.assertTrue(done, "pass not done yet");
+            h.assertFalse(
+                    h.getBlockState(bush).getValue(net.minecraft.world.level.block.LeverBlock.POWERED),
+                    "the block placed during the approach must not be right-clicked");
+            h.assertTrue(
+                    pass.report().harvested().getOrDefault("minecraft:sweet_berries", 0) == 0,
+                    "nothing was harvested from a replaced block: "
+                            + pass.report().harvested());
+            h.assertValueEqual(c.inventory().countItem(Items.SWEET_BERRIES), 0, "no berries appeared");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void harvestedCropsAreCreditedOnlyAfterThePickup(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos crop = new BlockPos(5, 2, 5);
+        h.setBlock(5, 1, 5, Blocks.FARMLAND);
+        h.setBlock(crop, Blocks.WHEAT.defaultBlockState().setValue(net.minecraft.world.level.block.CropBlock.AGE, 7));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 5);
+        for (int slot = 0; slot < c.inventory().getContainerSize() - 1; slot++) {
+            c.inventory().setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        FarmPass pass = new FarmPass(h.absolutePos(new BlockPos(5, 2, 5)), 8, null, false);
+        TaskContext ctx = new TaskContext(c, h.getLevel());
+        h.succeedWhen(() -> {
+            h.assertTrue(pass.tick(ctx), "pass not done yet");
+            FarmReport report = pass.report();
+            int wheat = c.inventory().countItem(Items.WHEAT);
+            int seeds = c.inventory().countItem(Items.WHEAT_SEEDS);
+            h.assertValueEqual(
+                    report.harvested().getOrDefault("minecraft:wheat", 0),
+                    wheat,
+                    "credited wheat matches what the bag got: " + report.harvested());
+            h.assertValueEqual(
+                    report.harvested().getOrDefault("minecraft:wheat_seeds", 0) - report.replanted(),
+                    seeds,
+                    "credited seeds minus planted seeds match the bag: " + report.harvested());
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void farmDebugTargetTracksSelectedCropStep(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
