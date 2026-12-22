@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Farming now recognises cactus and bamboo as harvestable plants that can be replanted on their own ground.
 - The companion now benefits from a lit beacon's chosen effects and an active conduit when it stands in their real range, instead of only players receiving them.
 - The companion can place a carried End crystal on obsidian or bedrock, so four crystals on the End exit portal can let the dragon respawn.
 - The companion can charge a respawn anchor with glowstone and use it as its respawn checkpoint in the Nether.

@@ -114,8 +114,9 @@ public final class FarmSnapshotBuilder {
         Optional<Harvestable> ripe = Crops.harvestable(level, pos);
         if (ripe.isPresent()) {
             Harvestable harvestable = ripe.get();
-            boolean replants =
-                    harvestable.kind() == Harvestable.Kind.CROP || harvestable.kind() == Harvestable.Kind.NETHER_WART;
+            boolean replants = harvestable.kind() == Harvestable.Kind.CROP
+                    || harvestable.kind() == Harvestable.Kind.NETHER_WART
+                    || harvestable.kind() == Harvestable.Kind.PLANT;
             String seed = replants && harvestable.replant() != null ? CropIndex.id(harvestable.replant()) : null;
             return new FieldCell(
                     dx, dy, dz, CellKind.RIPE, CropIndex.blockId(state.getBlock()), seed, ageOf(state), null);

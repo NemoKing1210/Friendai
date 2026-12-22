@@ -43,6 +43,12 @@ public final class Crops {
         if (state.getBlock() instanceof CaveVines && CaveVines.hasGlowBerries(state)) {
             return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.GLOW_BERRIES, null));
         }
+        if (state.is(Blocks.CACTUS) && !level.getBlockState(pos.above()).is(Blocks.CACTUS)) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.PLANT, Items.CACTUS));
+        }
+        if (state.is(Blocks.BAMBOO) && !level.getBlockState(pos.above()).is(Blocks.BAMBOO)) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.PLANT, Items.BAMBOO));
+        }
         return Optional.empty();
     }
 
@@ -60,6 +66,8 @@ public final class Crops {
         if (state.getBlock() instanceof SugarCaneBlock) {
             return Optional.of(Items.SUGAR_CANE);
         }
+        if (state.is(Blocks.CACTUS)) return Optional.of(Items.CACTUS);
+        if (state.is(Blocks.BAMBOO)) return Optional.of(Items.BAMBOO);
         return Optional.empty();
     }
 
@@ -115,7 +123,9 @@ public final class Crops {
                 || item == Items.CARROT
                 || item == Items.POTATO
                 || item == Items.BEETROOT_SEEDS
-                || item == Items.NETHER_WART) {
+                || item == Items.NETHER_WART
+                || item == Items.CACTUS
+                || item == Items.BAMBOO) {
             return true;
         }
         return item instanceof BlockItem blockItem && blockItem.getBlock() instanceof CropBlock;
@@ -123,12 +133,23 @@ public final class Crops {
 
     /** Whether a seed can be planted on the block below. */
     public static boolean isReplantSurface(BlockState below, Item seed) {
-        return seed == Items.NETHER_WART ? below.is(Blocks.SOUL_SAND) : below.is(Blocks.FARMLAND);
+        if (seed == Items.NETHER_WART) return below.is(Blocks.SOUL_SAND);
+        if (seed == Items.CACTUS) return below.is(net.minecraft.tags.BlockTags.SAND);
+        if (seed == Items.BAMBOO) {
+            return below.is(net.minecraft.tags.BlockTags.DIRT)
+                    || below.is(net.minecraft.tags.BlockTags.SAND)
+                    || below.is(Blocks.GRAVEL)
+                    || below.is(Blocks.MUD);
+        }
+        return below.is(Blocks.FARMLAND);
     }
 
     /** Whether the block is a crop the companion planted, for reporting. */
     public static boolean isCrop(BlockState state) {
-        return state.getBlock() instanceof CropBlock || state.getBlock() instanceof NetherWartBlock;
+        return state.getBlock() instanceof CropBlock
+                || state.getBlock() instanceof NetherWartBlock
+                || state.is(Blocks.CACTUS)
+                || state.is(Blocks.BAMBOO);
     }
 
     private static boolean hasAttachedStem(ServerLevel level, BlockPos pos) {
