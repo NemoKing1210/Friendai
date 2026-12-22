@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Orders for materials that exist only in another dimension now travel there first even when local exploration steps were planned.
 - After gathering an item that only exists in another dimension, the companion now travels back through a portal to the dimension where you gave the order instead of staying there.
 - Farm storage now walks to a chest you can actually open before putting the harvest away, and autonomous clearing, placing and building refuse cells inside protected places.
 - Wake-word listening now tells you when speech recognition is not ready instead of recording silently, a refused crew order is no longer shown as sent, and a spatial reply keeps the position of its own companion while another reply is queued.

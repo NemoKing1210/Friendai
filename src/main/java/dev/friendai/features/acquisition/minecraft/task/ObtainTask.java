@@ -682,17 +682,10 @@ public final class ObtainTask implements Task {
                     ? DimensionSources.forItem(
                             item, level.dimension().identifier().toString())
                     : java.util.Optional.<DimensionSources.Requirement>empty();
-            if (requirement.isPresent() && plan.steps().isEmpty()) {
-                List<ObtainStep> withTravel = new ArrayList<>();
-                withTravel.add(new ObtainStep.Travel(requirement.get().dimension()));
-                plan = new ObtainPlan(
-                        withTravel,
-                        plan.missing(),
-                        withTravel.size(),
-                        false,
-                        plan.work(),
-                        plan.limited(),
-                        plan.supplied());
+            if (requirement.isPresent() && !plan.limited()) {
+                // The trip leads even when the current dimension produced exploratory steps: the destination is where
+                // the material exists, and the plan is rebuilt from its world after arrival.
+                plan = DimensionSources.withTravelFirst(plan, requirement.get());
             } else {
                 return fail(ObtainText.failureText(plan, item, count, !explore));
             }

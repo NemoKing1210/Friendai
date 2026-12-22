@@ -1,8 +1,11 @@
 package dev.friendai.features.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class DimensionSourcesTest {
@@ -45,5 +48,26 @@ class DimensionSourcesTest {
                 .isEmpty());
         assertTrue(DimensionSources.forItem(null, DimensionSources.OVERWORLD).isEmpty());
         assertTrue(DimensionSources.forItem("", DimensionSources.OVERWORLD).isEmpty());
+    }
+
+    @Test
+    void aTripLeadsAPlanThatHadOnlyCurrentDimensionSteps() {
+        ObtainPlan local = new ObtainPlan(
+                List.of(new ObtainStep.Explore("quartz in the overworld", false, 64)),
+                Map.of("minecraft:quartz", 1),
+                1);
+        var need = DimensionSources.forItem("minecraft:quartz", DimensionSources.OVERWORLD)
+                .orElseThrow();
+
+        ObtainPlan routed = DimensionSources.withTravelFirst(local, need);
+
+        assertEquals(2, routed.steps().size());
+        assertEquals(
+                DimensionSources.NETHER,
+                ((ObtainStep.Travel) routed.steps().getFirst()).dimension(),
+                "the trip comes before the exploratory step");
+        assertEquals(local.steps().getFirst(), routed.steps().get(1), "the original step is kept after the trip");
+        assertEquals(2, routed.estimatedSteps());
+        assertSame(routed, DimensionSources.withTravelFirst(routed, need), "a routed plan is not routed again");
     }
 }

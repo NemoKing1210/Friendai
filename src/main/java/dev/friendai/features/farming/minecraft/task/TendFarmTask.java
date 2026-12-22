@@ -28,6 +28,7 @@ public final class TendFarmTask implements Task {
     private static final int STORE_RADIUS = 16;
     /** A chest farther than this is not walked to inside one waiting period; the harvest stays in the bag. */
     private static final int STORE_TICKS = 200;
+
     private static final double STAY_DISTANCE = 3.0;
 
     private final BlockPos center;

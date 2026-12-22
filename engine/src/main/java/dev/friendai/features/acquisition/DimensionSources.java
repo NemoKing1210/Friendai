@@ -1,5 +1,7 @@
 package dev.friendai.features.acquisition;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -53,6 +55,25 @@ public final class DimensionSources {
             return Optional.of(new Requirement(END, END_ONLY.get(item)));
         }
         return Optional.empty();
+    }
+
+    /**
+     * Puts the trip to the required dimension first, ahead of whatever the planning pass found in the current one.
+     * A nether-only material planned in the overworld may still produce exploratory steps the planner could not
+     * execute here; the trip leads and the plan is rebuilt from the destination's world afterwards.
+     */
+    public static ObtainPlan withTravelFirst(ObtainPlan plan, Requirement requirement) {
+        if (requirement == null) return plan;
+        for (ObtainStep step : plan.steps()) {
+            if (step instanceof ObtainStep.Travel travel && travel.dimension().equals(requirement.dimension())) {
+                return plan;
+            }
+        }
+        List<ObtainStep> steps = new ArrayList<>(plan.steps().size() + 1);
+        steps.add(new ObtainStep.Travel(requirement.dimension()));
+        steps.addAll(plan.steps());
+        return new ObtainPlan(
+                steps, plan.missing(), steps.size(), plan.conditional(), plan.work(), plan.limited(), plan.supplied());
     }
 
     /** A dimension the item needs and the source block a plan can look for once it arrives. */
