@@ -3241,6 +3241,12 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Keep the death record when recovery ends with leftovers/delayed drops and report partial progress; snapshot pre-task key/star counts and require a fresh collector/receipt and kill evidence for trial/Wither; return finished output potions in `BrewTask.returnBatch`; bound water scans with `hasChunkAt`/candidate budgets or sliced steps; check `tradingEnabled()` in `TradeTask.tickActive` and the `inspect_trader` factory; credit fish only after `tickCollecting` confirms pickup or checkpoint the collecting phase/drop. Add focused GameTests for each.
   **Done when.** The new tests prove leftovers preserve recovery, pre-carried items don't fake completion, stranded potions/fish drops are handled, water scans are bounded, and trading-off stops active/inspection tasks.
   **Additional findings (2026-12-22 audit 2).** Also in these task families: stopped/failed `BarterTask` leaves a pending `BarterDropTracker` attempt for up to 12,000 ticks (piglin marked busy for new barter); `BrewTask` rejects a stand holding only leftover blaze powder; `HoneyTask` checks only the nearest visible hive and fails if it is immature/unsmoked although another usable hive exists. Finish/scope tracker attempts on terminal paths, accept leftover fuel, and choose a usable visible hive; add tests.
+  **Partial 2026-12-22.** `RecoverDropsTask` now keeps the death record and reports `FAILED` when the round ends with
+  eligible drops still on the ground or still settling, instead of clearing the record and letting them despawn unseen
+  (`RecoveryTests.aPartialRecoveryKeepsTheDeathRecord` fails without it; the fixture fills the bag so the drop cannot be
+  taken). `BrewTask` accepting leftover blaze powder is the same change recorded under item 763. Still open: trial and
+  Wither completion evidence, `returnBatch` for finished potions, water-scan bounds, trading-enabled checks, the fish
+  double-credit while collecting, the barter tracker on terminal paths and the honey hive choice.
 
 - [ ] **757. Fix vehicle, delivery, scaffold, sorting, strip-log and checkpoint world paths.**
   **Priority:** P2. **Depends on:** none.

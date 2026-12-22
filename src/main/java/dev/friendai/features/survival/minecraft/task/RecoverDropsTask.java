@@ -204,8 +204,19 @@ public final class RecoverDropsTask implements Task {
         }
         int recovered = collector.collectedStacks().size();
         summary = "recovered " + recovered + " of " + expectedStacks + " stacks";
-        if (!collector.leftovers().isEmpty()) {
-            summary += ", " + collector.leftovers().size() + " left on the ground";
+        int stillThere = collector.leftovers().size();
+        int delayed = collector.delayedLeft();
+        if (stillThere > 0) {
+            summary += ", " + stillThere + " left on the ground";
+        }
+        if (delayed > 0) {
+            summary += ", " + delayed + " still settling";
+        }
+        if (stillThere > 0 || delayed > 0) {
+            // The round ended while some of the owner's things are still out there: keep the death record so a later
+            // attempt can finish, instead of clearing it and letting the drops despawn unseen.
+            failed = true;
+            return TaskStatus.FAILED;
         }
         finish(c);
         return TaskStatus.SUCCESS;

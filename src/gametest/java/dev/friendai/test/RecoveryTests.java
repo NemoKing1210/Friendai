@@ -168,6 +168,70 @@ public class RecoveryTests {
         });
     }
 
+    /**
+     * A recovery that leaves part of the owner's things on the ground keeps the death record: clearing it would let
+     * those drops despawn unseen with no later attempt able to finish the job. A full bag is the clear case.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aPartialRecoveryKeepsTheDeathRecord(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        // Fill the bag with stone so the recorded drop cannot be taken, though it lies right beside the companion.
+        for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+            c.inventory().setItem(slot, new ItemStack(Items.STONE, 64));
+        }
+        BlockPos site = h.absolutePos(new BlockPos(3, 2, 2));
+        ItemEntity drop = new ItemEntity(
+                h.getLevel(), site.getX() + 0.5, site.getY() + 0.5, site.getZ() + 0.5, new ItemStack(Items.OAK_LOG, 3));
+        drop.setNoPickUpDelay();
+        h.getLevel().addFreshEntity(drop);
+        CompanionCarryData store = CompanionCarryData.get(h.getLevel().getServer());
+        store.record(
+                owner.getUUID(),
+                new net.minecraft.nbt.CompoundTag(),
+                new DeathRecord(
+                        "overworld",
+                        site.getX(),
+                        site.getY(),
+                        site.getZ(),
+                        "test",
+                        "test",
+                        h.getLevel().getGameTime(),
+                        new DeathRecord.Drops(List.of(drop.getUUID()), List.of(), false),
+                        null));
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 60, () -> false);
+        TaskStatus[] status = {null};
+        String[] summary = {""};
+        runner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus finished, String text) {
+                status[0] = finished;
+                summary[0] = text;
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {
+                status[0] = TaskStatus.FAILED;
+                summary[0] = reason;
+            }
+        });
+        runner.start(new RecoverDropsTask(), "recover_drops");
+        h.succeedWhen(() -> {
+            runner.tick();
+            // A bare return inside succeedWhen is success, so waiting asserts instead.
+            h.assertTrue(status[0] != null, "waiting for the recovery round to settle");
+            h.assertValueEqual(status[0], TaskStatus.FAILED, "a partial round reports: " + summary[0]);
+            h.assertTrue(
+                    summary[0].contains("left on the ground") || summary[0].contains("still settling"),
+                    "the report says what stayed: " + summary[0]);
+            h.assertTrue(
+                    store.openDrops(owner.getUUID()).isPresent(),
+                    "the death record stays while the owner's things are still out there");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
     public void recoversAcrossDimensionsThroughThePairedPortal(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

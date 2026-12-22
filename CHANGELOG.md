@@ -142,6 +142,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A local speech model no longer freezes the game while it loads, and the optional dialogue-key speech fallback now refuses lookalike "localhost" addresses instead of sending audio and the key to a remote host.
 
+
+### Fixed
+- Recovering dropped items no longer declares success while some of them are still on the ground: the death record stays so a later attempt can finish.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
