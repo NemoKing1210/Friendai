@@ -222,6 +222,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Times in the memory tab's conversation list keep moving while the tab is open instead of freezing at the moment it was first drawn.
 
+
+### Fixed
+- A block that becomes protected while the companion is walking to it is no longer used.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

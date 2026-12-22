@@ -5,6 +5,7 @@ import dev.friendai.debug.DebugTarget;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.autonomy.ProtectionText;
 import dev.friendai.world.movement.Approach;
 import java.util.List;
@@ -133,6 +134,12 @@ public final class UseBlockTask implements Task {
         if (requested != null && before.getValue(requested) == wantedValue(want)) {
             summary = id + " at " + coords() + " is already " + want;
             return TaskStatus.SUCCESS;
+        }
+        // Protection and occupancy can change while the body walks to the block, so the guard is re-read at the action
+        // rather than trusted from the approach.
+        if (!c.companion().hands().canInteract(pos) || PlaceGuard.protects(c, pos)) {
+            summary = coords() + " is " + ProtectionText.describe(c, pos);
+            return TaskStatus.FAILED;
         }
         c.companion().hands().use(pos);
         BlockState after = c.level().getBlockState(pos);

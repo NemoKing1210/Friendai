@@ -301,6 +301,35 @@ public class UseBlockTests {
         h.succeed();
     }
 
+    /**
+     * Protection can appear while the companion walks to the block. The approach re-reads it on arrival, and the
+     * action path re-reads it once more before the click, so the lever stays untouched from either route.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void protectionAppearingDuringTheApproachStopsTheUse(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos lever = new BlockPos(10, 2, 3);
+        h.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(LeverBlock.FACE, AttachFace.FLOOR));
+        BlockPos target = h.absolutePos(lever);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 3);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new UseBlockTask(target, "on"), "use_block");
+        // The first tick starts the approach; only then does the site become protected.
+        runner.tick();
+        h.assertFalse(powered(h, lever), "the lever must not flip before the companion arrives");
+        c.hands().overrideProtection(target::equals);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the use to settle: " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "a protected site stops the use: " + result.summary);
+            h.assertFalse(powered(h, lever), "the lever must stay off after the protection appeared");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void useProtectedBlocksRefuses(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

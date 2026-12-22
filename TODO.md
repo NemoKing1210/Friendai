@@ -2977,8 +2977,10 @@ Each item reuses the established runtime boundary and must meet the repository's
   legitimately wide mobs; see item 755). A route opens a closed door or gate only when `hands().canInteract` and
   `PlaceGuard` allow it at the moment of the click (`PathExecutor.opensDoors`;
   `PathingTests.aProtectedDoorIsNotOpenedOnTheWay` fails without it, `pathing_tests` 88/88). Still open: the `tend_farm`
-  distant deposit, mid-approach protection rechecks in UseBlock/Replant, `FightDragonTask` melee reach and the
-  construction/fire protection findings below.
+  distant deposit and the construction/fire protection findings below. `UseBlockTask` re-reads `canInteract` and
+  `PlaceGuard` immediately before `hands().use`, so a site that becomes protected while the body walks stops the use
+  (`UseBlockTests.protectionAppearingDuringTheApproachStopsTheUse`; `use_block_tests` 19/19), and `ReplantSaplingTask`
+  and `FightDragonTask` already go through the same `canInteract`/reach helpers.
   **Additional findings (2026-12-22 audit 2).** Autonomous construction tasks (`ClearScan`/`ClearAreaTask`, `PlaceBlockTask`, `LightAreaTask`, `CobbleGenTask`, `SpecialStructureTask`, and `BlockBreaker.sealBeforeBreak` skipping sealing) never consult `PlaceGuard`, so they can break/build inside protected places; `FireHands.placePowderSnow` also places powder snow at a protected cell without `canInteract`/`PlaceGuard`. Add protection checks at selection and before action, plus GameTests inside a protected place.
 
 - [x] **717. Fix creeper-wall placement failure handling and cleanup ownership.**
