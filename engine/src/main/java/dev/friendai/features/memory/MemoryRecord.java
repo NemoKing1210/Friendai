@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Immutable persisted memory snapshot, on-disk format 7: format 6 plus each companion's verified work experience.
+ * Immutable persisted memory snapshot, on-disk format 8: format 7 plus each fact's provenance ({@code source}:
+ * {@code DIRECT} or {@code INFERRED}) and its {@code supersededBy} id, which keep an older fact for history while a
+ * newer one takes over.
  *
  * <p>The bond entry for one owner is a {@link BondState}, whose component names ({@code points}, {@code lastDay},
  * {@code awardedToday}, {@code reasons}, {@code peaks}) are the persisted field names. A format 1 file has no bond
@@ -21,8 +23,9 @@ import java.util.Map;
  * <p>The {@code retrieval} map is a derived cache, not a source of truth: it holds numbers only (never fact text) and
  * {@link RetrievalIndex#matchesFacts} decides whether a stored index still describes these facts. A format 4 file has
  * no such map and gains an empty one, so old files read unchanged and the index is rebuilt on demand. Format 6 added
- * the per-companion drifted manner ({@code companionTraits}) and format 7 the per-companion work experience
- * ({@code companionExperience}); an older file gains empty maps and reads unchanged.
+ * the per-companion drifted manner ({@code companionTraits}), format 7 the per-companion work experience
+ * ({@code companionExperience}) and format 8 the fact provenance and supersession; an older file gains empty maps and
+ * its facts read as direct and active.
  */
 public record MemoryRecord(
         int formatVersion,
