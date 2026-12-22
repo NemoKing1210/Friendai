@@ -864,6 +864,39 @@ public class CombatTests {
         });
     }
 
+    /**
+     * A heal in the middle of a hunt is a pause, not a lost target: the hunt waits through the meal and then finishes
+     * the fight instead of reporting the live target as unreachable. The controller starts the meal itself when the
+     * companion is hurt and the target is far enough away to spend the use ticks.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void aHuntWaitsThroughAMealAndFinishesTheFight(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.STONE_SWORD));
+        c.inventory().addItem(new ItemStack(Items.BREAD, 8));
+        Notices notices = listen(c);
+        // A far, slow target: the companion has to walk in, and is hurt and hungry enough to eat on the way.
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 11, 2, 11);
+        zombie.setNoAi(true);
+        roof(h, 11, 11);
+        c.hunger().load(8, 0.0f, 0.0f);
+        c.setHealth(6.0f);
+        c.executionCoordinator()
+                .start(new HuntTask(type -> type == EntityTypes.ZOMBIE, "minecraft:zombie", 1, 32), "attack");
+        boolean[] healed = {false};
+        h.succeedWhen(() -> {
+            if (c.combatController().state() == CombatController.State.EATING) healed[0] = true;
+            // A bare return inside succeedWhen counts as success, so waiting must assert.
+            h.assertTrue(
+                    notices.finalStatus != null && notices.finalStatus != TaskStatus.RUNNING,
+                    "waiting for the hunt to settle: " + notices.finalStatus + " " + notices.finalSummary + ", state "
+                            + c.combatController().state() + ", healed " + healed[0]);
+            h.assertValueEqual(notices.finalSummary, "killed 1 minecraft:zombie", "the hunt reports its kill");
+            h.assertTrue(healed[0], "the hunt really paused to eat before finishing, not just passed through");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void ownerOrderedHuntAttacksGolem(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

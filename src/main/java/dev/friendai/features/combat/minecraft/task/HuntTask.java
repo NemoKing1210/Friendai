@@ -80,6 +80,11 @@ public final class HuntTask implements Task {
         if (controller.state() == CombatController.State.FIGHTING) {
             return TaskStatus.RUNNING;
         }
+        // A heal pauses the fight without ending it: the target is still being fought, so the hunt waits instead of
+        // marking the live target unreachable and abandoning it.
+        if (controller.state() == CombatController.State.EATING) {
+            return TaskStatus.RUNNING;
+        }
         // The kill's drops are on the ground: stay until the controller has walked them into the inventory, so the
         // task never reports a kill whose loot it left behind.
         if (controller.looting()) {

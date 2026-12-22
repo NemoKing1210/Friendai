@@ -3248,6 +3248,12 @@ Each item reuses the established runtime boundary and must meet the repository's
   in range for a wide mob; it now uses the same `distance > reach` the decision used. `CombatTests` 47/47 and
   `combat_tactics_tests` 11/11 pass; `combat_tests_companion_bow_damages_the_real_dragon_as_aplayer` is flaky (2 of 3
   runs fail on clean HEAD as well), so it is pre-existing test instability rather than this change.
+  **Also 2026-12-22.** `HuntTask` now waits while the controller is `EATING` instead of treating a heal as the end of
+  the fight, and `CombatTests.aHuntWaitsThroughAMealAndFinishesTheFight` covers the walk-in hunt that eats on the way
+  (the branch is a safety net; the fixture's heal is controller-driven, so it is not a standalone regression trap).
+  `fights_back_zombie` and `companion_bow_damages_the_real_dragon_as_aplayer` still fail intermittently only when the
+  whole `combat_tests` class runs in parallel (each passes alone, 3/3), which is the shared-world interference pattern
+  from item 758 rather than the combat code.
 
 - [ ] **756. Fix recovery, encounter completion, brewing, fishing and trading task defects.**
   **Priority:** P2. **Depends on:** none.
