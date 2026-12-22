@@ -2940,10 +2940,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Additional findings (2026-12-22 audit).** `DepositTask.visit` calls `ContainerAccess.at` + `container.startOpen`/`insert` directly with only `hands().canInteract` and accepts any `Container` from `ContainerAccess.all` (hoppers, droppers, crafters, locked containers), bypassing `openStorage`/`mayOpenStorage` and real storage block checks (`src/main/java/dev/friendai/features/inventory/minecraft/task/DepositTask.java:130-157,211-253`; `ContainerSession.java:220-244`). Route deposits through the container-session/openStorage path and add locked-container and hopper-in-storage tests.
   **Partial 2026-12-22.** `DepositTask.visit` now also requires `hands().mayReadStorage(pos)` before it opens and fills
   anything, so the deposit takes the storage block's own menu and unlock/protection checks instead of any live
-  `Container` (a hopper or a locked chest is no longer filled from outside those rules). The melee strike also rechecks
-  `companion.isWithinMeleeAttackRange(enemy)` on the tick the blow lands, so a target that stepped back since the
-  in-reach decision is not hit beyond vanilla reach. Still open: path-step door/gate opening through `canInteract`, the
-  `tend_farm` distant deposit, mid-approach protection rechecks in UseBlock/Replant, and `FightDragonTask` melee reach.
+  `Container` (a hopper or a locked chest is no longer filled from outside those rules). The melee strike rechecks
+  reach with the same `distance > reach` the fight decision uses (the earlier `isWithinMeleeAttackRange` check refused
+  legitimately wide mobs; see item 755). A route opens a closed door or gate only when `hands().canInteract` and
+  `PlaceGuard` allow it at the moment of the click (`PathExecutor.opensDoors`;
+  `PathingTests.aProtectedDoorIsNotOpenedOnTheWay` fails without it, `pathing_tests` 88/88). Still open: the `tend_farm`
+  distant deposit, mid-approach protection rechecks in UseBlock/Replant, `FightDragonTask` melee reach and the
+  construction/fire protection findings below.
   **Additional findings (2026-12-22 audit 2).** Autonomous construction tasks (`ClearScan`/`ClearAreaTask`, `PlaceBlockTask`, `LightAreaTask`, `CobbleGenTask`, `SpecialStructureTask`, and `BlockBreaker.sealBeforeBreak` skipping sealing) never consult `PlaceGuard`, so they can break/build inside protected places; `FireHands.placePowderSnow` also places powder snow at a protected cell without `canInteract`/`PlaceGuard`. Add protection checks at selection and before action, plus GameTests inside a protected place.
 
 - [x] **717. Fix creeper-wall placement failure handling and cleanup ownership.**

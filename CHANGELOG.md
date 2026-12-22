@@ -178,6 +178,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - Planning a farm reads the ground once instead of re-checking the water around every cell, so a large field no longer costs a burst of world reads on the tick it plans.
 
+
+### Fixed
+- Walking through a door or gate no longer opens one the companion is not allowed to touch, and a wide mob is still hit across the range the fight itself chose.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

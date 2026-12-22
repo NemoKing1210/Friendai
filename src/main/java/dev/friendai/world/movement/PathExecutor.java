@@ -597,12 +597,14 @@ public final class PathExecutor {
             BlockPos foot = new BlockPos(step.to().x(), step.to().y(), step.to().z());
             BlockPos head = foot.above();
             BlockState footState = c.level().getBlockState(foot);
-            if (LevelCellView.isClosedDoor(footState)) {
+            // A door the companion may not touch is not opened: protection and place guards are checked at the world
+            // action, not only when the route was planned, because either can change while the body walks.
+            if (LevelCellView.isClosedDoor(footState) && opensDoors(c, foot)) {
                 rememberOpenedDoor(c, companion, foot, footState);
                 companion.hands().use(foot);
             }
             BlockState headState = c.level().getBlockState(head);
-            if (LevelCellView.isClosedDoor(headState)) {
+            if (LevelCellView.isClosedDoor(headState) && opensDoors(c, head)) {
                 if (openedDoorAt == null) {
                     rememberOpenedDoor(c, companion, head, headState);
                 }
@@ -1060,5 +1062,10 @@ public final class PathExecutor {
             return Direction.WEST;
         }
         return to.z() > from.z() ? Direction.SOUTH : Direction.NORTH;
+    }
+
+    /** Whether the companion may right-click this door or gate open right now. */
+    private static boolean opensDoors(TaskContext c, BlockPos pos) {
+        return c.companion().hands().canInteract(pos) && !dev.friendai.task.autonomy.PlaceGuard.protects(c, pos);
     }
 }

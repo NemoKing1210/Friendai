@@ -326,6 +326,40 @@ public class PathingTests {
         });
     }
 
+    /**
+     * A protected door is not opened on the way through: the guard is checked at the world action, not only when the
+     * route was planned, because protection can change while the body walks.
+     */
+    @GameTest(structure = ARENA, maxTicks = 800)
+    public void aProtectedDoorIsNotOpenedOnTheWay(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int z = 0; z <= 15; z++) {
+            for (int y = 2; y <= 3; y++) {
+                if (z != 8) {
+                    h.setBlock(new BlockPos(8, y, z), Blocks.STONE);
+                }
+            }
+        }
+        doorAt(h, 8, 2, 8, false);
+        CompanionEntity c = walker(h, 2, 2, 8);
+        BlockPos lower = h.absolutePos(new BlockPos(8, 2, 8));
+        BlockPos upper = h.absolutePos(new BlockPos(8, 3, 8));
+        // Both halves are protected: the walk may not right-click either one open.
+        c.hands().overrideProtection(pos -> pos.equals(lower) || pos.equals(upper));
+        Outcome out = new Outcome();
+        walkTo(c, h, out, 12.5, 2, 8.5);
+
+        h.succeedWhen(() -> {
+            h.assertTrue(out.status != null && out.status != TaskStatus.RUNNING, "waiting for the walk: " + out.why());
+            h.assertTrue(
+                    !h.getBlockState(new BlockPos(8, 2, 8)).getValue(DoorBlock.OPEN),
+                    "a protected door must not be opened by the route: " + out.why());
+            h.assertTrue(
+                    !h.getBlockState(new BlockPos(8, 3, 8)).getValue(DoorBlock.OPEN),
+                    "the protected upper half must not be opened either");
+        });
+    }
+
     @GameTest(structure = ARENA, maxTicks = 100)
     public void approachDoesNotReachThroughAWall(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
