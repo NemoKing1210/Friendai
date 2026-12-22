@@ -15,6 +15,11 @@ public interface ItemMatcher {
     /** The id or #tag this matcher was built from, normalized with its namespace. */
     String label();
 
+    /** True for the wildcard matcher that accepts every item kind. */
+    default boolean isWildcard() {
+        return false;
+    }
+
     /** True when this matcher accepts the item named by {@code id}; an id that names no item is never accepted. */
     default boolean accepts(String id) {
         if (id == null || id.isBlank()) {
@@ -41,6 +46,11 @@ public interface ItemMatcher {
 
             @Override
             public boolean accepts(String id) {
+                return true;
+            }
+
+            @Override
+            public boolean isWildcard() {
                 return true;
             }
         };

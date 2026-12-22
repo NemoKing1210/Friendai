@@ -202,6 +202,61 @@ public class StorageTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void takeAllReportsPerItemCountsAndStopsOnAFullBag(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Container chest = mergedAt(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 5));
+        chest.setItem(1, new ItemStack(Items.STRING, 3));
+        chest.setChanged();
+        BlockPos target = h.absolutePos(new BlockPos(6, 2, 6));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TakeItemsTask(ItemMatcher.any(), 2304, target), "take_items");
+        int[] stage = {0};
+        h.succeedWhen(() -> {
+            if (stage[0] == 0) {
+                runner.tick();
+                if (result.status == null) {
+                    h.assertTrue(false, "waiting for the first take_all order");
+                }
+                h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+                h.assertTrue(
+                        result.summary.contains("minecraft:iron_ingot x5")
+                                && result.summary.contains("minecraft:string x3"),
+                        "the summary names each moved item: " + result.summary);
+                // Fill the rest of the bag with stone, leaving one slot, then loot a bigger chest.
+                for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                    if (c.inventory().getItem(slot).isEmpty()) {
+                        c.inventory().setItem(slot, new ItemStack(Items.STONE, 64));
+                    }
+                }
+                chest.setItem(0, new ItemStack(Items.GOLD_INGOT, 64));
+                chest.setItem(1, new ItemStack(Items.BONE, 64));
+                chest.setChanged();
+                for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                    if (c.inventory().getItem(slot).is(Items.STONE)) {
+                        c.inventory().setItem(slot, ItemStack.EMPTY);
+                        break;
+                    }
+                }
+                stage[0] = 1;
+                runner.start(new TakeItemsTask(ItemMatcher.any(), 2304, target), "take_items");
+                return;
+            }
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("my inventory is full"),
+                    "the full bag stops the order honestly: " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("; left:") && result.summary.contains("minecraft:bone x64"),
+                    "the summary reports the leftover stacks: " + result.summary);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void mobileCartAndBoatExchangeExactCountsWithAChest(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(8, 2, 5, Blocks.CHEST);

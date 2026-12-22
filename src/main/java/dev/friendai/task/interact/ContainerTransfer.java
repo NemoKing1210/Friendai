@@ -7,6 +7,7 @@ import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
@@ -74,20 +75,62 @@ public final class ContainerTransfer {
                             : "the " + prose + " at " + coords(position) + " has no " + matcher.label(),
                     0);
         }
+        String detail = matcher.isWildcard() ? breakdown(withdrawn, container, matcher) : "";
         if (taken < requested) {
             String reason = full ? "my inventory is full" : "that was all it had";
             return new Result(
                     TaskStatus.SUCCESS,
                     "took only " + taken + " of " + requested + " " + matcher.label() + " from " + containerId + " at "
-                            + coords(position) + " (" + reason + ")",
+                            + coords(position) + " (" + reason + ")" + detail,
                     taken,
                     withdrawn);
         }
         return new Result(
                 TaskStatus.SUCCESS,
-                "took " + taken + " " + matcher.label() + " from " + containerId + " at " + coords(position),
+                "took " + taken + " " + matcher.label() + " from " + containerId + " at " + coords(position) + detail,
                 taken,
                 withdrawn);
+    }
+
+    /** Per-item counts of what moved and what stayed, for the wildcard take-all mode. */
+    private static String breakdown(List<ItemStack> withdrawn, Container container, ItemMatcher matcher) {
+        java.util.LinkedHashMap<String, Integer> moved = new java.util.LinkedHashMap<>();
+        for (ItemStack stack : withdrawn) {
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getKey(stack.getItem())
+                    .toString();
+            moved.merge(id, stack.getCount(), Integer::sum);
+        }
+        StringBuilder text = new StringBuilder();
+        if (!moved.isEmpty()) {
+            text.append("; took:");
+            int shown = 0;
+            for (Map.Entry<String, Integer> entry : moved.entrySet()) {
+                if (shown++ >= 8) break;
+                if (shown > 1) text.append(',');
+                text.append(' ').append(entry.getKey()).append(" x").append(entry.getValue());
+            }
+        }
+        java.util.LinkedHashMap<String, Integer> left = new java.util.LinkedHashMap<>();
+        int leftTotal = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            ItemStack stack = container.getItem(slot);
+            if (stack.isEmpty() || !matcher.test(stack)) continue;
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getKey(stack.getItem())
+                    .toString();
+            left.merge(id, stack.getCount(), Integer::sum);
+            leftTotal += stack.getCount();
+        }
+        if (leftTotal > 0) {
+            text.append("; left:").append(' ').append(leftTotal).append(" item").append(leftTotal == 1 ? "" : "s");
+            int shown = 0;
+            for (Map.Entry<String, Integer> entry : left.entrySet()) {
+                if (shown++ >= 8) break;
+                text.append(' ').append(entry.getKey()).append(" x").append(entry.getValue());
+            }
+        }
+        return text.toString();
     }
 
     /** Records one withdrawn portion. Receipts stay per-stack so every count is a real stack size. */
