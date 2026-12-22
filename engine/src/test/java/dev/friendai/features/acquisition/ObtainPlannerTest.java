@@ -1553,8 +1553,16 @@ class ObtainPlannerTest {
     void aGoneDropIsNotPlanned() {
         // The pile the companion saw earlier is gone; a real nearby source still exists, so the planner has a
         // choice to make and must not fall back to picking up a drop that is no longer there.
-        WorldFacts noDrop = new WorldFacts(Map.of(OAK_LOG, 4), Map.of(), Map.of(), Map.of(), Set.of(), false, true)
-                .withGroundItems(Map.of());
+        WorldFacts withDrop = new WorldFacts(Map.of(OAK_LOG, 4), Map.of(), Map.of(), Map.of(), Set.of(), false, true)
+                .withGroundItems(Map.of("minecraft:oak_planks", 4));
+        // The competing branch is real only if the planner would take the pile when it is there: that makes the
+        // empty-pile case below a difference in evidence rather than in a fixture that never offered a choice.
+        ObtainPlan collected = plan("minecraft:oak_planks", 4, Map.of(), withDrop);
+        assertTrue(
+                collected.steps().stream().anyMatch(ObtainStep.Pickup.class::isInstance),
+                "a present pile is a planned source, so the gone-pile case compares like with like: "
+                        + collected.steps());
+        WorldFacts noDrop = withDrop.withGroundItems(Map.of());
 
         ObtainPlan plan = plan("minecraft:oak_planks", 4, Map.of(), noDrop);
 

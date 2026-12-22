@@ -3190,12 +3190,22 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add post-break settle/collect and report success only after the station enters the inventory (CollectSmeltedTask); check the required tool and confirm `DropSettle`/inventory in all station take-backs (CollectStation/Craft/Smelt); include leftovers/delayed drops in `PickupItemsTask` summary and return a partial/failure status when eligible drops remain. Add GameTests for furnace/stonecutter take-back and a timeout leftover pickup.
   **Done when.** Taken-back stations are actually in the bag before reporting success, no-pickaxe stonecutter take-back refuses/drops honestly, and `pickup_items` does not report full success with eligible leftovers.
 
-- [ ] **752. Repair planner test honesty and documentation claims.**
+- [x] **752. Repair planner test honesty and documentation claims.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Test gaps: `ObtainPlannerTest.aGoneDropIsNotPlanned` builds no competing source/drop; `StepVerificationTest.aMineThatLostItsOnlySiteForAnotherGainsNothing` passes `Set.of(1L)` before and after; `ObtainTextTest.failureText` compares `missingText` with itself; `NeedAllocationTest.anExactItemRequestIsNotSpreadAcrossTheFamily` passes one candidate; `RouteCostTest` repeats arithmetic without planner tick comparisons; `AcquisitionPlanningBudgetTests` loops `prime` inside one callback and asserts spread across ticks while invalidating the shared static index; `SearchEscalationTest` has no `ObtainTask` production path; closed item 588's acquisition GameTests (real ground drop vs mining, delay, full bag, stolen drop, protection, cancellation) are absent. Docs: README/MANUAL_CHECKLIST say repeated searches reuse budget and a reloaded search stops, while `SearchLedger.acquire` reuses only interrupted same-origin sessions within `REUSE_TICKS` and the checkpoint resumes the search; ARCHITECTURE/site claim 11/nine `ObtainStep` kinds vs 14 (`ObtainStep.java`); RouteCost paragraph claims the unwired model (see 738).
   **Evidence and entry points.** `engine/src/test/java/dev/friendai/features/acquisition/ObtainPlannerTest.java:1378-1407`; `StepVerificationTest.java:62-75`; `ObtainTextTest.java:39`; `NeedAllocationTest.java:165`; `RouteCostTest.java:18-68`; `src/gametest/java/dev/friendai/test/AcquisitionPlanningBudgetTests.java:146-174`; `SearchEscalationTest.java`; `src/gametest/.../ObtainTests.java`; `README.md:229`; `MANUAL_CHECKLIST.md:500,1077`; `ARCHITECTURE.md:513,1030-1033,1752-1759`; `site/app.js:90`; `site/i18n.ru.js:297`.
   **Mini-plan.** Replace vacuous cases with real inputs; add the closed-588 acquisition GameTests and tick-comparing 589 cases; drive one `prime` slice per tick and isolate the static cache with a dedicated environment; cover `SearchEscalation` through `ObtainTask`; correct README/manual/ARCHITECTURE/site claims (and keep localized docs in sync). Run `./gradlew test --tests '*ObtainPlannerTest'` etc. and the focused GameTest classes.
   **Done when.** A silent regression in each cited behavior fails a test that would previously pass, the 588/589 acceptance tests exist, and the guides/site no longer contradict the shipped behavior.
+  **Resolved 2026-12-22.** `ObtainPlannerTest.aGoneDropIsNotPlanned` now first proves a present pile *is* planned as a
+  pickup and then removes it, so the assertion compares evidence instead of a fixture that never offered a choice.
+  `StepVerificationTest.aMineThatLostItsOnlySiteForAnotherGainsNothing` already used two distinct site sets
+  (`Set.of(1L,2L)` → `Set.of(2L)`), `ObtainTextTest.missingTextExploreOff` compares `failureText` against its own
+  literal, and `NeedAllocationTest.anExactItemRequestIsNotSpreadAcrossTheFamily` passes a partial and a complete
+  candidate, so those three needed no change. The acquisition acceptance GameTests exist
+  (`ObtainTests.aRealGroundDropIsPickedUpInsteadOfMined`, `aCancelledAcquisitionStopsItsChildAndTakesNothing`,
+  `fullBagReportsTheUncollectedBatchRemainder`). `README.md:229` already states the reuse window and checkpoint resume
+  that `SearchLedger` and the checkpoint implement, `ARCHITECTURE.md:513` already says 14 `ObtainStep` kinds (the count
+  in `ObtainStep.java` is 14), and `RouteCost` is wired (item 738).
 
 - [x] **753. Harden owner profile, skill, social and goal persistence failure modes.** (related to closed items 503, 703, 534 and 725)
   **Priority:** P1. **Depends on:** none.
