@@ -8,8 +8,10 @@ package dev.friendai.foundation.spatial;
  * @param placePrice the material price of the cheapest block the companion carries (1 when probing)
  * @param runningJumps whether the body can sprint into a jump. Without it only the narrow gaps a walking jump clears
  *     are leapt, and the search walks around wider ones
+ * @param underwaterRunLimit how many submerged strokes in a row the search allows for this body's breathing state
  */
-public record SearchOptions(int maxNodes, int maxRange, int placeable, double placePrice, boolean runningJumps) {
+public record SearchOptions(
+        int maxNodes, int maxRange, int placeable, double placePrice, boolean runningJumps, int underwaterRunLimit) {
 
     /** The defaults the server config falls back to. */
     public static final SearchOptions DEFAULTS = new SearchOptions(20_000, PathingConfig.SEARCH_RANGE, 0, 1);
@@ -17,5 +19,9 @@ public record SearchOptions(int maxNodes, int maxRange, int placeable, double pl
     /** A search for a caller that has no body to ask about food: every move stays available. */
     public SearchOptions(int maxNodes, int maxRange, int placeable, double placePrice) {
         this(maxNodes, maxRange, placeable, placePrice, true);
+    }
+
+    public SearchOptions(int maxNodes, int maxRange, int placeable, double placePrice, boolean runningJumps) {
+        this(maxNodes, maxRange, placeable, placePrice, runningJumps, MoveGenerator.MAX_UNDERWATER_RUN);
     }
 }

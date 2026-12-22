@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Underwater swimming routes now follow the companion's actual breath supply and water breathing effect instead of stopping every long dive at eight blocks.
 - Self-rescue no longer interrupts an intentional underwater dive while air is still comfortable or water breathing is active; it surfaces only as the air bar gets low.
 - Orders for materials that exist only in another dimension now travel there first even when local exploration steps were planned.
 - After gathering an item that only exists in another dimension, the companion now travels back through a portal to the dimension where you gave the order instead of staying there.

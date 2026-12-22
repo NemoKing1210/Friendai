@@ -18,8 +18,21 @@ public final class MoveGenerator {
     private static final int MAX_SAFE_FALL = 3;
     /** How far a fall may continue looking for a water landing. */
     private static final int MAX_WATER_DROP = 32;
-    /** How many steps in a row the companion may swim with its head under water. */
+    /** How many steps in a row the companion may swim with its head under water without a breath model. */
     public static final int MAX_UNDERWATER_RUN = 8;
+    /** A body that breathes water can swim arbitrarily far under the surface, bounded only for search sanity. */
+    public static final int WATER_BREATHING_RUN = 64;
+    /** Ticks of air one submerged stroke is budgeted against (vanilla air drains about one unit per tick). */
+    public static final int AIR_TICKS_PER_STROKE = 15;
+    /** Air reserved for reaching the surface once the route stops descending. */
+    public static final int AIR_SURFACE_RESERVE = 40;
+
+    /** The submerged run one body may spend on its remaining air: water breathing opens the full budget. */
+    public static int underwaterRunLimit(int airTicks, boolean breathesWater) {
+        if (breathesWater) return WATER_BREATHING_RUN;
+        int usable = Math.max(0, airTicks - AIR_SURFACE_RESERVE);
+        return Math.max(1, usable / AIR_TICKS_PER_STROKE);
+    }
     /** The widest lava or fire channel a route may bridge with carried blocks. */
     public static final int MAX_LAVA_BRIDGE_GAP = 2;
     /** Price multiplier of a swim step that ends with the head under water. */
@@ -35,6 +48,7 @@ public final class MoveGenerator {
     private final PathGoal goal;
     private final double placePrice;
     private final boolean runningJumps;
+    private final int underwaterRunLimit;
 
     public MoveGenerator(CellView view, CostModel costs, PathGoal goal) {
         this(view, costs, goal, 1);
@@ -49,11 +63,22 @@ public final class MoveGenerator {
      *     a narrow gap with a walking jump, but wider crossings are not offered to it and it is routed around them.
      */
     public MoveGenerator(CellView view, CostModel costs, PathGoal goal, double placePrice, boolean runningJumps) {
+        this(view, costs, goal, placePrice, runningJumps, MAX_UNDERWATER_RUN);
+    }
+
+    public MoveGenerator(
+            CellView view,
+            CostModel costs,
+            PathGoal goal,
+            double placePrice,
+            boolean runningJumps,
+            int underwaterRunLimit) {
         this.view = view;
         this.costs = costs;
         this.goal = goal;
         this.placePrice = placePrice;
         this.runningJumps = runningJumps;
+        this.underwaterRunLimit = Math.max(1, underwaterRunLimit);
     }
 
     /**
@@ -367,10 +392,10 @@ public final class MoveGenerator {
         // A rising stroke clears the breath count only when the water left above the head fits into the breath that
         // is left; in a long flooded shaft it is one more submerged step, or a body could reset the count every tick
         // by rising and never spend it.
-        boolean surfaces = headInWater && rising && surfacesWithin(to.head(), MAX_UNDERWATER_RUN - headUnderwater);
+        boolean surfaces = headInWater && rising && surfacesWithin(to.head(), underwaterRunLimit - headUnderwater);
         // A rising stroke is never refused: it is the way out, and a route that cannot surface would strand the body
         // with more breath spent than the limit. Only a lateral submerged run is held to the limit.
-        if (headInWater && !rising && headUnderwater >= MAX_UNDERWATER_RUN) {
+        if (headInWater && !rising && headUnderwater >= underwaterRunLimit) {
             return;
         }
         // Swimming with the head under is slower and harder to steer than floating along the surface, and it

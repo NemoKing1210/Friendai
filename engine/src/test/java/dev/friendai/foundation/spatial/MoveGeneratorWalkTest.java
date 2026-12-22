@@ -339,4 +339,19 @@ class MoveGeneratorWalkTest {
         assertFalse(step == null);
         assertEquals(COSTS.walk() + COSTS.lavaNear(), step.cost(), 1e-9);
     }
+
+    @Test
+    void aWaterBreathingBodyMaySwimFartherUnderTheSurface() {
+        GridCellView view = new GridCellView("####", "~~~~", "~~~~");
+        Node from = new Node(1, 1, 0);
+        List<PathStep> steps = new ArrayList<>();
+        new MoveGenerator(view, COSTS, new GoalPoint(99, 99, 99, 0, 0), 1, true, 30)
+                .neighbours(from, 0, 0, 20, steps::add);
+        PathStep swim = stepTo(steps, 2, 1, 0);
+        assertTrue(swim != null, "a body with a larger breath budget keeps swimming laterally underwater");
+        assertEquals(21, swim.headUnderwater());
+        assertTrue(MoveGenerator.underwaterRunLimit(300, true) > 8);
+        assertTrue(MoveGenerator.underwaterRunLimit(300, false) > MoveGenerator.MAX_UNDERWATER_RUN);
+        assertTrue(MoveGenerator.underwaterRunLimit(80, false) < 8);
+    }
 }

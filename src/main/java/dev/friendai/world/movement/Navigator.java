@@ -734,8 +734,15 @@ public final class Navigator {
         MaterialPicker materials = materials(settings);
         int placeable = mayPlace ? Math.min(maxPlaceable, materials.count(companion.inventory())) : 0;
         double price = mayPlace ? materials.cheapestPrice(companion.inventory()) : 0.0;
+        boolean breathesWater = companion.canBreatheUnderwater()
+                || companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING);
         SearchOptions options = new SearchOptions(
-                settings.maxNodes(), PathingConfig.SEARCH_RANGE, placeable, price, companion.canSprint());
+                settings.maxNodes(),
+                PathingConfig.SEARCH_RANGE,
+                placeable,
+                price,
+                companion.canSprint(),
+                MoveGenerator.underwaterRunLimit(companion.getAirSupply(), breathesWater));
         searchNanos = 0;
         search = new PathSearch(view, CostModel.DEFAULTS, goal, start, options);
     }
