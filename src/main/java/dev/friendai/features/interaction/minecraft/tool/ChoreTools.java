@@ -12,6 +12,7 @@ import dev.friendai.features.interaction.minecraft.task.PlaceEndCrystalTask;
 import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
 import dev.friendai.features.interaction.minecraft.task.StripLogTask;
 import dev.friendai.features.survival.minecraft.task.ChargeRespawnAnchorTask;
+import dev.friendai.features.trading.minecraft.task.CureVillagerTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -88,6 +89,13 @@ public final class ChoreTools implements FeatureToolContributor {
                         .required("x", "y", "z")
                         .build(),
                 (c, a) -> new PlaceEndCrystalTask(pos(a))));
+        registry.registerTask(task(
+                "cure_villager",
+                "Cure the nearest zombie villager within 12 blocks: throw a carried splash potion of weakness at it,"
+                        + " then feed it a carried golden apple through the real interaction. Finishes when the"
+                        + " villager starts converting; missing potion or apple is refused cleanly.",
+                SchemaBuilder.object().build(),
+                (c, a) -> new CureVillagerTask()));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",

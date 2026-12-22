@@ -1435,4 +1435,25 @@ public class InteractTests {
             });
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void curesAZombieVillagerWithWeaknessAndAGoldenApple(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 3);
+        net.minecraft.world.entity.monster.zombie.ZombieVillager villager =
+                h.spawn(EntityTypes.ZOMBIE_VILLAGER, 6, 2, 5);
+        c.inventory()
+                .addItem(net.minecraft.world.item.alchemy.PotionContents.createItemStack(
+                        Items.SPLASH_POTION, net.minecraft.world.item.alchemy.Potions.WEAKNESS));
+        c.inventory().addItem(new ItemStack(Items.GOLDEN_APPLE, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.trading.minecraft.task.CureVillagerTask();
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(villager.isConverting(), "the zombie villager started converting");
+            h.assertValueEqual(c.inventory().countItem(Items.GOLDEN_APPLE), 0, "the golden apple was consumed");
+        });
+    }
 }
