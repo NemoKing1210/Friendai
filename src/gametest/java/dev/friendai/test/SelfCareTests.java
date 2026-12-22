@@ -143,7 +143,7 @@ public class SelfCareTests {
                 });
         c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND_PICKAXE));
         c.inventory().addItem(new ItemStack(Items.BREAD));
-        h.runAfterDelay(20, () -> {
+        h.runAfterDelay(5, () -> {
             h.assertTrue(taskTicks.get() > 0, "the probe task never ran");
             c.hunger().load(6, 0.0F, 0.0F);
             h.runAfterDelay(10, () -> {
@@ -433,5 +433,39 @@ public class SelfCareTests {
                 }
             }
         }
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 200)
+    public void aShallowDiveIsNotInterruptedUntilAirRunsLow(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 9; y++) {
+            for (int x = 3; x <= 7; x++) {
+                h.setBlock(new BlockPos(x, y, 3), Blocks.GLASS);
+                h.setBlock(new BlockPos(x, y, 7), Blocks.GLASS);
+            }
+            for (int z = 4; z <= 6; z++) {
+                h.setBlock(new BlockPos(3, y, z), Blocks.GLASS);
+                h.setBlock(new BlockPos(7, y, z), Blocks.GLASS);
+            }
+            for (int x = 4; x <= 6; x++) {
+                for (int z = 4; z <= 6; z++) {
+                    h.setBlock(new BlockPos(x, y, z), y == 9 ? Blocks.GLASS : Blocks.WATER);
+                }
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        c.setAirSupply(300);
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(
+                    c.isEyeInFluid(net.minecraft.tags.FluidTags.WATER),
+                    "the companion should still be submerged in the column");
+            h.assertFalse(
+                    c.rescueReflex().busy(), "a submerged body with plenty of air must not be rescued every tick");
+            c.setAirSupply(60);
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(c.getAirSupply() <= 60, "waiting for the low-air check");
+            h.assertTrue(c.rescueReflex().busy(), "low air must start self-rescue");
+        });
     }
 }
