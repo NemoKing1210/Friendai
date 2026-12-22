@@ -158,6 +158,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A recurring routine assigned to one companion now keeps that companion after a failed run instead of moving to the primary.
 
+
+### Fixed
+- Asking a companion to read back the chat now returns only that companion's own conversation, not a sibling's.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

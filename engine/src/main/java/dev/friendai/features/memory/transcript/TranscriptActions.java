@@ -43,6 +43,35 @@ public final class TranscriptActions {
         return recent(book, owner, caller, requested, limit, minutes, beforeId, now, maxChars, activeLimits, t -> t);
     }
 
+    /** The same read narrowed to one companion's rows, so a sibling's conversation is never quoted as this one's. */
+    public static String recentFor(
+            TranscriptBook book,
+            UUID owner,
+            Caller caller,
+            String requested,
+            int limit,
+            int minutes,
+            long beforeId,
+            long now,
+            int maxChars,
+            TranscriptLimits activeLimits,
+            UnaryOperator<String> redactor,
+            dev.friendai.foundation.companion.CompanionId companion) {
+        return recent(
+                book,
+                owner,
+                caller,
+                requested,
+                limit,
+                minutes,
+                beforeId,
+                now,
+                maxChars,
+                activeLimits,
+                redactor,
+                companion);
+    }
+
     /** @param redactor applied to every line on read: an entry may predate a later-configured secret */
     public static String recent(
             TranscriptBook book,
@@ -56,6 +85,24 @@ public final class TranscriptActions {
             int maxChars,
             TranscriptLimits activeLimits,
             UnaryOperator<String> redactor) {
+        return recent(
+                book, owner, caller, requested, limit, minutes, beforeId, now, maxChars, activeLimits, redactor, null);
+    }
+
+    /** @param companion the reading companion's own identity, or null for the owner's overview */
+    public static String recent(
+            TranscriptBook book,
+            UUID owner,
+            Caller caller,
+            String requested,
+            int limit,
+            int minutes,
+            long beforeId,
+            long now,
+            int maxChars,
+            TranscriptLimits activeLimits,
+            UnaryOperator<String> redactor,
+            dev.friendai.foundation.companion.CompanionId companion) {
         if (owner == null) {
             throw new IllegalArgumentException("The companion has no owner to read a conversation for.");
         }
@@ -91,7 +138,7 @@ public final class TranscriptActions {
         if (minutes > 0) {
             window = Math.max(window, now - minutes * 60_000L);
         }
-        List<TranscriptEntry> entries = book.query(player, window, beforeId, capped + 1, true);
+        List<TranscriptEntry> entries = book.query(player, window, beforeId, capped + 1, true, companion);
         boolean more = entries.size() > capped;
         if (more) {
             entries = new ArrayList<>(entries.subList(0, capped));

@@ -3299,8 +3299,10 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Partial 2026-12-22.** `Routine.withBlocker` now passes `companion` and `occurrenceGoal` to the canonical
   constructor instead of the legacy 14-argument one, so a blocker on a worker-scoped routine no longer sends its next
   run to the primary body (`RoutineSaveTest.aBlockerKeepsTheOccurrenceWorkerAndGoalIdentity` fails without it). Still
-  open: finished shared objectives in `ServerCoordination`, transcript companion scoping and newest-first truncation,
-  the crew-addressed name check, contraction-aware social refusals and the sibling free-time stop.
+  open: finished shared objectives in `ServerCoordination`, newest-first truncation, the crew-addressed name check,
+  contraction-aware social refusals and the sibling free-time stop. `TranscriptActions.recent` now has a
+  companion-aware overload that `SelfTools.recentChat` uses, so `recent_chat` reads only the companion's own rows
+  (`TranscriptActionsTest.aCompanionReadsOnlyItsOwnTranscriptRows` fails without it); `SelfKnowledgeTests` is 6/6.
 
 - [ ] **761. Fix client UI navigation, rendering and per-frame costs.**
   **Priority:** P2. **Depends on:** none.

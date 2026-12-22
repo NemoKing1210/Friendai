@@ -445,7 +445,8 @@ public final class SelfTools implements FeatureToolContributor {
         int limit = args.has("limit") ? args.get("limit").getAsInt() : 20;
         int minutes = args.has("minutes") ? args.get("minutes").getAsInt() : 0;
         long before = args.has("before") ? args.get("before").getAsLong() : 0;
-        return ToolResult.ok(TranscriptActions.recent(
+        // The reading companion's own rows: a sibling's conversation with the same owner is not this one's history.
+        return ToolResult.ok(TranscriptActions.recentFor(
                 self.transcript(owner),
                 owner,
                 caller,
@@ -456,7 +457,8 @@ public final class SelfTools implements FeatureToolContributor {
                 self.now(),
                 self.resultBudget(),
                 self.transcriptLimits(),
-                self.redactor()));
+                self.redactor(),
+                companion.companionId().orElse(null)));
     }
 
     private static Set<LogKind> kinds(JsonObject args) {

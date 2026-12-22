@@ -100,4 +100,23 @@ class TranscriptActionsTest {
         String text = TranscriptActions.recent(book(), OWNER, OWNER_CALLER, "owner", 10, 0, 0, 3_000, 6_000);
         assertTrue(text.contains("Alex: hello"), text);
     }
+
+    @Test
+    void aCompanionReadsOnlyItsOwnTranscriptRows() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        dev.friendai.foundation.companion.CompanionId ada = dev.friendai.foundation.companion.CompanionId.create();
+        dev.friendai.foundation.companion.CompanionId bo = dev.friendai.foundation.companion.CompanionId.create();
+        book.add(OWNER, "Alex", Speaker.PLAYER, "Ada, mine the oak", 1_000, dev.friendai.foundation.conversation.Audience.PUBLIC, ada);
+        book.add(OWNER, "Alex", Speaker.PLAYER, "Bo, fetch water", 2_000, dev.friendai.foundation.conversation.Audience.PUBLIC, bo);
+
+        String adaText = TranscriptActions.recentFor(
+                book, OWNER, OWNER_CALLER, "me", 10, 0, 0, 3_000, 6_000, LIMITS, t -> t, ada);
+        String boText = TranscriptActions.recentFor(
+                book, OWNER, OWNER_CALLER, "me", 10, 0, 0, 3_000, 6_000, LIMITS, t -> t, bo);
+
+        assertTrue(adaText.contains("mine the oak"), adaText);
+        assertFalse(adaText.contains("fetch water"), "a sibling's line is not this companion's history: " + adaText);
+        assertTrue(boText.contains("fetch water"), boText);
+        assertFalse(boText.contains("mine the oak"), "and the other way round: " + boText);
+    }
 }
