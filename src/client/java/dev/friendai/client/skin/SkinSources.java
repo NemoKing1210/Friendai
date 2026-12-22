@@ -82,10 +82,12 @@ public final class SkinSources {
                         FriendaiMod.LOGGER.warn("Reading a skin failed: {}", e.getMessage());
                         outcome = failed(SkinFetcher.NETWORK);
                     }
-                    if (outcome != null) {
-                        Outcome result = outcome;
-                        Minecraft.getInstance().execute(() -> done.accept(result));
-                    }
+                    // Every outcome answers the caller: a cancelled dialog (a null return) would otherwise leave
+                    // the tab saying "working" forever.
+                    Outcome result = outcome == null
+                            ? new Outcome(null, Component.translatable("friendai.skin.error.cancelled"))
+                            : outcome;
+                    Minecraft.getInstance().execute(() -> done.accept(result));
                 },
                 "friendai-skin-source");
         worker.setDaemon(true);
@@ -146,10 +148,14 @@ public final class SkinSources {
             }
             try {
                 process.getOutputStream().close();
-                String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+                // Wait first, then read: reading to EOF blocks until the dialog closes, so the timeout below never
+                // fired and a stuck picker could hold the worker forever.
                 if (!process.waitFor(5, TimeUnit.SECONDS)) {
                     process.destroyForcibly();
+                    process.waitFor();
+                    return null;
                 }
+                String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
                 return output.isEmpty() ? null : Path.of(output);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

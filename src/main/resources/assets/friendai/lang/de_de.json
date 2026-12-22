@@ -1391,5 +1391,6 @@
   "friendai.menu.recovery.empty": "Keine Wiederherstellungen gespeichert.",
   "friendai.menu.recovery.delete": "Vergessen",
   "friendai.menu.recovery.delete_confirm": "Sicher?",
-  "friendai.queue.note.running_hold": "%s"
+  "friendai.queue.note.running_hold": "%s",
+  "friendai.skin.error.cancelled": "Es wurde kein Skin ausgewählt."
 }

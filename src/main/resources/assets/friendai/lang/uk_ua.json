@@ -1391,5 +1391,6 @@
   "friendai.menu.recovery.empty": "Немає збережених відновлень.",
   "friendai.menu.recovery.delete": "Забути",
   "friendai.menu.recovery.delete_confirm": "Точно?",
-  "friendai.queue.note.running_hold": "%s"
+  "friendai.queue.note.running_hold": "%s",
+  "friendai.skin.error.cancelled": "Скін не вибрано."
 }

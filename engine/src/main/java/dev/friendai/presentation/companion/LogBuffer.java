@@ -85,6 +85,11 @@ public final class LogBuffer {
         return java.util.Optional.empty();
     }
 
+    /** The newest id appended so far; a view is unchanged while this does not move. */
+    public synchronized long lastId() {
+        return lastId;
+    }
+
     public synchronized void clear() {
         entries.clear();
         lastId = 0;

@@ -3260,6 +3260,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `src/client/java/dev/friendai/client/render/CompanionRenderer.java:67-70,95,180-207`; `client/ui/SkillEditorScreen.java:379-383`; `SkillsTab.java:110-117,145-147`; `client/skin/SkinSources.java:85-88,116-161`; `client/ui/AppearanceTab.java:226-255`; `client/ui/CompanionControlScreen.java:144-174`; `client/ui/LogTab.java:313-331,404-416,489-529,625-651`; `LogBuffer.java:35-59`; `client/ui/MemoryTab.java:692-714,770-776`.
   **Mini-plan.** Store wide/slim choice in render state and select model/armor in `submit` with a slim armor set; open skill-export transfer with the editor parent and preserve edited fields; make the skin dialog read bounded with timeout and report cancel; remove Memory-tab Skills calls and keep one Skills open path; cache Log rows/chips by revision/filter/width; store transcript timestamps and format ages at paint. Add client tests where practical and verify with a client/GameTest check.
   **Done when.** Mixed wide/slim rendering and slim armor are correct; skill export Back returns to filled editor; cancelling the picker clears working; Memory opens no skills stream and Skills opens once; Log tab does no full scan/relayout while unchanged; transcript ages advance.
+  **Partial 2026-12-22.** Done: `SkinSources` now waits with the timeout before reading the picker's output (a blocked
+  read never reached the timeout) and answers a cancelled dialog with `friendai.skin.error.cancelled` in every locale,
+  so the tab no longer stays on "working"; `LogTab` filters once per frame and reuses the result for layout, drawing and
+  selection instead of rescanning the buffer twice a frame. Still open: the renderer's shared model/armor baking, the
+  skill-editor transfer screen's Back path, the duplicate Skills `Open` requests and the Memory tab's frozen ages.
 
 - [ ] **762. Fix execution cleanup, checkpoint isolation and progress accounting.**
   **Priority:** P1. **Depends on:** none.

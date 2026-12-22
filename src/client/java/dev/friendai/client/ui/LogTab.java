@@ -321,9 +321,27 @@ final class LogTab extends StatefulMenuTab {
                 Long.MAX_VALUE);
     }
 
+    /** A stable key for one filter value, so a fresh filter object with the same fields still hits the cache. */
+    private static String filterKey(dev.friendai.presentation.companion.LogViewFilter filter) {
+        return filter.kinds() + "|" + filter.companion() + "|" + filter.severity() + "|" + filter.event() + "|"
+                + filter.query() + "|" + filter.fromMillis() + "|" + filter.toMillis();
+    }
+
+    /** The filtered entries, reused for the rest of the frame: the same pass feeds layout, drawing and selection. */
+    private List<LogEntry> frameEntries;
+
+    private String frameKey;
+
     private List<LogEntry> visibleEntries() {
         if (paused) return frozen;
-        return state.log().view(filter());
+        // The filter and the buffer's newest id decide the view, so one pass per frame serves every caller; the
+        // previous code rescanned the whole buffer twice a frame and rebuilt the chip layout unconditionally.
+        String key = filterKey(filter()) + ":" + state.log().lastId();
+        if (frameEntries == null || !key.equals(frameKey)) {
+            frameEntries = state.log().view(filter());
+            frameKey = key;
+        }
+        return frameEntries;
     }
 
     private void togglePause() {
