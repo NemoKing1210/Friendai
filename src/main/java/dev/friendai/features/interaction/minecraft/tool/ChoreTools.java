@@ -8,6 +8,7 @@ import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
 import dev.friendai.features.interaction.minecraft.task.ComposterTask;
+import dev.friendai.features.interaction.minecraft.task.PlaceEndCrystalTask;
 import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
 import dev.friendai.features.interaction.minecraft.task.StripLogTask;
 import dev.friendai.features.survival.minecraft.task.ChargeRespawnAnchorTask;
@@ -75,6 +76,18 @@ public final class ChoreTools implements FeatureToolContributor {
                         .integer("z", "Respawn anchor Z coordinate")
                         .build(),
                 (c, a) -> new ChargeRespawnAnchorTask(optionalPos(a))));
+        registry.registerTask(task(
+                "place_end_crystal",
+                "Place a carried End crystal on an obsidian or bedrock support at x, y, z through the real item"
+                        + " interaction. On the End exit portal four crystals let vanilla respawn the dragon; a refusal"
+                        + " returns the crystal.",
+                SchemaBuilder.object()
+                        .integer("x", "Support block X coordinate")
+                        .integer("y", "Support block Y coordinate")
+                        .integer("z", "Support block Z coordinate")
+                        .required("x", "y", "z")
+                        .build(),
+                (c, a) -> new PlaceEndCrystalTask(pos(a))));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",

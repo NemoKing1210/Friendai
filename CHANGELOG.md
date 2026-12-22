@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- The companion can place a carried End crystal on obsidian or bedrock, so four crystals on the End exit portal can let the dragon respawn.
 - The companion can charge a respawn anchor with glowstone and use it as its respawn checkpoint in the Nether.
 - The companion can read a carried compass, clock, spyglass or filled map and report what it actually shows, including that a compass spins outside the overworld.
 - The companion can use a cauldron through the normal block interaction: fill it with a bucket, bottle water, wash banners or leather, or apply dye.

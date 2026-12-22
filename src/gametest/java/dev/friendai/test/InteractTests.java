@@ -1372,4 +1372,36 @@ public class InteractTests {
             });
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void placesAnEndCrystalOnObsidian(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos support = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.OBSIDIAN);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.END_CRYSTAL, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.PlaceEndCrystalTask(support);
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertValueEqual(c.inventory().countItem(Items.END_CRYSTAL), 0, "the crystal was placed");
+                h.assertTrue(
+                        !h.getLevel()
+                                .getEntitiesOfClass(
+                                        net.minecraft.world.entity.boss.enderdragon.EndCrystal.class,
+                                        new net.minecraft.world.phys.AABB(
+                                                support.getX(),
+                                                support.getY() + 1,
+                                                support.getZ(),
+                                                support.getX() + 1,
+                                                support.getY() + 3,
+                                                support.getZ() + 1))
+                                .isEmpty(),
+                        "a real End crystal entity stands on the support");
+            });
+        });
+    }
 }
