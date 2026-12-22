@@ -19,6 +19,9 @@ public final class RescuePolicy {
     /** The horizontal reach of an air-pocket, pit-exit or bank sweep; bounded so no decision scans further. */
     public static final int SWEEP_RADIUS = 2;
 
+    /** The horizontal reach of the nearest dry-bank search when no air pocket is within arm's reach. */
+    public static final int DRY_EXIT_RADIUS = 6;
+
     /** Air is at most this low before a submerged companion without water breathing counts as drowning. */
     public static final int DIVING_AIR_THRESHOLD = 100;
 
@@ -27,6 +30,7 @@ public final class RescuePolicy {
         MOVE_TO_LAVA_BANK,
         SURFACE_WATER,
         DIG_AIR_POCKET,
+        SWIM_TO_DRY_EXIT,
         CLIMB_OUT_OF_PIT,
         DESCEND_COLUMN,
         STEP_DOWN
@@ -136,6 +140,14 @@ public final class RescuePolicy {
         boolean naturalCell(int dx, int dy, int dz);
 
         boolean protectedCell(int dx, int dy, int dz);
+
+        /**
+         * True when the cell offset from the companion's feet is a dry standing exit: passable air at feet and head
+         * over safe solid ground, inside loaded chunks and outside protected places.
+         */
+        default boolean dryExit(int dx, int dy, int dz) {
+            return false;
+        }
     }
 
     public record Plan(Action action, int dx, int dz, int dy, int cooldownTicks) {
@@ -198,7 +210,9 @@ public final class RescuePolicy {
             return new Plan(Action.SURFACE_WATER, 0, 0, 1, DEFAULT_COOLDOWN_TICKS);
         }
         Plan pocket = airPocket(world);
-        return pocket == null ? Plan.NONE : pocket;
+        if (pocket != null) return pocket;
+        Plan dry = nearestDryExit(world);
+        return dry == null ? Plan.NONE : dry;
     }
 
     /** The most cells above the head one drowning decision inspects. */
@@ -234,6 +248,26 @@ public final class RescuePolicy {
                 if (world.naturalCell(direction[0], dy, direction[1])
                         && !world.protectedCell(direction[0], dy, direction[1])) {
                     return new Plan(Action.DIG_AIR_POCKET, direction[0], direction[1], dy, DEFAULT_COOLDOWN_TICKS);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The nearest dry standing cell within {@link #DRY_EXIT_RADIUS}, nearest-first by squared ground distance and
+     * otherwise in the fixed direction order. The body swims toward it instead of digging an adjacent pocket when no
+     * dry land is within two blocks.
+     */
+    private static Plan nearestDryExit(World world) {
+        for (int radius = 1; radius <= DRY_EXIT_RADIUS; radius++) {
+            for (int[] direction : DIRECTIONS) {
+                int dx = direction[0] * radius;
+                int dz = direction[1] * radius;
+                for (int dy = 0; dy <= 1; dy++) {
+                    if (world.dryExit(dx, dy, dz)) {
+                        return new Plan(Action.SWIM_TO_DRY_EXIT, dx, dz, dy, DEFAULT_COOLDOWN_TICKS);
+                    }
                 }
             }
         }

@@ -446,4 +446,43 @@ class RescuePolicyTest {
                 false, true, 10, 20, false, 20, false, false, false, false, false, 0, 0, true, false);
         assertTrue(!RescuePolicy.urgent(natural), "natural underwater breathing is not drowning");
     }
+
+    @Test
+    void swimsToTheNearestDryExitWhenNoPocketIsWithinReach() {
+        RescuePolicy.World world = new RescuePolicy.World() {
+            @Override
+            public boolean safeBank(int dx, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean openAirAbove(int steps) {
+                return false;
+            }
+
+            @Override
+            public boolean naturalCell(int dx, int dy, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean protectedCell(int dx, int dy, int dz) {
+                return false;
+            }
+
+            @Override
+            public boolean dryExit(int dx, int dy, int dz) {
+                return (dx == 0 && dz == -2 && dy == 0) || (dx == 0 && dz == 3 && dy == 0);
+            }
+        };
+        var low = new RescuePolicy.Facts(
+                false, true, 60, 20, false, 20, false, false, false, false, false, 0, 0, false, false);
+
+        var plan = RescuePolicy.decide(low, world);
+
+        assertEquals(RescuePolicy.Action.SWIM_TO_DRY_EXIT, plan.action());
+        assertEquals(0, plan.dx());
+        assertEquals(-2, plan.dz(), "the nearer bank lies north");
+        assertEquals(0, plan.dy());
+    }
 }

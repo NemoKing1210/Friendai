@@ -34,6 +34,7 @@ public final class RescueReflex {
     private static final int LAVA_CAP = 140;
     private static final int SURFACE_CAP = 240;
     private static final int POCKET_CAP = 260;
+    private static final int DRY_EXIT_CAP = 280;
     private static final int CLIMB_CAP = 220;
     private static final int DESCEND_CAP = 260;
     private static final int STEP_DOWN_CAP = 100;
@@ -195,7 +196,7 @@ public final class RescueReflex {
         planCooldown = plan.cooldownTicks() > 0 ? plan.cooldownTicks() : RescuePolicy.DEFAULT_COOLDOWN_TICKS;
         switch (action) {
             case MOVE_TO_LAVA_BANK -> actionTarget = findBank(probe, plan.dx(), plan.dz());
-            case DIG_AIR_POCKET, CLIMB_OUT_OF_PIT ->
+            case DIG_AIR_POCKET, CLIMB_OUT_OF_PIT, SWIM_TO_DRY_EXIT ->
                 actionTarget = actionStartFeet.offset(plan.dx(), plan.dy(), plan.dz());
             case DESCEND_COLUMN -> actionTarget = actionStartFeet.below();
             case SURFACE_WATER, STEP_DOWN, NONE -> {}
@@ -203,6 +204,7 @@ public final class RescueReflex {
         if (action == RescuePolicy.Action.NONE
                 || ((action == RescuePolicy.Action.MOVE_TO_LAVA_BANK
                                 || action == RescuePolicy.Action.DIG_AIR_POCKET
+                                || action == RescuePolicy.Action.SWIM_TO_DRY_EXIT
                                 || action == RescuePolicy.Action.CLIMB_OUT_OF_PIT
                                 || action == RescuePolicy.Action.DESCEND_COLUMN)
                         && actionTarget == null)) {
@@ -235,6 +237,7 @@ public final class RescueReflex {
                 || action == RescuePolicy.Action.SURFACE_WATER
                 || action == RescuePolicy.Action.STEP_DOWN
                 || (action == RescuePolicy.Action.DIG_AIR_POCKET && movePhase)
+                || action == RescuePolicy.Action.SWIM_TO_DRY_EXIT
                 || (action == RescuePolicy.Action.CLIMB_OUT_OF_PIT && movePhase);
         if (movement && actionTicks - lastProgressTick > MOVEMENT_STALL_TICKS) {
             finish(false, "no movement");
@@ -244,6 +247,7 @@ public final class RescueReflex {
             case MOVE_TO_LAVA_BANK -> tickLava(level);
             case SURFACE_WATER -> tickSurface(level);
             case DIG_AIR_POCKET -> tickDigPocket(level);
+            case SWIM_TO_DRY_EXIT -> tickSwimToDryExit(level);
             case CLIMB_OUT_OF_PIT -> tickClimb(level);
             case DESCEND_COLUMN -> tickDescend(level);
             case STEP_DOWN -> tickStepDown(level);
@@ -352,6 +356,35 @@ public final class RescueReflex {
             finish(true, "air pocket reached");
         } else if (actionTicks > POCKET_CAP) {
             finish(false, "air pocket stalled");
+        }
+    }
+
+    private void tickSwimToDryExit(ServerLevel level) {
+        if (!companion.isEyeInFluid(FluidTags.WATER)) {
+            finish(true, "reached dry ground");
+            return;
+        }
+        BlockPos destination = actionTarget;
+        if (destination == null || !level.hasChunkAt(destination)) {
+            finish(false, "dry exit lost");
+            return;
+        }
+        double tx = destination.getX() + 0.5;
+        double tz = destination.getZ() + 0.5;
+        double ty = destination.getY();
+        double dx = tx - companion.getX();
+        double dz = tz - companion.getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        double speed = 0.18;
+        double vx = horizontal < 1.0e-4 ? 0.0 : dx / horizontal * speed;
+        double vz = horizontal < 1.0e-4 ? 0.0 : dz / horizontal * speed;
+        double vy = Math.max(-speed, Math.min(speed, (ty - companion.getY()) * 0.5 + 0.08));
+        companion.setDeltaMovement(vx, Math.max(companion.getDeltaMovement().y * 0.5, vy), vz);
+        if (horizontal < 0.8 && Math.abs(companion.getY() - ty) < 1.0) {
+            companion.getJumpControl().jump();
+        }
+        if (actionTicks > DRY_EXIT_CAP) {
+            finish(false, "dry exit stalled");
         }
     }
 
@@ -733,6 +766,23 @@ public final class RescueReflex {
             }
             BlockState state = level.getBlockState(pos);
             return !state.isAir() && state.getDestroySpeed(level, pos) < 0;
+        }
+
+        @Override
+        public boolean dryExit(int dx, int dy, int dz) {
+            BlockPos cell = feet.offset(dx, dy, dz);
+            if (!level.hasChunkAt(cell) || !level.hasChunkAt(cell.above()) || !level.hasChunkAt(cell.below())) {
+                return false;
+            }
+            BlockState foot = level.getBlockState(cell);
+            BlockState head = level.getBlockState(cell.above());
+            BlockState below = level.getBlockState(cell.below());
+            if (!dryPassable(cell, foot) || !dryPassable(cell.above(), head)) return false;
+            if (!safeGround(cell.below(), below)) return false;
+            if (!companion.hands().canInteract(cell) || dev.friendai.task.autonomy.PlaceGuard.protects(context, cell)) {
+                return false;
+            }
+            return true;
         }
 
         BlockPos bankCell(int dx, int dz) {
