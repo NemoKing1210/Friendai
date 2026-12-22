@@ -3326,7 +3326,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   (`RecoveryTests.aPartialRecoveryKeepsTheDeathRecord` fails without it; the fixture fills the bag so the drop cannot be
   taken). `BrewTask` accepting leftover blaze powder is the same change recorded under item 763. Still open: trial and
   Wither completion evidence, `returnBatch` for finished potions, water-scan bounds, trading-enabled checks, the fish
-  double-credit while collecting, the barter tracker on terminal paths and the honey hive choice.
+  double-credit while collecting, and the barter tracker on terminal paths. `BrewTask.returnBatch` no longer calls
+  `removeItem` on an empty bottle slot (a stopped batch with fewer bottles than slots touched a slot that held
+  nothing), while a batch that was never confirmed as brewed still leaves the stand untouched, which
+  `BrewingTests.matchingPotionWithoutAConsumedFuelUseIsNotCollected` requires. The honey hive choice is fixed under item
+  763.
 
 - [ ] **757. Fix vehicle, delivery, scaffold, sorting, strip-log and checkpoint world paths.**
   **Priority:** P2. **Depends on:** none.

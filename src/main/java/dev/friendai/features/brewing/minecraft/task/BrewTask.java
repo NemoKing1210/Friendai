@@ -344,6 +344,8 @@ public final class BrewTask extends MenuBlockTask {
             return;
         }
         for (int slot = 0; slot < bottles; slot++) {
+            ItemStack bottle = stand.getItem(slot);
+            if (bottle.isEmpty()) continue;
             InventoryOps.insertOrDrop(c.companion(), stand.removeItem(slot, 1));
         }
         if (pending) {
