@@ -73,10 +73,17 @@ public final class FreeTimeTools implements FeatureToolContributor {
                             // "Come back" turns following on even when free time was already off: that is the whole
                             // order.
                             companion.setFollowMode(true);
-                            if (!driver.state(companion.ownerUuid()).on()) {
+                            dev.friendai.foundation.companion.CompanionId id =
+                                    companion.companionId().orElse(null);
+                            FreeTime state = driver.state(companion.ownerUuid());
+                            if (!state.on() || (id != null && state.shiftFor(id) == null)) {
                                 return ToolResult.ok("free time was already off; following the owner again");
                             }
-                            driver.stop(companion.ownerUuid(), "owner ended free time");
+                            driver.stop(
+                                    companion.ownerUuid(),
+                                    id,
+                                    "owner ended free time",
+                                    dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
                             return ToolResult.ok("free time off; following the owner again");
                         }),
                 metadata(END_FREE_TIME));

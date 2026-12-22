@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Ending free time or stopping one companion now leaves siblings and the owner's other planning alone, clearing the conversation no longer lets a stale prepared plan come back, and a failed memory extraction waits its backoff instead of retrying in a tight loop.
 - Cancelling an imported settings file no longer changes your key bindings (they apply only when you save), and a late microphone-open failure from an earlier wake-word attempt no longer stops the new one.
 - A look-ahead plan that has not started yet is now continued only when its own planned steps belong to a caller who still has access, instead of silently running as you.
 - A multi-step acquisition now checks each step against what that step really produces (a pickup, a harvest, a shear or a trade), keeps trade payment items out of any chest used to free space, and counts an item or tool held only in the off hand.

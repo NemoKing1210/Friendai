@@ -28,6 +28,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -94,6 +97,20 @@ final class ConversationExtractionCoordinator {
     private final Map<UUID, OwnerState> states = new HashMap<>();
     /** The wall clock the retry backoff compares against; a test injects a clock it can advance. */
     private java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    /** Delays one retry callback; a test replaces it with a manually advanced queue. */
+    interface RetryScheduler {
+        void schedule(long delayMs, Runnable task);
+    }
+
+    private static final ScheduledExecutorService RETRY_TIMER = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "friendai-memory-retry");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private RetryScheduler retryScheduler =
+            (delayMs, task) -> RETRY_TIMER.schedule(task, Math.max(0L, delayMs), TimeUnit.MILLISECONDS);
 
     ConversationExtractionCoordinator(
             MinecraftServer server, MemoryStore memory, AgentGatewayFactory gateways, Supplier<ServerConfig> config) {
@@ -300,12 +317,22 @@ final class ConversationExtractionCoordinator {
     private void scheduleRetry(CompanionSession session, UUID owner, OwnerState state, long delayMs) {
         if (state.retryScheduled) return;
         state.retryScheduled = true;
-        executor.execute(() -> {
-            // The timer itself is not a clock: queue the actual retry after the delay on the server executor only
-            // when the provider may be asked again, keeping the wait off the tick thread.
-            state.retryScheduled = false;
-            condense(session, owner, state);
-        });
+        retryScheduler.schedule(
+                delayMs,
+                () -> executor.execute(() -> {
+                    // The timer itself is not a clock: after the delay the retry is queued on the server executor, and
+                    // only
+                    // an owner state that is still live and past its backoff gate sends again.
+                    if (states.get(owner) != state) return;
+                    state.retryScheduled = false;
+                    condense(session, owner, state);
+                }));
+    }
+
+    /** Test seam: drives retry delays deterministically without sleeping. */
+    ConversationExtractionCoordinator withRetryScheduler(RetryScheduler scheduler) {
+        this.retryScheduler = scheduler;
+        return this;
     }
 
     private void complete(

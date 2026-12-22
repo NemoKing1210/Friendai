@@ -387,4 +387,54 @@ class ConversationExtractionCoordinatorTest {
             assertTrue(memory.book(owner).facts(Subject.player(owner)).isEmpty(), "a disabled memory stores nothing");
         }
     }
+
+    @Test
+    void aFailedExtractionSchedulesOneDelayedRetryWithoutSpinning() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            java.util.concurrent.atomic.AtomicLong clock = new java.util.concurrent.atomic.AtomicLong(1_000L);
+            java.util.ArrayDeque<Runnable> scheduled = new java.util.ArrayDeque<>();
+            java.util.List<Long> delays = new java.util.ArrayList<>();
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner")
+                    .withClock(clock::get)
+                    .withRetryScheduler((delayMs, task) -> {
+                        delays.add(delayMs);
+                        scheduled.add(task);
+                    });
+            CompanionSession session = new CompanionSession(CompanionId.legacy(owner), owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            gateway.set((system, messages, tools) -> {
+                calls.incrementAndGet();
+                return CompletableFuture.failedFuture(new RuntimeException("down"));
+            });
+
+            coordinator.observePlayer(session, owner, "I like oak.");
+
+            assertEquals(1, calls.get());
+            assertEquals(1, scheduled.size(), "one retry timer is scheduled");
+            assertTrue(delays.getFirst() >= 1_000L, "the retry waits for the backoff delay: " + delays);
+            scheduled.poll().run();
+            assertEquals(1, calls.get(), "no request before the backoff elapses");
+            assertEquals(1, scheduled.size(), "the retry is rescheduled once, not run in a loop");
+
+            clock.addAndGet(1_000L);
+            gateway.set((system, messages, tools) -> {
+                calls.incrementAndGet();
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes oak wood.\"}]}",
+                        List.of(),
+                        StopReason.END,
+                        new Usage(1, 1)));
+            });
+            scheduled.poll().run();
+
+            assertEquals(2, calls.get(), "the delayed retry runs after the backoff");
+            assertEquals(1, memory.book(owner).facts(Subject.player(owner)).size());
+        }
+    }
 }

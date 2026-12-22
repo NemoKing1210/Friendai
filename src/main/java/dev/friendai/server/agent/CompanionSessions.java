@@ -1062,7 +1062,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             // invalidated, so stopping one body never silently ends a sibling's shift.
             freeTime.stop(owner, id, reason, dev.friendai.agent.autonomy.ShiftStopWhen.OWNER_SPOKE);
         }
-        if (owner != null) lookahead.invalidate(owner);
+        if (owner != null) {
+            if (id != null) lookahead.invalidate(owner, id);
+            else lookahead.invalidate(owner);
+        }
         if (owner != null
                 && id != null
                 && CompanionManager.get(server)
@@ -1089,6 +1092,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // An extraction still holding lines from the cleared transcript, or already in the air, must not write them
         // back: the coordinator's watermark makes that pass drop silently instead of resurrecting deleted material.
         conversationExtraction.onTranscriptCleared(owner);
+        // A plan prepared from the cleared lines must not be admitted after the clear: drop lookahead and in-flight
+        // free-time planning for the owner.
+        lookahead.invalidate(owner);
+        freeTime.invalidatePlanning(owner);
         for (CompanionSession session : sessions.of(owner)) {
             if (session.brain() != null) session.brain().clearConversationHistory();
         }
