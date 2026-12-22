@@ -115,6 +115,30 @@ public class CombatPotionTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 300)
+    public void aNonHarmfulSplashBeforeAHarmfulOneIsSkipped(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setCombatSettings(c.combatSettings().withSplashPotions(true));
+        c.inventory().addItem(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.HEALING));
+        c.inventory().addItem(PotionContents.createItemStack(Items.SPLASH_POTION, Potions.HARMING));
+        var spider = h.spawnWithNoFreeWill(EntityTypes.SPIDER, 8, 2, 2);
+        spider.setNoAi(true);
+        spider.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                .setBaseValue(20.0);
+        spider.setHealth(2.0f);
+        h.runAfterDelay(10, () -> c.combatController().fight(spider));
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    spider.isDeadOrDying() || spider.isRemoved(),
+                    "the harming potion after the healing one should kill the spider: health " + spider.getHealth()
+                            + ", state " + c.combatController().state() + ", potions left "
+                            + c.inventory().countItem(Items.SPLASH_POTION));
+            h.assertTrue(c.combatController().state() == CombatController.State.IDLE, "waiting for fight end");
+            h.assertValueEqual(c.combatController().lastFightOutcome(), CombatController.FightOutcome.KILLED, "kill");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 200)
     public void blockedThrowConsumesNothing(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

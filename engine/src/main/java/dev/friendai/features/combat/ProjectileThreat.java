@@ -58,20 +58,14 @@ public final class ProjectileThreat {
         double endZ = facts.z() + facts.velocityZ() * horizonTicks;
         double tMin = 0.0;
         double tMax = 1.0;
-        double[] start = {facts.x(), facts.y(), facts.z()};
-        double[] delta = {endX - facts.x(), endY - facts.y(), endZ - facts.z()};
-        double[] min = {box.minX(), box.minY(), box.minZ()};
-        double[] max = {box.maxX(), box.maxY(), box.maxZ()};
-        for (int axis = 0; axis < 3; axis++) {
-            if (Math.abs(delta[axis]) < 1.0E-9) {
-                if (start[axis] < min[axis] || start[axis] > max[axis]) {
-                    return false;
-                }
-                continue;
-            }
-            double inv = 1.0 / delta[axis];
-            double t1 = (min[axis] - start[axis]) * inv;
-            double t2 = (max[axis] - start[axis]) * inv;
+        double startX = facts.x();
+        double deltaX = endX - startX;
+        if (Math.abs(deltaX) < 1.0E-9) {
+            if (startX < box.minX() || startX > box.maxX()) return false;
+        } else {
+            double inv = 1.0 / deltaX;
+            double t1 = (box.minX() - startX) * inv;
+            double t2 = (box.maxX() - startX) * inv;
             if (t1 > t2) {
                 double swap = t1;
                 t1 = t2;
@@ -79,11 +73,41 @@ public final class ProjectileThreat {
             }
             tMin = Math.max(tMin, t1);
             tMax = Math.min(tMax, t2);
-            if (tMin > tMax) {
-                return false;
-            }
+            if (tMin > tMax) return false;
         }
-        return true;
+        double startY = facts.y();
+        double deltaY = endY - startY;
+        if (Math.abs(deltaY) < 1.0E-9) {
+            if (startY < box.minY() || startY > box.maxY()) return false;
+        } else {
+            double inv = 1.0 / deltaY;
+            double t1 = (box.minY() - startY) * inv;
+            double t2 = (box.maxY() - startY) * inv;
+            if (t1 > t2) {
+                double swap = t1;
+                t1 = t2;
+                t2 = swap;
+            }
+            tMin = Math.max(tMin, t1);
+            tMax = Math.min(tMax, t2);
+            if (tMin > tMax) return false;
+        }
+        double startZ = facts.z();
+        double deltaZ = endZ - startZ;
+        if (Math.abs(deltaZ) < 1.0E-9) {
+            return startZ >= box.minZ() && startZ <= box.maxZ();
+        }
+        double inv = 1.0 / deltaZ;
+        double t1 = (box.minZ() - startZ) * inv;
+        double t2 = (box.maxZ() - startZ) * inv;
+        if (t1 > t2) {
+            double swap = t1;
+            t1 = t2;
+            t2 = swap;
+        }
+        tMin = Math.max(tMin, t1);
+        tMax = Math.min(tMax, t2);
+        return tMin <= tMax;
     }
 
     /**

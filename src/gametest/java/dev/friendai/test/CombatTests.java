@@ -897,6 +897,41 @@ public class CombatTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void stopDuringAHealEndsTheFightForGood(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.STONE_SWORD));
+        c.inventory().addItem(new ItemStack(Items.BREAD, 8));
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 11, 2, 11);
+        zombie.setNoAi(true);
+        roof(h, 11, 11);
+        c.hunger().load(8, 0.0f, 0.0f);
+        c.setHealth(6.0f);
+        c.combatController().fight(zombie);
+        boolean[] stopped = {false};
+        int[] ticksAfterStop = {0};
+        h.succeedWhen(() -> {
+            CombatController controller = c.combatController();
+            if (!stopped[0]) {
+                if (controller.state() != CombatController.State.EATING) {
+                    h.assertTrue(false, "waiting for the meal: " + controller.state());
+                }
+                controller.stopFight();
+                stopped[0] = true;
+                h.assertTrue(
+                        controller.state() == CombatController.State.IDLE,
+                        "stopping during the meal ends the fight: " + controller.state());
+            }
+            ticksAfterStop[0]++;
+            h.assertTrue(
+                    controller.state() == CombatController.State.IDLE,
+                    "the fight must stay ended after the meal: " + controller.state());
+            h.assertTrue(controller.target().isEmpty(), "the target stays cleared");
+            h.assertTrue(ticksAfterStop[0] >= 30, "watching for a restart: " + ticksAfterStop[0]);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void ownerOrderedHuntAttacksGolem(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

@@ -198,4 +198,29 @@ public class CombatRangedTests {
             h.succeed();
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void bowFightRestoresTheSwordHeldBeforeIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.STONE_SWORD));
+        c.inventory().addItem(new ItemStack(Items.BOW));
+        c.inventory().addItem(new ItemStack(Items.ARROW, 8));
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 13, 2, 2);
+        zombie.setNoAi(true);
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100.0);
+        zombie.setHealth(100.0f);
+        h.runAfterDelay(
+                20,
+                () -> c.hurtServer(h.getLevel(), h.getLevel().damageSources().mobAttack(zombie), 1.0f));
+        h.succeedWhen(() -> {
+            h.assertTrue(flyingArrows(h, c) > 0, "waiting for the bow to be drawn: hand " + c.getMainHandItem());
+            zombie.kill(h.getLevel());
+            c.combatController().stopFight();
+            h.assertTrue(
+                    c.getMainHandItem().is(Items.STONE_SWORD),
+                    "the sword held before the bow fight was not restored: " + c.getMainHandItem());
+            h.assertValueEqual(c.inventory().countItem(Items.BOW), 1, "the bow went back to the inventory");
+        });
+    }
 }

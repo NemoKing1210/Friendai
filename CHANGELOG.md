@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A ranged fight now gives back the sword the companion was holding, a harmless splash potion no longer stops it reaching for a harmful one behind it, and stopping the fight during a meal keeps it stopped.
 - A finished shared crew objective no longer blocks the next one, recent chat now keeps the newest lines when the reply is shortened, and an explicit refusal such as "don't want to talk about it" or "no thanks" no longer teaches the companion a taste.
 - A farm harvest now reports only the crops and berries that really landed in the companion's bag, and it no longer picks berries from a plant that was replaced while it walked over; a fire task waits for rain to finish instead of giving up while the target still burns.
 - Cancelling a dig, mine order or tree felling now takes down the plank, stone and andesite bridges and pillars it placed and reports only the blocks it really removed; cancelling a strip-log order leaves a protected or replaced block alone and drops the log at the companion's feet when its bag is full.

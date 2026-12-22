@@ -413,30 +413,21 @@ public final class CombatController implements EatingController {
             return;
         }
         if (state == State.RETREATING) {
-            tickRetreat(
-                    level,
-                    now,
-                    threatsNear(level).stream()
-                            .filter(threat -> companion.distanceTo(threat) <= RETREAT_SAFE_RADIUS)
-                            .toList());
+            tickRetreat(level, now, closeThreats(level));
             return;
         }
         if (state == State.EATING) {
             tickEating(level);
             return;
         }
-        List<LivingEntity> threats = threatsNear(level).stream()
-                .filter(threat -> companion.distanceTo(threat) <= RETREAT_SAFE_RADIUS)
-                .toList();
-        if (state != State.FIGHTING
-                && companion.getHealth() <= companion.getMaxHealth() * LOW_HEALTH_FRACTION
-                && !threats.isEmpty()) {
-            beginRetreat(level, threats, false);
-            tickRetreat(level, now, threats);
-            return;
-        }
         if (state == State.FIGHTING) {
             tickFight(level, now);
+            return;
+        }
+        List<LivingEntity> threats = closeThreats(level);
+        if (companion.getHealth() <= companion.getMaxHealth() * LOW_HEALTH_FRACTION && !threats.isEmpty()) {
+            beginRetreat(level, threats, false);
+            tickRetreat(level, now, threats);
             return;
         }
         if (state != State.IDLE) {
@@ -1086,6 +1077,21 @@ public final class CombatController implements EatingController {
             }
         }
         return alive;
+    }
+
+    /** Threats already cached by {@link #threatsNear} that are inside the retreat safety radius. */
+    private List<LivingEntity> closeThreats(ServerLevel level) {
+        List<LivingEntity> threats = threatsNear(level);
+        if (threats.isEmpty()) {
+            return List.of();
+        }
+        List<LivingEntity> close = new ArrayList<>(threats.size());
+        for (LivingEntity threat : threats) {
+            if (companion.distanceTo(threat) <= RETREAT_SAFE_RADIUS) {
+                close.add(threat);
+            }
+        }
+        return close;
     }
 
     private void beginRetreat(ServerLevel level, List<LivingEntity> threats, boolean fromCreeper) {
@@ -2138,18 +2144,15 @@ public final class CombatController implements EatingController {
     private ProjectileThreat.Facts incomingProjectile(ServerLevel level) {
         ProjectileThreat.Facts best = null;
         double bestDistance = Double.MAX_VALUE;
+        var ownBox = companion.getBoundingBox();
+        var bounds = new ProjectileThreat.EntityBounds(
+                ownBox.minX, ownBox.minY, ownBox.minZ, ownBox.maxX, ownBox.maxY, ownBox.maxZ);
+        Vec3 look = companion.getLookAngle();
         for (var projectile : level.getEntitiesOfClass(
                 net.minecraft.world.entity.projectile.Projectile.class,
-                companion.getBoundingBox().inflate(16.0),
+                ownBox.inflate(16.0),
                 p -> p.isAlive() && !p.isRemoved() && p.getOwner() != companion)) {
             double radius = projectile instanceof AbstractArrow ? 0.1 : 0.5;
-            var bounds = new ProjectileThreat.EntityBounds(
-                    companion.getBoundingBox().minX,
-                    companion.getBoundingBox().minY,
-                    companion.getBoundingBox().minZ,
-                    companion.getBoundingBox().maxX,
-                    companion.getBoundingBox().maxY,
-                    companion.getBoundingBox().maxZ);
             Vec3 velocity = projectile.getDeltaMovement();
             var facts = ProjectileThreat.Facts.of(
                     projectile.getX(),
@@ -2160,12 +2163,7 @@ public final class CombatController implements EatingController {
                     velocity.z,
                     radius,
                     ProjectileThreat.isFrontal(
-                            projectile.getX(),
-                            projectile.getZ(),
-                            companion.getX(),
-                            companion.getZ(),
-                            companion.getLookAngle().x,
-                            companion.getLookAngle().z),
+                            projectile.getX(), projectile.getZ(), companion.getX(), companion.getZ(), look.x, look.z),
                     BuiltInRegistries.ENTITY_TYPE.getKey(projectile.getType()).toString());
             if (!ProjectileThreat.intersects(facts, bounds, CombatPolicy.PROJECTILE_HORIZON_TICKS)) {
                 continue;
@@ -2326,7 +2324,8 @@ public final class CombatController implements EatingController {
                 }
             }
             if (!harmful) {
-                return false;
+                // A beneficial or plain potion is not a reason to stop looking for a harmful one in a later slot.
+                continue;
             }
             if (shortest == Integer.MAX_VALUE) {
                 shortest = PotionFacts.MIN_USEFUL_DURATION;
@@ -2343,7 +2342,7 @@ public final class CombatController implements EatingController {
                     potionBudget);
             if (!PotionPolicy.evaluate(facts, snapshotFor(level, enemy, windup), settings)
                     .allowed()) {
-                return false;
+                continue;
             }
             throwPotion(level, enemy, i, stack);
             return true;
@@ -2438,34 +2437,22 @@ public final class CombatController implements EatingController {
             if (!companion.inventory().getItem(i).is(Items.BOW)) {
                 continue;
             }
-            ItemStack bow = companion.inventory().removeItemNoUpdate(i);
-            ItemStack current = companion.getMainHandItem();
-            companion.setItemSlot(EquipmentSlot.MAINHAND, bow);
-            if (!current.isEmpty()) {
-                ItemStack leftover = companion.inventory().addItem(current);
-                if (!leftover.isEmpty() && companion.level() instanceof ServerLevel level) {
-                    companion.spawnAtLocation(level, leftover);
-                }
-            }
+            // Put the fight's original weapon back first so the bow swap parks the true original main hand and
+            // restoreWeapon puts it back when the ranged fight ends, even when no melee swap was recorded.
+            restoreWeapon();
+            weaponSwap = HandSwap.equip(companion, i, EquipmentSlot.MAINHAND);
             return true;
         }
         return false;
     }
 
     private void swapToMelee(LivingEntity enemy) {
+        restoreWeapon();
         int slot = WeaponChoice.bestSlot(companion, WeaponChoice.targetTraits(enemy));
         if (slot < 0) {
             return;
         }
-        ItemStack weapon = companion.inventory().removeItemNoUpdate(slot);
-        ItemStack current = companion.getMainHandItem();
-        companion.setItemSlot(EquipmentSlot.MAINHAND, weapon);
-        if (!current.isEmpty()) {
-            ItemStack leftover = companion.inventory().addItem(current);
-            if (!leftover.isEmpty() && companion.level() instanceof ServerLevel level) {
-                companion.spawnAtLocation(level, leftover);
-            }
-        }
+        weaponSwap = HandSwap.equip(companion, slot, EquipmentSlot.MAINHAND);
     }
 
     private void cancelBow() {
