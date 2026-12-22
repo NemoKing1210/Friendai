@@ -78,6 +78,19 @@ class TranscriptActionsTest {
     }
 
     @Test
+    void characterBudgetKeepsTheNewestLinesAndPagesBackwards() {
+        TranscriptBook book = new TranscriptBook(LIMITS);
+        for (int i = 1; i <= 5; i++) {
+            book.add(OWNER, "Alex", Speaker.PLAYER, "message number " + i + " with some padding words", i * 1_000L);
+        }
+        String text = TranscriptActions.recent(book, OWNER, OWNER_CALLER, "me", 10, 0, 0, 6_000, 120);
+        assertTrue(text.contains("message number 5"), "the newest line is kept: " + text);
+        assertFalse(text.contains("message number 1"), "the oldest line is dropped first: " + text);
+        assertTrue(text.contains("truncated: true"), text);
+        assertTrue(text.contains("continuation: recent_chat player=\"Alex\" before="), text);
+    }
+
+    @Test
     void minutesNarrowTheWindow() {
         TranscriptBook book = new TranscriptBook(LIMITS);
         book.add(OWNER, "Alex", Speaker.PLAYER, "old", 0);
@@ -106,8 +119,22 @@ class TranscriptActionsTest {
         TranscriptBook book = new TranscriptBook(LIMITS);
         dev.friendai.foundation.companion.CompanionId ada = dev.friendai.foundation.companion.CompanionId.create();
         dev.friendai.foundation.companion.CompanionId bo = dev.friendai.foundation.companion.CompanionId.create();
-        book.add(OWNER, "Alex", Speaker.PLAYER, "Ada, mine the oak", 1_000, dev.friendai.foundation.conversation.Audience.PUBLIC, ada);
-        book.add(OWNER, "Alex", Speaker.PLAYER, "Bo, fetch water", 2_000, dev.friendai.foundation.conversation.Audience.PUBLIC, bo);
+        book.add(
+                OWNER,
+                "Alex",
+                Speaker.PLAYER,
+                "Ada, mine the oak",
+                1_000,
+                dev.friendai.foundation.conversation.Audience.PUBLIC,
+                ada);
+        book.add(
+                OWNER,
+                "Alex",
+                Speaker.PLAYER,
+                "Bo, fetch water",
+                2_000,
+                dev.friendai.foundation.conversation.Audience.PUBLIC,
+                bo);
 
         String adaText = TranscriptActions.recentFor(
                 book, OWNER, OWNER_CALLER, "me", 10, 0, 0, 3_000, 6_000, LIMITS, t -> t, ada);

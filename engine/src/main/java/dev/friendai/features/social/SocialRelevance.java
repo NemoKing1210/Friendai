@@ -32,6 +32,30 @@ public final class SocialRelevance {
             "does", "tell", "me", "about", "some", "your", "my", "and", "or", "for", "of", "in", "on", "at", "it",
             "this", "that", "with", "what's", "how", "why", "when", "where", "who", "can", "could", "will", "not");
 
+    /** Whole phrases that refuse the subject explicitly, matched before tokenization so function words can't hide them. */
+    private static final List<String> REFUSAL_PHRASES = List.of(
+            "dont want to talk",
+            "do not want to talk",
+            "dont want",
+            "do not want",
+            "not interested",
+            "no thanks",
+            "no thank you",
+            "drop it",
+            "drop the subject",
+            "change the subject",
+            "stop talking about",
+            "forget it",
+            "leave me alone",
+            "не хочу",
+            "не надо",
+            "не хочу об этом",
+            "не хочу говорить",
+            "хватит об этом",
+            "смени тему",
+            "отстань",
+            "перестань");
+
     /** Words that answer a question without naming it. */
     private static final Set<String> AFFIRMATIVE = Set.of(
             "yes", "yeah", "yep", "sure", "ok", "okay", "fine", "gladly", "please", "да", "конечно", "хорошо", "ага",
@@ -73,6 +97,8 @@ public final class SocialRelevance {
         if (ownerText == null || ownerText.isBlank()) {
             return Response.UNRELATED;
         }
+        String normalized = normalize(ownerText);
+        boolean phraseRefusal = REFUSAL_PHRASES.stream().anyMatch(phrase -> hasPhrase(normalized, phrase));
         List<String> tokens = tokens(ownerText);
         Set<String> subjectWords = Set.copyOf(tokens(subject == null ? "" : subject));
         // A refusal counts only when it refers to the subject: "stop" alone in "stop chatting and mine coal" is a
@@ -86,7 +112,7 @@ public final class SocialRelevance {
             if (AFFIRMATIVE.contains(token)) affirmative = true;
             if (subjectWords.contains(token)) shared = true;
         }
-        if (refusal && (shared || tokens.size() <= 3)) {
+        if (phraseRefusal || (refusal && (shared || tokens.size() <= 3))) {
             return Response.REJECTED;
         }
         if (affirmative || shared) {
@@ -107,10 +133,36 @@ public final class SocialRelevance {
         return false;
     }
 
+    private static String normalize(String text) {
+        return text == null
+                ? ""
+                : text.toLowerCase(Locale.ROOT)
+                        .replace("'", "")
+                        .replace("\u2019", "")
+                        .concat(" ")
+                        .replaceAll("\\s+", " ")
+                        .strip();
+    }
+
+    private static boolean hasPhrase(String normalizedText, String phrase) {
+        int from = 0;
+        while (true) {
+            int at = normalizedText.indexOf(phrase, from);
+            if (at < 0) return false;
+            int end = at + phrase.length();
+            boolean startsWord = at == 0 || !Character.isLetterOrDigit(normalizedText.charAt(at - 1));
+            boolean endsWord = end >= normalizedText.length() || !Character.isLetterOrDigit(normalizedText.charAt(end));
+            if (startsWord && endsWord) return true;
+            from = at + 1;
+        }
+    }
+
     private static List<String> tokens(String text) {
         if (text == null || text.isBlank()) return List.of();
         List<String> tokens = new java.util.ArrayList<>();
-        for (String raw : text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
+        String foldedApostrophes =
+                text.toLowerCase(Locale.ROOT).replace("'", "").replace("\u2019", "");
+        for (String raw : foldedApostrophes.split("[^\\p{L}\\p{N}]+")) {
             String folded = TokenFold.of(raw);
             if (raw.length() >= 2 && !FUNCTION_WORDS.contains(folded)) tokens.add(folded);
         }

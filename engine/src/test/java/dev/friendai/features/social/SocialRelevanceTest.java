@@ -39,6 +39,19 @@ class SocialRelevanceTest {
     }
 
     @Test
+    void contractionsAndMultiWordRefusalsAreNotCreditedAsTaste() {
+        assertEquals(
+                SocialRelevance.Response.REJECTED,
+                SocialRelevance.response("I don't want to talk about jokes now", "Shall I tell you a joke?"));
+        assertEquals(
+                SocialRelevance.Response.REJECTED,
+                SocialRelevance.response("no thanks, not interested in that story", "Tell me a story?"));
+        assertEquals(
+                SocialRelevance.Response.REJECTED,
+                SocialRelevance.response("Не хочу об этом говорить", "Рассказать анекдот?"));
+    }
+
+    @Test
     void silenceYieldsNothing() {
         assertEquals(SocialRelevance.Response.UNRELATED, SocialRelevance.response("", SUBJECT));
         assertEquals(SocialRelevance.Response.UNRELATED, SocialRelevance.response(null, SUBJECT));

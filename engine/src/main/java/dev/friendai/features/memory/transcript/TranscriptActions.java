@@ -164,7 +164,7 @@ public final class TranscriptActions {
                     label,
                     now));
         }
-        TextBudget.Fit fit = TextBudget.fit(lines, maxChars);
+        TextBudget.Fit fit = TextBudget.fitNewest(lines, maxChars);
         StringBuilder text = new StringBuilder("Conversation with ")
                 .append(label)
                 .append(": ")

@@ -1296,6 +1296,52 @@ public class TeamDelegationTests {
     }
 
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aCompletedSharedObjectiveAdmitsTheNextOne(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-objective-next", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.summon(owner);
+        CompanionEntity gatherer = manager.create(owner, "Gatherer").body().orElseThrow();
+        gatherer.inventory().addItem(new ItemStack(Items.OAK_LOG, 2));
+        JsonObject planks = new JsonObject();
+        planks.addProperty("item", "minecraft:oak_planks");
+        planks.addProperty("count", 4);
+        var branch = new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                "craft oak planks",
+                "Gatherer",
+                "craft_item",
+                planks,
+                -1,
+                4);
+        h.assertTrue(
+                runtime.coordination().startSharedObjective(owner, "first planks objective", List.of(branch)),
+                "the first objective is admitted");
+        boolean[] restarted = {false};
+        h.succeedWhen(() -> {
+            gatherer.executionCoordinator().tick();
+            if (!restarted[0]) {
+                if (!runtime.coordination().sharedObjectiveComplete(owner.getUUID())) {
+                    h.assertTrue(false, "waiting for the first objective to complete");
+                }
+                h.assertTrue(
+                        runtime.coordination().startSharedObjective(owner, "second planks objective", List.of(branch)),
+                        "a completed shared objective must free its owner for the next one");
+                restarted[0] = true;
+            }
+            h.assertTrue(
+                    runtime.coordination()
+                                    .sharedObjectiveBranches(owner.getUUID())
+                                    .size()
+                            == 1,
+                    "the second objective is the live one");
+            runtime.coordination().stopSharedObjective(owner.getUUID());
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
     public void aCraftBranchIsCreditedFromItsRealReceipt(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         CompanionEntity crafter = h.spawn(FriendaiEntities.COMPANION, 2, 3, 2);

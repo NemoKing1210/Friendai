@@ -532,6 +532,8 @@ public final class ServerCoordination {
     }
 
     private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
+    /** Owners whose most recent shared objective finished completely, so a later one is admitted and a query is true. */
+    private final Set<UUID> completedObjectives = new HashSet<>();
     /** Bounded, expiring claims on crew stock, so two simultaneous orders cannot promise the same items twice. */
     private final dev.friendai.agent.coordination.CrewReservations crewReservations =
             new dev.friendai.agent.coordination.CrewReservations();
@@ -2584,6 +2586,7 @@ public final class ServerCoordination {
             }
         }
         sharedObjectives.put(owner, run);
+        completedObjectives.remove(owner);
         // Every quantity a branch asks for is claimed from real stock up front, so a second order sees the remainder.
         reserveObjective(owner, run, sender);
         emitTeam(TeamLogEvents.objective(
@@ -2703,12 +2706,13 @@ public final class ServerCoordination {
 
     public boolean sharedObjectiveComplete(UUID owner) {
         ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
-        return run != null && run.board.complete();
+        return run != null ? run.board.complete() : owner != null && completedObjectives.contains(owner);
     }
 
     /** Cancels every shared-objective branch and its jobs; owner stop remains terminal. */
     public boolean stopSharedObjective(UUID owner) {
         ObjectiveRun run = owner == null ? null : sharedObjectives.remove(owner);
+        if (owner != null) completedObjectives.remove(owner);
         if (run == null) return false;
         crewReservations.releaseScope(owner, "objective:" + run.team);
         run.board.stop();
@@ -2764,7 +2768,15 @@ public final class ServerCoordination {
             UUID owner = entry.getKey();
             ObjectiveRun run = entry.getValue();
             String scope = "objective:" + run.team;
-            for (var branch : run.branches) {
+            for (int index = 0; index < run.branches.size(); index++) {
+                var branch = run.branches.get(index);
+                UUID branchId = run.branchIds.get(index);
+                if (branchId != null
+                        && run.board.branches().stream()
+                                .filter(row -> row.id().equals(branchId))
+                                .allMatch(row -> row.terminal())) {
+                    continue;
+                }
                 if (branch.requested() <= 0) continue;
                 String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
                 if (item.isBlank()) continue;
@@ -2973,10 +2985,17 @@ public final class ServerCoordination {
                 !success));
         dispatchObjective(owner);
         if (run.board.complete() || branches.stream().allMatch(row -> row.terminal())) {
-            // Every branch settled: its stock claim is released, so the next order sees the real remainder.
+            // Every branch settled: its stock claim is released and the finished run leaves the live map, so a
+            // later objective is admitted and the per-tick renewal stops rescanning its stock.
             crewReservations.releaseScope(owner, "objective:" + run.team);
             emitTeam(TeamLogEvents.objective(
                     owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), branches.size(), 0));
+            sharedObjectives.remove(owner);
+            if (run.board.complete()) {
+                completedObjectives.add(owner);
+            } else {
+                completedObjectives.remove(owner);
+            }
         }
         return true;
     }
