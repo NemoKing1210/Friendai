@@ -266,6 +266,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Turning trading off in the world settings now also stops an inspection or a trade the companion was about to start.
 
+
+### Fixed
+- Resetting a companion's skin now says so only when the request actually left the client.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

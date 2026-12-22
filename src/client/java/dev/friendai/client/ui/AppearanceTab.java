@@ -338,7 +338,12 @@ final class AppearanceTab extends StatefulMenuTab {
         lastPngTarget = null;
         pendingShape = null;
         slim = false;
-        CompanionRequests.uploadSkin(new byte[0], false);
+        if (!CompanionRequests.uploadSkin(new byte[0], false)) {
+            // A refused request changes nothing, so saying "reset done" would promise a look that never left the
+            // client.
+            say(Component.translatable("friendai.menu.appearance.connection_changed"), Ui.BAD);
+            return;
+        }
         say(Component.translatable("friendai.menu.appearance.reset_done"), Ui.GOOD);
     }
 

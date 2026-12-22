@@ -2962,8 +2962,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   `social` section is filled by `ClientConfig.validate`, a refused skill request reports `invalid` instead of "Sent"
   (`SkillEditorScreen`), and `WakeWordHandler` restores LISTENING after a failure (`ERROR_RESTORE_MILLIS`). Still open:
   the profile-name field after create/duplicate/rename/delete, the local-file skin error class, trader label
-  localization and draft readiness. Note: `social_opening_tests_owner_answers_teach_taste_and_silence_forgets_it` is red
-  on the unmodified handler too, so it is a pre-existing defect.
+  localization and draft readiness. `AppearanceTab.resetSkin` now reports a refused upload as a connection problem
+  instead of always claiming the reset succeeded, and the local-file skin error, the cleared profile name, the trader
+  labels and the draft-aware readiness were already shipped in earlier work. Note:
+  `social_opening_tests_owner_answers_teach_taste_and_silence_forgets_it` is red on the unmodified handler too, so it is
+  a pre-existing defect.
   **Reopened (2026-12-22 audit).** Three gaps remain: (1) `WakeWordHandler.java:371` compares the late open failure with `ClientSessionId` instead of an arm token/capture, so a same-session re-arm is still suspended (need a deferred-future test); (2) `AppearanceTab.resetSkin` ignores the boolean from `CompanionRequests.uploadSkin` and always says reset done; (3) settings import applies live keybinds and calls `Minecraft.getInstance().options.save()` before Save/Cancel (`FriendaiConfigScreen.java:714`), and the screen/model tests for logging import, profile names, skin source errors, skill request ids, trader labels and draft readiness are still missing. Add the missing fixes/tests and a `WakeWordHandlerTest` same-session stale-failure case.
   **Additional findings (2026-12-22 audit 2).** `SkinSources` runs `getInputStream().readAllBytes()` before `waitFor(5s)` so the timeout/destroy cannot fire, and a cancelled dialog (`outcome == null`) never clears the `working` status set by `AppearanceTab`, leaving "Working..." forever. Bound the dialog read/wait and report a cancel outcome.
 
