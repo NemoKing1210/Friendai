@@ -11,6 +11,7 @@ import dev.friendai.foundation.companion.CompanionName;
 import dev.friendai.foundation.persistence.StoreCodec;
 import dev.friendai.foundation.persistence.StoreWriteStatus;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
+import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
@@ -38,8 +39,20 @@ public final class CompanionProfileStore implements CompanionProfileRepository, 
     }
 
     public CompanionProfileStore(OwnerFileStore.Factory stores, Path directory) {
-        store = stores.create(directory, new Codec());
-        descriptions = stores.create(directory.resolve("companions"), new DescriptionCodec());
+        store = stores.create(directory, new Codec(), new Policy<ProfileState>());
+        descriptions =
+                stores.create(directory.resolve("companions"), new DescriptionCodec(), new Policy<DescriptionState>());
+    }
+
+    /**
+     * A newer file stays untouched and read-only and the profile reads empty instead of throwing: the server tick
+     * asks for it every second through the menu streams, and a newer record must not take the tick down.
+     */
+    private static final class Policy<T> implements OwnerFilePolicy<T> {
+        @Override
+        public boolean emptyOnUnsupportedVersion() {
+            return true;
+        }
     }
 
     @Override
@@ -196,7 +209,12 @@ public final class CompanionProfileStore implements CompanionProfileRepository, 
             if (json == null) return state;
             ProfileFile file = GSON.fromJson(json, ProfileFile.class);
             if (file == null) throw new IllegalArgumentException("Empty profile file.");
-            if (file.formatVersion() != FORMAT_VERSION) throw new UnsupportedStoreVersionException();
+            if (file.formatVersion() > FORMAT_VERSION) throw new UnsupportedStoreVersionException();
+            if (file.formatVersion() != FORMAT_VERSION) {
+                // A missing or zero version is a truncated or hand-written file: that is corruption, so the store
+                // backs it up before starting clean.
+                throw new IllegalArgumentException("Unsupported profile format version " + file.formatVersion());
+            }
             validate(file);
             state.record = file;
             return state;
@@ -237,7 +255,12 @@ public final class CompanionProfileStore implements CompanionProfileRepository, 
             if (json == null) return state;
             DescriptionFile file = GSON.fromJson(json, DescriptionFile.class);
             if (file == null) throw new IllegalArgumentException("Empty companion description file.");
-            if (file.formatVersion() != FORMAT_VERSION) throw new UnsupportedStoreVersionException();
+            if (file.formatVersion() > FORMAT_VERSION) throw new UnsupportedStoreVersionException();
+            if (file.formatVersion() != FORMAT_VERSION) {
+                // A missing or zero version is a truncated or hand-written file: that is corruption, so the store
+                // backs it up before starting clean.
+                throw new IllegalArgumentException("Unsupported profile format version " + file.formatVersion());
+            }
             validate(file);
             state.record = file;
             return state;

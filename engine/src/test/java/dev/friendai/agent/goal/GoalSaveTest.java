@@ -44,6 +44,34 @@ class GoalSaveTest {
     }
 
     @Test
+    void aBoardAtItsBoundsStillFitsWhatDecodeAccepts() {
+        GoalBoard board = new GoalBoard(3, 3);
+        for (int g = 0; g < 3; g++) {
+            List<Criterion> criteria = new java.util.ArrayList<>();
+            for (int c = 0; c < GoalBoard.MAX_CRITERIA; c++) {
+                criteria.add(new Criterion("c".repeat(GoalBoard.MAX_TEXT), Optional.empty()));
+            }
+            long id = board.set("g".repeat(GoalBoard.MAX_TEXT), criteria, g > 0, g)
+                    .value()
+                    .id();
+            for (int l = 0; l < GoalBoard.MAX_LESSONS; l++) {
+                board.addLesson(id, "l".repeat(GoalBoard.MAX_LESSON_TEXT));
+            }
+        }
+        for (int f = 0; f < GoalBoard.MAX_FINISHED; f++) {
+            long id = board.set("f".repeat(GoalBoard.MAX_TEXT), List.of(), true, 100 + f)
+                    .value()
+                    .id();
+            board.finish(id, true, "done");
+        }
+
+        String encoded = GoalSave.encode(board);
+
+        assertTrue(encoded.length() <= 32 * 1024, "a board at its bounds must fit the decode cap: " + encoded.length());
+        assertTrue(GoalSave.decode(encoded, 3, 3).isPresent(), "an encoded max board must decode");
+    }
+
+    @Test
     void aMalformedRetainedIdOrCounterDropsOnlyItself() {
         String saved = "{\"nextId\":\"many\",\"retained\":[\"bad\",5],\"goals\":["
                 + "{\"id\":1,\"text\":\"wood\",\"status\":\"ACTIVE\",\"plan\":0,\"replans\":0,"

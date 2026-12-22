@@ -43,7 +43,13 @@ public final class SkillFile implements StoreCodec<SkillBook> {
         SkillBook book = new SkillBook(limits, redact, scope);
         if (json == null) return book;
         JsonObject raw = JsonParser.parseString(json).getAsJsonObject();
-        if (!raw.has("version") || raw.get("version").getAsInt() != 1) throw new UnsupportedStoreVersionException();
+        // A newer file is unsupported and stays read-only; a missing or zero version is a truncated or hand-written
+        // file, which is corruption and gets the normal backup-and-start-clean treatment.
+        int version = raw.has("version") && raw.get("version").isJsonPrimitive()
+                ? raw.get("version").getAsInt()
+                : 0;
+        if (version > 1) throw new UnsupportedStoreVersionException();
+        if (version != 1) throw new IllegalArgumentException("Unsupported skill file version " + version);
         if (raw.has("skills"))
             for (var entry : raw.getAsJsonArray("skills")) {
                 var row = entry.getAsJsonObject();

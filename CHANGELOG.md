@@ -60,6 +60,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Dismissing a companion in the middle of a build or climb now takes its temporary scaffold blocks down before the body disappears, instead of leaving them in the world.
 
+
+### Fixed
+- A profile, companion-description or skill file written by a newer version of the mod no longer crashes the server tick; a truncated file is backed up and read as empty, and a maximum-size goal, social or skill record is saved in a form that loads back.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

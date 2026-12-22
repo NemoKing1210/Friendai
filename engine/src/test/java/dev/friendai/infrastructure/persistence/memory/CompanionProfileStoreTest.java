@@ -9,7 +9,6 @@ import dev.friendai.features.memory.CompanionDescription;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.OwnerProfile;
 import dev.friendai.foundation.companion.CompanionId;
-import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.io.IOException;
 import java.nio.file.DirectoryNotEmptyException;
@@ -24,6 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 class CompanionProfileStoreTest {
     private static final UUID A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
     private static final UUID B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
+
+    private static final UUID C = UUID.fromString("00000000-0000-0000-0000-00000000000c");
 
     @TempDir
     Path dir;
@@ -70,8 +71,18 @@ class CompanionProfileStoreTest {
         Files.writeString(future, original);
         try (var writer = new OwnerStoreWriter();
                 var store = new CompanionProfileStore(dir, writer)) {
-            assertThrows(UnsupportedStoreVersionException.class, () -> store.profile(B));
+            // A newer file is read-only and serves an empty profile: the server tick asks for it every second.
+            assertEquals(CompanionProfile.EMPTY, store.profile(B));
             assertEquals(original, Files.readString(future));
+        }
+        Path unwritten = dir.resolve(C + ".json");
+        String zeroVersion = "{\"formatVersion\":0,\"revision\":1,\"name\":\"Old\"}";
+        Files.writeString(unwritten, zeroVersion);
+        try (var writer = new OwnerStoreWriter();
+                var store = new CompanionProfileStore(dir, writer)) {
+            // A missing/zero version is a corrupt file: it is backed up and replaced by an empty profile.
+            assertEquals(CompanionProfile.EMPTY, store.profile(C));
+            assertTrue(Files.exists(unwritten.resolveSibling(unwritten.getFileName() + ".bak")));
         }
     }
 
@@ -197,7 +208,8 @@ class CompanionProfileStoreTest {
             store.save(A, profile("Mira", "Legacy fallback", "auto", ""));
             assertEquals(new CompanionDescription("Legacy fallback", "details"), store.description(corruptId, A));
             assertTrue(Files.exists(corrupt.resolveSibling(corrupt.getFileName() + ".bak")));
-            assertThrows(UnsupportedStoreVersionException.class, () -> store.description(futureId, A));
+            // The future description falls back to the owner's own legacy description instead of throwing.
+            assertEquals(new CompanionDescription("Legacy fallback", "details"), store.description(futureId, A));
             assertEquals(futureJson, Files.readString(future));
         }
     }

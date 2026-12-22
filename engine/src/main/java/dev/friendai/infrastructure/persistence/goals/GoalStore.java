@@ -12,7 +12,6 @@ import dev.friendai.infrastructure.persistence.OwnerFilePolicy;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -22,7 +21,19 @@ public final class GoalStore implements GoalRepository, AutoCloseable {
     private static final long MAX_BYTES = 64 * 1024;
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     private final OwnerFileStore<State> store;
-    private final Map<UUID, GoalBoard> boards = new HashMap<>();
+    /**
+     * Decoded boards per owner, bounded like the owner store's own book cache. Dropping an entry is safe: the payload
+     * it was decoded from lives in {@link OwnerFileStore}, so the next read decodes the current record again.
+     */
+    private final Map<UUID, GoalBoard> boards = new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<UUID, GoalBoard> eldest) {
+            return size() > MAX_CACHED_BOARDS;
+        }
+    };
+
+    /** The most decoded goal boards kept resident; matches the shared owner-book bound. */
+    private static final int MAX_CACHED_BOARDS = 64;
 
     public GoalStore(Path directory, OwnerStoreWriter writer) {
         this(OwnerFileStore.Factory.borrowing(writer), directory);

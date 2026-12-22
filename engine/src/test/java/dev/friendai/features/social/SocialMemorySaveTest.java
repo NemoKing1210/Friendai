@@ -133,6 +133,26 @@ class SocialMemorySaveTest {
         assertNull(restoredTaste.best(List.of("The trees by the river")));
     }
 
+    @Test
+    void aMaxBoundsRecordEncodesWithinWhatDecodeAccepts() {
+        List<String> raised = new java.util.ArrayList<>();
+        for (int i = 0; i < SocialMemorySave.MAX_RAISED; i++) {
+            raised.add(("t" + i + ":" + "x".repeat(SocialMemorySave.MAX_TOPIC_CHARS))
+                    .substring(0, SocialMemorySave.MAX_TOPIC_CHARS));
+        }
+        Map<String, Integer> taste = new LinkedHashMap<>();
+        for (int i = 0; i < SocialMemorySave.MAX_TASTE; i++) {
+            taste.put(
+                    ("w" + i + ":" + "y".repeat(SocialMemorySave.MAX_TOPIC_CHARS))
+                            .substring(0, SocialMemorySave.MAX_TOPIC_CHARS),
+                    SocialMemorySave.MAX_WEIGHT);
+        }
+        String encoded = new SocialMemorySave(raised, taste).encode();
+
+        assertTrue(encoded.length() <= 32 * 1024, "a max-bounds record must fit the decode cap: " + encoded.length());
+        assertTrue(SocialMemorySave.decode(encoded).isPresent(), "an encoded max record must decode");
+    }
+
     private static String encode(List<String> raised, Map<String, Integer> taste) {
         return new SocialMemorySave(raised, taste).encode();
     }

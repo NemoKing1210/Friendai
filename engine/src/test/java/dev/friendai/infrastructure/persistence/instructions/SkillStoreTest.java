@@ -79,6 +79,15 @@ class SkillStoreTest {
     }
 
     @Test
+    void aMissingOrZeroVersionIsCorruptionNotAnUnsupportedFile() throws Exception {
+        Files.writeString(dir.resolve(owner + ".json"), "{\"skills\":[]}");
+        try (var store = new SkillStore(dir, SkillLimits.defaults(), s -> s)) {
+            assertTrue(store.book(owner).snapshot().isEmpty(), "a zero-version file reads as empty");
+        }
+        assertTrue(Files.exists(dir.resolve(owner + ".json.bak")), "the corrupt original is preserved as a backup");
+    }
+
+    @Test
     void corruptDataBackedUpAndGlobalStoredSeparately() throws Exception {
         Files.writeString(dir.resolve(owner + ".json"), "{broken");
         try (var store = new SkillStore(dir, SkillLimits.defaults(), s -> s)) {

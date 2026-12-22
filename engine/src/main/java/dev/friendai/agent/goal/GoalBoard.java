@@ -363,6 +363,20 @@ public final class GoalBoard {
                 .toList();
     }
 
+    /**
+     * Drops the oldest finished goal that no live guard references, for a payload that would otherwise exceed what the
+     * store accepts. Returns false when only referenced evidence is left, so the caller stops trying.
+     */
+    public boolean dropOldestHistory() {
+        for (int i = 0; i < finished.size(); i++) {
+            Goal goal = finished.get(i);
+            if (retainedGoalIds.contains(goal.id())) continue;
+            finished.remove(i);
+            return true;
+        }
+        return false;
+    }
+
     /** How many finished goals are kept only as recent history rather than for a live reference. */
     public int historySize() {
         return (int) finished.stream()

@@ -17,7 +17,20 @@ public final class GoalSave {
 
     private GoalSave() {}
 
+    /**
+     * The board as its saved payload. A board at its documented bounds must always fit what {@link #decode} accepts;
+     * when it would not, the oldest unreferenced finished evidence is dropped first and the encode repeats until the
+     * payload fits, because a partial board would be read back as corruption.
+     */
     public static String encode(GoalBoard board) {
+        String text = encodeBoard(board);
+        while (text.length() > MAX_INPUT && board.dropOldestHistory()) {
+            text = encodeBoard(board);
+        }
+        return text;
+    }
+
+    private static String encodeBoard(GoalBoard board) {
         JsonObject root = new JsonObject();
         root.addProperty("nextId", board.nextId());
         JsonArray array = new JsonArray();
