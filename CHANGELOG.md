@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Combat can now throw harmful lingering potions, not only splash potions.
 - During a fight the companion now moves a carried Totem of Undying into a free offhand slot.
 - Bow shots now use a carried harmful tipped arrow first, then a spectral arrow, before plain arrows.
 - Before an ocean monument dive the companion now drinks a carried water-breathing potion instead of waiting for its air to run low.

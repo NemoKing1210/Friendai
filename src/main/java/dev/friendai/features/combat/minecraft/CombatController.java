@@ -2310,7 +2310,7 @@ public final class CombatController implements EatingController {
         }
         for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
             ItemStack stack = companion.inventory().getItem(i);
-            if (!stack.is(Items.SPLASH_POTION)) {
+            if (!stack.is(Items.SPLASH_POTION) && !stack.is(Items.LINGERING_POTION)) {
                 continue;
             }
             PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
@@ -2427,7 +2427,11 @@ public final class CombatController implements EatingController {
         double dx = target.x - eye.x;
         double dy = target.y - eye.y;
         double dz = target.z - eye.z;
-        ThrownSplashPotion potion = new ThrownSplashPotion(level, companion, stack.copy());
+        net.minecraft.world.entity.projectile.throwableitemprojectile.AbstractThrownPotion potion =
+                stack.is(Items.LINGERING_POTION)
+                        ? new net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownLingeringPotion(
+                                level, companion, stack.copy())
+                        : new ThrownSplashPotion(level, companion, stack.copy());
         potion.shootFromRotation(
                 companion, Facing.pitchToward(dx, dy, dz), Facing.yawToward(dx, dz), -20.0F, 0.7F, 1.0F);
         level.addFreshEntity(potion);

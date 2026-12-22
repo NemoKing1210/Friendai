@@ -281,4 +281,24 @@ public class CombatPotionTests {
             h.succeed();
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 300)
+    public void lingeringPotionIsThrownAndConsumed(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setCombatSettings(c.combatSettings().withSplashPotions(true));
+        c.inventory().addItem(PotionContents.createItemStack(Items.LINGERING_POTION, Potions.HARMING));
+        var spider = h.spawnWithNoFreeWill(EntityTypes.SPIDER, 8, 2, 2);
+        spider.setNoAi(true);
+        spider.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH)
+                .setBaseValue(20.0);
+        h.runAfterDelay(10, () -> c.combatController().fight(spider));
+        h.succeedWhen(() -> {
+            h.assertValueEqual(c.inventory().countItem(Items.LINGERING_POTION), 0, "the lingering potion was thrown");
+            h.assertTrue(
+                    spider.getHealth() < 20.0f || spider.isDeadOrDying() || spider.isRemoved(),
+                    "the lingering cloud hurt the spider: " + spider.getHealth());
+            h.succeed();
+        });
+    }
 }

@@ -1,8 +1,8 @@
 package dev.friendai.features.combat;
 
 /**
- * Splash-potion safety policy. Default deny: a harmful splash near a protected entity, a beneficial splash on an
- * enemy, or effects whose net result is unknown all reject the throw. Lingering potions are out of scope.
+ * Splash and lingering potion safety policy. Default deny: a harmful throw near a protected entity, a beneficial
+ * throw on an enemy, or effects whose net result is unknown all reject the throw.
  */
 public final class PotionPolicy {
     private PotionPolicy() {}
