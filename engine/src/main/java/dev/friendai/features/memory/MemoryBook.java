@@ -524,10 +524,28 @@ public final class MemoryBook {
         // is weaker evidence, and letting it win would erase what the owner actually said.
         if (older.source() == Fact.Source.DIRECT && newer.source() == Fact.Source.INFERRED) return false;
         facts.put(olderId, older.supersededBy(newerId));
+        pruneHistory(older.subject());
         dirty = true;
         revision++;
         factsMutated();
         return true;
+    }
+
+    /**
+     * At most {@link #MAX_HISTORY_PER_SUBJECT} superseded facts stay for one subject. The active cap does not count
+     * history, so without this bound a repeatedly corrected preference grew the record and the saved file forever.
+     */
+    static final int MAX_HISTORY_PER_SUBJECT = 32;
+
+    private void pruneHistory(Subject subject) {
+        List<Fact> superseded = facts.values().stream()
+                .filter(f -> f.subject().equals(subject) && !f.active())
+                .sorted(java.util.Comparator.comparingInt(Fact::id).reversed())
+                .toList();
+        if (superseded.size() <= MAX_HISTORY_PER_SUBJECT) return;
+        for (Fact old : superseded.subList(MAX_HISTORY_PER_SUBJECT, superseded.size())) {
+            facts.remove(old.id());
+        }
     }
 
     /**

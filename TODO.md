@@ -2890,6 +2890,9 @@ Each item reuses the established runtime boundary and must meet the repository's
   `activeFacts()`. Still open: the active-fact cap counting stored history, conversation-fact decay by `Fact.source`,
   the audit's superseded count. `supersede` now refuses to let an INFERRED fact retire a DIRECT one (and refuses a
   superseded target), with `MemoryBookTest.anInferredFactCannotRetireADirectOne` pinning both directions.
+  `MemoryBook.supersede` also prunes a subject's history to `MAX_HISTORY_PER_SUBJECT` (32) newest entries, so a
+  repeatedly corrected preference no longer grows the record and its file without bound
+  (`MemoryBookTest.supersededHistoryIsBoundedPerSubject` fails without it).
 
 - [x] **707. Refuse explicit-coordinate `fell_tree` targets only when a previously known tree is actually gone.**
   **Priority:** P1. **Depends on:** none.

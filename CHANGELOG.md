@@ -278,6 +278,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A finished build now keeps its foundation fill in the final check, so a foundation block broken late is caught instead of reported as a complete build.
 
+
+### Fixed
+- A preference you correct many times keeps only its latest retired versions, so the memory file stops growing without bound.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

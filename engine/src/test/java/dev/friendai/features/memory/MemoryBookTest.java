@@ -226,6 +226,28 @@ class MemoryBookTest {
     }
 
     @Test
+    void supersededHistoryIsBoundedPerSubject() {
+        var b = new MemoryBook();
+        var previous = b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch 0", A, "Alice", 1, L);
+        for (int i = 1; i <= 50; i++) {
+            var next = b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch " + i, A, "Alice", 1 + i, L);
+            assertTrue(b.supersede(previous.id(), next.id()), "the newer preference replaces the older one");
+            previous = next;
+        }
+
+        assertTrue(
+                b.history(Subject.player(A)).size() <= MemoryBook.MAX_HISTORY_PER_SUBJECT,
+                "a repeatedly corrected preference must not grow its history forever: "
+                        + b.history(Subject.player(A)).size());
+        assertTrue(
+                b.history(Subject.player(A)).stream().anyMatch(f -> f.text().equals("likes birch 49")),
+                "the newest history is the part that is kept");
+        assertTrue(
+                b.facts(Subject.player(A)).stream().anyMatch(f -> f.text().equals("likes birch 50")),
+                "the active preference is untouched");
+    }
+
+    @Test
     void ensurePlayerKeepsTrustAndLastSeen() {
         var b = new MemoryBook();
         b.setTrusted(A, "Bob", true, 7);
