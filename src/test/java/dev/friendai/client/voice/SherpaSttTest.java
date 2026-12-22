@@ -192,6 +192,32 @@ class SherpaSttTest {
     }
 
     @Test
+    void aSecondPressDoesNotDropTheFirstUtterance() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            SherpaStt stt = new SherpaStt(
+                    factory(() -> clip("x"), () -> stream("hello", "first line")),
+                    executor,
+                    () -> true,
+                    model(true, true));
+            var first = stt.startStreaming("ru", null);
+            first.feed(new float[] {0.1f});
+            var firstText = first.finish();
+            // A second press while the first is still finishing must not cancel it into an empty result.
+            var second = stt.startStreaming("ru", null);
+            second.feed(new float[] {0.2f});
+            second.finish();
+
+            assertEquals(
+                    "first line",
+                    firstText.get(5, TimeUnit.SECONDS),
+                    "the first press keeps the speech it recorded, not a cancelled empty line");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
     void aBlankLanguageBecomesAuto() {
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {

@@ -111,9 +111,10 @@ public final class SherpaStt implements StreamingSpeechToText, AutoCloseable {
             if (closed) {
                 throw noModel();
             }
-            if (activeSession != null) {
-                activeSession.cancel();
-            }
+
+            // The previous session is left to finish on its own: cancelling it completed the utterance its caller had
+            // already recorded as empty, dropping that press's speech. It clears its own slot when it is done, and
+            // close() stops whatever is still running.
             SherpaStreamingSession session = new SherpaStreamingSession(
                     executor,
                     () -> {

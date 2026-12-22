@@ -238,6 +238,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A refused free-time plan for one companion no longer ends a sibling's free time or switches free time off for the whole owner.
 
+
+### Fixed
+- Pressing push-to-talk again while the previous line is still being recognised no longer throws that first utterance away.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
