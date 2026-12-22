@@ -206,6 +206,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Saying a preference you had changed your mind about makes it the current one again, editing a memory keeps whether it was inferred or said outright, and forgetting a subject also drops its retired notes.
 
+
+### Fixed
+- A fact the companion inferred from a conversation can no longer retire something the owner said outright.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -208,6 +208,24 @@ class MemoryBookTest {
     }
 
     @Test
+    void anInferredFactCannotRetireADirectOne() {
+        var b = new MemoryBook();
+        var direct =
+                b.addFact(Subject.player(A), Category.PREFERENCE, "likes birch", A, "Alice", 1, L, Fact.Source.DIRECT);
+        var inferred = b.addFact(
+                Subject.player(A), Category.PREFERENCE, "likes oak", null, "conversation", 2, L, Fact.Source.INFERRED);
+
+        assertFalse(
+                b.supersede(direct.id(), inferred.id()),
+                "an inference is weaker evidence and cannot retire what the owner said");
+        assertTrue(b.fact(direct.id()).orElseThrow().active(), "the direct fact stays active");
+        assertTrue(
+                b.supersede(inferred.id(), direct.id()),
+                "a direct owner fact may retire the weaker inference the normal way");
+        assertTrue(b.fact(direct.id()).orElseThrow().active(), "the direct fact is still the active one");
+    }
+
+    @Test
     void ensurePlayerKeepsTrustAndLastSeen() {
         var b = new MemoryBook();
         b.setTrusted(A, "Bob", true, 7);

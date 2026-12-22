@@ -518,8 +518,11 @@ public final class MemoryBook {
     public boolean supersede(int olderId, int newerId) {
         Fact older = facts.get(olderId);
         Fact newer = facts.get(newerId);
-        if (older == null || newer == null || olderId == newerId || !older.active()) return false;
+        if (older == null || newer == null || olderId == newerId || !older.active() || !newer.active()) return false;
         if (!older.subject().equals(newer.subject())) return false;
+        // A fact the companion inferred from a conversation cannot retire one the owner stated outright: an inference
+        // is weaker evidence, and letting it win would erase what the owner actually said.
+        if (older.source() == Fact.Source.DIRECT && newer.source() == Fact.Source.INFERRED) return false;
         facts.put(olderId, older.supersededBy(newerId));
         dirty = true;
         revision++;

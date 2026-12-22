@@ -2878,7 +2878,8 @@ Each item reuses the established runtime boundary and must meet the repository's
   to direct nor revives a retired one (`anEditKeepsProvenanceAndRetirement`); `clearFacts` removes the subject's
   superseded history too (`clearingASubjectAlsoRemovesItsSupersededHistory`). `MemoryPromptRenderer` already renders
   `activeFacts()`. Still open: the active-fact cap counting stored history, conversation-fact decay by `Fact.source`,
-  the inferred→direct guard in `supersede`, and the audit's superseded count.
+  the audit's superseded count. `supersede` now refuses to let an INFERRED fact retire a DIRECT one (and refuses a
+  superseded target), with `MemoryBookTest.anInferredFactCannotRetireADirectOne` pinning both directions.
 
 - [x] **707. Refuse explicit-coordinate `fell_tree` targets only when a previously known tree is actually gone.**
   **Priority:** P1. **Depends on:** none.
