@@ -3270,7 +3270,9 @@ Each item reuses the established runtime boundary and must meet the repository's
   or stair (`build_tests` 107/107). An attempted test for a full fence row exposed a deeper defect this change does not
   fix: after the last fence of a row is repaired, an earlier neighbour can still hold a stale `west`/`east` connection.
   Fixing that needs `writeSingle` to reconcile the row's neighbours rather than only the cell it writes, which is a
-  wider change than this slice and is left open (the test was removed rather than left red).
+  wider change than this slice and is left open (the test was removed rather than left red). `BuildTask.finish` now keeps
+  foundation cells in `builtCells` when it prunes the verification set: `plannedCells` holds only blueprint positions, so
+  a foundation cell was dropped and could be neither verified nor repaired (`build_tests` 107/107).
 
 - [x] **751. Fix station take-back collection, tool checks and pickup reporting.**
   **Priority:** P2. **Depends on:** none.

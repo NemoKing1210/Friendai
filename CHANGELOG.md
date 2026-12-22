@@ -274,6 +274,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Sorting chests now lays them out from the first group (stone and earth) instead of from the miscellaneous pile.
 
+
+### Fixed
+- A finished build now keeps its foundation fill in the final check, so a foundation block broken late is caught instead of reported as a complete build.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -1709,7 +1709,13 @@ public final class BuildTask implements Task {
                 selfRecoveries);
         // The result waits for the last pass: between the preflight and now a cell can have been broken by a player,
         // a fluid or a falling block, and a success that deletes the resume record must mean the build still stands.
-        builtCells.keySet().removeIf(cell -> !plannedCells.contains(cell));
+        // Foundation cells are real work too and are not in `plannedCells`, which holds only blueprint positions;
+        // dropping them here made a foundation cell unverifiable and unrepaired.
+        java.util.Set<BlockPos> foundationCells = new java.util.HashSet<>();
+        for (Placement.PlacedSpec spec : foundation) {
+            foundationCells.add(spec.pos());
+        }
+        builtCells.keySet().removeIf(cell -> !plannedCells.contains(cell) && !foundationCells.contains(cell));
         return complete(c, TaskStatus.SUCCESS);
     }
 
