@@ -704,6 +704,39 @@ public class AnimalTests {
         h.succeed();
     }
 
+    /**
+     * The nearest hive is not always usable: an unripe one must not make the companion give up while a full, smoked
+     * neighbour is available. Both hives sit on the same row, close to the companion, so the scan sees them both.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aHoneyHuntSkipsAnUnripeHiveForAUsableOne(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        BlockPos unripe = new BlockPos(3, 2, 4);
+        h.setBlock(unripe, Blocks.BEEHIVE.defaultBlockState().setValue(BeehiveBlock.HONEY_LEVEL, 1));
+        BlockPos usable = new BlockPos(6, 2, 4);
+        h.setBlock(usable, Blocks.BEEHIVE.defaultBlockState().setValue(BeehiveBlock.HONEY_LEVEL, 5));
+        h.setBlock(6, 1, 4, Blocks.CAMPFIRE.defaultBlockState().setValue(CampfireBlock.LIT, true));
+        // Both hives must be real sight evidence, or the filter would not be the thing being tested.
+        h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(unripe)), "the unripe hive is in sight");
+        h.assertTrue(GameTestSupport.observeVisible(h, c, h.absolutePos(usable)), "the usable hive is in sight");
+        c.inventory().addItem(new ItemStack(Items.GLASS_BOTTLE));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new HoneyTask(true, null), "harvest_honey");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the harvest to settle: " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.SUCCESS, "the usable hive was harvested: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.HONEY_BOTTLE), 1, "one honey bottle");
+            h.assertValueEqual(
+                    h.getBlockState(unripe).getValue(BeehiveBlock.HONEY_LEVEL), 1, "the unripe hive is left");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void honeyWithCampfire(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

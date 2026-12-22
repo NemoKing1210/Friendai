@@ -24,6 +24,9 @@ import org.jetbrains.annotations.Nullable;
 
 /** Collects honey from a smoked, full beehive with a bottle or shears. */
 public final class HoneyTask implements Task {
+    /** How many visible hives are considered, so a nearer unusable one cannot hide a usable one. */
+    private static final int MAX_HIVES = 8;
+
     private static final int RADIUS = 16;
     /** How long the honey gets to land and leave its pickup delay before the task moves on. */
     private static final int SETTLE_TICKS = 12;
@@ -185,14 +188,24 @@ public final class HoneyTask implements Task {
         return ItemStack.EMPTY;
     }
 
+    /** The nearest visible hive that can actually be harvested now: full, reachable and safe to open. */
     private static Optional<BlockPos> nearestHive(TaskContext context) {
         CompanionEntity companion = context.companion();
         if (!(companion.level() instanceof ServerLevel)) return Optional.empty();
         var matcher = dev.friendai.world.block.BlockMatcher.parse("#minecraft:beehives")
                 .orElse(null);
         if (matcher == null) return Optional.empty();
-        return context.resources().visible(companion, matcher, RADIUS, 1).stream()
+        // The nearest hive is not always usable: a young or unsmoked one must not hide a full, smoked neighbour.
+        return context.resources().visible(companion, matcher, RADIUS, MAX_HIVES).stream()
+                .filter(pos -> usableHive(context, pos))
                 .findFirst();
+    }
+
+    private static boolean usableHive(TaskContext context, BlockPos pos) {
+        var state = context.level().getBlockState(pos);
+        if (!(state.getBlock() instanceof BeehiveBlock)) return false;
+        if (state.getValue(BeehiveBlock.HONEY_LEVEL) < BeehiveBlock.MAX_HONEY_LEVELS) return false;
+        return CampfireBlock.isSmokeyPos(context.level(), pos) || beesEmpty(context.level(), pos);
     }
 
     private static boolean beesEmpty(ServerLevel level, BlockPos pos) {

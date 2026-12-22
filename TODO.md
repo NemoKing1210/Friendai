@@ -3357,8 +3357,10 @@ Each item reuses the established runtime boundary and must meet the repository's
   `BrewTask` treats leftover blaze powder in the stand's fuel slot as fuel rather than as a changed slot. Tests:
   `FarmingTests.aProtectedCropIsNotBonemealed`, `BrewingTests.leftoverBlazePowderInTheStandStillAllowsTheBrew` (both
   fail without the change); `AnimalTests` stays green without a new case because the reach path is timing-sensitive.
-  The fire/water/powder-snow protection, honey hive choice, berry/crop credit and FarmSnapshotBuilder defects remain
-  open.
+  `HoneyTask.nearestHive` now scans the visible hives and picks the nearest *usable* one (full, smoked or bee-free), so
+  an unripe hive no longer hides a full neighbour (`AnimalTests.aHoneyHuntSkipsAnUnripeHiveForAUsableOne` fails
+  without it, with both hives seeded as direct sight so the filter is what is under test). The
+  fire/water/powder-snow protection, berry/crop credit and FarmSnapshotBuilder defects remain open.
   **Done when.** The cited cases pass tests: verified offers survive presence scans, protected crops/animals are skipped safely, fire/water/snow respect protection and track sources, stopped barter is reusable, leftover fuel works, honey picks a usable hive, berry/crop credits match pickup, rain waits, and farm planning does bounded reads.
 
 - [ ] **764. Fix construction persistence, generator palette, placement state and site-board gaps.**
