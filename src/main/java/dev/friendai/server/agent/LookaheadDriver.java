@@ -433,15 +433,32 @@ final class LookaheadDriver {
             return;
         }
         List<Job> jobs = queue.jobsOfPlan(stage.planId());
-        UUID principal = PlanAuthority.principal(jobs, owner);
-        Caller actor = brains.currentCaller(companion, principal);
-        if (actor == null
-                || actor.access() != AccessLevel.OWNER
-                || !PlanAuthority.holds(jobs, actor, this::requiredAccess)) {
+        var planRecord = queue.plan(stage.planId());
+        var definition = planRecord
+                .map(dev.friendai.execution.queue.PlanRecord::definition)
+                .orElse(null);
+        UUID principal;
+        boolean held;
+        if (jobs.isEmpty() && definition != null) {
+            // A structured plan has no jobs until it starts: its own action principals decide who may continue it.
+            principal = PlanAuthority.soleActionPrincipal(definition).orElse(null);
+            Caller actor = principal == null ? null : brains.currentCaller(companion, principal);
+            held = actor != null
+                    && actor.access() == AccessLevel.OWNER
+                    && PlanAuthority.holdsTree(definition, actor, this::requiredAccess);
+        } else {
+            principal = PlanAuthority.principal(jobs, owner);
+            Caller actor = brains.currentCaller(companion, principal);
+            held = actor != null
+                    && actor.access() == AccessLevel.OWNER
+                    && PlanAuthority.holds(jobs, actor, this::requiredAccess);
+        }
+        if (!held) {
             companion.executionCoordinator().loopMetrics().preparedPlanRefused();
             brains.plannerDebug(owner, "preparedPlan.refused authority goal #" + stage.goalId());
             return;
         }
+        Caller actor = brains.currentCaller(companion, principal);
         Optional<PlannerInput> input = brains.plannerInputs(owner, companion)
                 .build(new PlanSubject.ActiveGoal(stage.goalId(), stage.unmet()), actor, "");
         if (input.isEmpty()) {
