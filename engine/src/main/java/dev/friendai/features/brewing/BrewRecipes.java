@@ -17,7 +17,7 @@ import java.util.Optional;
  */
 public final class BrewRecipes {
     /** Most targets the catalog may hold; the map itself is smaller and fixed. */
-    public static final int MAX_TARGETS = 8;
+    public static final int MAX_TARGETS = 15;
 
     private static final String WATER = "minecraft:water";
     private static final String AWKWARD = "minecraft:awkward";
@@ -36,6 +36,45 @@ public final class BrewRecipes {
         add(recipes, "minecraft:water_breathing", "minecraft:pufferfish");
         add(recipes, "minecraft:regeneration", "minecraft:ghast_tear");
         add(recipes, "minecraft:poison", "minecraft:spider_eye");
+        add(recipes, "minecraft:leaping", "minecraft:rabbit_foot");
+        add(recipes, "minecraft:slow_falling", "minecraft:phantom_membrane");
+        add(recipes, "minecraft:turtle_master", "minecraft:turtle_helmet");
+        recipes.put(
+                "minecraft:weakness",
+                new BrewRecipe(
+                        "minecraft:weakness",
+                        List.of(new BrewStep(WATER, "minecraft:fermented_spider_eye", "minecraft:weakness"))));
+        recipes.put(
+                "minecraft:invisibility",
+                new BrewRecipe(
+                        "minecraft:invisibility",
+                        List.of(
+                                new BrewStep(WATER, "minecraft:nether_wart", AWKWARD),
+                                new BrewStep(AWKWARD, "minecraft:golden_carrot", "minecraft:night_vision"),
+                                new BrewStep(
+                                        "minecraft:night_vision",
+                                        "minecraft:fermented_spider_eye",
+                                        "minecraft:invisibility"))));
+        recipes.put(
+                "minecraft:harming",
+                new BrewRecipe(
+                        "minecraft:harming",
+                        List.of(
+                                new BrewStep(WATER, "minecraft:nether_wart", AWKWARD),
+                                new BrewStep(AWKWARD, "minecraft:glistering_melon_slice", "minecraft:healing"),
+                                new BrewStep(
+                                        "minecraft:healing", "minecraft:fermented_spider_eye", "minecraft:harming"))));
+        recipes.put(
+                "minecraft:slowness",
+                new BrewRecipe(
+                        "minecraft:slowness",
+                        List.of(
+                                new BrewStep(WATER, "minecraft:nether_wart", AWKWARD),
+                                new BrewStep(AWKWARD, "minecraft:sugar", "minecraft:swiftness"),
+                                new BrewStep(
+                                        "minecraft:swiftness",
+                                        "minecraft:fermented_spider_eye",
+                                        "minecraft:slowness"))));
         if (recipes.size() > MAX_TARGETS) {
             throw new IllegalStateException("brewing catalog exceeds " + MAX_TARGETS);
         }

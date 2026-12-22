@@ -72,4 +72,19 @@ class BrewPlannerTest {
         assertThrows(IllegalArgumentException.class, () -> new BrewRecipe("", List.of(new BrewStep("a", "b", "c"))));
         assertThrows(IllegalArgumentException.class, () -> new BrewRecipe("a", List.of()));
     }
+
+    @Test
+    void extendedVanillaPotionsUseTheirRealChains() {
+        BrewRecipe invisibility = BrewPlanner.plan("minecraft:invisibility").orElseThrow();
+        assertEquals(
+                List.of("minecraft:nether_wart", "minecraft:golden_carrot", "minecraft:fermented_spider_eye"),
+                invisibility.ingredients());
+        BrewRecipe weakness = BrewPlanner.plan("minecraft:weakness").orElseThrow();
+        assertEquals(List.of("minecraft:fermented_spider_eye"), weakness.ingredients());
+        assertEquals("minecraft:water", weakness.startPotion());
+        BrewRecipe leaping = BrewPlanner.plan("minecraft:leaping").orElseThrow();
+        assertEquals(List.of("minecraft:nether_wart", "minecraft:rabbit_foot"), leaping.ingredients());
+        assertTrue(
+                BrewPlanner.plan("minecraft:turtle_master", "minecraft:awkward").isPresent());
+    }
 }
