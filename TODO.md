@@ -3386,7 +3386,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   read never reached the timeout) and answers a cancelled dialog with `friendai.skin.error.cancelled` in every locale,
   so the tab no longer stays on "working"; `LogTab` filters once per frame and reuses the result for layout, drawing and
   selection instead of rescanning the buffer twice a frame. Still open: the renderer's shared model/armor baking, the
-  skill-editor transfer screen's Back path, the duplicate Skills `Open` requests and the Memory tab's frozen ages.
+  skill-editor transfer screen's Back path and the duplicate Skills `Open` requests; the Memory tab's transcript rows
+  now keep the row timestamp and format the age at paint, so "2 min ago" advances while the tab stays open (the row
+  cache still keys on the model and width, so no per-frame relayout is added). Note: `runClientGameTest` reports
+  pre-existing failures in the settings-round-trip and documentation checks (`voice.tts.volume`, "documentation return
+  was stale") unrelated to this change.
 
 - [x] **762. Fix execution cleanup, checkpoint isolation and progress accounting.**
   **Priority:** P1. **Depends on:** none.

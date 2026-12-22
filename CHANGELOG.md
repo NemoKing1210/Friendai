@@ -218,6 +218,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Saying "yes" to a small chore the companion offers now works by voice as well as in chat.
 
+
+### Fixed
+- Times in the memory tab's conversation list keep moving while the tab is open instead of freezing at the moment it was first drawn.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

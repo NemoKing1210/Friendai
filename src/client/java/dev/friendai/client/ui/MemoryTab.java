@@ -75,7 +75,11 @@ final class MemoryTab extends StatefulMenuTab {
 
     private record Row(int factId, MemoryView.FactRow fact, List<FormattedCharSequence> lines, int height) {}
 
-    private record TranscriptLine(long id, String who, String age, List<FormattedCharSequence> lines, int height) {}
+    /**
+     * One transcript row ready to draw. The age is kept as the row's own timestamp, not as a rendered string: a cached
+     * string froze while the tab stayed open, so "2 min ago" never moved on to "5 min ago".
+     */
+    private record TranscriptLine(long id, String who, long atMillis, List<FormattedCharSequence> lines, int height) {}
 
     private List<TranscriptLine> transcriptRows = List.of();
     private long focusTranscriptLine = -1L;
@@ -692,7 +696,6 @@ final class MemoryTab extends StatefulMenuTab {
     private void rebuildTranscript(Font font, List<MemoryView.TranscriptRow> source, int width) {
         builtTranscriptFor = source;
         List<TranscriptLine> built = new ArrayList<>();
-        long now = System.currentTimeMillis();
         for (MemoryView.TranscriptRow row : source) {
             List<FormattedCharSequence> lines =
                     font.split(Component.literal(row.text()), Math.max(20, width - 2 * PAD - 8));
@@ -701,7 +704,7 @@ final class MemoryTab extends StatefulMenuTab {
                             .getString()
                     : row.playerName();
             built.add(new TranscriptLine(
-                    row.id(), who, age(now - row.atMillis()), lines, 18 + lines.size() * (font.lineHeight + 1) + 4));
+                    row.id(), who, row.atMillis(), lines, 18 + lines.size() * (font.lineHeight + 1) + 4));
         }
         transcriptRows = built;
     }
@@ -755,7 +758,8 @@ final class MemoryTab extends StatefulMenuTab {
                 int x = listLeft + PAD;
                 x += Ui.badge(g, font, Ui.clip(font, row.who(), cardWidth / 2), x, y + 3, Ui.ACCENT) + 5;
                 Ui.text(g, font, "#" + row.id(), x, y + 5, Ui.DIM);
-                Ui.text(g, font, row.age(), listLeft + cardWidth - PAD - font.width(row.age()), y + 5, Ui.DIM);
+                String age = age(System.currentTimeMillis() - row.atMillis());
+                Ui.text(g, font, age, listLeft + cardWidth - PAD - font.width(age), y + 5, Ui.DIM);
                 int lineY = y + 18;
                 for (FormattedCharSequence line : row.lines()) {
                     Ui.text(g, font, line, listLeft + PAD, lineY, Ui.TEXT);
