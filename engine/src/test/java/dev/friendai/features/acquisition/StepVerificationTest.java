@@ -76,6 +76,16 @@ class StepVerificationTest {
     }
 
     @Test
+    void anArrivedTravelStepIsProgressWithoutProducingAnItem() {
+        ObtainStep travel = new ObtainStep.Travel("minecraft:the_nether");
+        Evidence before = evidence(0, 0);
+
+        // Arriving yields no carried or source evidence of its own; judging it by production made the trip report an
+        // unchanged step and fail the order after a real arrival.
+        assertTrue(StepVerification.progressed(travel, StepVerification.between(before, before, false)));
+    }
+
+    @Test
     void aVisitIsProgressOnlyWhenItVerifiedTheSite() {
         ObtainStep visit = new ObtainStep.VisitResource(7L, "minecraft:overworld", "minecraft:oak_log");
         Evidence before = evidence(0, 0);

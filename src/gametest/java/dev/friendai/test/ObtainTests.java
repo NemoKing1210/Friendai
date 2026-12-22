@@ -1354,6 +1354,34 @@ public class ObtainTests {
         h.succeed();
     }
 
+    /**
+     * A refusal raised while a step's child is created (a guest's portal trip, a switched-off expedition) is the
+     * order's own blocker: the tick must fail with that reason instead of letting the exception escape.
+     */
+    @GameTest(maxTicks = 400, structure = GameTestArenas.ARENA_16)
+    public void aRefusedTravelStepFailsWithItsReasonInsteadOfThrowing(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 220, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 219, 2);
+        Result result = new Result();
+        // A quartz order from the overworld plans a travel step; a guest caller cannot authorize it.
+        var guest = new Caller(java.util.UUID.randomUUID(), "guest", AccessLevel.GUEST);
+        ObtainTask task = obtainTask("minecraft:quartz", 1, false, true, 12, 2400, 16, 64, 200, "local", guest);
+        ExecutionCoordinator runner = obtain(c, result, task);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            // A bare return inside succeedWhen counts as success, so waiting asserts.
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the refused order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "a refused trip fails the order: " + result.summary);
+            h.assertTrue(
+                    result.summary != null
+                            && result.summary.toLowerCase(java.util.Locale.ROOT).contains("refused"),
+                    "the refusal is the order's own reason: " + result.summary);
+        });
+    }
+
     /** A cancelled acquisition stops its running child and moves nothing into the bag afterwards. */
     @GameTest(maxTicks = 400, structure = GameTestArenas.ARENA_16)
     public void aCancelledAcquisitionStopsItsChildAndTakesNothing(GameTestHelper h) {

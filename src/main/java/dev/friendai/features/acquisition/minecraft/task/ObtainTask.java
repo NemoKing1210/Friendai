@@ -712,7 +712,13 @@ public final class ObtainTask implements Task {
                 dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
                 "step_selected",
                 obtainDecisionFacts(plan, currentStep, have));
-        current = subtask(c, currentStep);
+        try {
+            current = subtask(c, currentStep);
+        } catch (IllegalArgumentException refused) {
+            // A refused step (a disallowed or non-owner portal trip, a switched-off expedition) is the order's own
+            // blocker, not a crash: a throw here would escape the tick and leave the task hanging.
+            return fail(ObtainText.stepText(currentStep) + " refused: " + refused.getMessage());
+        }
         if (ticks - lastNoticeTick >= NOTICE_INTERVAL) {
             lastNoticeTick = ticks;
             c.debug("obtain " + item + ": " + ObtainText.stepText(currentStep) + " (step " + (stepsRun + 1) + ")");

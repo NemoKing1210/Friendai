@@ -2857,6 +2857,14 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `ObtainTask.java:655-676` (inserts Travel only when `plan.steps().isEmpty()`; rebuilds plan non-actionable; no return step); `DimensionSources.java:13-44` (no overworld return mapping; `Requirement.sourceBlock` unused); `StepVerification.java:84-99` (`Travel` falls to `default -> effect.produced()`, always false on arrival); `MinecraftObtainSubtaskFactory.java:124-142` (throws `IllegalArgumentException` from `subtask()` during tick for non-owner or `allowExpeditions=false`); `CHANGELOG.md:33`; `ObtainTests.java:1314-1355` (factory-only test); closed item 601 Done-when.
   **Mini-plan.** Plan an outbound trip plus a return leg after obtaining the item (or a safe return stage with anchored return portal), seed the destination source from `Requirement.sourceBlock`, authorize and validate portal/kit/settings before planning/starting and return typed refusals rather than throwing, and treat an arrived Travel step as verified progress (dimension check, no fake failed step). Add a real-mission GameTest/scenario for permitted, blocked/missing portal, disconnect/reload, forbidden/non-owner, and nether-only items whose planner currently emits an overworld Explores step. Update CHANGELOG/ARCHITECTURE to the real behavior.
   **Done when.** From the Overworld an owner's quartz order travels through a real portal, gathers the requested quantity, returns with it and succeeds without an extra false failure; a disallowed/non-owner trip is refused with a typed blocker without leaving or throwing; blocked/missing portal and reload cases pass; existing acquisition/search tests stay green.
+  **Partial 2026-12-22.** An arrived `ObtainStep.Travel` is now verified progress instead of falling to the `produced`
+  default, which made every real arrival read as an unchanged step and failed the order
+  (`StepVerificationTest.anArrivedTravelStepIsProgressWithoutProducingAnItem` fails without it). A refusal raised while a
+  step's child is created (a guest's trip, a switched-off expedition) is caught in `ObtainTask` and reported as the
+  order's blocker instead of escaping the tick (`ObtainTests.aRefusedTravelStepFailsWithItsReasonInsteadOfThrowing`
+  fails without it). `obtain_tests` is 62/62. Still open: the automatic return leg after gathering, seeding the
+  destination source from `Requirement.sourceBlock`, and the real-mission GameTest (permitted round trip,
+  blocked/missing portal, reload).
 
 - [ ] **706. Preserve and honor fact supersession and provenance across memory book, prompt, retrieval, compaction and audit.** (follow-up to closed item 592)
   **Priority:** P1. **Depends on:** none.

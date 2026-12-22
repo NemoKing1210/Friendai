@@ -95,6 +95,9 @@ public final class StepVerification {
             case ObtainStep.Explore ignored -> effect.revealed() || effect.produced() || effect.verified();
             // A mine can also reveal the next source of its block; every other step is judged by what it produced.
             case ObtainStep.Mine ignored -> effect.produced() || effect.revealed();
+            // Arriving in the destination dimension is the trip's own result: it produces no carried item, so judging
+            // it by `produced` made every real arrival read as an unchanged step and fail the order.
+            case ObtainStep.Travel ignored -> true;
             default -> effect.produced();
         };
     }
