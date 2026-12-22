@@ -5,6 +5,7 @@ import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.execution.tool.SchemaBuilder;
+import dev.friendai.features.interaction.minecraft.task.BrushBlockTask;
 import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
 import dev.friendai.features.interaction.minecraft.task.ComposterTask;
@@ -96,6 +97,16 @@ public final class ChoreTools implements FeatureToolContributor {
                         + " villager starts converting; missing potion or apple is refused cleanly.",
                 SchemaBuilder.object().build(),
                 (c, a) -> new CureVillagerTask()));
+        registry.registerTask(task(
+                "brush_block",
+                "Brush a suspicious sand or gravel block at x, y, z or the nearest one nearby with a carried brush,"
+                        + " advancing the real vanilla brushing state every ten ticks and collecting the drops.",
+                SchemaBuilder.object()
+                        .integer("x", "Suspicious block X coordinate")
+                        .integer("y", "Suspicious block Y coordinate")
+                        .integer("z", "Suspicious block Z coordinate")
+                        .build(),
+                (c, a) -> new BrushBlockTask(optionalPos(a))));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",

@@ -1456,4 +1456,25 @@ public class InteractTests {
             h.assertValueEqual(c.inventory().countItem(Items.GOLDEN_APPLE), 0, "the golden apple was consumed");
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void brushesASuspiciousSandBlock(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos suspicious = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.SUSPICIOUS_SAND);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.BRUSH, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.BrushBlockTask(suspicious);
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SAND),
+                        "brushed suspicious sand turns into ordinary sand");
+            });
+        });
+    }
 }
