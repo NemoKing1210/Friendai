@@ -1046,6 +1046,92 @@ public class StructureTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 6000)
+    public void anOwnerQuartzOrderTravelsGathersAndReturns(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        var online = GameTestSupport.onlinePlayer(h, "quartz-owner", 1, 2, 1, true);
+        var owner = online.player();
+        c.setOwner(owner.getUUID());
+        c.executionCoordinator().setPaused(true);
+        clearStrayPortals(h, c);
+        litPortalAt(h, 3, 2, 3);
+        c.inventory().addItem(new ItemStack(Items.WOODEN_PICKAXE));
+        ObtainTask task = new ObtainTask(
+                "minecraft:quartz",
+                1,
+                false,
+                true,
+                12,
+                6000,
+                16,
+                64,
+                400,
+                "local",
+                new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER),
+                null,
+                new MinecraftObtainSubtaskFactory());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 1200);
+        runner.start(task, "obtain_item");
+        boolean[] orePlaced = {false};
+        h.succeedWhen(() -> {
+            if (!orePlaced[0] && c.level().dimension().identifier().toString().equals("minecraft:the_nether")) {
+                ServerLevel nether = (ServerLevel) c.level();
+                BlockPos near = c.blockPosition().offset(2, 0, 0);
+                nether.setChunkForced(near.getX() >> 4, near.getZ() >> 4, true);
+                nether.setBlock(near, Blocks.NETHER_QUARTZ_ORE.defaultBlockState(), 3);
+                orePlaced[0] = true;
+            }
+            runner.tick();
+            if (result.status == TaskStatus.FAILED) h.fail("quartz order failed: " + result.summary);
+            if (result.status != TaskStatus.SUCCESS) return;
+            h.assertTrue(
+                    c.level().dimension().identifier().toString().equals("minecraft:overworld"),
+                    "the companion returned with the quartz, not in "
+                            + c.level().dimension().identifier());
+            h.assertTrue(c.inventory().countItem(Items.QUARTZ) >= 1, "quartz reached the bag");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aQuartzOrderWithoutAPortalIsRefusedWhereItStands(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 10);
+        var online = GameTestSupport.onlinePlayer(h, "quartz-no-portal", 1, 2, 1, true);
+        var owner = online.player();
+        c.setOwner(owner.getUUID());
+        c.executionCoordinator().setPaused(true);
+        clearStrayPortals(h, c);
+        ObtainTask task = new ObtainTask(
+                "minecraft:quartz",
+                1,
+                false,
+                true,
+                12,
+                2400,
+                16,
+                64,
+                200,
+                "local",
+                new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER),
+                null,
+                new MinecraftObtainSubtaskFactory());
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result, 600);
+        runner.start(task, "obtain_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "missing portal refuses cleanly: " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("obsidian") || result.summary.contains("flint_and_steel"),
+                    "the refusal names the missing portal materials: " + result.summary);
+            h.assertTrue(
+                    c.level().dimension().identifier().toString().equals("minecraft:overworld"),
+                    "a refused trip stays where it stands");
+        });
+    }
+
     /**
      * A remembered portal is only an approach hint: once the frame on the far side is gone, the return order refuses
      * plainly instead of treating the stale memory as a lit exit or spending obsidian it does not carry.

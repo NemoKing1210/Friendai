@@ -170,6 +170,7 @@ public final class ResourceCandidates {
     public void forget(CompanionEntity companion) {
         if (companion == null) return;
         recent.forget(companion.getUUID());
+        recentCache.remove(companion.getUUID());
         observedCaveEntrances.forget(companion.getUUID());
         occlusions.forget(companion.getUUID());
     }
@@ -181,6 +182,7 @@ public final class ResourceCandidates {
                         companion.getUUID(),
                         () -> new ObservationWindow(MAX_RECENT_OBSERVATIONS, RECENT_EVIDENCE_TICKS))
                 .record(observation);
+        recentCache.remove(companion.getUUID());
     }
 
     /** Retains a short-lived owner-scoped entrance sighting without reading the world. */
@@ -279,12 +281,35 @@ public final class ResourceCandidates {
                 .toList();
     }
 
+    /** Short tick cache: revalidation is reused for a few ticks while the observation window is unchanged. */
+    private static final int RECENT_CACHE_TICKS = 3;
+
+    private final Map<UUID, RecentCache> recentCache = new HashMap<>();
+
+    private record RecentCache(
+            long tick, long revision, int radius, String dimension, List<ResourceObservation> list) {}
+
     /** Recent resource evidence whose block at the recorded position is still the recorded block. */
     public List<ResourceObservation> confirmedRecent(CompanionEntity companion, int radius) {
         if (!(companion.level() instanceof ServerLevel level)) return List.of();
-        return recentObservations(companion, radius).stream()
+        ObservationWindow window = recent.get(companion.getUUID());
+        if (window == null) return List.of();
+        long now = logicalTick(level);
+        String dimension = level.dimension().identifier().toString();
+        RecentCache cached = recentCache.get(companion.getUUID());
+        if (cached != null
+                && cached.radius() == radius
+                && cached.dimension().equals(dimension)
+                && cached.revision() == window.revision()
+                && now >= cached.tick()
+                && now - cached.tick() < RECENT_CACHE_TICKS) {
+            return cached.list();
+        }
+        List<ResourceObservation> confirmed = recentObservations(companion, radius).stream()
                 .filter(observation -> stillPresent(level, observation))
                 .toList();
+        recentCache.put(companion.getUUID(), new RecentCache(now, window.revision(), radius, dimension, confirmed));
+        return confirmed;
     }
 
     /** Confirmed recent observations produced by geometric sight, excluding blocks exposed by excavation. */
@@ -523,6 +548,17 @@ public final class ResourceCandidates {
     }
 
     public List<ResourceCandidate> plannerCandidates(CompanionEntity companion, int limitPerBlock) {
+        return plannerCandidates(
+                companion, limitPerBlock, pos -> recentlyVisible(companion, new BlockPos(pos.x(), pos.y(), pos.z())));
+    }
+
+    /**
+     * The same candidates, where {@code visibleAt} decides whether a member is currently offered as a local source.
+     * The scanner passes its own usable-source test so a candidate marked visible is always one the planner can
+     * mine right now; otherwise the planner would skip both the visit and the mine and repeat the search.
+     */
+    public List<ResourceCandidate> plannerCandidates(
+            CompanionEntity companion, int limitPerBlock, java.util.function.Predicate<Pos> visibleAt) {
         if (companion.ownerUuid() == null || !(companion.level() instanceof ServerLevel level)) return List.of();
         ResourceKnowledge book = knowledge.book(companion.ownerUuid());
         String dimension = level.dimension().identifier().toString();
@@ -550,8 +586,7 @@ public final class ResourceCandidates {
                 double dy = Math.abs(approach.y() - companion.getY());
                 boolean fresh = site.availability() == ResourceSite.Availability.OBSERVED;
                 double cost = 4.6 * Math.hypot(dx, dz) + 10 * dy + (fresh ? 0 : 200);
-                boolean visible = site.members().stream()
-                        .anyMatch(pos -> recentlyVisible(companion, new BlockPos(pos.x(), pos.y(), pos.z())));
+                boolean visible = site.members().stream().anyMatch(pos -> visibleAt.test(pos));
                 ApproachEvidence approachEvidence = approachEvidence(companion, book, dimension, approach, visible);
                 ResourceCandidate candidate = new ResourceCandidate(
                         site.id(),

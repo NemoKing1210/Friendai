@@ -2820,4 +2820,39 @@ public class StorageTests {
         tag.put(LockCode.TAG_LOCK, lockTag);
         chest.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registry, tag));
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void sweepContainersLootsStructureAndSkipsProtected(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(5, 2, 5, Blocks.CHEST);
+        h.setBlock(8, 2, 3, Blocks.CHEST);
+        h.setBlock(11, 2, 6, Blocks.CHEST);
+        Container first = mergedAt(h, 5, 2, 5);
+        first.setItem(0, new ItemStack(Items.IRON_INGOT, 4));
+        Container protectedChest = mergedAt(h, 8, 2, 3);
+        protectedChest.setItem(0, new ItemStack(Items.GOLD_INGOT, 2));
+        Container third = mergedAt(h, 11, 2, 6);
+        third.setItem(0, new ItemStack(Items.BONE, 3));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 5);
+        BlockPos protectedAbs = h.absolutePos(new BlockPos(8, 2, 3));
+        c.hands().overrideProtection(protectedAbs::equals);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 2, 5));
+        runner.start(
+                dev.friendai.features.inventory.minecraft.task.SweepContainersTask.structure(anchor, 8, true),
+                "sweep_structure_containers");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(first.countItem(Items.IRON_INGOT), 0, "the reachable chest is emptied");
+            h.assertValueEqual(third.countItem(Items.BONE), 0, "the far chest is emptied");
+            h.assertValueEqual(protectedChest.countItem(Items.GOLD_INGOT), 2, "the protected chest is untouched");
+            h.assertTrue(result.summary.contains("swept 2 of 3"), "summary names the sweep: " + result.summary);
+            h.assertTrue(result.summary.contains("skipped 1: protected"), "skip reason: " + result.summary);
+            h.assertTrue(result.summary.contains("moved 7 items"), "loot total: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.IRON_INGOT), 4, "iron loot in bag");
+            h.assertValueEqual(c.inventory().countItem(Items.BONE), 3, "bone loot in bag");
+        });
+    }
 }

@@ -35,7 +35,12 @@ public final class BrewTask extends MenuBlockTask {
     private static final int WAIT_MARGIN = 60;
     private static final int CHECK_INTERVAL = 5;
 
-    private record Step(ResourceKey<Potion> input, ItemMatcher ingredient, ResourceKey<Potion> output) {}
+    private record Step(
+            ResourceKey<Potion> input,
+            ItemMatcher ingredient,
+            ResourceKey<Potion> output,
+            net.minecraft.world.item.Item inputItem,
+            net.minecraft.world.item.Item outputItem) {}
 
     private final String target;
     private final int bottles;
@@ -78,7 +83,9 @@ public final class BrewTask extends MenuBlockTask {
                         .map(step -> new Step(
                                 potionKey(step.fromPotion()),
                                 ItemMatcher.parse(step.ingredient()).orElseThrow(),
-                                potionKey(step.toPotion())))
+                                potionKey(step.toPotion()),
+                                bottleItem(step.fromBottle()),
+                                bottleItem(step.toBottle())))
                         .toList())
                 .orElseGet(List::of);
         this.requestedStand = stand;
@@ -164,7 +171,7 @@ public final class BrewTask extends MenuBlockTask {
         }
         Container inventory = c.companion().inventory();
         ResourceKey<Potion> water = steps.getFirst().input();
-        if (countPotions(inventory, water) < bottles) {
+        if (countPotions(inventory, water, steps.getFirst().inputItem()) < bottles) {
             return fail("I do not have " + bottles + " water bottle(s)");
         }
         Map<String, Integer> requirements = new LinkedHashMap<>();
@@ -183,7 +190,8 @@ public final class BrewTask extends MenuBlockTask {
 
         int taken = 0;
         for (int slot = 0; slot < inventory.getContainerSize() && taken < bottles; slot++) {
-            while (taken < bottles && isPotion(inventory.getItem(slot), water)) {
+            while (taken < bottles
+                    && isPotion(inventory.getItem(slot), water, steps.getFirst().inputItem())) {
                 menu.getSlot(taken++).set(inventory.removeItem(slot, 1));
             }
         }
@@ -198,7 +206,7 @@ public final class BrewTask extends MenuBlockTask {
         if (staged
                 && menu.getBrewingTicks() == 0
                 && stand.getItem(INGREDIENT_SLOT).isEmpty()
-                && standMatches(stand, step.output())) {
+                && standMatches(stand, step.output(), step.outputItem())) {
             if (!spentFuelUse(stand, menu)) {
                 return fail(
                         "the bottles changed without a verified brewing operation at " + coords(stand.getBlockPos()));
@@ -214,7 +222,7 @@ public final class BrewTask extends MenuBlockTask {
             return stage(c.companion().inventory(), menu, stand);
         }
         ItemStack ingredient = stand.getItem(INGREDIENT_SLOT);
-        if (!standMatches(stand, step.input())
+        if (!standMatches(stand, step.input(), step.inputItem())
                 || (staged
                         ? ingredient.getCount() != 1 || !step.ingredient().test(ingredient)
                         : !ingredient.isEmpty())) {
@@ -347,9 +355,10 @@ public final class BrewTask extends MenuBlockTask {
         ItemStack ingredient = stand.getItem(INGREDIENT_SLOT);
         boolean pending =
                 staged && ingredient.getCount() == 1 && step.ingredient().test(ingredient);
-        boolean input = standMatches(stand, step.input()) && (pending || !staged && ingredient.isEmpty());
+        boolean input =
+                standMatches(stand, step.input(), step.inputItem()) && (pending || !staged && ingredient.isEmpty());
         // A brew observed running can finish before the next verification tick; its output is still this batch's.
-        boolean finished = staged && brewObserved && !pending && standMatches(stand, step.output());
+        boolean finished = staged && brewObserved && !pending && standMatches(stand, step.output(), step.outputItem());
         if (!input && !finished) {
             return;
         }
@@ -373,10 +382,10 @@ public final class BrewTask extends MenuBlockTask {
                 && BuiltInRegistries.ITEM.getKey(fuel.getItem()).toString().equals(addedFuel);
     }
 
-    private boolean standMatches(Container stand, ResourceKey<Potion> potion) {
+    private boolean standMatches(Container stand, ResourceKey<Potion> potion, net.minecraft.world.item.Item item) {
         for (int slot = 0; slot < BOTTLE_SLOTS; slot++) {
             ItemStack stack = stand.getItem(slot);
-            if (slot < bottles ? stack.getCount() != 1 || !isPotion(stack, potion) : !stack.isEmpty()) {
+            if (slot < bottles ? stack.getCount() != 1 || !isPotion(stack, potion, item) : !stack.isEmpty()) {
                 return false;
             }
         }
@@ -388,23 +397,28 @@ public final class BrewTask extends MenuBlockTask {
         return TaskStatus.FAILED;
     }
 
-    private static int countPotions(Container inventory, ResourceKey<Potion> potion) {
+    private static int countPotions(
+            Container inventory, ResourceKey<Potion> potion, net.minecraft.world.item.Item item) {
         int count = 0;
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             ItemStack stack = inventory.getItem(slot);
-            if (isPotion(stack, potion)) {
+            if (isPotion(stack, potion, item)) {
                 count += stack.getCount();
             }
         }
         return count;
     }
 
-    private static boolean isPotion(ItemStack stack, ResourceKey<Potion> potion) {
+    private static boolean isPotion(ItemStack stack, ResourceKey<Potion> potion, net.minecraft.world.item.Item item) {
         PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
-        return stack.is(Items.POTION)
+        return stack.is(item)
                 && contents != null
                 && contents.potion().isPresent()
                 && contents.potion().get().is(potion);
+    }
+
+    private static net.minecraft.world.item.Item bottleItem(String id) {
+        return BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
     }
 
     private static ResourceKey<Potion> potionKey(String id) {

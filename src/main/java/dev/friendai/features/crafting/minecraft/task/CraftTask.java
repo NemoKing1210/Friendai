@@ -72,6 +72,9 @@ public final class CraftTask implements Task {
     /** How far a station the companion places is looked for. */
     private static final int PLACE_RADIUS = 4;
 
+    /** How many placement cells one task tries before giving up with the last refusal. */
+    private static final int MAX_SPOT_ATTEMPTS = 4;
+
     /** How long a taken-back station gets to land and leave its pickup delay before the next one. */
     private static final int SETTLE_TICKS = 20;
 
@@ -106,6 +109,10 @@ public final class CraftTask implements Task {
     private final Map<Station, BlockPos> usedStations = new LinkedHashMap<>();
     /** Stations this task could not walk to, so the same table is never chosen twice. */
     private final Set<Long> refusedStations = new LinkedHashSet<>();
+    /** Placement cells that already failed, so a retry searches a different cell. */
+    private final Set<Long> refusedSpots = new LinkedHashSet<>();
+
+    private String lastPlaceFailure = "";
 
     private final List<String> stationNotes = new ArrayList<>();
     private final List<Station> takeBacks = new ArrayList<>();
@@ -355,8 +362,7 @@ public final class CraftTask implements Task {
         if (phase == StationPhase.APPROACH_SPOT) {
             if (state == Approach.State.UNREACHABLE) {
                 approach.stop(c);
-                summary = "couldn't place a " + station.noun() + ": can't reach " + coords(spot);
-                return TaskStatus.FAILED;
+                return spotRefused(c, "couldn't place a " + station.noun() + ": can't reach " + coords(spot));
             }
             return placeStation(c, step);
         }
@@ -422,9 +428,12 @@ public final class CraftTask implements Task {
             summary = "couldn't place a " + noun + ": no " + noun + " in the inventory";
             return TaskStatus.FAILED;
         }
-        Optional<PlaceSpot.Spot> found = PlaceSpot.nearForStation(c.level(), companion, PLACE_RADIUS);
+        Optional<PlaceSpot.Spot> found = PlaceSpot.nearForStation(
+                c.level(), companion, PLACE_RADIUS, pos -> refusedSpots.contains(pos.asLong()));
         if (found.isEmpty()) {
-            summary = "couldn't place a " + noun + ": no free spot nearby";
+            summary = lastPlaceFailure.isEmpty()
+                    ? "couldn't place a " + noun + ": no free spot nearby"
+                    : lastPlaceFailure;
             return TaskStatus.FAILED;
         }
         PlaceSpot.Spot chosen = found.get();
@@ -451,24 +460,37 @@ public final class CraftTask implements Task {
         return true;
     }
 
+    /**
+     * A placement cell that failed is excluded and the search moves to another one, up to a bounded number of
+     * attempts; once exhausted the task fails with the last refusal instead of repeating the same failed cell.
+     */
+    private TaskStatus spotRefused(TaskContext c, String reason) {
+        if (spot != null) refusedSpots.add(spot.asLong());
+        lastPlaceFailure = reason;
+        resetStation();
+        if (refusedSpots.size() >= MAX_SPOT_ATTEMPTS) {
+            summary = reason;
+            return TaskStatus.FAILED;
+        }
+        return TaskStatus.RUNNING;
+    }
+
     private TaskStatus placeStation(TaskContext c, CraftStep step) {
         Station station = step.recipe().station();
         String noun = station.noun();
         Optional<String> problem = PlaceSpot.problem(c.level(), spot, c.companion());
         if (problem.isPresent()) {
-            summary = "couldn't place a " + noun + ": " + problem.get();
-            return TaskStatus.FAILED;
+            return spotRefused(c, "couldn't place a " + noun + ": " + problem.get());
         }
         Optional<PlaceSpot.Spot> current = PlaceSpot.spotAt(c.level(), spot);
         if (current.isEmpty()) {
-            summary = "couldn't place a " + noun + ": nothing to place against at " + coords(spot);
-            return TaskStatus.FAILED;
+            return spotRefused(c, "couldn't place a " + noun + ": nothing to place against at " + coords(spot));
         }
         against = current.get().against();
         face = current.get().face();
         if (!c.companion().hands().canInteract(spot)) {
-            summary = "couldn't place a " + noun + ": " + coords(spot) + " is " + ProtectionText.describe(c, spot);
-            return TaskStatus.FAILED;
+            return spotRefused(
+                    c, "couldn't place a " + noun + ": " + coords(spot) + " is " + ProtectionText.describe(c, spot));
         }
         String stationItem = index.stationItem(station);
         ItemStack held = stationItem == null ? ItemStack.EMPTY : takeItem(c.companion(), stationItem);
@@ -487,8 +509,7 @@ public final class CraftTask implements Task {
             phase = StationPhase.NONE;
             return TaskStatus.RUNNING;
         }
-        summary = "couldn't place a " + noun + ": the block did not appear at " + coords(spot);
-        return TaskStatus.FAILED;
+        return spotRefused(c, "couldn't place a " + noun + ": the block did not appear at " + coords(spot));
     }
 
     private TaskStatus craftAtStation(TaskContext c, CraftStep step) {
@@ -714,9 +735,20 @@ public final class CraftTask implements Task {
      */
     @Override
     public Optional<TaskWorkResult> workResult() {
-        if (plan.steps().isEmpty() || item == null || item.isBlank()) {
+        if (failure != null) {
             return Optional.of(new TaskWorkResult(
-                    List.of(), "already_had", "", "use the items the companion already carries for this order"));
+                    List.of(), "blocked", failure, "gather the missing ingredients or ask the owner for them"));
+        }
+        if (item == null || item.isBlank() || plan == null) {
+            return Optional.empty();
+        }
+        if (plan.steps().isEmpty()) {
+            if (alreadyHad > 0) {
+                return Optional.of(new TaskWorkResult(
+                        List.of(), "already_had", "", "use the items the companion already carries for this order"));
+            }
+            return Optional.of(new TaskWorkResult(
+                    List.of(), "blocked", "nothing was crafted", "check the recipe and the carried ingredients"));
         }
         int crafted = produced(plan.steps().getLast());
         return Optional.of(new TaskWorkResult(
@@ -809,6 +841,9 @@ public final class CraftTask implements Task {
         if (recipe instanceof ShapedRecipe shaped) {
             width = shaped.getWidth();
             height = shaped.getHeight();
+        } else if (ingredients.size() > 4) {
+            width = 3;
+            height = 3;
         } else {
             width = ingredients.size();
             height = 1;

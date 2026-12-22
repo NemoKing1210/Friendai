@@ -21,6 +21,11 @@ public final class BuildSiteChest {
 
     /** Item types the blueprint still expects, from every non-air cell of its remaining plan. */
     public static Set<Item> neededTypes(BlueprintStore.InProgress record) {
+        return neededTypes(record, List.of());
+    }
+
+    /** The same types plus the foundation fill cells the site still needs. */
+    public static Set<Item> neededTypes(BlueprintStore.InProgress record, List<Placement.PlacedSpec> foundation) {
         Set<Item> types = new LinkedHashSet<>();
         Blueprint blueprint = record.blueprint();
         List<Placement.PlacedSpec> all =
@@ -30,6 +35,11 @@ public final class BuildSiteChest {
             if (spec.wanted().isAir()) continue;
             if (!remaining.isEmpty() && !remaining.contains(spec.pos())) continue;
             types.add(Materials.itemFor(spec.wanted()));
+        }
+        if (foundation != null) {
+            for (Placement.PlacedSpec spec : foundation) {
+                if (!spec.wanted().isAir()) types.add(Materials.itemFor(spec.wanted()));
+            }
         }
         return Set.copyOf(types);
     }

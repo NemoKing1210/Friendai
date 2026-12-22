@@ -60,6 +60,9 @@ public final class SmeltTask implements Task {
     /** How far a station the companion places is looked for. */
     private static final int PLACE_RADIUS = 4;
 
+    /** How many placement cells one task tries before giving up with the last refusal. */
+    private static final int MAX_SPOT_ATTEMPTS = 4;
+
     /** How long a taken-back station gets to land and leave its pickup delay before the next one. */
     private static final int SETTLE_TICKS = 20;
 
@@ -111,6 +114,10 @@ public final class SmeltTask implements Task {
     private BlockPos spot;
     private BlockPos against;
     private Direction face;
+    /** Cells where a placement already failed, so the next search moves on instead of repeating the same cell. */
+    private final Set<Long> refusedSpots = new LinkedHashSet<>();
+
+    private String lastPlaceFailure = "";
 
     private int waitTicks;
     private int collected;
@@ -793,9 +800,12 @@ public final class SmeltTask implements Task {
     }
 
     private TaskStatus findSpot(TaskContext c) {
-        Optional<PlaceSpot.Spot> found = PlaceSpot.nearForStation(c.level(), c.companion(), PLACE_RADIUS);
+        Optional<PlaceSpot.Spot> found = PlaceSpot.nearForStation(
+                c.level(), c.companion(), PLACE_RADIUS, pos -> refusedSpots.contains(pos.asLong()));
         if (found.isEmpty()) {
-            summary = "couldn't place a " + kind.noun() + ": no free spot nearby";
+            summary = lastPlaceFailure.isEmpty()
+                    ? "couldn't place a " + kind.noun() + ": no free spot nearby"
+                    : lastPlaceFailure;
             return TaskStatus.FAILED;
         }
         PlaceSpot.Spot chosen = found.get();
@@ -814,11 +824,29 @@ public final class SmeltTask implements Task {
         }
         if (state == Approach.State.UNREACHABLE) {
             approach.stop(c);
-            summary = "couldn't place a " + kind.noun() + ": can't reach the spot";
-            return TaskStatus.FAILED;
+            return spotRefused(c, "couldn't place a " + kind.noun() + ": can't reach the spot");
         }
         approach = null;
         phase = Phase.PLACE_STATION;
+        return TaskStatus.RUNNING;
+    }
+
+    /**
+     * A placement cell that failed is excluded and the search moves to another one, up to a bounded number of
+     * attempts; once exhausted the task fails with the last refusal instead of repeating the same failed cell.
+     */
+    private TaskStatus spotRefused(TaskContext c, String reason) {
+        if (spot != null) refusedSpots.add(spot.asLong());
+        spot = null;
+        against = null;
+        face = null;
+        approach = null;
+        lastPlaceFailure = reason;
+        if (refusedSpots.size() >= MAX_SPOT_ATTEMPTS) {
+            summary = reason;
+            return TaskStatus.FAILED;
+        }
+        phase = Phase.SEEK_SPOT;
         return TaskStatus.RUNNING;
     }
 
@@ -826,19 +854,17 @@ public final class SmeltTask implements Task {
         String noun = kind.noun();
         Optional<String> problem = PlaceSpot.problem(c.level(), spot, c.companion());
         if (problem.isPresent()) {
-            summary = "couldn't place a " + noun + ": " + problem.get();
-            return TaskStatus.FAILED;
+            return spotRefused(c, "couldn't place a " + noun + ": " + problem.get());
         }
         Optional<PlaceSpot.Spot> current = PlaceSpot.spotAt(c.level(), spot);
         if (current.isEmpty()) {
-            summary = "couldn't place a " + noun + ": nothing to place against at " + coords(spot);
-            return TaskStatus.FAILED;
+            return spotRefused(c, "couldn't place a " + noun + ": nothing to place against at " + coords(spot));
         }
         against = current.get().against();
         face = current.get().face();
         if (!c.companion().hands().canInteract(spot)) {
-            summary = "couldn't place a " + noun + ": " + coords(spot) + " is " + ProtectionText.describe(c, spot);
-            return TaskStatus.FAILED;
+            return spotRefused(
+                    c, "couldn't place a " + noun + ": " + coords(spot) + " is " + ProtectionText.describe(c, spot));
         }
         String stationItem = index.stationItem(kind);
         ItemStack held = stationItem == null ? ItemStack.EMPTY : takeOne(c.companion(), stationItem);
@@ -848,8 +874,7 @@ public final class SmeltTask implements Task {
         }
         c.companion().hands().place(held, against, face);
         if (!isStationBlock(c.level().getBlockState(spot), kind)) {
-            summary = "couldn't place a " + noun + ": the block did not appear at " + coords(spot);
-            return TaskStatus.FAILED;
+            return spotRefused(c, "couldn't place a " + noun + ": the block did not appear at " + coords(spot));
         }
         AbstractFurnaceBlockEntity furnace =
                 c.level().getBlockEntity(spot) instanceof AbstractFurnaceBlockEntity be ? be : null;

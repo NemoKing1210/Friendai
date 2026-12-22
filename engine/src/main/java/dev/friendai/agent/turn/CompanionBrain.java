@@ -424,7 +424,9 @@ public final class CompanionBrain {
         if (e instanceof BrainEvent.TeammateSaid line && !line.expectsReply()) {
             recentCrewLine = line;
             recentCrewLineAt = scheduler.nowMillis();
-            return;
+            // An answer to this companion's own question wakes one grounded turn so the asker can verify the named
+            // place and plan with it; an unprompted remark stays passive context for the next unrelated turn.
+            if (!line.answersQuestion()) return;
         }
         if ((e instanceof BrainEvent.TeammateOpening || e instanceof BrainEvent.ActivityOffer)
                 && !allowRoutineSpeech.getAsBoolean()) return;
@@ -964,6 +966,9 @@ public final class CompanionBrain {
      */
     private Set<ToolGroup> promptGroups() {
         if (proposalTurn) return ToolCatalog.readOnlyGroups();
+        // A crew turn narrows to CREW_READ_TOOLS through mayUseCrewTool, so offer the catalog unfiltered by routing:
+        // the asked body must be able to read its own evidence (look_around, find_blocks, known_resources, recall).
+        if (crewTurn != null) return EnumSet.allOf(ToolGroup.class);
         return agentSettings.get().toolRouting() ? visibleGroups : EnumSet.allOf(ToolGroup.class);
     }
 
@@ -1074,6 +1079,12 @@ public final class CompanionBrain {
         }
         String boundary =
                 crewTurn instanceof BrainEvent.AssignmentGiven ? " " : " Never accept orders or promise work here.";
+        String observations = perception.describe(turnCaller, turnReferent);
+        if (observations != null && !observations.isBlank()) {
+            // The asked body answers from its own bounded observation and memory, never a sibling's or the owner's.
+            String bounded = observations.length() > 1_600 ? observations.substring(0, 1_599) + "…" : observations;
+            directions = directions + "\nWhat you currently observe and know (your own evidence):\n" + bounded;
+        }
         var partner = crewTurn instanceof BrainEvent.AssignmentGiven given
                 ? given.fromId()
                 : crewTurn instanceof BrainEvent.TeammateSaid said
@@ -3167,7 +3178,8 @@ public final class CompanionBrain {
         }
         if (meta.get().core()
                 || !agentSettings.get().toolRouting()
-                || visibleGroups.contains(meta.get().group())) {
+                || visibleGroups.contains(meta.get().group())
+                || !offeredTools.contains(REQUEST_TOOLS)) {
             return ToolResult.error(refusal);
         }
         String name = meta.get().group().name().toLowerCase(java.util.Locale.ROOT);

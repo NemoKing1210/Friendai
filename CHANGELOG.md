@@ -7,6 +7,15 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Potions can now be brewed into splash and lingering forms with gunpowder and dragon's breath, and a working companion drinks carried strength, swiftness, leaping, night-vision and invisibility potions under explicit rules.
+- Special dyeing, tipped-arrow imbuing and transmuting crafting recipes now work through the normal crafting grid, and cauldron interactions remain available.
+- Farming now recognises ripe cocoa, top kelp, dead chorus flowers and giant mushroom caps as harvestable.
+- Tamed wolves can wear carried wolf armor, horses wear carried horse armor, and tamed donkeys, mules and llamas can receive a chest whose storage the companion can use; saddled pigs, striders, camels and other rideable animals can be ridden to coordinates.
+- The companion can start a real raid at a village center by spending a carried ominous bottle when vanilla eligibility and protection allow it.
+- Elytra flight now supports waypoint routes and a bounded number of firework boosts.
+- The companion can crawl through one-block-high passages and stand back up at the exit.
+- Simple redstone mechanisms can be built and operated: lever-driven pistons and dispensers, and hoppers that move items into a chest below.
+- Containers in a bounded structure footprint can be swept and looted in one order, and exploration and free time can loot nearby containers encountered on the way, stopping when the backpack is full.
 - Monster rooms can now be found by their spawner clues, and the companion can light around a spawner or disable it.
 - The companion can find a nearby monster spawner, disable it with a pickaxe, or light the floor around it while saying that light alone does not stop it.
 - The companion can fill an empty glass bottle from a water source or a water cauldron.

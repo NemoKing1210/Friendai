@@ -1,7 +1,10 @@
 package dev.friendai.features.speech;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class VoiceTranscriptTest {
@@ -49,6 +52,26 @@ class VoiceTranscriptTest {
                 "Привет, мир! Как дела? 1 < 2 and 3 > 2.",
                 VoiceTranscript.normalize("  Привет, мир! Как дела? 1 < 2 and 3 > 2.  "));
         assertEquals("use <b> here", VoiceTranscript.normalize("use <b> here"));
+    }
+
+    @Test
+    void recognitionNormalizesBoundedAlternativesAndHandlesMissingConfidence() {
+        SpeechRecognition textOnly = SpeechRecognition.textOnly("  <unk> mine coal  ");
+        assertEquals("mine coal", textOnly.text());
+        assertTrue(textOnly.alternatives().isEmpty());
+        assertEquals(SpeechRecognition.UNKNOWN_CONFIDENCE, textOnly.confidencePercent());
+        assertFalse(textOnly.lowConfidence(), "absent confidence is never guessed as low");
+        assertFalse(textOnly.uncertain(), "a text-only recognizer keeps immediate local controls");
+
+        SpeechRecognition rich = new SpeechRecognition(
+                "bring me an irn ingot",
+                List.of("bring me an iron ingot", "bring me an iron ingot", " ", "one", "two"),
+                42);
+        assertEquals(3, rich.alternatives().size(), "alternatives are bounded and de-duplicated");
+        assertEquals(42, rich.confidencePercent());
+        assertTrue(rich.uncertain(), "low confidence and distinct alternatives are uncertain");
+        assertEquals(100, SpeechRecognition.confidencePercentOf(1.2), "confidence is clamped to a percentage");
+        assertEquals(SpeechRecognition.UNKNOWN_CONFIDENCE, SpeechRecognition.confidencePercentOf(Double.NaN));
     }
 
     @Test

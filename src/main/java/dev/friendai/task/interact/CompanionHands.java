@@ -30,6 +30,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MerchantMenu;
 import net.minecraft.world.item.ArrowItem;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.SwingAnimation;
@@ -99,7 +100,12 @@ public final class CompanionHands {
      * turned to {@code yaw}. Bed orientation uses {@code Player.getDirection()}, which reads that yaw.
      */
     public InteractionResult placeFacing(ItemStack stack, BlockPos against, Direction face, float yaw) {
-        return place(stack, against, face, true, true, yaw);
+        return place(stack, against, face, true, true, yaw, null);
+    }
+
+    /** Places with an explicit look yaw and pitch, for blocks whose facing comes from the placer's gaze. */
+    public InteractionResult placeDirected(ItemStack stack, BlockPos against, Direction face, float yaw, float pitch) {
+        return place(stack, against, face, true, true, yaw, pitch);
     }
 
     /** Uses a temporary creative item that must never be inserted into either inventory. */
@@ -128,7 +134,7 @@ public final class CompanionHands {
 
     private InteractionResult place(
             ItemStack stack, BlockPos against, Direction face, boolean returnRemainder, boolean record) {
-        return place(stack, against, face, returnRemainder, record, null);
+        return place(stack, against, face, returnRemainder, record, null, null);
     }
 
     private InteractionResult place(
@@ -137,7 +143,8 @@ public final class CompanionHands {
             Direction face,
             boolean returnRemainder,
             boolean record,
-            @Nullable Float forcedYaw) {
+            @Nullable Float forcedYaw,
+            @Nullable Float forcedPitch) {
         ServerLevel level = level();
         FakePlayer hands = handsPlayer();
         Vec3 hitPoint = Vec3.atCenterOf(against).relative(face, 0.5);
@@ -145,6 +152,9 @@ public final class CompanionHands {
         if (forcedYaw != null) {
             hands.setYRot(forcedYaw);
             hands.setYHeadRot(forcedYaw);
+        }
+        if (forcedPitch != null) {
+            hands.setXRot(forcedPitch);
         }
         ItemStack held = stack.copy();
         hands.setItemInHand(InteractionHand.MAIN_HAND, held);
@@ -156,10 +166,19 @@ public final class CompanionHands {
         BlockState againstBefore = blockItem == null ? null : level.getBlockState(against);
         BlockState targetAboveBefore = blockItem == null ? null : level.getBlockState(target.above());
         BlockState againstAboveBefore = blockItem == null ? null : level.getBlockState(against.above());
+        // Sneak while placing a block so a support with its own right-click use (crafting table, furnace, chest)
+        // opens nothing and taken as a normal placement click, exactly as a player places against such a block.
+        boolean wasSneaking = hands.isShiftKeyDown();
+        if (blockItem != null) {
+            hands.setShiftKeyDown(true);
+        }
         InteractionResult result;
         try {
             result = hands.gameMode.useItemOn(hands, level, held, InteractionHand.MAIN_HAND, hit);
         } finally {
+            if (blockItem != null) {
+                hands.setShiftKeyDown(wasSneaking);
+            }
             if (returnRemainder) {
                 returnItems(hands);
             } else {
@@ -255,15 +274,22 @@ public final class CompanionHands {
         sync(hands, center);
         boolean holdsWeapon = weapon != null && !weapon.isEmpty();
         if (holdsWeapon) hands.setItemInHand(InteractionHand.MAIN_HAND, weapon);
-        // The companion is a mob, not a ticked ServerPlayer: its weapon damage and a full attack-strength swing
-        // must be carried over explicitly so the hit matches an owner swinging the same weapon.
+        // The companion is a mob, not a ticked ServerPlayer: its weapon damage, a full attack-strength swing and the
+        // falling state a player critical hit, sweep or mace smash reads are carried over explicitly so the hit
+        // matches an owner swinging the same weapon in the same situation.
         var attackDamage = hands.getAttribute(Attributes.ATTACK_DAMAGE);
         if (attackDamage != null) attackDamage.setBaseValue(companion.getAttributeValue(Attributes.ATTACK_DAMAGE));
         var attackSpeed = hands.getAttribute(Attributes.ATTACK_SPEED);
         if (attackSpeed != null) attackSpeed.setBaseValue(10000.0);
+        double oldFall = hands.fallDistance;
+        boolean oldGround = hands.onGround();
+        hands.fallDistance = companion.fallDistance;
+        hands.setOnGround(companion.onGround());
         try {
             hands.attack(target);
         } finally {
+            hands.fallDistance = oldFall;
+            hands.setOnGround(oldGround);
             hands.getInventory().clearContent();
             hands.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         }
@@ -284,9 +310,9 @@ public final class CompanionHands {
 
     /** Fires a Player-owned arrow at an explicit aim point, for lead shots at a moving target. */
     public @Nullable AbstractArrow shootAt(Vec3 aim, ItemStack bow, float speed, float inaccuracy) {
-        if (bow == null || !bow.is(Items.BOW)) return null;
+        if (bow == null || !(bow.is(Items.BOW) || bow.is(Items.CROSSBOW))) return null;
         ServerLevel level = level();
-        boolean infinity = hasInfinity(level, bow);
+        boolean infinity = bow.is(Items.BOW) && hasInfinity(level, bow);
         ItemStack projectile = dev.friendai.features.combat.minecraft.ArrowChoice.best(companion);
         if (projectile.isEmpty()) return null;
         FakePlayer hands = handsPlayer();
@@ -308,6 +334,83 @@ public final class CompanionHands {
         if (!infinity) dev.friendai.features.combat.minecraft.ArrowChoice.consumeOne(companion);
         bow.hurtAndBreak(1, companion, EquipmentSlot.MAINHAND);
         return arrow;
+    }
+
+    /**
+     * Throws a carried trident as a real {@code ThrownTrident} owned by the companion, through vanilla projectile
+     * physics, damage and loyalty return. One trident leaves the bag; a free hand or inventory slot is not needed.
+     */
+    public @Nullable net.minecraft.world.entity.projectile.arrow.ThrownTrident throwTridentAt(
+            Vec3 aim, ItemStack trident) {
+        if (trident == null || !trident.is(Items.TRIDENT) || !consumeOne(trident.getItem())) return null;
+        ServerLevel level = level();
+        ItemStack thrown = trident.copyWithCount(1);
+        var projectile = new net.minecraft.world.entity.projectile.arrow.ThrownTrident(level, companion, thrown);
+        projectile.pickup = net.minecraft.world.entity.projectile.arrow.AbstractArrow.Pickup.ALLOWED;
+        Vec3 direction = aim.subtract(projectile.position());
+        if (direction.lengthSqr() < 1.0E-6) {
+            InventoryOps.insertOrDrop(companion, thrown);
+            return null;
+        }
+        projectile.shoot(direction.x, direction.y, direction.z, 2.5F, 1.0F);
+        level.addFreshEntity(projectile);
+        trident.hurtAndBreak(1, companion, EquipmentSlot.MAINHAND);
+        return projectile;
+    }
+
+    /**
+     * Throws one carried utility projectile (snowball, egg, ender pearl or wind charge) toward {@code aim}. The
+     * vanilla projectile entity is spawned at the companion's eye and one item is removed only when it spawns.
+     */
+    public @Nullable net.minecraft.world.entity.projectile.Projectile throwItemAt(Vec3 aim, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return null;
+        Item item = stack.getItem();
+        if (!(item == Items.SNOWBALL || item == Items.EGG || item == Items.ENDER_PEARL || item == Items.WIND_CHARGE))
+            return null;
+        ServerLevel level = level();
+        Vec3 eye = companion.getEyePosition();
+        net.minecraft.world.entity.projectile.Projectile projectile;
+        if (item == Items.SNOWBALL) {
+            projectile = new net.minecraft.world.entity.projectile.throwableitemprojectile.Snowball(
+                    level, companion, stack.copyWithCount(1));
+        } else if (item == Items.EGG) {
+            projectile = new net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEgg(
+                    level, companion, stack.copyWithCount(1));
+        } else if (item == Items.ENDER_PEARL) {
+            projectile = new net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl(
+                    level, companion, stack.copyWithCount(1));
+        } else {
+            FakePlayer hands = handsPlayer();
+            sync(hands, aim);
+            projectile = new net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge(
+                    hands, level, hands.getX(), hands.getEyePosition().y(), hands.getZ());
+        }
+        Vec3 from = projectile.position();
+        Vec3 direction = aim.subtract(from);
+        if (direction.lengthSqr() < 1.0E-6) return null;
+        if (!consumeOne(item)) return null;
+        projectile.shoot(direction.x, direction.y, direction.z, 1.5F, 1.0F);
+        level.addFreshEntity(projectile);
+        return projectile;
+    }
+
+    /** Removes one item of the given type from the main hand first, then the inventory. */
+    private boolean consumeOne(Item item) {
+        ItemStack main = companion.getMainHandItem();
+        if (main.is(item)) {
+            main.shrink(1);
+            companion.inventory().setChanged();
+            return true;
+        }
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (stack.is(item)) {
+                stack.shrink(1);
+                companion.inventory().setChanged();
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean hasInfinity(ServerLevel level, ItemStack bow) {

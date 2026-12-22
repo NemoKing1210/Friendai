@@ -19,6 +19,7 @@ import dev.friendai.features.animals.minecraft.task.MilkTask;
 import dev.friendai.features.animals.minecraft.task.MountedFollowTask;
 import dev.friendai.features.animals.minecraft.task.PetOrderTask;
 import dev.friendai.features.animals.minecraft.task.PetStatusTask;
+import dev.friendai.features.animals.minecraft.task.RideMountTask;
 import dev.friendai.features.animals.minecraft.task.ShearTask;
 import dev.friendai.features.animals.minecraft.task.TameTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
@@ -100,6 +101,25 @@ public final class AnimalTools implements FeatureToolContributor {
                         .required("target")
                         .build(),
                 AnimalTools::tameOrManage));
+        registry.registerTask(task(
+                        "ride_mount",
+                        "Ride a nearby rideable animal to coordinates with its own movement physics: a saddled pig or strider, a tamed horse, donkey, mule, llama or camel. Provide target to pick the kind. Dismounts and refuses on water, lava, hurt, a tall obstacle or a stall.",
+                        SchemaBuilder.object()
+                                .string("target", "Optional mount type id like minecraft:pig")
+                                .number("x", "Destination X coordinate")
+                                .number("y", "Destination Y coordinate")
+                                .number("z", "Destination Z coordinate")
+                                .required("x", "y", "z")
+                                .build(),
+                        (c, a) -> new RideMountTask(
+                                new net.minecraft.world.phys.Vec3(
+                                        a.get("x").getAsDouble(),
+                                        a.get("y").getAsDouble(),
+                                        a.get("z").getAsDouble()),
+                                a.has("target") && !a.get("target").isJsonNull()
+                                        ? entityType(a.get("target").getAsString())
+                                        : null))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(task(
                 "lead_animals",
                 "Put leads on animals, walk them to a place, and tie them to a fence there or take the leads back.",

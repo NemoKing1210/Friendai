@@ -9,6 +9,7 @@ import dev.friendai.features.construction.minecraft.build.BuildSiteBoard;
 import dev.friendai.features.construction.minecraft.build.BuildSiteChest;
 import dev.friendai.features.construction.minecraft.build.Materials;
 import dev.friendai.features.construction.minecraft.build.Placement;
+import dev.friendai.features.construction.minecraft.build.Site;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
@@ -72,6 +73,7 @@ public final class BuildSiteBoardService {
         final BlockPos boardPos;
         BuildSiteBoardState state = BuildSiteBoardState.idle();
         Set<Item> neededTypes = Set.of();
+        List<Placement.PlacedSpec> foundation = List.of();
         BlueprintStore.InProgress record;
         long nextRefreshTick;
         String signSignature = "";
@@ -264,16 +266,25 @@ public final class BuildSiteBoardService {
     }
 
     /**
-     * A queued or retrying build_structure job belongs to this board when its explicit origin matches the record's
-     * site; a job with no explicit origin cannot be tied to one site safely and is left alone.
+     * A queued or retrying build_structure job belongs to this board when its stable build id matches the record.
+     * A job saved before ids were carried in the arguments falls back to its explicit origin; a job with coordinates
+     * in another dimension never matches a record from this board's dimension.
      */
     private static boolean matchesPendingBuild(dev.friendai.execution.queue.Job job, BlueprintStore.InProgress record) {
         if (record == null || !"build_structure".equals(job.tool())) return false;
         var args = job.argsView();
+        var id = dev.friendai.features.construction.minecraft.task.BuildTask.idFromArgs(args);
+        if (id.isPresent()) {
+            return id.get().equals(record.id());
+        }
         if (!args.has("x") || !args.has("y") || !args.has("z")) return false;
         if (args.get("x").isJsonNull()
                 || args.get("y").isJsonNull()
                 || args.get("z").isJsonNull()) return false;
+        if (args.has("dimension") && args.get("dimension").isJsonPrimitive()) {
+            String dimension = args.get("dimension").getAsString();
+            if (!dimension.equals(record.dimension())) return false;
+        }
         return args.get("x").getAsInt() == record.origin().getX()
                 && args.get("y").getAsInt() == record.origin().getY()
                 && args.get("z").getAsInt() == record.origin().getZ();
@@ -301,7 +312,8 @@ public final class BuildSiteBoardService {
                     continue;
                 }
                 tracked.record = loaded;
-                tracked.neededTypes = BuildSiteChest.neededTypes(loaded);
+                tracked.foundation = foundationFor(tracked.level, tracked, loaded);
+                tracked.neededTypes = BuildSiteChest.neededTypes(loaded, tracked.foundation);
                 tracked.nextRefreshTick = now + 100L;
                 refreshSign(tracked.level, tracked);
             }
@@ -310,6 +322,25 @@ public final class BuildSiteBoardService {
                 continue;
             }
             filterChest(tracked.level, tracked);
+        }
+    }
+
+    /**
+     * The foundation fill cells the site needs, computed from the live ground the same way the build's site preflight
+     * does, so the board and its chest count those materials instead of leaving them out.
+     */
+    private static List<Placement.PlacedSpec> foundationFor(
+            ServerLevel level, Tracked tracked, BlueprintStore.InProgress record) {
+        if (level == null || record == null) return List.of();
+        CompanionEntity body = companion(level, tracked);
+        if (body == null) return List.of();
+        try {
+            Placement.PlacedBlueprint placed = Placement.at(record.blueprint(), record.origin(), record.rotation());
+            Site.Staged staged = new Site.Staged(level, placed, body, record.clearSite(), pos -> false);
+            staged.step(Integer.MAX_VALUE);
+            return staged.report().foundation();
+        } catch (RuntimeException ignored) {
+            return List.of();
         }
     }
 
@@ -340,8 +371,9 @@ public final class BuildSiteBoardService {
                 level.dimension().identifier().toString(),
                 chestPos,
                 boardPos);
-        tracked.neededTypes = BuildSiteChest.neededTypes(record);
         tracked.record = record;
+        tracked.foundation = foundationFor(level, tracked, record);
+        tracked.neededTypes = BuildSiteChest.neededTypes(record, tracked.foundation);
         tracked.nextRefreshTick = level.getGameTime() + 100L;
         BOARDS.computeIfAbsent(level.getServer(), ignored -> new HashMap<>()).put(tracked.buildId, tracked);
         refreshSign(level, tracked);
@@ -359,7 +391,7 @@ public final class BuildSiteBoardService {
         for (Placement.PlacedSpec spec : all) {
             if (remaining.isEmpty() || remaining.contains(spec.pos())) scope.add(spec);
         }
-        Map<Item, Integer> needed = Materials.needed(scope, List.of());
+        Map<Item, Integer> needed = Materials.needed(scope, tracked.foundation);
         ContainerLike chest = new ContainerLike(chestEntity(level, tracked.chestPos));
         List<BuildSiteChest.Row> rows = BuildSiteChest.rows(needed, carried, chest.container());
         BuildSiteBoard.Status status = tracked.state.paused()

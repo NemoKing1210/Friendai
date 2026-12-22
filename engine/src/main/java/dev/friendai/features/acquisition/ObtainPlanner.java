@@ -614,8 +614,15 @@ public final class ObtainPlanner {
                 // never removed: a search that found nothing is not proof the block is absent, and a transient route
                 // failure must not make the only route to the item unplannable.
                 int failures = world.attemptedSources().getOrDefault(mine.block(), 0);
-                if (world.blocksNearby().getOrDefault(mine.block(), 0) > 0) {
-                    providers.add(new MineProvider(item, mine, false, failures, allowExplore));
+                boolean hinted = world.hintedSources().contains(mine.block());
+                if (world.blocksNearby().getOrDefault(mine.block(), 0) > 0 || hinted) {
+                    providers.add(new MineProvider(
+                            item,
+                            mine,
+                            false,
+                            failures,
+                            allowExplore,
+                            hinted && world.blocksNearby().getOrDefault(mine.block(), 0) <= 0));
                 }
                 if (allowExplore && world.exploreAllowed()) {
                     world.resourceCandidates().stream()
@@ -1309,18 +1316,31 @@ public final class ObtainPlanner {
             private final int failures;
             /** The policy of the pass that offered this mine, inherited by the tool it needs. */
             private final boolean allowExplore;
+            /** True when the source block is known to exist in this dimension before any sighting. */
+            private final boolean hinted;
 
             MineProvider(String item, Source.Mine source, boolean explore, int failures, boolean allowExplore) {
+                this(item, source, explore, failures, allowExplore, false);
+            }
+
+            MineProvider(
+                    String item,
+                    Source.Mine source,
+                    boolean explore,
+                    int failures,
+                    boolean allowExplore,
+                    boolean hinted) {
                 this.item = item;
                 this.source = source;
                 this.explore = explore;
                 this.failures = failures;
                 this.allowExplore = allowExplore;
+                this.hinted = hinted;
             }
 
             @Override
             public int capacity(Sim sim, int want) {
-                if (explore) {
+                if (explore || hinted) {
                     return want;
                 }
                 int nearby = sim.mineBudget.getOrDefault(source.block(), 0);
@@ -1354,7 +1374,7 @@ public final class ObtainPlanner {
                     attempt.cost += (int) RouteCost.travelled(
                             new RouteCost.Leg(RouteCost.SEARCH_DISTANCE_BLOCKS, blocks, source.tool(), true),
                             source.perBlock());
-                } else {
+                } else if (!hinted) {
                     int available = sim.mineBudget.getOrDefault(source.block(), 0);
                     if (available < blocks) {
                         return null;

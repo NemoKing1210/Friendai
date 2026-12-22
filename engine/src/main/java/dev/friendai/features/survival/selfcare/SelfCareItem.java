@@ -12,7 +12,12 @@ public enum SelfCareItem {
     POTION_FIRE_RESISTANCE("minecraft:potion#fire_resistance"),
     POTION_WATER_BREATHING("minecraft:potion#water_breathing"),
     POTION_SLOW_FALLING("minecraft:potion#slow_falling"),
-    SPLASH_POTION_HEALING("minecraft:splash_potion#healing");
+    SPLASH_POTION_HEALING("minecraft:splash_potion#healing"),
+    POTION_STRENGTH("minecraft:potion#strength"),
+    POTION_SWIFTNESS("minecraft:potion#swiftness"),
+    POTION_LEAPING("minecraft:potion#leaping"),
+    POTION_NIGHT_VISION("minecraft:potion#night_vision"),
+    POTION_INVISIBILITY("minecraft:potion#invisibility");
 
     private final String id;
 

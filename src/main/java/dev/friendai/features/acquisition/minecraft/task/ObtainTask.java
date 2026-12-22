@@ -70,6 +70,13 @@ public final class ObtainTask implements Task {
     public static final int DEFAULT_EXPLORE_RADIUS = 64;
     public static final int DEFAULT_EXPLORE_BLOCKS = 128;
     public static final int DEFAULT_EXPLORE_TICKS = 6_000;
+    /**
+     * Extra ticks the parent waits past an explore child's own budget, so the child reaches its own timeout and
+     * reports its real reason (for example {@code search-exhausted}) instead of the parent cancelling it with a
+     * generic wait-expired message.
+     */
+    public static final int EXPLORE_WAIT_MARGIN_TICKS = 600;
+
     private static final int NOTICE_INTERVAL = 600;
     private static final int CONTAINER_RADIUS = 16;
     /** How many room-making trips one acquisition may make, so a bag that keeps refilling cannot walk forever. */
@@ -145,6 +152,10 @@ public final class ObtainTask implements Task {
     private int stepsRun;
     /** The dimension the owner's order started in; a trip out returns here once the item is in the bag. */
     private String originDimension;
+    /** The destination dimension and source block of a planned trip, kept to seed the planner on arrival. */
+    private String destinationDimension;
+
+    private String destinationSourceBlock;
 
     private boolean returnTried;
     /** Failed child attempts and unverified no-yield settlements; they share the step budget. */
@@ -378,6 +389,8 @@ public final class ObtainTask implements Task {
         ticks = 0;
         stepsRun = 0;
         originDimension = c.level().dimension().identifier().toString();
+        destinationDimension = null;
+        destinationSourceBlock = null;
         returnTried = false;
         failedSteps = 0;
         lastNoticeTick = -NOTICE_INTERVAL;
@@ -584,6 +597,11 @@ public final class ObtainTask implements Task {
                         verifiedPresentSites,
                         excludedSiteIds)
                 .withAttemptedSources(attempts.sourceFailures());
+        if (destinationSourceBlock != null
+                && destinationDimension != null
+                && destinationDimension.equals(level.dimension().identifier().toString())) {
+            facts = facts.withHintedSources(Set.of(destinationSourceBlock));
+        }
         lastScanNanos = System.nanoTime() - scanStart;
         Map<String, Integer> bag = Map.copyOf(AcquiredItems.inventoryMap(companion));
         if (settledStep != null) {
@@ -674,21 +692,21 @@ public final class ObtainTask implements Task {
                 return TaskStatus.RUNNING;
             }
         }
+        // The item is only found in another dimension and the current one cannot supply it: plan the trip first.
+        // The Travel step re-checks authorization and portal support before leaving; after arrival the plan is
+        // rebuilt from the new dimension's facts, so a genuinely absent resource still fails with a real blocker.
+        var requirement = explore
+                ? DimensionSources.forItem(item, level.dimension().identifier().toString())
+                : java.util.Optional.<DimensionSources.Requirement>empty();
+        if (requirement.isPresent() && !plan.limited()) {
+            // The trip leads even when the current dimension produced exploratory steps: the destination is where
+            // the material exists, and the plan is rebuilt from its world after arrival.
+            destinationDimension = requirement.get().dimension();
+            destinationSourceBlock = requirement.get().sourceBlock();
+            plan = DimensionSources.withTravelFirst(plan, requirement.get());
+        }
         if (!plan.actionable()) {
-            // The item is only found in another dimension and the current one cannot supply it: plan the trip first.
-            // The Travel step re-checks authorization and portal support before leaving; after arrival the plan is
-            // rebuilt from the new dimension's facts, so a genuinely absent resource still fails with a real blocker.
-            var requirement = explore
-                    ? DimensionSources.forItem(
-                            item, level.dimension().identifier().toString())
-                    : java.util.Optional.<DimensionSources.Requirement>empty();
-            if (requirement.isPresent() && !plan.limited()) {
-                // The trip leads even when the current dimension produced exploratory steps: the destination is where
-                // the material exists, and the plan is rebuilt from its world after arrival.
-                plan = DimensionSources.withTravelFirst(plan, requirement.get());
-            } else {
-                return fail(ObtainText.failureText(plan, item, count, !explore));
-            }
+            return fail(ObtainText.failureText(plan, item, count, !explore));
         }
         if (plan.steps().isEmpty()) {
             return fail("can't get " + count + " " + item + " here: nothing to do");
@@ -1449,7 +1467,7 @@ public final class ObtainTask implements Task {
     public int waitingLimitTicks() {
         if (current != null) {
             if (current.waitingTicks() >= 0) return current.waitingLimitTicks();
-            if (currentStep instanceof ObtainStep.Explore) return exploreTicks;
+            if (currentStep instanceof ObtainStep.Explore) return exploreTicks + EXPLORE_WAIT_MARGIN_TICKS;
         }
         return 0;
     }

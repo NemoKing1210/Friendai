@@ -1,6 +1,7 @@
 package dev.friendai.features.acquisition.minecraft.search;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.knowledge.ResourceObservation;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.StructureMarkers;
 import dev.friendai.features.knowledge.search.TargetKind;
@@ -10,6 +11,7 @@ import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.world.biome.BiomeLookup;
+import dev.friendai.world.block.MiningRefusal;
 import dev.friendai.world.movement.Sight;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -167,11 +169,14 @@ public final class SearchTargets {
                     locations));
         }
         if (kind instanceof TargetKind.BlockFamily family) {
-            // The common family check reads confirmed sightings directly instead of copying them into a set and map
-            // every search tick; the pure matcher only asks whether any confirmed block id is in the family.
-            for (dev.friendai.features.knowledge.ResourceObservation observation :
-                    resources.confirmedRecent(companion, radius)) {
-                if (family.blockIds().contains(observation.blockId())) return true;
+            // A family is found only through a direct sighting the planner can turn into a usable source (or a
+            // concrete remembered visit); an excavation-only sighting or a refused block never ends the search,
+            // so a successful Explore cannot leave the next plan with no Mine or Visit step and explore again.
+            for (ResourceObservation observation : resources.confirmedDirectSight(companion, radius)) {
+                if (!family.blockIds().contains(observation.blockId())) continue;
+                var at = observation.location().pos();
+                if (MiningRefusal.check(context, new BlockPos(at.x(), at.y(), at.z()), true) != null) continue;
+                return true;
             }
             return false;
         }

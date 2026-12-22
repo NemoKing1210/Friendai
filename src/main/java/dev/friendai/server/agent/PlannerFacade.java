@@ -1,5 +1,6 @@
 package dev.friendai.server.agent;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.goal.GoalService;
 import dev.friendai.agent.llm.model.ToolCall;
@@ -89,6 +90,31 @@ final class PlannerFacade {
         this.companionSession = companionSession;
         this.callerFor = callerFor;
         this.queueAccess = queueAccess;
+    }
+
+    /**
+     * Normalizes acquisition steps in a plan repair or tree replacement so a planner-written {@code explore:false}
+     * does not make the repaired order fail on its first tick. New orders and free-time plans keep their own paths.
+     */
+    static PlanProposal normalizeRepairExplore(PlanProposal proposal, ServerConfig config) {
+        if (proposal.targetPlanId() <= 0) return proposal;
+        JsonArray normalized = FreeTimePlanGate.normalizedExplore(proposal.stepsJson(), config);
+        if (normalized.equals(proposal.stepsJson())) return proposal;
+        dev.friendai.execution.queue.PlanDefinition plan;
+        try {
+            plan = dev.friendai.execution.queue.PlanCodec.fromJson(normalized);
+        } catch (IllegalArgumentException refused) {
+            return proposal;
+        }
+        return new PlanProposal(
+                plan,
+                normalized,
+                proposal.rationale(),
+                proposal.expectedOutcome(),
+                proposal.targetPlanId(),
+                proposal.targetFingerprint(),
+                proposal.targetGoal(),
+                proposal.stage());
     }
 
     /** The session of the named body, or the owner's primary session when no body is named. */
@@ -242,6 +268,14 @@ final class PlannerFacade {
                             + " obtain_items steps so the companion may look around and dig for a resource that is not"
                             + " known yet. Set explore=false only when the settings forbid that search or the player"
                             + " forbade leaving the spot.",
+                    35));
+        }
+        if (input.targetPlanId() > 0) {
+            sections.add(new dev.friendai.agent.prompt.SkillPromptSection(
+                    "repair-gather",
+                    "When repairing or replacing a plan, leave explore enabled (omit it or set it true) on obtain_item"
+                            + " and obtain_items steps: an owner order that failed on an unseen resource needs the"
+                            + " companion to look around and dig for it, not fail again with exploring off.",
                     35));
         }
         return planners.propose(
@@ -519,6 +553,7 @@ final class PlannerFacade {
 
         @Override
         public ToolResult apply(Caller caller, dev.friendai.agent.plan.PlanSubject subject, PlanProposal proposal) {
+            proposal = normalizeRepairExplore(proposal);
             // The proposal is applied as the same principal it was planned for, resolved from live owner and trust
             // data now: a grant revoked while the provider was answering cannot queue or patch with the access the
             // turn started with. A repair keeps running as its plan's own principal, whose steps are rechecked below.
@@ -672,6 +707,11 @@ final class PlannerFacade {
                     proposalStage);
             debugLog(owner, result.error() ? "planner disposition=queued refused" : "planner disposition=queued");
             return result;
+        }
+
+        /** A repair or replacement never fails on its first tick over a planner-written {@code explore:false}. */
+        private PlanProposal normalizeRepairExplore(PlanProposal proposal) {
+            return PlannerFacade.normalizeRepairExplore(proposal, config.get());
         }
 
         /**

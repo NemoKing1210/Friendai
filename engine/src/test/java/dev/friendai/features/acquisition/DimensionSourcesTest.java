@@ -68,6 +68,8 @@ class DimensionSourcesTest {
                 "the trip comes before the exploratory step");
         assertEquals(local.steps().getFirst(), routed.steps().get(1), "the original step is kept after the trip");
         assertEquals(2, routed.estimatedSteps());
+        assertTrue(routed.actionable(), "the travel step leads a plan the acquisition can actually execute");
+        assertTrue(routed.ok(), "the current-dimension shortfall does not block the leading trip");
         assertSame(routed, DimensionSources.withTravelFirst(routed, need), "a routed plan is not routed again");
     }
 }

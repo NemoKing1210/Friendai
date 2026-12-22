@@ -45,11 +45,13 @@ public final class FlightTools implements FeatureToolContributor {
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
                         "glide_to",
-                        "Equip a durable elytra, launch with one carried firework rocket and glide to the given safe landing coordinates in Survival.",
+                        "Equip a durable elytra, launch with carried firework rockets and glide to the given safe landing coordinates in Survival. Optional via waypoints (x,y,z;x,y,z) chain a multi-leg route and rockets (1-8) bounds the boosts spent.",
                         SchemaBuilder.object()
                                 .number("x", "Destination X coordinate")
                                 .number("y", "Destination Y coordinate")
                                 .number("z", "Destination Z coordinate")
+                                .string("via", "Optional semicolon-separated intermediate waypoints x,y,z;x,y,z")
+                                .integer("rockets", "Maximum firework rockets to spend", 1, 8)
                                 .required("x", "y", "z")
                                 .build(),
                         FlightTools::glideTask,
@@ -72,7 +74,32 @@ public final class FlightTools implements FeatureToolContributor {
         if (y < companion.level().getMinY() || y > companion.level().getMaxY()) {
             throw new IllegalArgumentException("target y must be within the current dimension height");
         }
-        return new GlideToTask(new Vec3(x, y, z));
+        List<Vec3> waypoints = new java.util.ArrayList<>();
+        if (args.has("via") && !args.get("via").isJsonNull()) {
+            String via = args.get("via").getAsString();
+            if (via.length() > 512) throw new IllegalArgumentException("via is too long");
+            for (String part : via.split(";")) {
+                if (part.isBlank()) continue;
+                String[] fields = part.split(",");
+                if (fields.length != 3) throw new IllegalArgumentException("each waypoint must be x,y,z");
+                double px = Double.parseDouble(fields[0].strip());
+                double py = Double.parseDouble(fields[1].strip());
+                double pz = Double.parseDouble(fields[2].strip());
+                if (!Double.isFinite(px) || !Double.isFinite(py) || !Double.isFinite(pz)) {
+                    throw new IllegalArgumentException("waypoint coordinates must be finite");
+                }
+                if (py < companion.level().getMinY() || py > companion.level().getMaxY()) {
+                    throw new IllegalArgumentException("waypoint y must be within the current dimension height");
+                }
+                waypoints.add(new Vec3(px, py, pz));
+                if (waypoints.size() > 15) throw new IllegalArgumentException("too many waypoints");
+            }
+        }
+        waypoints.add(new Vec3(x, y, z));
+        int rockets = args.has("rockets") && !args.get("rockets").isJsonNull()
+                ? args.get("rockets").getAsInt()
+                : Math.min(8, Math.max(1, waypoints.size()));
+        return waypoints.size() == 1 ? new GlideToTask(waypoints.getFirst()) : new GlideToTask(waypoints, rockets);
     }
 
     private static GlideToTask glideTask(CompanionEntity companion, JsonObject args) {

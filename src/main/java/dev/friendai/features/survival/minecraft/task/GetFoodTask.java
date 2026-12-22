@@ -102,6 +102,9 @@ public final class GetFoodTask implements Task {
     private Task current;
     private Option currentOption;
     private Option lastFailedOption;
+    /** The failed child's own summary, kept so the final blocker names what was actually tried. */
+    private String lastChildFailure = "";
+
     private String summary = "";
     /** Set when the quest fed itself from stock a queued order had committed: nothing else was available. */
     private boolean usedCommittedStock;
@@ -141,6 +144,7 @@ public final class GetFoodTask implements Task {
         current = null;
         currentOption = null;
         lastFailedOption = null;
+        lastChildFailure = "";
         summary = "";
         usedCommittedStock = false;
         committedNote = "";
@@ -165,6 +169,12 @@ public final class GetFoodTask implements Task {
             TaskStatus status = current.tick(c);
             if (status == TaskStatus.RUNNING) {
                 return TaskStatus.RUNNING;
+            }
+            String childSummary = current.resultSummary();
+            if (status == TaskStatus.SUCCESS) {
+                lastChildFailure = "";
+            } else if (childSummary != null && !childSummary.isBlank()) {
+                lastChildFailure = childSummary;
             }
             safeStop(current, c);
             Option option = currentOption;
@@ -197,7 +207,7 @@ public final class GetFoodTask implements Task {
                     dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
                     "food_nothing_available",
                     probedFacts(c));
-            return fail(NOTHING_AVAILABLE);
+            return fail(noFoodMessage(c));
         }
         Task task = subtask(c, option);
         if (task == null) {
@@ -205,13 +215,41 @@ public final class GetFoodTask implements Task {
                     dev.friendai.foundation.diagnostics.LogEvents.RESOURCE_DECISION,
                     "food_option_unusable",
                     probedFacts(c));
-            return fail(NOTHING_AVAILABLE);
+            return fail(noFoodMessage(c));
         }
         stepsRun++;
         currentOption = option;
         current = task;
         current.start(c);
         return TaskStatus.RUNNING;
+    }
+
+    /**
+     * The real blocker when no option is available: carried raw food with no fuel to cook it, or the last child's
+     * own failure reason, before falling back to the generic empty-neighbourhood line.
+     */
+    private String noFoodMessage(TaskContext c) {
+        if (hasRawFood(c, false) && !hasAllowedFuel(c)) {
+            LinkedHashSet<String> raw = new LinkedHashSet<>();
+            CompanionEntity companion = c.companion();
+            for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+                ItemStack stack = companion.inventory().getItem(slot);
+                if (!stack.isEmpty() && RAW_FOOD.contains(stack.getItem())) {
+                    raw.add(idOf(stack));
+                }
+            }
+            if (raw.isEmpty() && RAW_FOOD.contains(companion.getMainHandItem().getItem())) {
+                raw.add(idOf(companion.getMainHandItem()));
+            }
+            if (!raw.isEmpty()) {
+                return "I have raw " + String.join(", ", raw)
+                        + " but no fuel to cook it, and nothing else to eat is nearby";
+            }
+        }
+        if (!lastChildFailure.isBlank()) {
+            return NOTHING_AVAILABLE + " (last try: " + lastChildFailure + ")";
+        }
+        return NOTHING_AVAILABLE;
     }
 
     /**

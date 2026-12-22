@@ -50,6 +50,7 @@ public final class VoiceOutbox {
         private final long reservedAt;
         private Status status = Status.RECOGNIZING;
         private String text;
+        private SpeechRecognition recognition;
         private long admissionDeadline;
 
         private Entry(long id, Object session, String tag, long reservedAt) {
@@ -84,6 +85,11 @@ public final class VoiceOutbox {
         /** The recognized text, or null until recognition reports and after a cancelled place is gone. */
         public String text() {
             return text;
+        }
+
+        /** The full recognition result, including alternatives and confidence when the recognizer reported them. */
+        public SpeechRecognition recognition() {
+            return recognition;
         }
 
         @Override
@@ -126,11 +132,17 @@ public final class VoiceOutbox {
 
     /** Recognition reported this text; false when the place is already gone (cancelled or dropped). */
     public boolean settle(Entry entry, String text) {
+        return settle(entry, SpeechRecognition.textOnly(text));
+    }
+
+    /** Recognition reported the full result (text, alternatives, optional confidence). */
+    public boolean settle(Entry entry, SpeechRecognition recognition) {
         if (!entries.contains(entry) || entry.status != Status.RECOGNIZING) {
             return false;
         }
         entry.status = Status.READY;
-        entry.text = text;
+        entry.recognition = recognition;
+        entry.text = recognition == null ? "" : recognition.text();
         return true;
     }
 

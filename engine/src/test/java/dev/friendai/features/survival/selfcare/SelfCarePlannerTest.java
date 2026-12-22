@@ -224,6 +224,29 @@ class SelfCarePlannerTest {
     }
 
     @Test
+    void aWorkingCompanionDrinksAFreshBeneficialBuffButNeverStacksIt() {
+        SelfCareStock strength = new SelfCareStock(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+        SelfCareDecision decision = decide(facts().working(true).stock(strength).build());
+        assertEquals(SelfCareKind.STRENGTH_POTION, decision.kind());
+        assertEquals(SelfCareItem.POTION_STRENGTH, decision.item());
+        assertTrue(
+                maybe(facts().working(true)
+                                .effect("minecraft:strength", 400, EffectMark.BENEFICIAL)
+                                .stock(strength)
+                                .build())
+                        .isEmpty(),
+                "an active buff is never stacked again");
+        assertTrue(maybe(facts().working(false).stock(strength).build()).isEmpty(), "no buff is wasted while idle");
+        assertTrue(
+                maybe(facts().working(true)
+                                .protecting("minecraft:potion")
+                                .stock(strength)
+                                .build())
+                        .isEmpty(),
+                "a buff potion reserved for planned work is not spent on a bonus");
+    }
+
+    @Test
     void anEmptyInventoryAlwaysAbstains() {
         assertTrue(maybe(facts().falling(20.0f, 1.0, true).build()).isEmpty());
         assertTrue(maybe(facts().lava().health(0.05f).submerged(true).air(0).build())

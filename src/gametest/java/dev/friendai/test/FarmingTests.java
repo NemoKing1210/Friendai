@@ -1252,4 +1252,42 @@ public class FarmingTests {
             h.assertTrue(status == TaskStatus.SUCCESS && planted > 0, "plot was not planted: " + task.resultSummary());
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void recognizesCocoaKelpChorusAndGiantMushroomsAsHarvestable(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 312, 16);
+        BlockPos cocoa = h.absolutePos(new BlockPos(2, 313, 2));
+        h.setBlock(new BlockPos(2, 312, 2), Blocks.JUNGLE_LOG);
+        h.setBlock(
+                new BlockPos(2, 313, 2),
+                Blocks.COCOA.defaultBlockState().setValue(net.minecraft.world.level.block.CocoaBlock.AGE, 2));
+        BlockPos kelp = h.absolutePos(new BlockPos(4, 313, 2));
+        h.setBlock(new BlockPos(4, 313, 2), Blocks.KELP);
+        BlockPos chorus = h.absolutePos(new BlockPos(6, 313, 2));
+        h.setBlock(
+                new BlockPos(6, 313, 2),
+                Blocks.CHORUS_FLOWER
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.ChorusFlowerBlock.AGE, 5));
+        BlockPos mushroom = h.absolutePos(new BlockPos(8, 313, 2));
+        h.setBlock(new BlockPos(8, 313, 2), Blocks.BROWN_MUSHROOM_BLOCK);
+
+        h.assertTrue(
+                dev.friendai.features.farming.minecraft.Crops.harvestable(h.getLevel(), cocoa)
+                        .isPresent(),
+                "ripe cocoa is harvestable");
+        h.assertTrue(
+                dev.friendai.features.farming.minecraft.Crops.harvestable(h.getLevel(), kelp)
+                        .isPresent(),
+                "top kelp is harvestable");
+        h.assertTrue(
+                dev.friendai.features.farming.minecraft.Crops.harvestable(h.getLevel(), chorus)
+                        .isPresent(),
+                "a dead chorus flower is harvestable");
+        h.assertTrue(
+                dev.friendai.features.farming.minecraft.Crops.harvestable(h.getLevel(), mushroom)
+                        .isPresent(),
+                "a giant mushroom cap is harvestable");
+        h.succeed();
+    }
 }

@@ -79,6 +79,7 @@ public final class ClearAreaTask implements Task {
     private ClearCell current;
     private Block currentBlock;
     private FireHands fireHands;
+    private ClearScan.Sliced scanner;
 
     public ClearAreaTask(BlockPos center, int radius, int depth, int height, boolean water, boolean blocks) {
         this(center, radius, depth, height, water, blocks, DEFAULT_TICK_BUDGET);
@@ -206,14 +207,28 @@ public final class ClearAreaTask implements Task {
         ServerLevel level = c.level();
         BlockPos min = center.offset(-radius, -depth, -radius);
         BlockPos max = center.offset(radius, height, radius);
-        ClearScan.Result result = ClearScan.scan(
-                level,
-                c.companion(),
-                min,
-                max,
-                wanted.contains(ClearKind.WATER),
-                wanted.contains(ClearKind.BLOCK),
-                c.breakList());
+        if (scanner == null) {
+            scanner = ClearScan.sliced(
+                    level,
+                    c.companion(),
+                    min,
+                    max,
+                    wanted.contains(ClearKind.WATER),
+                    wanted.contains(ClearKind.BLOCK),
+                    c.breakList());
+        }
+        scanner.step(ClearScan.CELLS_PER_TICK);
+        if (!scanner.done()) {
+            return;
+        }
+        finishScan(c);
+    }
+
+    private void finishScan(TaskContext c) {
+        ClearScan.Sliced scannedSlice = scanner;
+        scanner = null;
+        if (scannedSlice == null) return;
+        ClearScan.Result result = scannedSlice.result();
         List<ClearCell> allowed = new ArrayList<>();
         for (ClearCell cell : result.candidates()) {
             if (PlaceGuard.protects(c, pos(cell))) {

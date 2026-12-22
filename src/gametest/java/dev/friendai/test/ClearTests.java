@@ -51,6 +51,34 @@ public class ClearTests {
         return new ClearAreaTask(h.absolutePos(new BlockPos(x, y, z)), 4, 0, 1, true, blocks);
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aLargeClearScanIsSlicedAcrossTicks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(4, 2, 4, Blocks.OAK_LOG);
+        h.setBlock(4, 2, 5, Blocks.OAK_LOG);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        BlockPos min = h.absolutePos(new BlockPos(2, 2, 2));
+        BlockPos max = h.absolutePos(new BlockPos(6, 2, 6));
+        ClearScan.Sliced scan = ClearScan.sliced(
+                h.getLevel(),
+                c,
+                min,
+                max,
+                false,
+                false,
+                dev.friendai.foundation.spatial.BlockList.parse(List.of(), entry -> {}));
+        h.assertTrue(!scan.done(), "the scan starts unfinished");
+        scan.step(1);
+        h.assertTrue(!scan.done(), "one cell per tick does not finish a 5x5 box");
+        while (!scan.done()) scan.step(ClearScan.CELLS_PER_TICK);
+        ClearScan.Result result = scan.result();
+        h.assertTrue(
+                result.candidates().size() >= 2,
+                "the complete scan still finds every plant: "
+                        + result.candidates().size());
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void clearsVegetationAndSnow(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

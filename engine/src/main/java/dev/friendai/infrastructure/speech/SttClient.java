@@ -41,6 +41,13 @@ public final class SttClient {
     }
 
     public CompletableFuture<String> transcribe(ResolvedStt settings, byte[] wav16k, byte[] pcm16k) {
+        return transcribeResult(settings, wav16k, pcm16k)
+                .thenApply(dev.friendai.features.speech.SpeechRecognition::text);
+    }
+
+    /** The full recognizer result: primary text, boundedly carried alternatives and confidence when provided. */
+    public CompletableFuture<dev.friendai.features.speech.SpeechRecognition> transcribeResult(
+            ResolvedStt settings, byte[] wav16k, byte[] pcm16k) {
         SttProtocol protocol = protocols.get(settings.protocol());
         if (protocol == null) {
             return CompletableFuture.failedFuture(
@@ -56,6 +63,6 @@ public final class SttClient {
                             ? userFacing
                             : new UserFacingException(UserMessage.of("friendai.voice.error.failed")));
         }
-        return http.postJson(request).thenApply(protocol::parse);
+        return http.postJson(request).thenApply(protocol::recognize);
     }
 }

@@ -72,8 +72,10 @@ public final class DimensionSources {
         List<ObtainStep> steps = new ArrayList<>(plan.steps().size() + 1);
         steps.add(new ObtainStep.Travel(requirement.dimension()));
         steps.addAll(plan.steps());
+        // The current-dimension shortfall is no longer a refusal: the trip is followed by a fresh plan built from
+        // the destination's facts, so the leading travel step is executable on its own.
         return new ObtainPlan(
-                steps, plan.missing(), steps.size(), plan.conditional(), plan.work(), plan.limited(), plan.supplied());
+                steps, Map.of(), steps.size(), plan.conditional(), plan.work(), plan.limited(), plan.supplied());
     }
 
     /** A dimension the item needs and the source block a plan can look for once it arrives. */

@@ -119,10 +119,10 @@ public final class CoordinationTools implements FeatureToolContributor {
                                 .string("name", "Teammate name")
                                 .string(
                                         "message",
-                                        "One short message, at most "
-                                                + BrainEvent.TeammateSaid.MAX_TEXT
-                                                + " characters",
-                                        BrainEvent.TeammateSaid.MAX_TEXT)
+                                        "One short message, at most " + BrainEvent.TeammateSaid.MAX_TEXT
+                                                + " characters (up to 500 accepted; longer lines are trimmed at a"
+                                                + " sentence or word boundary)",
+                                        500)
                                 .bool(
                                         "expects_reply",
                                         "True for one concrete question that needs a teammate's answer; defaults to false")

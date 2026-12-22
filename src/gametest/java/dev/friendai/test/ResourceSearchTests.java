@@ -64,6 +64,51 @@ public final class ResourceSearchTests {
         h.succeed();
     }
 
+    /** A sighting the planner cannot turn into a source is not a family find, and stays a visit candidate. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aRefusedSightingIsNotAFamilyFindAndStaysAVisitCandidate(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        BlockPos log = h.absolutePos(new BlockPos(6, 2, 6));
+        h.getLevel().setBlock(log, Blocks.OAK_LOG.defaultBlockState(), 3);
+        String dimension = h.getLevel().dimension().identifier().toString();
+        long now = h.getLevel().getServer().overworld().getGameTime();
+        ResourceObservation observation = new ResourceObservation(
+                "minecraft:oak_log",
+                new ResourceObservation.Location(dimension, new Pos(log.getX(), log.getY(), log.getZ())),
+                new Pos(
+                        companion.blockPosition().getX(),
+                        companion.blockPosition().getY(),
+                        companion.blockPosition().getZ()),
+                now);
+        runtime.resourceCandidates().observe(companion, observation);
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        var resolved = SearchTargets.resolve(context, "resource", "minecraft:oak_log");
+        h.assertTrue(resolved.ok(), "oak log must resolve: " + resolved.error());
+        h.assertTrue(SearchTargets.found(context, resolved.kind(), 64), "a directly seen usable log is a family find");
+
+        companion.hands().overrideProtection(pos -> pos.equals(log));
+
+        h.assertTrue(
+                !SearchTargets.found(context, resolved.kind(), 64),
+                "a protected sighting the planner cannot mine must not count as found");
+        var facts = dev.friendai.features.acquisition.minecraft.search.WorldScan.scan(context, 64, true, true);
+        h.assertValueEqual(
+                facts.blocksNearby().getOrDefault("minecraft:oak_log", 0),
+                0,
+                "the protected log is not a local source");
+        var candidate = facts.resourceCandidates().stream()
+                .filter(row -> row.blockId().equals("minecraft:oak_log"))
+                .findFirst()
+                .orElse(null);
+        h.assertTrue(candidate != null, "the remembered log site must remain a visit candidate");
+        h.assertTrue(!candidate.visibleNow(), "a protected log must not be marked visible and skip the visit step");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
     public void aRecentlyVerifiedSiteReadsAsVisibleToThePlanner(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

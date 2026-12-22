@@ -16,6 +16,7 @@ import dev.friendai.foundation.spatial.Path;
 import dev.friendai.foundation.spatial.PathStep;
 import dev.friendai.foundation.spatial.PathingConfig;
 import dev.friendai.foundation.spatial.Pos;
+import dev.friendai.foundation.spatial.Standable;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.inventory.DropSettle;
 import dev.friendai.world.block.BreakAction;
@@ -320,6 +321,7 @@ public final class PathExecutor {
         releaseRunUp(c.companion());
         c.companion().getNavigation().stop();
         c.companion().setPathing(false);
+        c.companion().body().setCrawling(false);
     }
 
     private void begin(TaskContext c, int next) {
@@ -564,9 +566,14 @@ public final class PathExecutor {
         if (!guard.allowMove(c, step)) {
             return fail(c);
         }
-        if (!MoveGenerator.standable(liveView, step.to())) {
+        boolean crawlNode = step.move() == Move.CRAWL && Standable.crawlable(liveView, step.to());
+        if (!MoveGenerator.standable(liveView, step.to()) && !crawlNode) {
             return fail(c);
         }
+        boolean stepCrawls = step.move() == Move.CRAWL
+                || step.move() == Move.WALK
+                        && !Standable.enterable(liveView.at(step.from().head()));
+        companion.body().setCrawling(stepCrawls);
         if (step.move() == Move.LAVA_BRIDGE) {
             Optional<String> refusal = companion.verifyLavaBridge(step, true, materials);
             if (refusal.isPresent()) {
@@ -735,6 +742,7 @@ public final class PathExecutor {
         if (next >= path.steps().size()) {
             index = next;
             c.companion().getNavigation().stop();
+            c.companion().body().setCrawling(false);
             return State.DONE;
         }
         begin(c, next);

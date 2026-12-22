@@ -3335,4 +3335,31 @@ public class FreeTimeTests {
             driver.stop(owner, "test over");
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void freeTimeLootContainersStopsCleanlyWithAFullBag(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        UUID owner = UUID.randomUUID();
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        brains.setGatewayOverride(owner, (system, messages, tools) -> {
+            throw new AssertionError("a free-time loot template must not ask the model");
+        });
+        CompanionEntity c = registered(h, owner);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        Container chest = chest(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 5));
+        for (int i = 0; i < c.inventory().getContainerSize(); i++) {
+            c.inventory().setItem(i, new ItemStack(Items.STONE, 64));
+        }
+        long plan = shiftPlan(
+                h, c, "[{\"tool\":\"loot_containers\",\"args\":{\"radius\":8}}]", NeedKind.EXPLORE, Long.MAX_VALUE);
+        var runner = c.executionCoordinator();
+        h.succeedWhen(() -> {
+            runner.tick();
+            var status = runner.queue().planStatus(plan);
+            if (status == dev.friendai.execution.queue.PlanStatus.ACTIVE) return;
+            h.assertValueEqual(count(chest, Items.IRON_INGOT), 5, "a full bag leaves the chest loot in place");
+            driver(h).stop(owner, "test over");
+        });
+    }
 }

@@ -1371,7 +1371,7 @@ public final class CombatController implements EatingController {
         attackCooldown = 0;
         repathTicks = 0;
         companion.getNavigation().stop();
-        if (usingBow || companion.getMainHandItem().is(Items.BOW)) {
+        if (usingBow || isRangedHeld()) {
             cancelBow();
             swapToMelee(selection.entity());
         }
@@ -1651,7 +1651,7 @@ public final class CombatController implements EatingController {
 
         // The shared arbiter decides the top-level action from the real situation; healing and spacing refine it.
         boolean bowAvailable = Equipment.hasBowAndArrows(companion);
-        boolean bowHeld = companion.getMainHandItem().is(Items.BOW);
+        boolean bowHeld = isRangedHeld();
         boolean laneClear = allyInLaneSafe(enemy);
         boolean bowWanted = bowAvailable && laneClear && shouldUseBow(enemy, bowHeld, bowAvailable, laneClear);
         boolean dodgeSafe = incoming != null && canDodge(level, incoming);
@@ -2014,7 +2014,7 @@ public final class CombatController implements EatingController {
                 kiteMoveTicks = 0;
             }
         }
-        if (usingBow && !companion.getMainHandItem().is(Items.BOW)) {
+        if (usingBow && !isRangedHeld()) {
             // The bow broke mid-draw: stop using the stale stack and fall back to melee.
             cancelBow();
             swapToMelee(enemy);
@@ -2050,7 +2050,14 @@ public final class CombatController implements EatingController {
         if (!enemy.isAlive() || !validAttacker(enemy)) {
             return false;
         }
-        if (!companion.getMainHandItem().is(Items.BOW) || companion.inventory().countItem(Items.ARROW) <= 0) {
+        if (!isRangedHeld()) {
+            return false;
+        }
+        ItemStack held = companion.getMainHandItem();
+        if (held.is(Items.TRIDENT)) {
+            if (!held.is(Items.TRIDENT)) return false;
+        } else if (!Equipment.isBowWeapon(held)
+                || dev.friendai.features.combat.minecraft.ArrowChoice.count(companion) <= 0) {
             return false;
         }
         return companion.hasLineOfSight(enemy) && !allyInLane(level, enemy);
@@ -2441,14 +2448,23 @@ public final class CombatController implements EatingController {
         decision = new CombatDecision(CombatDecision.Action.THROW_POTION, reasonFor(targetKind));
     }
 
+    /** True when the main hand is a ranged weapon this controller can fire or throw. */
+    private boolean isRangedHeld() {
+        ItemStack held = companion.getMainHandItem();
+        return Equipment.isBowWeapon(held) || held.is(Items.TRIDENT);
+    }
+
     private boolean holdBow() {
-        if (companion.getMainHandItem().is(Items.BOW)) {
+        if (isRangedHeld()) {
             return true;
         }
+        boolean hasArrows = dev.friendai.features.combat.minecraft.ArrowChoice.count(companion) > 0;
         for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
-            if (!companion.inventory().getItem(i).is(Items.BOW)) {
+            ItemStack candidate = companion.inventory().getItem(i);
+            if (!(Equipment.isBowWeapon(candidate) || candidate.is(Items.TRIDENT))) {
                 continue;
             }
+            if (Equipment.isBowWeapon(candidate) && !hasArrows) continue;
             // Put the fight's original weapon back first so the bow swap parks the true original main hand and
             // restoreWeapon puts it back when the ranged fight ends, even when no melee swap was recorded.
             restoreWeapon();
@@ -2478,11 +2494,6 @@ public final class CombatController implements EatingController {
     private void shoot(ServerLevel level, LivingEntity enemy) {
         ItemStack bow = companion.getMainHandItem();
         ItemStack projectile = ArrowChoice.best(companion);
-        if (!bow.is(Items.BOW) || projectile.isEmpty()) {
-            cancelBow();
-            return;
-        }
-        AbstractArrow arrow = ProjectileUtil.getMobArrow(companion, projectile, ARROW_SPEED, bow);
         Vec3 eye = companion.getEyePosition();
         Vec3 velocity = enemy.getDeltaMovement();
         CombatPolicy.Lead lead = CombatPolicy.leadPoint(
@@ -2497,10 +2508,26 @@ public final class CombatController implements EatingController {
                 eye.z,
                 ARROW_SPEED,
                 CombatPolicy.MAX_LEAD_TICKS);
-        Vec3 direction = new Vec3(lead.x(), lead.y(), lead.z()).subtract(eye);
+        Vec3 aim = new Vec3(lead.x(), lead.y(), lead.z());
+        if (bow.is(Items.TRIDENT)) {
+            if (companion.hands().throwTridentAt(aim, bow) == null) {
+                cancelBow();
+                return;
+            }
+            companion.stopUsingItem();
+            usingBow = false;
+            drawTicks = 0;
+            return;
+        }
+        if (!Equipment.isBowWeapon(bow) || projectile.isEmpty()) {
+            cancelBow();
+            return;
+        }
+        AbstractArrow arrow = ProjectileUtil.getMobArrow(companion, projectile, ARROW_SPEED, bow);
+        Vec3 direction = aim.subtract(eye);
         arrow.shoot(direction.x, direction.y, direction.z, ARROW_SPEED, ARROW_INACCURACY);
         level.addFreshEntity(arrow);
-        if (!hasInfinity(level, bow)) {
+        if (!bow.is(Items.BOW) || !hasInfinity(level, bow)) {
             consumeArrow();
         }
         bow.hurtAndBreak(1, companion, EquipmentSlot.MAINHAND);

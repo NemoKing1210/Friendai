@@ -240,4 +240,72 @@ public class CombatRangedTests {
         h.assertValueEqual(c.inventory().countItem(Items.ARROW), 2, "plain arrows stay for later shots");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void crossbowShotFiresAndSpendsAnArrow(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemStack crossbow = new ItemStack(Items.CROSSBOW);
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, crossbow);
+        c.inventory().addItem(new ItemStack(Items.ARROW, 2));
+        var husk = h.spawnWithNoFreeWill(EntityTypes.HUSK, 10, 2, 2);
+        husk.setNoAi(true);
+        AbstractArrow shot = c.hands().shootAt(husk, crossbow, 1.6f, 0.0f);
+        h.assertTrue(shot != null, "the crossbow shot must fire");
+        h.assertValueEqual(c.inventory().countItem(Items.ARROW), 1, "one arrow is spent");
+        h.assertTrue(
+                !h.getLevel()
+                        .getEntitiesOfClass(
+                                AbstractArrow.class, c.getBoundingBox().inflate(8.0))
+                        .isEmpty(),
+                "a real arrow entity was spawned");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void tridentThrowSpawnsAThrownTridentAndSpendsTheTrident(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemStack trident = new ItemStack(Items.TRIDENT);
+        c.inventory().addItem(trident);
+        var husk = h.spawnWithNoFreeWill(EntityTypes.HUSK, 10, 2, 2);
+        husk.setNoAi(true);
+        var thrown = c.hands().throwTridentAt(husk.getEyePosition(), trident);
+        h.assertTrue(thrown != null, "the trident must be thrown");
+        h.assertValueEqual(c.inventory().countItem(Items.TRIDENT), 0, "the thrown trident left the bag");
+        h.assertTrue(
+                h
+                        .getLevel()
+                        .getEntitiesOfClass(
+                                net.minecraft.world.entity.projectile.arrow.ThrownTrident.class,
+                                c.getBoundingBox().inflate(8))
+                        .stream()
+                        .anyMatch(entity -> entity.getOwner() == c),
+                "a real ThrownTrident owned by the companion exists");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void utilityThrowsSpawnVanillaProjectilesAndSpendTheirItems(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.SNOWBALL, 2));
+        c.inventory().addItem(new ItemStack(Items.EGG, 1));
+        c.inventory().addItem(new ItemStack(Items.WIND_CHARGE, 1));
+        var aim = c.getEyePosition().add(5, 0, 0);
+        h.assertTrue(c.hands().throwItemAt(aim, new ItemStack(Items.SNOWBALL)) != null, "snowball thrown");
+        h.assertTrue(c.hands().throwItemAt(aim, new ItemStack(Items.EGG)) != null, "egg thrown");
+        h.assertTrue(c.hands().throwItemAt(aim, new ItemStack(Items.WIND_CHARGE)) != null, "wind charge thrown");
+        h.assertValueEqual(c.inventory().countItem(Items.SNOWBALL), 1, "one snowball spent");
+        h.assertValueEqual(c.inventory().countItem(Items.EGG), 0, "egg spent");
+        h.assertValueEqual(c.inventory().countItem(Items.WIND_CHARGE), 0, "wind charge spent");
+        h.assertTrue(
+                !h.getLevel()
+                        .getEntitiesOfClass(
+                                net.minecraft.world.entity.projectile.Projectile.class,
+                                c.getBoundingBox().inflate(8))
+                        .isEmpty(),
+                "vanilla projectile entities were spawned");
+        h.succeed();
+    }
 }

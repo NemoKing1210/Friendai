@@ -1,8 +1,13 @@
 package dev.friendai.foundation.spatial;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -37,6 +42,8 @@ public final class MoveGenerator {
     public static final int MAX_LAVA_BRIDGE_GAP = 2;
     /** Price multiplier of a swim step that ends with the head under water. */
     public static final double SUBMERGED_FACTOR = 1.3;
+    /** Cost multiplier for crawling through a one-block-high passage. */
+    public static final double CRAWL_FACTOR = 1.5;
     /**
      * The highest rise, in blocks, a standing or walking jump carries the feet. Vanilla's jump peaks at about 1.25
      * blocks; the small margin keeps a step planned just under the cap from failing at the top of the arc.
@@ -49,6 +56,9 @@ public final class MoveGenerator {
     private final double placePrice;
     private final boolean runningJumps;
     private final int underwaterRunLimit;
+    private final Map<Long, Boolean> crawlExitCache = new HashMap<>();
+    /** Bounded crawl cells inspected to prove a low passage has an upright exit. */
+    private static final int CRAWL_EXIT_PROBE = 96;
 
     public MoveGenerator(CellView view, CostModel costs, PathGoal goal) {
         this(view, costs, goal, 1);
@@ -96,6 +106,7 @@ public final class MoveGenerator {
     public void neighbours(Node from, int placedSoFar, int placeable, int headUnderwater, Consumer<PathStep> out) {
         double fromFeet = feetHeight(view, from);
         walkAndJump(from, fromFeet, out);
+        crawl(from, out);
         ascend(from, fromFeet, out);
         diagonalAscend(from, fromFeet, out);
         descend(from, out);
@@ -129,6 +140,7 @@ public final class MoveGenerator {
 
     private void walkAndJump(Node from, double fromFeet, Consumer<PathStep> out) {
         boolean swimming = view.at(from.pos()).kind() == Cell.Kind.WATER;
+        boolean crawling = !enterable(view.at(from.head()));
         for (int[] d : DIRECTIONS) {
             Node to = new Node(from.x() + d[0], from.y(), from.z() + d[1]);
             if (standable(view, to) && view.at(to.pos()).kind() != Cell.Kind.WATER) {
@@ -141,9 +153,12 @@ public final class MoveGenerator {
                 }
             }
 
-            if (!swimming) {
+            if (!swimming && !crawling) {
                 leaps(from, d, fromFeet, out);
             }
+        }
+        if (crawling) {
+            return;
         }
         for (int[] d : DIAGONALS) {
             Node to = new Node(from.x() + d[0], from.y(), from.z() + d[1]);
@@ -157,6 +172,54 @@ public final class MoveGenerator {
             }
             emit(from, to, Move.WALK_DIAGONAL, costs.diagonal(), 0, out);
         }
+    }
+
+    /** Low orthogonal moves through a one-block-high passage; an upright neighbour is reached by the walk edge. */
+    private void crawl(Node from, Consumer<PathStep> out) {
+        boolean fromCrawl = !enterable(view.at(from.head()));
+        for (int[] d : DIRECTIONS) {
+            Node to = new Node(from.x() + d[0], from.y(), from.z() + d[1]);
+            if (Standable.crawlable(view, to) && hasCrawlExit(to, from)) {
+                emit(from, to, Move.CRAWL, costs.walk() * CRAWL_FACTOR, 0, out);
+            } else if (fromCrawl && standable(view, to) && view.at(to.pos()).kind() != Cell.Kind.WATER) {
+                emit(from, to, Move.WALK, costs.walk(), 0, out);
+            }
+        }
+    }
+
+    /** Whether a low passage entered from {@code cameFrom} reaches another standing cell within a bounded probe. */
+    private boolean hasCrawlExit(Node start, Node cameFrom) {
+        long key = start.pack() * 5 + ((cameFrom.x() - start.x() + 1) * 3 + (cameFrom.z() - start.z() + 1));
+        Boolean cached = crawlExitCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        Set<Long> seen = new HashSet<>();
+        ArrayDeque<Node> queue = new ArrayDeque<>();
+        queue.add(start);
+        seen.add(key);
+        boolean exit = false;
+        int inspected = 0;
+        while (!queue.isEmpty() && inspected < CRAWL_EXIT_PROBE) {
+            Node cell = queue.poll();
+            inspected++;
+            for (int[] d : DIRECTIONS) {
+                Node next = new Node(cell.x() + d[0], cell.y(), cell.z() + d[1]);
+                if (next.equals(cameFrom)) {
+                    continue;
+                }
+                if (standable(view, next) && view.at(next.pos()).kind() != Cell.Kind.WATER) {
+                    exit = true;
+                    break;
+                }
+                if (Standable.crawlable(view, next) && seen.add(next.pack())) {
+                    queue.add(next);
+                }
+            }
+            if (exit) break;
+        }
+        crawlExitCache.put(key, exit);
+        return exit;
     }
 
     private boolean cornerClear(Pos corner) {

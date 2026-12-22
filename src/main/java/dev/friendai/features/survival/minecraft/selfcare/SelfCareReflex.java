@@ -116,6 +116,9 @@ public final class SelfCareReflex implements dev.friendai.world.food.BodyUse {
         if (companion.getHealth() < companion.getMaxHealth()) {
             return true;
         }
+        if (companion.taskExecution().current().isPresent()) {
+            return true;
+        }
         return companion
                 .owner()
                 .filter(player -> player.getHealth() > 0.0F && player.level() == companion.level())

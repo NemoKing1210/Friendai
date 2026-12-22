@@ -38,18 +38,36 @@ public final class GoogleSttProtocol implements SttProtocol {
 
     @Override
     public String parse(JsonObject response) {
+        return recognize(response).text();
+    }
+
+    @Override
+    public dev.friendai.features.speech.SpeechRecognition recognize(JsonObject response) {
         try {
             JsonArray results = response.getAsJsonArray("results");
-            JsonObject alternative = results.get(0)
-                    .getAsJsonObject()
-                    .getAsJsonArray("alternatives")
-                    .get(0)
-                    .getAsJsonObject();
-            JsonElement transcript = alternative.get("transcript");
-            if (transcript == null || transcript.getAsString().isBlank()) {
-                throw failed();
+            JsonArray alternatives = results.get(0).getAsJsonObject().getAsJsonArray("alternatives");
+            java.util.List<String> texts = new java.util.ArrayList<>();
+            int confidence = dev.friendai.features.speech.SpeechRecognition.UNKNOWN_CONFIDENCE;
+            for (int i = 0;
+                    i < alternatives.size()
+                            && texts.size() <= dev.friendai.features.speech.SpeechRecognition.MAX_ALTERNATIVES;
+                    i++) {
+                JsonObject alternative = alternatives.get(i).getAsJsonObject();
+                JsonElement transcript = alternative.get("transcript");
+                if (transcript == null
+                        || !transcript.isJsonPrimitive()
+                        || transcript.getAsString().isBlank()) continue;
+                if (texts.isEmpty()
+                        && alternative.has("confidence")
+                        && alternative.get("confidence").isJsonPrimitive()) {
+                    confidence = dev.friendai.features.speech.SpeechRecognition.confidencePercentOf(
+                            alternative.get("confidence").getAsDouble());
+                }
+                texts.add(transcript.getAsString().strip());
             }
-            return transcript.getAsString().strip();
+            if (texts.isEmpty()) throw failed();
+            return new dev.friendai.features.speech.SpeechRecognition(
+                    texts.get(0), texts.subList(1, texts.size()), confidence);
         } catch (RuntimeException e) {
             throw failed();
         }

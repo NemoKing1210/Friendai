@@ -74,6 +74,21 @@ class RecoveryAdvisorTest {
     }
 
     @Test
+    void rawFoodWithoutFuelIsAPrerequisiteNotAnEmptyLandscape() {
+        Diagnosis d = advisor.diagnose(
+                "get_food",
+                "I have raw minecraft:porkchop but no fuel to cook it, and nothing else to eat is nearby",
+                Set.of());
+
+        assertEquals(FailureKind.PREREQUISITE, d.kind());
+        assertEquals("raw food needs fuel: minecraft:porkchop", d.detail());
+        assertTrue(
+                d.remedies().stream().anyMatch(r -> r.contains("coal")),
+                d.remedies().toString());
+        assertFalse(d.needsPlayer());
+    }
+
+    @Test
     void anExhaustedRepeatNamesItsRemainingWorkRemedy() {
         Diagnosis d = advisor.diagnose("plan", "repeat limit reached at 4/4 before 16 minecraft:oak_log", Set.of());
 

@@ -118,6 +118,22 @@ final class VoiceOutboxTest {
     }
 
     @Test
+    void aRecognitionResultKeepsAlternativesAndConfidenceWithItsPlace() {
+        VoiceOutbox outbox = new VoiceOutbox();
+        Entry entry = outbox.reserve(SESSION, "push_to_talk", 0).orElseThrow();
+        SpeechRecognition result = new SpeechRecognition("stay", java.util.List.of("say"), 40);
+        assertTrue(outbox.settle(entry, result));
+        assertEquals("stay", entry.text());
+        assertEquals(result, entry.recognition());
+        assertEquals(
+                40,
+                assertInstanceOf(Step.Send.class, outbox.step(1))
+                        .entry()
+                        .recognition()
+                        .confidencePercent());
+    }
+
+    @Test
     void everyPlaceFromAnEndedConnectionIsDroppedTogether() {
         VoiceOutbox outbox = new VoiceOutbox();
         outbox.reserve("old-session", "push_to_talk", 0).orElseThrow();

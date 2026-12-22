@@ -420,16 +420,35 @@ public final class ClientRequestCodec {
 
     private static byte[] encodeSpeech(SpeechRequest request) {
         ProtocolBodyWriter out = new ProtocolBodyWriter();
-        if (request instanceof SpeechRequest.Transcript transcript) out.writeString(transcript.text(), 500);
-        else throw new IllegalArgumentException("unsupported speech request");
+        if (request instanceof SpeechRequest.Transcript transcript) {
+            out.writeString(transcript.text(), 500);
+            if (transcript.extended()) {
+                out.writeUnsignedByte(transcript.alternatives().size());
+                for (String alternative : transcript.alternatives()) out.writeString(alternative, 500);
+                out.writeUnsignedByte(transcript.confidencePercent() < 0 ? 255 : transcript.confidencePercent());
+            }
+        } else throw new IllegalArgumentException("unsupported speech request");
         return out.toByteArray();
     }
 
     private static SpeechRequest decodeSpeech(int operationId, byte[] body) {
         ProtocolBodyReader in = new ProtocolBodyReader(body);
         if (operationId != 1) throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
-        SpeechRequest request = new SpeechRequest.Transcript(in.readString(500));
+        String text = in.readString(500);
+        java.util.List<String> alternatives = new java.util.ArrayList<>();
+        int confidence = -1;
+        if (in.hasRemaining()) {
+            int count = in.readUnsignedByte();
+            if (count > 3) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+            for (int i = 0; i < count; i++) alternatives.add(in.readString(500));
+            int encodedConfidence = in.readUnsignedByte();
+            if (encodedConfidence != 255 && encodedConfidence > 100) {
+                throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+            }
+            confidence = encodedConfidence == 255 ? -1 : encodedConfidence;
+        }
         in.requireEnd();
+        SpeechRequest request = new SpeechRequest.Transcript(text, alternatives, confidence);
         return request;
     }
 

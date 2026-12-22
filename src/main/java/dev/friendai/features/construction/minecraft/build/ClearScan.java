@@ -39,6 +39,9 @@ public final class ClearScan {
 
     private ClearScan() {}
 
+    /** Cells one server tick may inspect, so a near-limit box never stalls the tick. */
+    public static final int CELLS_PER_TICK = 512;
+
     public static Result scan(
             ServerLevel level,
             CompanionEntity companion,
@@ -47,86 +50,163 @@ public final class ClearScan {
             boolean water,
             boolean blocks,
             BlockList breakList) {
-        List<ClearCell> candidates = new ArrayList<>();
-        EnumMap<ClearSkip, Integer> skipped = new EnumMap<>(ClearSkip.class);
-        Set<Long> loaded = loadedChunks(level, min, max);
-        // Tags belong to the block, not to the state standing there, so one entry per block serves the whole scan.
-        Map<Block, Set<String>> tagsByBlock = new HashMap<>();
-        int solids = 0;
-        for (int x = min.getX(); x <= max.getX(); x++) {
-            for (int y = min.getY(); y <= max.getY(); y++) {
-                for (int z = min.getZ(); z <= max.getZ(); z++) {
-                    BlockPos pos = new BlockPos(x, y, z);
-                    if (level.isOutsideBuildHeight(pos)) {
-                        continue;
-                    }
-                    // Reading a block of an unloaded chunk generates the chunk, so the part that is not loaded is
-                    // counted as skipped before the first world read.
-                    if (!loaded.contains(ChunkPos.pack(x >> 4, z >> 4))) {
-                        skipped.merge(ClearSkip.NOT_LOADED, 1, Integer::sum);
-                        continue;
-                    }
-                    BlockState state = level.getBlockState(pos);
-                    if (state.isAir()) {
-                        continue;
-                    }
-                    if (!companion.hands().canInteract(pos)) {
-                        skipped.merge(ClearSkip.PROTECTED, 1, Integer::sum);
-                        continue;
-                    }
-                    if (!breakList.isEmpty()
-                            && breakList.matches(
-                                    LevelCellView.idOf(state.getBlock()),
-                                    tagsByBlock.computeIfAbsent(
-                                            state.getBlock(),
-                                            block -> LevelCellView.tagsOf(block.defaultBlockState())))) {
-                        skipped.merge(ClearSkip.BLACKLISTED, 1, Integer::sum);
-                        continue;
-                    }
-                    if (pos.equals(companion.blockPosition().below())
-                            || companion.getBoundingBox().intersects(new AABB(pos))) {
-                        skipped.merge(ClearSkip.UNDER_FEET, 1, Integer::sum);
-                        continue;
-                    }
-                    if (state.hasBlockEntity()) {
-                        skipped.merge(ClearSkip.HAS_CONTENTS, 1, Integer::sum);
-                        continue;
-                    }
-                    if (state.getDestroySpeed(level, pos) < 0) {
-                        skipped.merge(ClearSkip.UNBREAKABLE, 1, Integer::sum);
-                        continue;
-                    }
-                    if (state.is(Blocks.LAVA)) {
-                        skipped.merge(ClearSkip.LAVA, 1, Integer::sum);
-                        continue;
-                    }
-                    if (state.is(Blocks.WATER)) {
-                        if (!state.getFluidState().isSource()) {
-                            skipped.merge(ClearSkip.FLOWING, 1, Integer::sum);
-                        } else if (!water) {
-                            skipped.merge(ClearSkip.NOT_WANTED, 1, Integer::sum);
-                        } else {
-                            candidates.add(new ClearCell(x, y, z, ClearKind.WATER));
-                        }
-                        continue;
-                    }
-                    if (NaturalBlocks.isSnowOrIce(state)) {
-                        candidates.add(new ClearCell(x, y, z, ClearKind.SNOW));
-                        continue;
-                    }
-                    if (NaturalBlocks.isVegetation(state)) {
-                        candidates.add(new ClearCell(x, y, z, ClearKind.VEGETATION));
-                        continue;
-                    }
-                    if (blocks) {
-                        candidates.add(new ClearCell(x, y, z, ClearKind.BLOCK));
-                    } else {
-                        solids++;
+        Sliced staged = sliced(level, companion, min, max, water, blocks, breakList);
+        while (!staged.done()) staged.step(Integer.MAX_VALUE);
+        return staged.result();
+    }
+
+    /** A bounded, resumable scan of the same box: each {@link Sliced#step(int)} reads at most that many cells. */
+    public static Sliced sliced(
+            ServerLevel level,
+            CompanionEntity companion,
+            BlockPos min,
+            BlockPos max,
+            boolean water,
+            boolean blocks,
+            BlockList breakList) {
+        return new Sliced(level, companion, min, max, water, blocks, breakList);
+    }
+
+    public static final class Sliced {
+        private final ServerLevel level;
+        private final CompanionEntity companion;
+        private final int minX, minY, minZ;
+        private final int maxX, maxY, maxZ;
+        private final boolean water;
+        private final boolean blocks;
+        private final BlockList breakList;
+        private final Set<Long> loaded;
+        private final Map<Block, Set<String>> tagsByBlock = new HashMap<>();
+        private final List<ClearCell> candidates = new ArrayList<>();
+        private final EnumMap<ClearSkip, Integer> skipped = new EnumMap<>(ClearSkip.class);
+        private int x, y, z;
+        private int solids;
+        private boolean finished;
+
+        private Sliced(
+                ServerLevel level,
+                CompanionEntity companion,
+                BlockPos min,
+                BlockPos max,
+                boolean water,
+                boolean blocks,
+                BlockList breakList) {
+            this.level = level;
+            this.companion = companion;
+            this.minX = min.getX();
+            this.minY = min.getY();
+            this.minZ = min.getZ();
+            this.maxX = max.getX();
+            this.maxY = max.getY();
+            this.maxZ = max.getZ();
+            this.water = water;
+            this.blocks = blocks;
+            this.breakList = breakList;
+            this.loaded = loadedChunks(level, min, max);
+            this.x = minX;
+            this.y = minY;
+            this.z = minZ;
+            finished = minX > maxX || minY > maxY || minZ > maxZ;
+        }
+
+        public boolean done() {
+            return finished;
+        }
+
+        /** Reads up to {@code budget} cells; a budget of zero still advances one cell so progress never stalls. */
+        public void step(int budget) {
+            int left = Math.max(1, budget);
+            while (left > 0 && !finished) {
+                inspect(new BlockPos(x, y, z));
+                advance();
+                left--;
+            }
+        }
+
+        /** The result of the cells read so far; call it after {@link #done()}. */
+        public Result result() {
+            return new Result(candidates, skipped, solids);
+        }
+
+        private void advance() {
+            if (++z > maxZ) {
+                z = minZ;
+                if (++y > maxY) {
+                    y = minY;
+                    if (++x > maxX) {
+                        finished = true;
                     }
                 }
             }
         }
-        return new Result(candidates, skipped, solids);
+
+        private void inspect(BlockPos pos) {
+            if (level.isOutsideBuildHeight(pos)) {
+                return;
+            }
+            // Reading a block of an unloaded chunk generates the chunk, so the part that is not loaded is counted as
+            // skipped before the first world read.
+            if (!loaded.contains(ChunkPos.pack(x >> 4, z >> 4))) {
+                skipped.merge(ClearSkip.NOT_LOADED, 1, Integer::sum);
+                return;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (state.isAir()) {
+                return;
+            }
+            if (!companion.hands().canInteract(pos)) {
+                skipped.merge(ClearSkip.PROTECTED, 1, Integer::sum);
+                return;
+            }
+            if (!breakList.isEmpty()
+                    && breakList.matches(
+                            LevelCellView.idOf(state.getBlock()),
+                            tagsByBlock.computeIfAbsent(
+                                    state.getBlock(), block -> LevelCellView.tagsOf(block.defaultBlockState())))) {
+                skipped.merge(ClearSkip.BLACKLISTED, 1, Integer::sum);
+                return;
+            }
+            if (pos.equals(companion.blockPosition().below())
+                    || companion.getBoundingBox().intersects(new AABB(pos))) {
+                skipped.merge(ClearSkip.UNDER_FEET, 1, Integer::sum);
+                return;
+            }
+            if (state.hasBlockEntity()) {
+                skipped.merge(ClearSkip.HAS_CONTENTS, 1, Integer::sum);
+                return;
+            }
+            if (state.getDestroySpeed(level, pos) < 0) {
+                skipped.merge(ClearSkip.UNBREAKABLE, 1, Integer::sum);
+                return;
+            }
+            if (state.is(Blocks.LAVA)) {
+                skipped.merge(ClearSkip.LAVA, 1, Integer::sum);
+                return;
+            }
+            if (state.is(Blocks.WATER)) {
+                if (!state.getFluidState().isSource()) {
+                    skipped.merge(ClearSkip.FLOWING, 1, Integer::sum);
+                } else if (!water) {
+                    skipped.merge(ClearSkip.NOT_WANTED, 1, Integer::sum);
+                } else {
+                    candidates.add(new ClearCell(x, y, z, ClearKind.WATER));
+                }
+                return;
+            }
+            if (NaturalBlocks.isSnowOrIce(state)) {
+                candidates.add(new ClearCell(x, y, z, ClearKind.SNOW));
+                return;
+            }
+            if (NaturalBlocks.isVegetation(state)) {
+                candidates.add(new ClearCell(x, y, z, ClearKind.VEGETATION));
+                return;
+            }
+            if (blocks) {
+                candidates.add(new ClearCell(x, y, z, ClearKind.BLOCK));
+            } else {
+                solids++;
+            }
+        }
     }
 
     /**

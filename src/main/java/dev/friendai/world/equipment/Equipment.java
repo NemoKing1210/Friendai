@@ -96,11 +96,21 @@ public final class Equipment {
     }
 
     public static boolean hasBowAndArrows(CompanionEntity companion) {
-        boolean bow = companion.getMainHandItem().is(Items.BOW);
+        boolean bow = isBowWeapon(companion.getMainHandItem());
         for (int i = 0; i < companion.inventory().getContainerSize() && !bow; i++) {
-            bow = companion.inventory().getItem(i).is(Items.BOW);
+            bow = isBowWeapon(companion.inventory().getItem(i));
         }
-        return bow && companion.inventory().countItem(Items.ARROW) > 0;
+        if (bow && dev.friendai.features.combat.minecraft.ArrowChoice.count(companion) > 0) return true;
+        if (companion.getMainHandItem().is(Items.TRIDENT)) return true;
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            if (companion.inventory().getItem(i).is(Items.TRIDENT)) return true;
+        }
+        return false;
+    }
+
+    /** A bow or crossbow, the two weapons that launch carried arrows at range. */
+    public static boolean isBowWeapon(ItemStack stack) {
+        return stack.is(Items.BOW) || stack.is(Items.CROSSBOW);
     }
 
     /**

@@ -148,6 +148,24 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void aHintedDestinationSourceIsPlannedWithoutVisitingTheBlockFirst() {
+        ToolNeed woodenPickaxe = new ToolNeed(ToolKind.PICKAXE, Tier.WOOD);
+        FakeSourceBook sources = FakeSourceBook.vanillaLike()
+                .add("minecraft:quartz", new Source.Mine("minecraft:nether_quartz_ore", woodenPickaxe, 1, false, 0));
+        WorldFacts facts = world(Map.of(), true).withHintedSources(Set.of("minecraft:nether_quartz_ore"));
+
+        ObtainPlan plan = ObtainPlanner.plan("minecraft:quartz", 1, Map.of(WOODEN_PICKAXE, 1), book(), sources, facts);
+
+        assertTrue(plan.ok(), "a hinted destination source is plannable: " + plan.missing());
+        ObtainStep.Mine mine = plan.steps().stream()
+                .filter(ObtainStep.Mine.class::isInstance)
+                .map(ObtainStep.Mine.class::cast)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no mine step: " + plan.steps()));
+        assertEquals("minecraft:nether_quartz_ore", mine.block(), "the plan targets the real destination block");
+    }
+
+    @Test
     void woodenPickaxeFromLogs() {
         ObtainPlan plan = plan(WOODEN_PICKAXE, 1, Map.of(), world(Map.of(OAK_LOG, 6), false));
         assertTrue(plan.ok(), plan.missing().toString());

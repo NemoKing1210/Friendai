@@ -81,6 +81,10 @@ final class TestMenuRequests {
         handle(player, new SpeechRequest.Transcript(text));
     }
 
+    static void voice(ServerPlayer player, String text, java.util.List<String> alternatives, int confidencePercent) {
+        handle(player, new SpeechRequest.Transcript(text, alternatives, confidencePercent));
+    }
+
     static ClientRequest menuRequest(Action type) {
         return menuRequest(type, "", "");
     }

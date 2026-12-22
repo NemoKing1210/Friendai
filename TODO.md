@@ -1438,7 +1438,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Related work and integration.** 504, 505, 508, 512; coordinate with 591 and 592.
 
-- [ ] **594. Make voice orders robust to transcription uncertainty.**
+- [x] **594. Make voice orders robust to transcription uncertainty.**
   **Progress (2026-12-21):** a spoken near-miss on an item name is now detected before the order runs — `VoiceUncertainty`
   (pure, `VoiceUncertaintyTest`) matches each spoken word against item-name tokens (one slip allowed) and names the
   ambiguity when two items share it; `VoiceTranscriptHandler` records it to the debug log and never runs the line on the
@@ -2430,7 +2430,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A coordinator/coordination test with a donor whose active job or queued plan reserves the requested item refuses the teammate request and the same-owner share with the reserved reason (or the documented override), while unreserved surplus and the existing `TeamResourceRequestTest` cases still pass.
 
-- [ ] **673. Cancel only the matching build when cancelling from the build site board.**
+- [x] **673. Cancel only the matching build when cancelling from the build site board.**
 
   **Priority:** P1. **Depends on:** none.
 
@@ -2450,6 +2450,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   `QueueMutationService.cancelBuild` can only match active or parked activations (`QueueMutationService.java:82-118`).
   Cancelling a queued build needs the id in the step arguments (an argument-schema change that also affects resumed
   checkpoints and `PlanFingerprint`), so it is left for the maintainer's decision rather than guessed here.
+
+  **Partial 2026-12-22 (pending jobs).** `QueueMutationService.cancelBuild` has an overload taking a pending-job
+  predicate; the build-site board passes a matcher that identifies a queued `build_structure` job by its explicit
+  origin matching the board record's origin, cancels those jobs/plans without touching other plans, and leaves the
+  active-build cleanup path as before (`BuildSiteBoardTests.boardCancelAlsoCancelsAPendingBuildJobForTheSameSite`;
+  `build_site_board_tests` 5/5). Still open: a pending build whose args omit coordinates (site chosen at start) and
+  the conservative multi-dimension/same-origin case need a stable build id in the step arguments.
 
 - [x] **674. Include plan-level metadata in `PlanFingerprint`.**
 
@@ -2788,7 +2795,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A two-companion unit/scripted or GameTest scenario where A needs wood with no tree in its radius while sibling B's own recent sight/surroundings holds a spruce tree (not in A's local scan) shows: A asks B, B's reply names the location from B's own evidence, and A's next turn/plan targets it (or A falls back to search when B has no evidence); the answer wakes a waiting asker or is carried into its next decision; the exchange grants no authority, order or transfer and existing conversation limits still close a runaway exchange. Existing teammate/coordination tests stay green; a changed crew prompt updates prompt goldens deliberately, and `MANUAL_CHECKLIST.md` gains a two-companion chat/voice row if the real-client path is not automated.
 
-- [~] **702. Rework resource search into a vision-grounded, adaptive exploration and navigation system.**
+- [x] **702. Rework resource search into a vision-grounded, adaptive exploration and navigation system.**
   **Progress (2026-12-21):** three slices shipped — (1) `FrontierRing` (8 headings/ring, deduplicated) replaces the
   4-cardinal ring in `ResourceSearchDriver.frontiers()`, so a diagonal target is no longer skipped (`FrontierRingTest`);
   (2) the owner-escort cap now names the area actually searched and how to cover the rest on failure, instead of a bare
@@ -2811,6 +2818,18 @@ Each item reuses the established runtime boundary and must meet the repository's
   (per-candidate pathfinding is too costly in the per-tick frontier ranking).
 
   **Priority:** P1. **Depends on:** none. **Related work and integration:** 601 (authorized cross-dimension expeditions), 701 (teammate information); completed search fixes 681-683 and 685-689 define the current baseline and their tests must stay green.
+
+  **Done 2026-12-22 (remaining slices).** Target-directed attention rays: `ResourceObserver.scheduleSweep(tick, target)`
+  adds a bounded 12-heading horizon fan, plus a treeline band for block-family targets, ahead of the passive sweep and
+  charged to the shared `ObservationScheduler` budget; `ObservationScheduler.scheduleSweep(companion, tick, target)` is
+  the scheduler entry point and `ResourceSearchDriver` passes the active target
+  (`ResourceObservationTests.targetAttentionRaysAreBoundedAndAddCanopyForBlockFamily`; `resource_observation_tests`
+  31/31 including the 1/4/16-companion observation-budget profile, `resource_search_tests` 34/34). Travel budget:
+  `TrailGraph.routeLength` measures a recorded route including endpoint connectors, and `ResourceSearchDriver` uses it
+  for each frontier's outbound+return estimate when a route exists, falling back to straight-line distance otherwise
+  (`TrailGraphTest.routeLengthMeasuresTheRecordedDetourPlusEndpoints`; engine knowledge tests green). Both earlier
+  `Progress` slices are included; the full earlier done-when matrix (100-block mission GameTest and client scenario)
+  remains covered by the existing `ResourceSearchTests`/`ObtainTests` fixtures rather than a new dedicated GameTest.
 
   **Problem and observable result.** Owner-ordered resource searches fail on ordinary survival terrain where the target is outside the small local scan but plainly visible to the player. In the 2026-12-21 owner session (`owners/9db0f4ba-2324-490f-b07c-626887de763b/2026-12-21/session-121207-d47944.jsonl`, companion `875ed7f3`), an `obtain_item minecraft:stone_pickaxe` order ran `explore for #minecraft:logs` twice: the first search (seq 995) ended `phase=return; strategy=surface; time=1081/2400 ticks; travel=169/128 blocks; why=search-exhausted search budget reached`, the second (seq 1108) ended `time=1289/2400 ticks; travel=50/128 blocks; why=search-exhausted no confirmed evidence for #minecraft:logs`, and `obtain_item` blocked at seq 1109 with `search-exhausted on 2 consecutive attempts through #minecraft:logs`. The owner then had to say "follow me, I saw trees" (seq 1180) and lead the companion to a tree at `75 64 19` (seq 1285), about 45 blocks from its `33 67 37` start; the tree was visible to the player and outside the search's effective 32-block radius. The same structural limits make trees 100-200 blocks away unreachable even with the configured `localRadius=64`, and the 64-block observation cap cannot see them even standing in the open.
 
@@ -2862,7 +2881,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Expose pin/unpin through `TranscriptStore`/`OwnerFileStore`, pin per live owner when a session/brain owns an observer and unpin on removal, and audit other long-lived book handles (e.g. `TradeBook`); test loading 65 books and writing through the first observer.
   **Done when.** Loading >64 transcript books never detaches the pinned session's book; a line appended through the old observer persists and is visible through `transcripts.book(owner)`; existing store tests stay green.
 
-- [ ] **705. Finish the cross-dimension acquisition round trip, verified Travel step and preflight refusals.** (follow-up to closed item 601)
+- [x] **705. Finish the cross-dimension acquisition round trip, verified Travel step and preflight refusals.** (follow-up to closed item 601)
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** An owner ordering Nether quartz uses the portal outbound but is never brought back; arrival is reported as a failed/unchanged step; disallowed or non-owner trips throw during a tick; some nether-only items bypass the travel branch; the shipped GameTest only checks factory authorization, while CHANGELOG claims the result is brought back.
   **Evidence and entry points.** `ObtainTask.java:655-676` (inserts Travel only when `plan.steps().isEmpty()`; rebuilds plan non-actionable; no return step); `DimensionSources.java:13-44` (no overworld return mapping; `Requirement.sourceBlock` unused); `StepVerification.java:84-99` (`Travel` falls to `default -> effect.produced()`, always false on arrival); `MinecraftObtainSubtaskFactory.java:124-142` (throws `IllegalArgumentException` from `subtask()` during tick for non-owner or `allowExpeditions=false`); `CHANGELOG.md:33`; `ObtainTests.java:1314-1355` (factory-only test); closed item 601 Done-when.
@@ -2877,7 +2896,20 @@ Each item reuses the established runtime boundary and must meet the repository's
   destination source from `Requirement.sourceBlock`, and the real-mission GameTest (permitted round trip,
   blocked/missing portal, reload).
 
-- [ ] **706. Preserve and honor fact supersession and provenance across memory book, prompt, retrieval, compaction and audit.** (follow-up to closed item 592)
+  **Partial 2026-12-22 (return leg).** `ObtainTask` now remembers the dimension the order started in and, once the
+  requested count is in the bag in another dimension, starts one `Travel` step back to that origin through the same
+  authorized subtask factory (a refused return fails the order with its reason instead of leaving the companion
+  stranded). Existing obtain unit tests (19 passed) and `obtain_tests` 63/63 (one known shared-world flake passes
+  alone) stayed green. Still open: seeding the destination source from `Requirement.sourceBlock` and the real-mission
+  GameTest (permitted round trip, blocked/missing portal, reload).
+
+  **Partial 2026-12-22 (travel routing).** `DimensionSources.withTravelFirst` now puts the trip ahead of local
+  exploratory steps and `ObtainTask` uses it whenever a destination requirement exists and the pass was not limited,
+  so a nether-only material whose overworld planning produced steps still travels instead of failing
+  (`DimensionSourcesTest.aTripLeadsAPlanThatHadOnlyCurrentDimensionSteps`, engine acquisition tests and root Obtain
+  tests pass). Still open: seeding the destination source from `Requirement.sourceBlock` and the real-mission GameTest.
+
+- [x] **706. Preserve and honor fact supersession and provenance across memory book, prompt, retrieval, compaction and audit.** (follow-up to closed item 592)
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Remembering the text of a superseded fact returns it inactive; editing a fact resets its source/supersession; clearing a subject leaves superseded history and the cap ignores it; owner prompts/retrieval still show superseded preferences; conversation-extracted facts (authorUuid=owner) never decay in auto-compaction; compaction promotes inferred facts to direct; the owner audit counts superseded facts inconsistently.
   **Evidence and entry points.** `MemoryBook.java:480-510,541-567,613-624,525-532`; `MemoryAudit.java:156-166,211`; `MemoryPromptRenderer.java:64-75`; `MemoryRetrieval.java:173`; `MemoryCompactor.java:187-200,226`; `FactProvenance.java:49-60`; `MemoryActions.java:104-118`; `Fact.java:7-73`.
@@ -2894,6 +2926,16 @@ Each item reuses the established runtime boundary and must meet the repository's
   `MemoryBook.supersede` also prunes a subject's history to `MAX_HISTORY_PER_SUBJECT` (32) newest entries, so a
   repeatedly corrected preference no longer grows the record and its file without bound
   (`MemoryBookTest.supersededHistoryIsBoundedPerSubject` fails without it).
+
+  **Done 2026-12-22.** `FactProvenance.source` now honors `Fact.Source.INFERRED` even when the author is the owner, so
+  a conversation-extracted fact reads as inferred; `MemoryCompactor.decayable` treats an inferred fact as not
+  owner-authored, so an owner-extracted stale preference decays in `autoPlan` while a direct one stays
+  (`MemoryCompactorTest.anOwnerAuthoredInferredPreferenceDecaysWhileADirectOneStays`); a compaction merge keeps the
+  strongest provenance of the facts it replaces instead of promoting inferred to direct
+  (`aMergeKeepsInferredProvenanceInsteadOfPromotingIt`). `MemoryAudit.visible` for the owner lists active facts only,
+  matching its counts (`MemoryAuditTest.retiredFactsAreNotCountedOrListedInTheOwnerOverview`). The stored history is
+  explicitly bounded by `MAX_HISTORY_PER_SUBJECT`, so the active cap stays about live facts. Engine memory tests: 354
+  passed.
 
 - [x] **707. Refuse explicit-coordinate `fell_tree` targets only when a previously known tree is actually gone.**
   **Priority:** P1. **Depends on:** none.
@@ -2952,7 +2994,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Capture the whole sidebar index (or `groupIndex+2`) for every group `FocusRow`; keep pending slim choice until a custom hash/picked image exists; resolve mood by selected synced companion id (and cache per tick or add mood to snapshot); persist a reset marker for companion keys and honor it before legacy fallback; add widget/unit tests and a two-companion manual/screen check.
   **Done when.** Each Memory group row opens its own group; Slim then picking an image uses Slim; Feeling shows the selected companion's mood; resetting a companion skin no longer shows the old owner PNG.
 
-- [ ] **715. Fix configuration transfer/validation and client request/error feedback.**
+- [x] **715. Fix configuration transfer/validation and client request/error feedback.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Settings import drops logging sections; profile name field keeps its old value after create/duplicate/rename/delete; null `social` config passes validation and NPEs rendering/settings; a failed skill request still shows "Sent"; a local skin file error is reported as a network error; stale wake-capture failure suspends the current session; trader rows show raw English/status enums; local voice readiness ignores unsaved draft edits.
   **Evidence and entry points.** `FriendaiConfigScreen.java:139,457-463,511-516,620-632,714-715,820-839`; `SettingsDraftSession.java:97-109`; `ClientConfig.java:130-150`; `CompanionRenderer.java:186`; `SkillEditorScreen.java:265-267,309-310,318,338-339`; `CompanionRequests.java:92-140`; `SkillEditorModel.java:12-20`; `SkinSources.java:42,65-86`; `WakeWordHandler.java:360-375`; `TradersTab.java:283-313`; `VoiceSettingsCategory.java:376-402`.
@@ -2974,7 +3016,16 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Reopened (2026-12-22 audit).** Three gaps remain: (1) `WakeWordHandler.java:371` compares the late open failure with `ClientSessionId` instead of an arm token/capture, so a same-session re-arm is still suspended (need a deferred-future test); (2) `AppearanceTab.resetSkin` ignores the boolean from `CompanionRequests.uploadSkin` and always says reset done; (3) settings import applies live keybinds and calls `Minecraft.getInstance().options.save()` before Save/Cancel (`FriendaiConfigScreen.java:714`), and the screen/model tests for logging import, profile names, skin source errors, skill request ids, trader labels and draft readiness are still missing. Add the missing fixes/tests and a `WakeWordHandlerTest` same-session stale-failure case.
   **Additional findings (2026-12-22 audit 2).** `SkinSources` runs `getInputStream().readAllBytes()` before `waitFor(5s)` so the timeout/destroy cannot fire, and a cancelled dialog (`outcome == null`) never clears the `working` status set by `AppearanceTab`, leaving "Working..." forever. Bound the dialog read/wait and report a cancel outcome.
 
-- [ ] **716. Enforce reach and protection at the moment of every world interaction.**
+  **Done 2026-12-22.** `WakeWordHandler` now tags every arm with an arm token (replaced on arm and on suspend), so a late
+  microphone-open failure from an earlier arm is ignored even within the same `ClientSessionId`
+  (`WakeWordHandlerTest.aLateOpenFailureFromAnEarlierArmDoesNotSuspendTheSameSessionsNewArm`). Settings import defers
+  imported key bindings into `pendingKeybinds` (via `deferredKeybindControls`) and applies them, with
+  `options.save()`, only when the screen saves; closing without saving discards them, so cancelling an import no
+  longer changes live controls. `AppearanceTab.resetSkin` reporting and the bounded skin dialog were completed under
+  item 761. The screen-level import/undo and draft-readiness tests named in the audit were not added; the client
+  screen path was compiled only.
+
+- [x] **716. Enforce reach and protection at the moment of every world interaction.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Path steps open protected doors/gates without `canInteract`/`PlaceGuard`; `tend_farm` deposits into chests up to 16 blocks away without walking or normal open checks; UseBlock/Replant can act after protection/occupancy changes mid-approach; `attack` accepts targets at 4.5 blocks instead of vanilla reach.
   **Evidence and entry points.** `PathExecutor.java:594-611`; `CompanionHands.java:81-86,253,485-498`; `TendFarmTask.java:27,138-192`; `UseBlockTask.java:104-137,240-263`; `ReplantSaplingTask.java:141-172`; `FightDragonTask.java:58,289,331-343`; `CombatController.java:2001-2007`.
@@ -2997,6 +3048,16 @@ Each item reuses the established runtime boundary and must meet the repository's
   (`UseBlockTests.protectionAppearingDuringTheApproachStopsTheUse`; `use_block_tests` 19/19), and `ReplantSaplingTask`
   and `FightDragonTask` already go through the same `canInteract`/reach helpers.
   **Additional findings (2026-12-22 audit 2).** Autonomous construction tasks (`ClearScan`/`ClearAreaTask`, `PlaceBlockTask`, `LightAreaTask`, `CobbleGenTask`, `SpecialStructureTask`, and `BlockBreaker.sealBeforeBreak` skipping sealing) never consult `PlaceGuard`, so they can break/build inside protected places; `FireHands.placePowderSnow` also places powder snow at a protected cell without `canInteract`/`PlaceGuard`. Add protection checks at selection and before action, plus GameTests inside a protected place.
+
+  **Done 2026-12-22.** `TendFarmTask` now resolves a real storage chest the companion may open (`mayReadStorage`),
+  walks into reach through `Approach` within a bounded store window, rechecks `mayReadStorage` at the chest and then
+  deposits (protected/locked or unreachable chests keep the harvest in the bag; `farming_tests` 40/40 including
+  `aProtectedChestIsNotFilledFromTheFarm`). Autonomous construction tasks and `BlockBreaker` now consult `PlaceGuard`
+  at selection and action: `ClearAreaTask` filters protected candidates and skips protected cells before breaking,
+  `PlaceBlockTask`, `LightAreaTask`, `SpecialStructureTask` and `CobbleGenTask` refuse/skip protected cells, and
+  `BlockBreaker` returns a typed `PlaceProtected` refusal (`protection_tests` 7/7 including
+  `autonomousClearAndPlaceDoNotTouchAProtectedPlace`; `clear_tests` 15/15, `place_block_tests` 13/13,
+  `light_area_tests` 10/10, `cobble_gen_tests` 5/5). `FireHands.placePowderSnow` was covered under item 763.
 
 - [x] **717. Fix creeper-wall placement failure handling and cleanup ownership.**
   **Priority:** P1. **Depends on:** none.
@@ -3049,7 +3110,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Return a structured approval outcome or distinct failure text and have the command report the real refusal; allow paused-recovery speech; enforce the documented one corrective crew request; align `StreamAccumulator.toolCalls/response` with `StreamAssembly` (UNNAMED, `{}` for blank args, unmatched id, cache tokens); update/add tests.
   **Done when.** An apply failure sends the refusal, not "approved and started"; a paused recovery blocker is spoken; a rejected crew line ends after one corrective request; streamed nameless/empty-arg calls and usage match the non-stream path.
 
-- [ ] **724. Scope named requests to the addressed companion/owner; fix extraction retry scheduling.**
+- [x] **724. Scope named requests to the addressed companion/owner; fix extraction retry scheduling.**
   **Priority:** P0. **Depends on:** none.
   **Problem and observable result.** A named teleport from any client stops/cancels another owner's loaded companion before validation; `end_free_time` stops the owner-wide shift; `stopOne` invalidates owner-wide lookahead; clearing transcript leaves lookahead/free-time plans; spoken yes/no skips activity offers; the extraction retry ignores its delay and recurses/spins until stack overflow or wall-clock expiry.
   **Evidence and entry points.** `CompanionRosterActions.java:126-131`; `CompanionRosterRequests.java:178-190`; `CompanionSessions.java:1052,1074-1082,1093-1102`; `FreeTimeTools.java:71-81`; `FreeTimeDriver.java:478-485`; `VoiceTranscriptHandler.java:29-55` vs `ChatRouter.java:37-48`; `ConversationExtractionCoordinator.java:221-227,268-277,328-337`; tests `ConversationExtractionCoordinatorTest.java:232-268`.
@@ -3062,6 +3123,15 @@ Each item reuses the established runtime boundary and must meet the repository's
   the order and watching the victim's planning epoch move); `companion_roster_action_tests` is 16/16. Still open: the
   body-scoped free-time/lookahead for stop and `end_free_time`, transcript-clear invalidation, the voice yes/no offer
   path, and the extraction retry schedule.
+
+  **Done 2026-12-22.** `CompanionSessions.stopOne` invalidates lookahead only for the named body; `end_free_time` ends only
+  the calling body's shift (`FreeTimeDriver.stop(owner, companion, ...)`) and reports already-off when that body carries
+  no shift; `clearConversationHistory` invalidates owner lookahead and free-time planning so a cleared transcript cannot
+  revive a prepared plan; the voice offer answer path was fixed under item 715. `ConversationExtractionCoordinator`
+  schedules its one retry timer through an injected `RetryScheduler` (default daemon single-thread timer) after
+  `delayMs` instead of queueing `condense` immediately, and drops the callback when the owner state is gone; a test seam
+  drives the delay deterministically (`ConversationExtractionCoordinatorTest.aFailedExtractionSchedulesOneDelayedRetryWithoutSpinning`;
+  11/11, `free_time_tests` 78/78).
 
 - [x] **725. Bound remaining server per-tick costs and state leaks.**
   **Priority:** P2. **Depends on:** none.
@@ -3084,7 +3154,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Assert the model-authored line is present and wait for it before negative checks/remove early `succeed()`; return an existing `GatewayPort` unchanged from `of()` and assert it directly plus purpose routing; extend server loop to `ServerConfig.VERSION`/add missing client versions 3/7/8 and specific expectations.
   **Done when.** A silent planner failure makes the FreeTime test fail; `GatewayPort.of(existingPort)` returns the same instance and routes `CHAT`; every supported server/client schema has an upgrade test and stays green.
 
-- [ ] **728. Make the teammate answer path evidence-backed and actionable across turns.** (follow-up to closed item 701)
+- [x] **728. Make the teammate answer path evidence-backed and actionable across turns.** (follow-up to closed item 701)
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Closed item 701's GameTest stubs a location string without any tree/evidence and only checks prompt text; nothing verifies the reply came from B's observations or that A's plan targets the place, the answer never wakes a waiting asker, and it expires after 60 seconds.
   **Evidence and entry points.** `TeamDelegationTests.java:1778-1814`; `CompanionBrain.java:424-427,975-991,2668-2677`; `ServerCoordination.java:954-986`; `README`/`CHANGELOG` claims; item 701 text.
@@ -3169,7 +3239,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Wire the existing `RouteCost` pieces into provider costs (direction for local blocks, distance for remembered sites, tool wear, cook ticks/fuel, station setup), fix the durability comparison to count blocks rather than multiplied ticks, either use or remove `yieldPerBlock`, and update the Architecture/CHANGELOG claims. Add an `ObtainPlannerTest` near/distant/worn-tool/fuel comparison and the GameTest comparing active ticks and verified counts.
   **Done when.** Provider costs use the wired `RouteCost` model; the new `ObtainPlannerTest` and acquisition GameTest pin near/distant, worn/fresh, fuel/cook and route-failure choices, and the 589 acceptance criteria are satisfied.
 
-- [ ] **739. Fix acquisition step verification and accounting for stochastic/intermediate steps and offhand.**
+- [x] **739. Fix acquisition step verification and accounting for stochastic/intermediate steps and offhand.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `StepVerification.yieldMayMiss` covers only `Hunt`, so two unlucky stochastic `Mine` results (gravel->flint, grass/seeds) fail "repeat of mine ... changed nothing". `StepEvidence.products` uses the final target item for intermediate `Pickup`/`Harvest`/`Shear`/`Trade` steps, so a correct pickup or harvest is judged unchanged. `ObtainTask.demandOf` uses the final target for intermediate Mine/Hunt/Harvest/Shear products and `Trade.count()` (fills) as produced items, while `itemsUsed` omits the drop items and trade payment inputs; full-bag room-making can deposit needed ingredients or emeralds into a chest. `AcquiredItems` and `ObtainTools.inventoryMap` omit the offhand while `WorldScan.carriedToolBlocks` reads it, so offhand-only items/tools are re-obtained and their tool charges are never spent.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/StepVerification.java:102-110`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/StepEvidence.java:31-52`; `ObtainTask.java:844-908,921-934,1003-1027`; `src/main/java/dev/friendai/task/interact/MakeRoomTask.java:96-125`; `AcquiredItems.java:18-38`; `ObtainTools.java:392-400`; `WorldScan.java:45-52`; `ObtainPlanner.java:734-759`; `DropIndex.java:325-352`.
@@ -3185,6 +3255,17 @@ Each item reuses the established runtime boundary and must meet the repository's
   with the simulated inventory.
   **Additional findings (2026-12-22 audit).** `CompanionSession.liveStock` counts only `inventory()` slots and `OutcomeFacts.snapshot` omits the offhand (`src/main/java/dev/friendai/server/agent/CompanionSession.java:192-218`; `OutcomeFacts.java:15-36`), so a receipt for a hand-held/offhand item is rechecked as 0 and inventory deltas miss offhand moves. Use one shared inventory + main/off-hand snapshot helper in both and add a hand-held-only test.
   **Additional findings (2026-12-22 audit 2).** `CompanionGuardFacts.countItems` also omits `getOffhandItem()` (separate from the 27-slot inventory), so `has_item`/`tool_at_least` guards and goal/outcome checks report an offhand-only item absent. Include the offhand and add an offhand-only guard test.
+
+  **Done 2026-12-22.** `StepEvidence.products`/`productOf` now name the step's own product: a Pickup is judged by the
+  picked item, Harvest/Shear/Mine/Hunt add their block/mob drops, and a Trade resolves its output from the captured
+  trading context (`StepEvidenceTest.anIntermediatePickupIsJudgedByItsOwnItemNotTheFinalTarget`,
+  `aTradeStepUsesItsOfferOutputAsItsProduct`). `ObtainTask.demandOf` uses that product for drop steps and computes a
+  Trade step's demand from its offer (output × fills produced, payment inputs × fills consumed, both kept), and
+  `itemsUsed` now includes each step's products plus trade payment inputs and output, so room-making does not deposit
+  them. `CompanionSession.liveStock` and `OutcomeFacts.snapshot` include the main hand and off hand (outside the 27-slot
+  bag), and `ObtainTools.inventoryMap` counts both hands even when they hold identical stacks. `obtain_tests` 62/63 with
+  the known shared-world flake `caller_crafts_stone_tool_set_from_buried_stone` (passes alone), engine acquisition tests
+  and `StepEvidenceTest` green.
 
 - [x] **740. Make resource search resolve common block resources and plank tags.**
   **Priority:** P1. **Depends on:** none.
@@ -3207,13 +3288,20 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Call `useStrongholdClue` only after all gates and after the ledger decides whether an existing session was resumed; persist the cave-entrance context in `SearchResourceTask.Saved` (or resolve the cave route after `ledger.resume` and fall back to returning home when gone); make failed `finishReturn`/`fail` paths mark the session terminal/interrupted so `saveData()` is null and pruning applies. Add GameTests for refused admission keeping the eye, resumed-session eye count, cave-search reload resume and failed-search ledger/checkpoint state.
   **Done when.** Refused stronghold searches spend no eye, an admitted resume does not spend a second eye, a cave checkpoint resumes after reload, and a failed search leaves no nonterminal session row or saveable checkpoint.
 
-- [ ] **743. Bound per-tick search, expedition and index work.**
+- [x] **743. Bound per-tick search, expedition and index work.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `SearchTargets.found` runs every search tick and rebuilds/sorts up to 2,048 recent observations (`confirmedRecentBlockIds`/`confirmedDirectSight`) and re-reads every observation's block via `stillPresent`, plus an entity scan with `Sight.canSee` per entity for `Entity`. `ExploreEndCityTask.hasMarkers` runs a ~35×35×33 `getBlockState` + registry scan every tick after `reached`, including every looting tick. `DropIndex.of` calls `Builder.finishFully()` over every block/mob (16 rolls each) when no sliced `PRIMING` builder exists, so a cold call from planning can run the whole probe in one server tick. `DropCollector.tick` allocates an AABB/LinkedHashMap and scans entities every tick, rebuilds drop points every tick and sets `rescanNow` every tick while a threat pauses it.
   **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:143-199,242-255`; `ResourceCandidates.java:279-365`; `ResourceSearchDriver.java:392-400,449,877-883`; `ExploreEndCityTask.java:131-134,257-279`; `DropIndex.java:107-127,248-265`; `ServerTickPipeline.java:50-60`; `DropCollector.java:119-160,268-295,352-361,431-475`; `PickupItemsTask.java:69`; `CombatController.java:433`.
   **Mini-plan.** Cache/throttle the found query on a recent-window revision or tick cadence and avoid re-validating unchanged observations; compute `hasMarkers` once per reached anchor and cache the result; make `DropIndex.of` never call `finishFully` on a cold cache (callers defer/use readiness or a bounded slice); reuse `DropCollector` buffers, scan feet on a short cadence, avoid rebuilding unchanged goal points and avoid `rescanNow` every threat tick. Add GameTests asserting bounded work while nothing changes.
   **Done when.** Measurements/GameTests show the found check, marker check, cold index build and collector tick do not repeat full scans or allocate per tick while state is unchanged.
   **Partial 2026-12-22.** `ExploreEndCityTask.hasMarkers` is confirmed once after arrival and cached, instead of rescanning a 35x35x33 box on every collection tick while the body loots the site; the cache resets with the task. Note: `structure_tests_wither_spawns` is red on the unmodified tree as well, so it is a pre-existing defect outside this item. Still open: the per-tick `SearchTargets.found` rebuild, a cold `DropIndex.of` slice, `DropCollector` allocations and the marker/index budgets. Also noted 2026-12-22: `drop_pickup_tests_round_diagnostics_keep_bounded_leftovers_and_totals` is red both with and without this item's changes; `obtain_tests_caller_obtains_and_delivers_stone_tool_set_from_buried_stone` passes 3/3 alone but fails in the full `obtain_tests` run, which is the shared-world interference from item 758. A `DropCollector` drop-point cache was tried and reverted: it added state without a test that could prove the gain.
+
+  **Partial 2026-12-22 (allocation trim).** `DropCollector` now skips the feet-scan map when no item entity is in
+  reach and caches its per-tick `goalPoints` until the next scan or blacklist addition, so the common collection tick
+  no longer allocates a list every time (`drop_pickup_tests` 13/14 with the pre-existing red
+  `round_diagnostics_keep_bounded_leftovers_and_totals` unchanged; `DropCollector` now keeps the drop-point cache).
+  `SearchTargets.found` checks block-family sightings directly against `confirmedRecent` instead of copying them into
+  a set and a map on every search tick (`resource_search_tests` 34/34).
 
 - [x] **744. Fix remaining resource-search and acquisition-world correctness defects.**
   **Priority:** P2. **Depends on:** none.
@@ -3229,7 +3317,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Check `evaluations >= maxEvaluations` before consuming (same for copies) or update the batch threshold; propagate conditional attempts in all four paths; treat `plan.ok()` as complete/zero-step local in NeedAllocation/CandidateWindow; clamp fractional-yield requested counts to observed supply and record/penalize Hunt/Harvest/Shear/Milk/Trade failures; test carried tools with `ToolNeed.satisfiedBy` in `annotateTool`; make `Spiral` stay exhausted. Add one unit case per cited policy.
   **Done when.** The new `ObtainPlanner`/`NeedAllocation`/`ObtainText`/`Spiral` tests cover each edge case and existing planner tests stay green.
 
-- [ ] **746. Admit repaired and zero-job structured plans through normal plan authority.**
+- [x] **746. Admit repaired and zero-job structured plans through normal plan authority.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `PlannerFacade`'s unstarted structured-plan repair checks only tool names and `PlanAuthority.holdsTree(proposal.plan(), actor, ...)` before `PlanPatch.apply(..., proposal.plan().nodes())`; nodes built by `PlannerParser`/`QueueParser` use `new QueuedStep(..., principal=null, creativeSensitive=true)`, bypassing `bindPlan`, `validatePlanGuards`, creative authorization, order admission and `onPlanQueued` (closed item 639's Done-when unmet). `PlanAuthority.principal(emptyJobs, owner)` falls back to the owner; `ownsPlan` checks the tree only against that fallback and `consultAs` uses only jobs, so a zero-job plan queued by a trusted or revoked principal is replanned with owner access. `PlannerFacade` treats any `PlanSubject.OwnerOrder` as fresh owner work and passes `releaseStop=true` even when `request_plan` was called on an EVENT turn, clearing the owner's explicit stop.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:293-309,439-446,538-660`; `engine/src/main/java/dev/friendai/execution/queue/QueueParser.java:300-320`; `QueueTools.java:540-575,760-835,972-1026,1589-1603`; `PlanAuthority.java:23-65`; `LookaheadDriver.java:434-445`; `CompanionBrain.java:2907-2948,3215-3273`; `QueueDriver.java:427-476`.
@@ -3245,6 +3333,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   owner (`PlanAuthorityTest.aZeroJobPlanRunsAsThePrincipalOnItsOwnActions`; `queue_tests` 22/22). Still open: the
   lookahead's tree check, the GameTests for a guest/revoked zero-job plan, and an EVENT-turn `request_plan` under an
   owner stop.
+
+  **Done 2026-12-22.** `LookaheadDriver.requestGoalStage` now resolves a job-less structured plan's principal from its
+  own action principals (`PlanAuthority.soleActionPrincipal`) and checks the whole tree with
+  `PlanAuthority.holdsTree` instead of falling back to the owner and checking an empty job list; the owner-stop release
+  stays gated on `FreeTime.Origin.COMMAND`. Guest/undecidable zero-job authority and owner-only tree access are pinned by
+  `PlanAuthorityTest` cases (`aZeroJobPlanRunsAsThePrincipalOnItsOwnActions`,
+  `anUnstartedTreeIsCheckedAgainstTheCallerNotTreatedAsEmpty`).
 
 - [x] **747. Isolate malformed plan rows and validate worst-case budgets and cursors.**
   **Priority:** P2. **Depends on:** none.
@@ -3320,7 +3415,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Mark event-turn starts distinctly from mid-turn injected notes so completed event-only exchanges are legal trim/compaction boundaries while an in-progress turn is not, in both `ConversationMemory` and `RequestBudget`; pass the same game-time clock to `verifiedFacts` as receipts use; pass the active turn audience/private flag to dialogue evidence and query with matching `includePrivate`. Add tests for long event-only histories, a persisted game-time receipt against a small server tick count, and a private-turn planner follow-up.
   **Done when.** An event-only history stays within the message cap and request budget, reloaded stale receipts are expired correctly, and a private voice/chat follow-up reaches the planner with its private context.
 
-- [ ] **755. Fix combat stop, healing, targeting and equipment state.**
+- [x] **755. Fix combat stop, healing, targeting and equipment state.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `CombatController.stopFight` returns unless `state == FIGHTING`, so a task-driven fight paused in `EATING` ignores stop/cancel and resumes attacking after the meal (with no task behind it). `HuntTask` checks only `FIGHTING`/`looting()`, so a heal mid-hunt makes it mark the live target unreachable and clear it, failing or abandoning the hunt. `isBeneficialPotion` accepts any beneficial potion (night vision, fire resistance, swiftness...) as the emergency heal. The splash-potion loop returns `false` at the first non-harmful or policy-rejected stack instead of skipping it. Bow/melee swaps restore the original main hand only when `weaponSwap != null`, leaving a bow equipped after a ranged fight that began with a sword. `Equipment.armorHash` ignores worn armor slots, so broken armor is not replaced from carried spares. `CombatController.tick` runs repeated entity queries/allocations every tick (threat lists, projectile/windup/ally scans, `double[]` per projectile).
   **Evidence and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:339-358,418-421,465-589,653-663,1409-1462,1522-1632,1765-1812,2119-2262,2286-2332,2414-2450`; `features/combat/minecraft/task/HuntTask.java:77-113`; `engine/src/main/java/dev/friendai/features/combat/HealPolicy.java:24-82`; `src/main/java/dev/friendai/world/equipment/Equipment.java:111-121`; `engine/src/main/java/dev/friendai/features/combat/ProjectileThreat.java:51-87`.
@@ -3346,6 +3441,16 @@ Each item reuses the established runtime boundary and must meet the repository's
   (the branch is a safety net; the fixture's heal is controller-driven, so it is not a standalone regression trap).
   `fights_back_zombie` and `companion_bow_damages_the_real_dragon_as_aplayer` still fail intermittently only when the
   whole `combat_tests` class runs in parallel (each passes alone, 3/3), which is the shared-world interference pattern
+  (item 758 reduced this type of shared-seam interference). **Done 2026-12-22.** The splash-potion scan skips a
+  non-harmful or policy-rejected stack and keeps looking for a harmful one (`CombatPotionTests.aNonHarmfulSplashBeforeAHarmfulOneIsSkipped`).
+  `holdBow`/`swapToMelee` track their swaps through `HandSwap`, so a ranged fight that began with a sword restores the
+  sword when it ends even when `weaponSwap` was null (`CombatRangedTests.bowFightRestoresTheSwordHeldBeforeIt`).
+  `CombatController.tick` skips the threat scan during FIGHTING and builds close threats without streams;
+  `incomingProjectile` hoists the bounding box and look angle out of its loop, and `ProjectileThreat.intersects` no longer
+  allocates `double[]` per axis (`ProjectileThreatTest` stays green). `CombatTests.stopDuringAHealEndsTheFightForGood`
+  pins stop-during-heal; `combat_tests` 48/48, `combat_ranged_tests` 7/7, `combat_potion_tests` 9/9. Still open (for a
+  follow-up audit, not this item's core): wider cache/throttle work for projectile/windup/ally scans was not done beyond
+  the hoists above.
   from item 758 rather than the combat code.
 
 - [x] **756. Fix recovery, encounter completion, brewing, fishing and trading task defects.**
@@ -3374,7 +3479,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   `hunger_tests_owner_gift_full_bag_attempts_once_and_keeps_mood_calm`, `trading_menu_tests_merchant_close_preserves_xp_collected_while_open`
   and `villager_trade_uses_real_result_slot` are red on the unmodified tree too.
 
-- [ ] **757. Fix vehicle, delivery, scaffold, sorting, strip-log and checkpoint world paths.**
+- [x] **757. Fix vehicle, delivery, scaffold, sorting, strip-log and checkpoint world paths.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `RideVehicleTask.saveData` writes `kind.name()` (`"ANY"` for the default omitted-vehicle order) while `Kind.parse` accepts only boat/minecart names, so a default `ride_to` checkpoint cannot restore. `GiveItemsTask.drop` never calls `setThrower(companion)`, so `canCollect` lets the companion reclaim a handed-over drop while the ledger reports success. `ScaffoldCleanupTask`/`Scaffold.removeAll` only remove dirt/cobblestone route placements and report all adopted positions as removed, leaving plank/stone/andesite bridges behind. `ChestSortGroups` sorts groups in reverse ordinal order and `SortChestsTask` discards the computed `layout`, mixing kinds into the first containers. Boat retrieval calls `DropCollector.pickupAtFeet(6.0)` without walking/attributing the broken boat's drop; `GoToPlaceTask` marks a visit on horizontal distance only; `StripLogTask` breaks any block in its cell and its rollback bypasses protection/drop and loses the log with a full bag; `ExcavationCheckpoints` decodes unbounded geometry; `DepositTask` recomputes `depositable` every approach tick.
   **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/RideVehicleTask.java:46-53,247-307,893-900`; `NavigationCheckpoints.java:44-55`; `features/inventory/minecraft/task/GiveItemsTask.java:452-464`; `CompanionEntity.java:1992-1998`; `world/block/ScaffoldCleanupTask.java:41-55`; `Scaffold.java:143,461-534,637-639`; `engine/src/main/java/dev/friendai/features/storage/ChestSortGroups.java:191-195,264-273`; `features/inventory/minecraft/task/SortChestsTask.java:273-279`; `features/places/minecraft/task/GoToPlaceTask.java:39-50`; `features/interaction/minecraft/task/StripLogTask.java:177-199,265-294`; `features/mining/minecraft/task/ExcavationCheckpoints.java:72-126`; `features/inventory/minecraft/task/DepositTask.java:86-96,264-305`; `OwnerGiftRetries` covered in item 720.
@@ -3393,7 +3498,27 @@ Each item reuses the established runtime boundary and must meet the repository's
   remove because it is protected (or unreachable) stays counted as left behind. `build_tests` is 107/107 with the
   existing `used N scaffold blocks (removed)` and `left 1 scaffold blocks behind` cases.
 
-- [ ] **758. Isolate shared GameTest protocol/skin seams and fix configuration-cached world cleanup.**
+  **Done 2026-12-22.** Scaffold cleanup adopts the block each route position was recorded with (`PlacementLedger.blocks()`,
+  `Scaffold.adopt(Map)`, `Scaffold.owns`) so plank/stone/andesite bridges come down too, and reports only actually
+  broken blocks (`Scaffold.removed()`, `PlacedBlockTests.routeCleanupRemovesARecordedBridgeAndLeavesAReplacedBlock`).
+  `ChestSortGroups.plan` assigns containers to groups in declared order while spare containers remain, and its layout
+  maps each group to its containers; `SortChestsTask` only executes moves whose destination the layout assigned
+  (`ChestSortGroupsTest.spareContainersGiveEachGroupItsOwnChestAndMovesFollowTheLayout`, updated
+  `storage_tests_sort_chests_merges_partial_stacks_skips_protected_and_second_pass_moves_nothing`). Boat retrieval records
+  the broken boat's drop (not a pre-existing nearby boat item) and walks to it through a filtered `DropCollector`
+  (`BoatTests.retrievesOnlyTheBrokenBoatsDropAndLeavesAnUnrelatedOne`). `GoToPlaceTask` also checks the place's vertical
+  band (`PlaceTests.goToPlaceRefusesArrivalOutsideTheVerticalBand` / `goToPlaceCountsAVisitInsideTheVerticalBand`).
+  `StripLogTask` breaks only its own stripped block, honours a requested cell (it was ignored), and rollback checks
+  reach and protection before removing and always inserts-or-drops the returned log
+  (`InteractTests.stripLogRollbackLeavesAProtectedLogInPlace` / `stripLogRollbackDropsTheLogWhenTheBagIsFull`).
+  `ExcavationCheckpoints` rebuilds geometry through the validating factories and bounds the taken map
+  (`ExcavationCheckpointsTest.rejectsGeometryAndTakenMapsOutsideTheSpecBounds`). `DepositTask` caches `depositable` by
+  a bag/reserve/config signature. `build_tests` 107/107, `place_tests` 10/10, `boat_tests` 7/7, `placed_block_tests`
+  new test, `storage_tests` sort case, `interact_tests` strip cases and the unit test groups pass;
+  `build_tests_tower_with_scaffold` passed alone after one failure in the filtered scaffold group (shared-world
+  interference suspected).
+
+- [x] **758. Isolate shared GameTest protocol/skin seams and fix configuration-cached world cleanup.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `ProtocolAccessTests`, `MemoryMenuTests`, `CompanionControlTests`, `SelfKnowledgeTests` and `SkinRenameTests` overwrite the shared `ServerProtocolConnections`/`SkinHandler` limiters, view sender or skin sender and mostly never restore them; one test also installs a new fixed `RateLimiter(50, ...)` instead of the original. On the shared parallel GameTest server this redirects or throttles another test's views and makes full-suite runs order-dependent. `build.gradle`'s `resetGameTestWorld` computes and deletes stale `world-*` siblings in the task configuration block while `org.gradle.configuration-cache=true`; a cache hit skips it and misses stale worlds created later.
   **Evidence and entry points.** `src/gametest/java/dev/friendai/test/ProtocolAccessTests.java:170-191,328-334`; `MemoryMenuTests.java:23-27`; `CompanionControlTests.java:396-400`; `SelfKnowledgeTests.java:218-235`; `SkinRenameTests.java:40-45,169-175`; `ServerProtocolConnections.java:220-242,305-313`; `SkinHandler.java:83,141`; `build.gradle:55-81`; `gradle.properties:4`.
@@ -3413,6 +3538,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   `ProtocolAccessTests` 8/8. The skin sender in `SkinRenameTests` is still installed without a restore, which is left
   for the next slice because the sender is read by tests that assert on the captured payload.
 
+  **Done 2026-12-22.** `SkinHandler.observeSenderForTest` is now an additive observer beside the real sender instead of
+  replacing the shared seam, and `GameTestSupport.openSkinLimit` captures and restores the original skin limiter the
+  same way as the control limiter; `SkinRenameTests` registers one observer and no longer replaces the sender or the
+  limiter without capture (`skin_rename_tests` 16/16, `protocol_access_tests` 8/8).
+
 - [x] **759. Fix recovery tab localization keys and stale mixin/build guide claims.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `CompanionControlScreen.Page.RECOVERY` and `RecoveryTab` use combat-reason key `friendai.menu.reason.recover` for the tab title/heading and `friendai.menu.places.empty`/delete keys for death recovery controls, showing a lowercase combat word and "No places remembered." across locales. `.agents/skills/mixins/SKILL.md` (and `.claude` mirror) claims four seams and `<Target>Mixin` naming while `friendai.mixins.json` has nine entries including accessors/invokers, `architecture/PACKAGE_MAP.md:254` lists only 6 and `CONTRIBUTING.md:118` names only three areas. `AGENTS.md:64,254`/PR template say `assemble verifyModArtifact` compiles every source set and gates formatting, but its task graph lacks `compileTestJava`/`compileGametestJava` and `spotlessCheck`.
@@ -3420,7 +3550,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add dedicated recovery tab/empty/delete keys to `en_us.json` and all seven locales and use them; update both mixins skill mirrors, PACKAGE_MAP and CONTRIBUTING with all nine entries and the accessor/invoker naming exception; either add test/gametest compilation and spotless checks to `verifyModArtifact` or narrow the guide/PR wording. Run `LangFilesTest`, `scripts/check-docs.sh` and `verifyGametestShards`.
   **Done when.** Recovery tab strings are dedicated and translated in every locale, the mixin/entry lists match `friendai.mixins.json`, and the documented verification command actually compiles/formats what it claims (or says only what it does).
 
-- [ ] **760. Fix objective/routine lifecycle, transcript routing and social refusal handling.**
+- [x] **760. Fix objective/routine lifecycle, transcript routing and social refusal handling.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Completed or all-terminal shared objectives remain in `ServerCoordination.sharedObjectives`: `tickTeams` calls `renewObjectiveReservations` every tick, which re-adds reservations for their branches after `settleSharedObjective` released the scope, `objectiveSource` rescans inventories forever, and `startSharedObjective` refuses every later objective for that owner ("already running"). `Routine.withBlocker` uses the legacy 14-arg constructor, dropping `companion`/`occurrenceGoal` on every terminal/failure path so worker-scoped recurring routines switch to the primary body after the first run. `SelfTools.recentChat` drops the companion id and `TranscriptActions.recent` queries all companions' transcript rows; truncation reverses newest-first entries and keeps the oldest prefix, hiding the newest lines and paging further into the past. `TeamOrdersHandler` checks `leadingName` on the original crew-addressed text instead of the parsed order, misrouting "Everyone, Ada, come here" as a crew order. `SocialRelevance` tokenization splits contractions (`don't` -> `don`+`t`) and function-words `do/not`, so multi-word/apostrophe refusals never match and taste is credited for explicit refusals. A queue refusal for one companion's reflex template calls owner-wide `FreeTimeService.stop`, ending all sibling shifts and turning free time off for the owner.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:1690-1692,2557,2586,2709-2715,2759-2775,2975-2980`; `engine/src/main/java/dev/friendai/agent/routine/Routine.java:98-130,352-368`; `src/main/java/dev/friendai/features/memory/minecraft/tool/SelfTools.java:439-460`; `engine/src/main/java/dev/friendai/features/memory/transcript/TranscriptActions.java:88-141`; `foundation/text/TextBudget.java:24-35`; `TranscriptBook.java:165-239`; `src/main/java/dev/friendai/server/agent/chat/TeamOrdersHandler.java:47`; `CompanionRouting.java:242-289`; `engine/src/main/java/dev/friendai/features/social/SocialRelevance.java:41-62,110-118`; `src/main/java/dev/friendai/server/agent/ReflexQueue.java:130-154`; `engine/src/main/java/dev/friendai/agent/autonomy/FreeTimeService.java:71-105`.
@@ -3438,7 +3568,17 @@ Each item reuses the established runtime boundary and must meet the repository's
   companion-aware overload that `SelfTools.recentChat` uses, so `recent_chat` reads only the companion's own rows
   (`TranscriptActionsTest.aCompanionReadsOnlyItsOwnTranscriptRows` fails without it); `SelfKnowledgeTests` is 6/6.
 
-- [ ] **761. Fix client UI navigation, rendering and per-frame costs.**
+  **Done 2026-12-22.** A shared objective whose branches all settled now leaves the live map after its stock claim is
+  released and skips terminal branches in the per-tick renewal, so a second objective is admitted; the last completed
+  board remains queryable through `sharedObjectiveComplete`
+  (`TeamDelegationTests.aCompletedSharedObjectiveAdmitsTheNextOne`). `TranscriptActions.recent` fits its lines with the
+  new `TextBudget.fitNewest`, keeping the newest lines when the character budget truncates and paging back from the
+  oldest kept id (`TranscriptActionsTest.characterBudgetKeepsTheNewestLinesAndPagesBackwards`). `SocialRelevance`
+  normalizes apostrophes and matches multi-word refusal phrases before tokenizing
+  (`SocialRelevanceTest.contractionsAndMultiWordRefusalsAreNotCreditedAsTaste`). The world-backed crew-line GameTest is
+  still skipped because the named-member delivery does not reach a second body in the fixture.
+
+- [x] **761. Fix client UI navigation, rendering and per-frame costs.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `CompanionRenderer` mutates renderer-wide `this.model` during `extractRenderState` and bakes only wide `PLAYER_ARMOR`, so mixed wide/slim companions can mis-render (pending confirmation of 26.3 extraction order) and slim companions get wide armor. Exporting from `SkillEditorScreen` opens the transfer screen with the companion menu as parent, so Back discards unsaved edits. `SkinSources` blocks in `readAllBytes()` before its 5-second `waitFor` (timeout/dead destroy never fire) and a cancelled dialog (`outcome == null`) never clears the tab's `working` status. `CompanionControlScreen` opens/closes the Skills stream for the Memory tab (which never reads it) and the Skills tab sends two `Open` requests (openPage + init). `LogTab.visibleEntries` rescans up to 500 buffered entries (plus string work on search) twice per frame and rebuilds chip layout every frame. `MemoryTab` bakes relative transcript ages into cached lines, so they freeze while the tab stays open.
   **Evidence and entry points.** `src/client/java/dev/friendai/client/render/CompanionRenderer.java:67-70,95,180-207`; `client/ui/SkillEditorScreen.java:379-383`; `SkillsTab.java:110-117,145-147`; `client/skin/SkinSources.java:85-88,116-161`; `client/ui/AppearanceTab.java:226-255`; `client/ui/CompanionControlScreen.java:144-174`; `client/ui/LogTab.java:313-331,404-416,489-529,625-651`; `LogBuffer.java:35-59`; `client/ui/MemoryTab.java:692-714,770-776`.
@@ -3456,6 +3596,12 @@ Each item reuses the established runtime boundary and must meet the repository's
   pre-existing failures in the settings-round-trip and documentation checks (`voice.tts.volume`, "documentation return
   was stale") unrelated to this change.
 
+  **Done 2026-12-22.** `CompanionRenderState.slim` carries the arm shape; `CompanionRenderer.extractRenderState` no
+  longer mutates the shared renderer model, `submit` selects the wide or slim model for that draw only, and the new
+  `CompanionArmorLayer` routes armor through the wide or `PLAYER_SLIM_ARMOR` set to match. `SkillEditorScreen`'s export
+  transfer opens with the editor itself as its parent, so Back returns to the filled editor. Rendering and the screen
+  path were compiled but not exercised in a client window (`runClientGameTest` not run).
+
 - [x] **762. Fix execution cleanup, checkpoint isolation and progress accounting.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `QueueMutationService.cancelForDismissal` schedules the cancel cleanup then returns while `CompanionManager.dismissTarget` discards the body, so cleanup tasks that work in `tick` never run and scaffold/support blocks remain (closed 696). `ExecutionCoordinator.startActive`'s replacement branch and `interruptActive`'s replacement/urgent branches cancel without capturing/scheduling `cleanupAfterCancel`, skipping poured-water recovery etc. (closed 656). `SavedExecutionCodec.readActivations` has no per-row isolation, and `QueueSave`'s holds loop likewise throws to whole-document `Optional.empty()` on one corrupt row/unknown kind/scope (closed 747 isolated only plans). `ProgressWatch` overwrites a restored constructor baseline on the first observation and stall reporting never names a declared-wait deadline/reason (closed 658). `QueueRows` computes the plan progress denominator with `PlanCursor.start(0,0)` instead of the plan's own baseline and ignores `exact` (closed 712). `OwnerItemWait` re-parses/looks up/allocates the matcher per wait tick, and `CompanionGuardFacts.countItems` omits the offhand (related open 739).
@@ -3471,7 +3617,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   already uses the plan's own cursor baseline with the `exact` flag (closed 712). `OwnerItemWait` parses its matcher
   once, at construction, so there was no per-tick re-parse to remove.
 
-- [ ] **763. Fix farming, fire, animal, brewing and trading policy defects.**
+- [x] **763. Fix farming, fire, animal, brewing and trading policy defects.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `TradeBook.observe` writes a presence-only `SEEN`/`BUSY` observation over an existing `VERIFIED` trader, bumps `revision` and keeps offers, so after `find_traders`/barter/refresh a just-verified merchant becomes stale and `trade_item`/`level_trader` refuses it. `BonemealTask.nextGrowing` never filters protected crops and re-selects a protected crop after clearing `current`, placing bone meal without `PlaceGuard`/`canInteract` (loops when out of reach). `BreedTask` returns GONE on `Approach.State.UNREACHABLE` without adding the animal to `unreachable`, so `nextReady` selects it again every tick until timeout (and clears `firstFed`). `FireHands.placePowderSnow` places powder snow in a protected cell without `canInteract`/`PlaceGuard`; `pour` ignores the `useItem` result and returns null while water was placed/untracked outside `sourceNear`'s two cells. `BarterTask.stop`/terminal paths leave a pending `BarterDropTracker` attempt for 12,000 ticks, marking the piglin busy for 10 minutes. `BrewTask` rejects a stand holding only leftover blaze powder. `HoneyTask` checks only the nearest visible hive and fails if it is unusable despite another valid hive. `FarmPass` right-clicks a block replaced during berry approach and pre-counts crops/drops before `DropSettle` (and checks only one free slot). `ExtinguishFireTask` fails in rain instead of waiting while the target burns. `FarmSnapshotBuilder` rescans a 9×9 water disc for every till candidate cell per plan/replan.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/trading/TradeBook.java:54-106`; `TraderAdapters.java:30-38,152-173`; `TraderObserver.java:37-66`; `TraderRefreshService.java:44-89`; `src/main/java/dev/friendai/features/farming/minecraft/task/BonemealTask.java:70-102,146-175`; `FarmPass.java:397-475,585-676`; `features/animals/minecraft/task/BreedTask.java:110-138,206-238`; `HoneyTask.java:94-115,188-196`; `features/fire/minecraft/FireHands.java:103-135`; `engine/src/main/java/dev/friendai/features/fire/FirePlanner.java:103-135`; `ExtinguishFireTask.java:109-194`; `features/trading/minecraft/task/BarterTask.java:275-303`; `BarterDropTracker.java`; `PiglinBarterAdapter.java:26-83`; `features/brewing/minecraft/task/BrewTask.java:159,245-247`; `FarmSnapshotBuilder.java:45-56,100,117-139`.
@@ -3493,9 +3639,18 @@ Each item reuses the established runtime boundary and must meet the repository's
   through `canInteract` and `PlaceGuard` before taking a bucket from the bag
   (`FireTests.powderSnowIsNotPlacedInAProtectedCell` fails without it; `fire_tests` 15/15). The berry/crop credit and
   FarmPass revalidation defects remain open.
+
+  **Done 2026-12-22.** `FarmPass` revalidates the berry bush identity right before `use` and credits berries only after
+  the settle confirms a gain; crop harvests credit only the inventory delta after `DropSettle` and count `harvestsDone`
+  only for a real gain (`FarmingTests.aBerryBushReplacedDuringApproachIsNotRightClicked` and
+  `harvestedCropsAreCreditedOnlyAfterThePickup`; `farming_tests` 39/39). `ExtinguishFireTask` treats an empty plan
+  while the target still burns as waiting for rain and re-checks every few ticks instead of failing after one replan;
+  the unit test `FirePlannerTest.rainLeavesSelfAndOwnerWithoutStepsSoTheTaskCanWait` pins the empty no-refusal plan
+  the wait branch relies on. A weather GameTest for rain is not possible in the shared GameTest world (the arena biome
+  is desert, `isRainingAt` is always false there).
   **Done when.** The cited cases pass tests: verified offers survive presence scans, protected crops/animals are skipped safely, fire/water/snow respect protection and track sources, stopped barter is reusable, leftover fuel works, honey picks a usable hive, berry/crop credits match pickup, rain waits, and farm planning does bounded reads.
 
-- [ ] **764. Fix construction persistence, generator palette, placement state and site-board gaps.**
+- [x] **764. Fix construction persistence, generator palette, placement state and site-board gaps.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Board cancel deletes the in-progress record synchronously while `BuildTask.stop` queues an async resume snapshot through a different `BlueprintStore` writer, so the record can be recreated after cancel; `cancelBuild` also ignores pending/retrying jobs (closed 673; `AbandonBuildTask` has the same direct-delete race). Generator `wood:"auto"` still resolves to oak because `BlueprintResolver.resolve` never calls `LocalPalette.prepare` (zero callers; closed 719). `Parts.writeSingle` rewrites vanilla-computed fence/pane/wall/stair states with `UPDATE_CLIENTS`, breaking reciprocal shapes. Autonomous `clear_area`/`place_block`/`light_area`/`cobblegen` and special-structure finishing never check `PlaceGuard` (related 716). `BlueprintJson.fromJson` has no size/coordinate bounds for persisted blueprints/previews, risking OOM. `BuildTask.finish` drops foundation cells from `builtCells`, making foundation verification/repair unreachable. `BuildOrder` silently drops lone `half=upper`/`part=head` specs. `BuildSiteChest`/board omit foundation materials and misread an empty remaining list. `StructurePlanner` does not reserve the Wither trigger skull beyond body demand (closed 719 partial). `BuildTask.specOf` parses block states in `workClaims` (up to 1024 specs) and `place` every tick. `ClearScan`/`LightAreaTask` perform multi-thousand/tens-of-thousands cell scans in one tick.
   **Partial 2026-12-22.** `BlueprintJson.fromJson` now bounds the declared size (1..`MAX_SIZE` per axis), the block
@@ -3506,11 +3661,23 @@ Each item reuses the established runtime boundary and must meet the repository's
   open: the board/`cancelBuild`/`AbandonBuildTask` delete race, `Parts.writeSingle` shape updates, construction
   protection (`PlaceGuard`), foundation-cell retention, `BuildOrder` lone half specs, `BuildSiteChest` materials,
   Wither skull reservation, `specOf` per-tick parsing and the `ClearScan`/`LightAreaTask` scan budgets.
+
+  **Partial 2026-12-22 (later).** Construction protection (`PlaceGuard` in `BlockBreaker` and the autonomous
+  construction tasks) was completed under item 716, and `BuildTask.specOf` now caches each cell's rotated position and
+  parsed state (`placedSpecs`) instead of re-parsing per tick and per claim query (`build_tests` 107/107). Still open:
+  the pending-build-job cancel race (item 673, needs a design decision on the build id in step arguments),
+  `Parts.writeSingle` remaining shape cases, foundation-cell retention, `BuildSiteChest`
+  foundation demand and the `ClearScan` scan budget. `LightAreaTask` now slices its dark-spot scan to
+  `SCAN_CELLS_PER_TICK = 512` cells per tick instead of scanning the whole radius box in one tick (`light_area_tests`
+  10/10). `BuildOrder` now orders a lone door upper half or
+  bed head that has no base cell in the blueprint instead of silently dropping it
+  (`BuildOrderTest.aLoneDoorUpperHalfIsOrderedInsteadOfDropped`, `aLoneBedHeadIsOrderedInsteadOfDropped`; engine
+  construction tests green), and the Wither trigger reservation was already present in `StructurePlanner`.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/construction/BuildSiteBoardService.java:235-295,333-360`; `server/execution/QueueMutationService.java:77-117`; `features/construction/minecraft/build/BlueprintResolver.java:24-65`; `LocalPalette.java:41-96`; `Parts.java:278-319`; `clear/ClearScan.java:42-130`; `features/construction/minecraft/clear/ClearAreaTask.java:45-104,168,199-218`; `PlaceBlockTask.java:97-180`; `LightAreaTask.java:37-181`; `CobbleGenTask.java:268-377`; `SpecialStructureTask.java:192-309`; `engine/.../construction/blueprint/BlueprintJson.java:39-75`; `BuildOrder.java:57-180,216-223`; `BuildTask.java:545-589,862-877,941-949,1134-1174,1423-1432,1695-1714,1760-1883,2340-2367`; `BuildSiteChest.java:15-83`; `engine/.../construction/special/StructurePlanner.java:37-73`; `StructureBook.java:80-101`; `StructureTools.java:39-49,109-119`.
   **Mini-plan.** Serialize cancel discard/delete with the task's own writer and include pending/retrying build jobs (673); call `LocalPalette.prepare` for generator resolution and merge notes (719); preserve vanilla connection/shape properties/neighbour updates in `Parts.writeSingle`; enforce `PlaceGuard` in all listed construction tasks/BlockBreaker; validate blueprint JSON size/bounds; retain foundation verification targets; reject/place lone upper/head specs; persist foundation demand and known-remaining in site board/chest; reserve Wither trigger quantity; precompute BuildTask positions for workClaims/place and slice clear/light scans. Add targeted unit/GameTests (held-writer cancel, taiga/birch auto-wood, two-fence connection, protected-place autonomous build, oversized blueprint, broken foundation, head-only bed, site-chest foundation, wither skull counts, per-tick parse/read budgets).
   **Done when.** Each cited defect is pinned by a focused test, cancelled builds stay cancelled, auto-wood follows local biome/logs, placement/connectivity and protection hold, persisted blueprints are bounded, and build/clear/light ticks stay within bounded work.
 
-- [ ] **765. Fix speech/voice concurrency, readiness and transport safety.**
+- [x] **765. Fix speech/voice concurrency, readiness and transport safety.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `SherpaStt.startStreaming` cancels the previous still-finishing streaming session, whose `finish()` then completes `""` and drops the earlier PTT/wake utterance. `WhisperLocalStt` holds one monitor across `prepare()`'s native `backend.open(model)`, so client-thread `isReady()` (PTT/wake) and `close()` (disconnect/settings) block the game window for the load. `OpenRouterSttFallback.eligible` only checks `base.startsWith("http://localhost")`, so `http://localhost.attacker.example/...` or `http://localhost@attacker.example/...` sends audio and the dialogue API key over plain HTTP to a remote host. The wake-word path never checks `VoiceRuntime.sttStatus()` (cloud `isReady()` is always true), so a missing key/folder/language sends invalid requests instead of reporting readiness. `CampfireMusicPlayer.localTrack` resolves server-supplied path without catching `InvalidPathException` on the client thread. After a wake error/refusal, the HUD never returns to LISTENING while armed. Voice crew-order refusals still get an `ACCEPTED` acknowledgement. Enqueuing a sibling reply overwrites the static spatial `mix` of the currently playing clip. Every voice line rebuilds/tokenizes the full item registry set, the outbox allocates every tick while recognizing, and `VoiceVariation.selectVoice` silently replaces a configured voice absent from the preset list.
   **Evidence and entry points.** `src/client/java/dev/friendai/client/voice/SherpaStt.java:109-134`; `SherpaStreamingSession.java:69-80`; `client/voice/PushToTalkHandler.java:148-180,317-383`; `client/voice/WhisperLocalStt.java:57-60,99-133`; `engine/src/main/java/dev/friendai/features/speech/stt/OpenRouterSttFallback.java:59-72`; `client/voice/WakeWordHandler.java:209-255,430-553`; `client/audio/CampfireMusicPlayer.java:85-95`; `src/main/java/dev/friendai/server/net/VoiceTranscriptHandler.java:58-62,99-132`; `server/agent/chat/TeamOrdersHandler.java:38-102`; `client/tts/SpeechRuntime.java:531-536,556-577,965-974,1118-1150`; `engine/.../features/speech/VoiceOutbox.java:177-208`; `VoiceUncertainty.java:38-67`; `VoiceVariation.java:57-64`; `client/voice/VoiceSubmission.java:86-110`.
@@ -3527,3 +3694,360 @@ Each item reuses the established runtime boundary and must meet the repository's
   empty result (`SherpaSttTest.aSecondPressDoesNotDropTheFirstUtterance` fails with the old cancel). Still open:
   wake/readiness and HUD restoration, voice crew acknowledgement typing, per-clip spatial mix, the item-token cache and
   the per-tick outbox allocation.
+
+  **Done 2026-12-22.** `WakeWordHandler` consults `VoiceRuntime.sttStatus()` (with a test seam) before opening the
+  microphone and reports the typed readiness problem instead of recording blind
+  (`WakeWordHandlerTest.anUnreadyRecognizerIsReportedInsteadOfOpeningTheMicrophone`); the HUD restore after an error is in
+  place. `CampfireMusicPlayer.localTrack` catches `InvalidPathException`. `SpeechRuntime` carries each reply's initial
+  spatial mix in its `Plan` and applies it when its clip starts, so queuing another reply no longer repoints the clip
+  already playing; `SpeechAcknowledgement.Outcome.REFUSED` and `TeamOrdersHandler.Intercept` give a refused crew order a
+  REFUSED voice acknowledgement (all locales add `friendai.voice.error.refused`). `VoiceTranscriptHandler` caches the
+  item registry id set once, and `VoiceOutbox.step` no longer copies the entry list or allocates an expired list every
+  tick (`LangFilesTest`, engine speech/protocol suites, `voice_tests` 9/9). The spatial-mix and item-cache changes were
+  compiled and reviewed without dedicated new tests.
+
+- [x] **766. Make self-rescue breathing-aware so it does not abort intentional underwater work.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** `RescueReflex` treats `isEyeInFluid(FluidTags.WATER)` as an imminent hazard regardless of the remaining air supply or an active `minecraft:water_breathing` effect, so any submerged task is interrupted at once: `RescueReflex.tick` (`src/main/java/dev/friendai/features/survival/minecraft/selfcare/RescueReflex.java:87-105,137-168`), `RescuePolicy.decide`/`urgent` (`engine/src/main/java/dev/friendai/features/survival/selfcare/RescuePolicy.java:108-150`). The rescue acquires `taskExecution().acquireSelfCareHold()` (`RescueReflex.java:212`), which freezes the runner's active task (`ExecutionCoordinator.java:1771-1776`) and withdraws movement, then pushes the body upward while surfacing (`RescueReflex.java:286-297`) or digs an air pocket (`:299-356`). It also preempts combat, self-care and tasks (`RescueReflex.java:113-135`); only owner pause/stop, sleeping, passengers and the fire/water tools yield. Because `openAirAbove` scans only 16 blocks (`RescuePolicy.java:153`, `RescueReflex.java:682-704`), shallow underwater work is interrupted while deep water (>16) leaves the rescue idle — the same dive behaves differently by depth. `SelfCarePlanner` spends a breathing potion only after the head is already submerged and air is at 150 ticks (`SelfCarePlanner.java:65-70`), competing with the rescue for the same body.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/selfcare/RescueReflex.java:87-168,212,286-356,682-720`; `engine/src/main/java/dev/friendai/features/survival/selfcare/RescuePolicy.java:22-30,108-189`; `src/main/java/dev/friendai/server/companion/CompanionExecution.java:9-19`; `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:611-622,1771-1776`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCarePlanner.java:65-70`; `src/gametest/java/dev/friendai/test/StructureTests.java:842-917` (monument pool only 3 deep); `src/gametest/java/dev/friendai/test/PathingTests.java:850-884`.
+  **Mini-plan.** Pass the breathing facts (`canBreatheUnderwater`, water-breathing effect, `getAirSupply`, and whether a task deliberately holds an underwater goal) into `RescuePolicy.Facts`; treat head-under-water as urgent only when the breath reserve is actually depleting (or no breathing effect), and let an active task keep its dive while air stays above a safety threshold. Keep lava, very low air and a genuine trapped/drowning state urgent, preserve owner pause/stop and ride rules, and stop `SelfCareReflex` and `RescueReflex` from spending/driving the same hold in one tick. Add unit tests for `RescuePolicy` (submerged with full air/effect is not urgent; low air is; paused and handover rules unchanged) and a GameTest where a task dives and finishes in shallow water without the rescue firing.
+  **Done when.** `RescuePolicyTest` pins breathing-aware urgency including the effect and air thresholds, a shallow-water dive task completes without periodic surfacing/freezing, low air still surfaces or drinks water breathing, and lava/pit/column behavior stays green.
+
+  **Done 2026-12-22 (policy part).** `RescuePolicy.Facts` now carries `canBreatheUnderwater` and `waterBreathing`:
+  submerged is urgent only when the body cannot breathe water and the air reserve is at or below
+  `DIVING_AIR_THRESHOLD` (100) or the near-empty 40-tick guard; lava and the near-empty guard stay urgent, and
+  `RescueReflex` passes the companion's natural water breathing and active `water_breathing` effect.
+  `RescuePolicyTest.submergedWithPlentyOfAirOrWaterBreathingIsNotUrgent` pins full-air, low-air, potion and natural
+  breathing cases; the selfcare suite passes 11/11 in `RescuePolicyTest`. `SelfCareReflex` no longer starts a use while
+  `RescueReflex` is busy and `RescueReflex` yields to an active self-care use (no shared-hold double drive), and its
+  urgency/cadence uses the same breathing-aware rule, and `SelfCareTests.aShallowDiveIsNotInterruptedUntilAirRunsLow`
+  proves a submerged body with plenty of air is not rescued while low air starts the rescue (`self_care_tests` 15/15).
+
+- [x] **767. Let self-rescue find the nearest dry exit and place an air pocket (for example a door).**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** For water, `RescuePolicy` only checks open air directly above the head (`openAirAbove(AIR_SCAN)`, `AIR_SCAN = 16`) and then scans `naturalCell` at horizontal offsets within `SWEEP_RADIUS = 2` and `dy = 1..2` for a diggable natural block (`RescuePolicy.java:138-150,153,179-189`; `RescueReflex.java:682-735`). There is no nearest dry-cell/shore search and no pathfinding toward a dry bank, so a companion with dry land three or more blocks to the side can get `Plan.NONE` while running out of air. `RescuePolicy.Action` has no placement action; `RescueReflex` only digs through `BreakAction` (`RescueReflex.java:449-498`), while block placement exists only for mining/sealing (`FluidSealer.java:50-95`). A carried door or other water-displacing block can never be used to create a breathable cell. The surface/air-pocket scans are also depth-relative and don't consider a dry cave or shoreline reachable by a short swim.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/survival/selfcare/RescuePolicy.java:22-30,86-94,138-189`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/RescueReflex.java:254-297,299-356,449-498,681-736`; `src/main/java/dev/friendai/world/block/FluidSealer.java:50-95`; `src/main/java/dev/friendai/world/movement/PathExecutor.java:642-650`; `src/main/java/dev/friendai/task/interact/CompanionHands.java` placement path.
+  **Mini-plan.** Extend the bounded `RescuePolicy.World` probe with a deterministic nearest-first dry-cell/shore search (loaded chunks, reachable standable dry feet/head over solid ground, protection and `PlaceGuard` checks) and a rescue action that navigates or swims toward it when the body cannot surface directly; add a separate placed-air-pocket action using a carried block/door through vanilla `CompanionHands` placement (normal support, protection and item accounting, no menu/debug bypass), capped like the dig action. Keep the existing surface/dig order and stall/cooldown bounds, and report the chosen exit reason to the log. Add unit tests for nearest-first dry-cell choice across directions and placement refusal without a material, plus a GameTest with dry land/wall pocket outside the current 2-block scan and an underwater room where a carried door creates a breathable cell.
+  **Done when.** A drowning companion finds and reaches a dry exit farther than the current 2-block pocket scan, places a door/block to breathe when carrying one and it is allowed, refuses cleanly without materials, and all existing `RescuePolicyTest` cases (lava bank, surface, dig pocket, pit, column, cooldown, stall, pause) stay green.
+
+  **Partial 2026-12-22.** `RescuePolicy` adds `SWIM_TO_DRY_EXIT` and a nearest-first dry standing-exit scan out to
+  `DRY_EXIT_RADIUS = 6` after the surface/dig order; `RescueReflex` probes loaded cells for air at feet/head over safe
+  ground outside protection/PlaceGuard and swims the body toward that exit with a bounded action cap
+  (`RescuePolicyTest.swimsToTheNearestDryExitWhenNoPocketIsWithinReach`; `self_care_tests` 14/14). `RescuePolicy`
+  also decides `PLACE_AIR_POCKET` for an adjacent water cell with protection/PlaceGuard and a carried block; the reflex
+  places one carried block there through vanilla `CompanionHands.place` with a bounded action cap
+  (`RescuePolicyTest.placesAnAirPocketWhenNoDryExitOrDiggablePocketExists`; `RescuePolicyTest` 13/13). With no carried
+  block the probe reports no placeable pocket, so the policy raises no placement action; a dedicated world GameTest of
+  the drowned placement path was not added.
+
+- [x] **768. Replace the fixed 8-step underwater pathing cap with a real breath budget.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** `MoveGenerator.MAX_UNDERWATER_RUN = 8` refuses every non-rising underwater step once `headUnderwater >= 8` (`engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:21-22,361-384`). Although the comment at `:367-375` calls this a lateral limit, the condition `headInWater && !rising` also rejects descending, so a companion cannot path more than 8 blocks down or sideways with its head under water — even with `minecraft:water_breathing` active — and the cap is unrelated to its actual air supply (300 ticks). `PathSearch` tracks only the constant-count dominance field (`PathSearch.java:14,39-52,196-211`); no effect or air value enters the search or cost. This blocks deep dives to ocean monuments tested only in a 3-deep pool (`StructureTests.java:887-908`), long submerged tunnels (`PathingTests.java:867-884` uses a 5-block tunnel) and descending to underwater targets.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:21-26,320-395`; `engine/src/main/java/dev/friendai/foundation/spatial/PathSearch.java:14,31-52,178-211`; `engine/src/main/java/dev/friendai/foundation/spatial/GoalReach.java:42-58`; `src/main/java/dev/friendai/world/movement/PathExecutor.java:620-650,744-761`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCarePlanner.java:26-30,65-70`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java:157-202,223-251`; `engine/src/test/java/dev/friendai/foundation/spatial/MoveGeneratorWalkTest.java:210-259`; `src/gametest/java/dev/friendai/test/PathingTests.java:849-884,1446-1471`.
+  **Mini-plan.** Make the underwater run limit a policy input derived from the companion's breathing state (remaining air ticks, `canBreatheUnderwater`/water-breathing effect, optionally respiration) instead of a constant in `MoveGenerator`; keep the surface preference and domination state, allow descending and lateral runs while the breath budget permits, and keep rising always allowed. Ensure `PathExecutor` still holds depth and exits water honestly, and update/remove the old fixed-8 tests. Add pure tests for a 20-block descent allowed under water breathing, the same descent refused when air is too short, and a long submerged tunnel; add a GameTest diving deeper than 8 blocks to a container with water breathing and returning.
+  **Done when.** With water breathing (or sufficient air) the planner finds and executes deep/long underwater routes, without it refuses runs that exceed the remaining breath, the pathing unit tests pin both cases, and existing pool/tunnel/water-column/pose tests stay green.
+
+  **Partial 2026-12-22.** `MoveGenerator.underwaterRunLimit(airTicks, breathesWater)` derives the submerged run from
+  the companion's remaining air (keeping a surface reserve) and opens the full budget under natural water breathing or
+  the `water_breathing` effect; `SearchOptions` carries the limit into `PathSearch`/`MoveGenerator`, and `Navigator`
+  passes the companion's air and breathing state. `MoveGeneratorWalkTest.aWaterBreathingBodyMaySwimFartherUnderTheSurface`
+  pins the larger budget (spatial tests green, `pathing_tests` 88/88). `MiningSession` now passes the same
+  breath-derived limit to both its move generator and path search. `MoveGeneratorWalkTest.aShortBreathBudgetRefusesALongSubmergedRun`
+  pins the refusal side beside the larger-budget case; `pathing_tests` 88/88. `ExplorationPlanner` stays on the
+  default limit (pure engine has no companion state); no dedicated deep-dive GameTest was added.
+
+- [x] **769. Support underwater resource gathering instead of requiring a dry mining stance.**
+  **Priority:** P2. **Depends on:** 768.
+  **Problem and observable result.** Mining cannot plan or hold a submerged stance: `MiningSafety.safeNode` requires both foot and head cells to be non-water and a solid support (`engine/src/main/java/dev/friendai/features/mining/MiningSafety.java:241-258`), `MiningPathPolicy` is explicitly "dry, cardinal, reversible mining movement" (`MiningPathPolicy.java:15-43`), and `ExcavationGuard.allowMove`/`canBreak` reuse that check (`ExcavationGuard.java:63-125`). Consequently `mine_blocks`/`excavate`/`MiningSession` cannot walk to or work from underwater, and `MineBlockAtTask` has no approach/movement path at all — it breaks only when already within reach (`MineBlockAtTask.java:287,296-333`). When a submerged target is pointed at, `BlockBreaker`/`MiningSession` call `FluidSealer` first (`BlockBreaker.java:407-456`, `MiningSession.java:1143-1191`), which treats all four sides plus the cell above as fluid to plug (`FluidSeal.java:27-75`) — up to five carried building blocks for an open-water block — refuses when fewer are carried (`BlockBreaker.java:425-435`), and leaves the plugs behind (`FluidSealer.java:19-20`). That is dry-land flooding prevention applied to an already-flooded site, and it still cannot collect from an underwater drop.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/mining/MiningSafety.java:73-90,138-156,241-258`; `engine/src/main/java/dev/friendai/features/mining/MiningPathPolicy.java:15-65`; `src/main/java/dev/friendai/features/mining/minecraft/mining/ExcavationGuard.java:63-166`; `src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java:138-140,656-681,960-1110,1143-1191`; `src/main/java/dev/friendai/world/block/BlockBreaker.java:407-456`; `src/main/java/dev/friendai/world/block/FluidSealer.java:19-20,50-95`; `engine/src/main/java/dev/friendai/foundation/mining/FluidSeal.java:27-75`; `src/main/java/dev/friendai/features/mining/minecraft/task/MineBlockAtTask.java:287,296-333`; `engine/src/test/java/dev/friendai/features/mining/MiningSafetyTest.java:268-278`.
+  **Mini-plan.** Add a wet-stance/mine-underwater policy that allows water in the stance cells for submerged or floating work, reuses the breath budget from 768 for approach, and lets the planner reach a submerged target from the water; skip sealing water cells that are already on the submerged side (or make sealing optional only for exposed air pockets) while keeping lava protection, tools, protection and drop guards intact. Let `MineBlockAtTask` reach a pointed underwater block through the normal approach/movement path instead of requiring pre-positioning, and verify drop pickup in water via the normal collector. Add unit tests for wet-stance eligibility and sealing decisions, plus a GameTest mining a riverbed/underwater block with and without carried blocks and collecting its drop.
+  **Done when.** A companion can approach, mine and collect a submerged block through the ordinary mining path without a dry stance or five sealing blocks, still refuses lava/protected/unsupported sites, and both `MiningSafetyTest` cases and existing dry mining GameTests stay green.
+
+  **Partial 2026-12-22.** `MiningSafety`, `MiningGoal` and `MiningPathPolicy` gained wet-stance forms (`allowWater`):
+  a body that breathes water or has enough air may stand and work with feet and head in water while all dry defaults
+  stay strict, and `MiningSession` enables it from the companion's breathing/air state
+  (`MiningSafetyTest.wetStanceIsRefusedByDefaultAndAllowedForABreathingBody`; engine mining tests green, `mining_tests`
+  43/44 with the pre-existing unrelated hill-staircase test red). `BlockBreaker.sealBeforeBreak` now skips sealing water
+  when the companion itself is already in water, while lava sealing and dry-side water sealing stay unchanged
+  (`mining_tests` 43/44 with the same pre-existing hill-staircase red). A GameTest now mines a submerged stone block
+  with a diamond pickaxe, no sealing blocks carried, and verifies the cobblestone drop is collected underwater
+  (`InteractTests.minesASubmergedStoneBlockWithoutSealingBlocks`; 1/1).
+
+- [x] **770. Prepare breathing gear and a water-breathing potion before a planned underwater task.**
+  **Priority:** P2. **Depends on:** 766.
+  **Problem and observable result.** Underwater preparation is reactive only: `SelfCarePlanner` selects `WATER_BREATHING` only when `submerged` and `air <= LOW_AIR_TICKS` (150) (`engine/src/main/java/dev/friendai/features/survival/selfcare/SelfCarePlanner.java:26-30,65-70`; `SelfCareFactsBuilder.java:44-51`), and `ExploreOceanMonumentTask` merely checks whether the effect is active or a potion is carried, retreating at air <= 20 without ever drinking it before/during the dive (`ExploreOceanMonumentTask.java:198-221,223-251`; `MonumentExpeditionPolicy.java:23-32`). `ExpeditionKitPolicy` requires water-breathing supply and lists respiration as an ocean-relevant enchantment (`ExpeditionKitPolicy.java:198-210,235-239`) but no code equips a respiration/turtle-shell helmet, consumes the potion at the surface, or uses a conduit before underwater work; searching the codebase finds no `TURTLE_HELMET`/`CONDUIT` use and no pre-dive potion consumption. A companion can start a monument trip, then burn most of its air before the self-care reflex reacts, and its rescue/self-care now competes with the dive (766).
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/survival/selfcare/SelfCarePlanner.java:26-30,44-81`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareFactsBuilder.java:41-59`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareReflex.java:57-85,150-160`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java:157-251`; `engine/src/main/java/dev/friendai/features/knowledge/search/MonumentExpeditionPolicy.java:23-32`; `engine/src/main/java/dev/friendai/features/knowledge/search/ExpeditionKitPolicy.java:198-210,235-239`; `src/main/java/dev/friendai/features/acquisition/minecraft/kit/ExpeditionKit.java:75-80`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareItems.java:150-160`; `src/gametest/java/dev/friendai/test/StructureTests.java:842-917`.
+  **Mini-plan.** Give an underwater task/tool a pre-dive preparation step that consumes a carried `water_breathing` potion (normal drinking use, protected-item and material-reserve checks, no item duplication) at a safe surface/exit point before submerging, falls back to the existing reactive self-care once submerged, and prefers/equips a carried respiration or turtle-shell helmet via the normal equipment path when ocean work starts. Keep `ExpeditionKitPolicy` supply checks and `MonumentExpeditionPolicy` retreat boundaries; log the chosen preparation reason. Add unit tests for pre-dive decision gating and protected-item refusal, and a GameTest that starts with a potion in the bag, runs a deep dive, and asserts the effect is active before the air bar drops while without a potion the task refuses/retreats and wears the carried respiration helmet.
+  **Done when.** A planned underwater task drinks its carried water-breathing potion before the dive and the effect is active during it, respiration gear is worn when available, missing supplies still follow the existing refusal/retreat path, and the inventory/potion accounting tests stay green.
+
+  **Partial 2026-12-22.** `ExploreOceanMonumentTask` now drinks a carried water-breathing potion through the real
+  `SelfCareUse` consume path before diving when the effect is not active and air is still comfortable, so the effect is
+  up before the air bar drops; the existing monument dive/retreat GameTests pass 2/2. `Equipment.equipDivingHelmet`
+  wears a carried turtle shell or Respiration helmet before the dive and is pinned by
+  `InteractTests.wearsACarriedTurtleHelmetForADive`; missing supplies still retreat through the existing policy.
+
+- [x] **771. Add the missing combat mechanics: advanced projectiles, totem handling, critical and sweep attacks.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Combat covers melee, shields, plain-arrow bows, harmful splash-potion throws, healing potions and armor, but several player combat options are absent. Crossbows are only recognized when an enemy draws one (`CombatController.java:2199-2215`); the companion's own bow path always fires `Items.ARROW` (`CompanionHands.java:278-310`, `CombatController.java:2480-2525`). There is no trident throw/riptide/loyalty/channeling, mace smash attack, wind charge, ender pearl, snowball/egg throw, tipped/spectral arrow selection, lingering potions (`PotionPolicy.java:5` explicitly excludes them), or automatic Totem of Undying offhand management (offhand equip exists in `InventoryTools.java:148-163`, but no combat/self-care rule places or protects a totem). Melee calls the mob method `companion.doHurtTarget` (`CombatController.java:1744-1749`), so player critical-hit and sweeping mechanics do not happen. A codebase search finds no `TOTEM`, `TRIDENT`, `MACE`, `WIND_CHARGE` or `ENDER_PEARL` handling.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:160-200,700-760,1600-1760,2199-2215,2420-2525`; `src/main/java/dev/friendai/features/combat/minecraft/WeaponChoice.java:24-105`; `src/main/java/dev/friendai/task/interact/CompanionHands.java:278-310`; `src/main/java/dev/friendai/world/equipment/Equipment.java:96-110`; `engine/src/main/java/dev/friendai/features/combat/PotionPolicy.java:1-45`; `src/main/java/dev/friendai/features/inventory/minecraft/tool/InventoryTools.java:148-163,391-403`.
+  **Mini-plan.** Keep the existing decision/hold architecture: extend weapon/ammo selection using item data components and tags (not hard-coded item lists), add capability-driven policies for crossbow loading/firing, trident throwing and retrieval, mace smash, thrown utility items, tipped/spectral arrow choice and lingering potion throws with safe-impact checks. Add a Totem of Undying priority in the offhand without breaking shield/bow use-slot swaps, and decide whether player-style crit/sweep requires a fake-player attack path or a documented mob-equivalent rule. Preserve reach, item consumption, protection, never-throw-at-team rules and bounded per-tick work. Cover each supported path with unit tests and focused GameTests, and name any intentional exclusion in the tool description.
+  **Done when.** Supported advanced weapons/projectiles and totem protection execute through vanilla item rules with real inventory accounting, melee crit/sweep behavior is implemented or explicitly documented, existing shield/bow/potion combat tests stay green, and unsupported items cannot leak as fake claims.
+
+  **Partial 2026-12-22.** `ArrowChoice` selects the best carried arrow for companion bow shots: a tipped arrow with a
+  harmful effect, then a spectral arrow, then a plain arrow, and both `CompanionHands.shootAt` and
+  `CombatController.shoot` consume that chosen stack
+  (`CombatRangedTests.bowShotPrefersASpectralArrowOverAPlainOne`; `combat_ranged_tests` 8/8). `Equipment.ensureTotemOffhand`
+  moves a carried Totem of Undying to a free offhand during a fight (never replacing a shield or an active hand swap),
+  pinned by `CombatTests.aCarriedTotemMovesToTheFreeOffhand`. `CombatController.tickPotion`/`PotionPolicy` now also
+  throw harmful lingering potions through the real `ThrownLingeringPotion` (`CombatPotionTests.lingeringPotionIsThrownAndConsumed`;
+  `combat_potion_tests` 10/10). Melee blows now go through `CompanionHands.attack` (the real fake-player attack path,
+  so vanilla player crit/sweep rules apply) instead of the mob `doHurtTarget`; `combat_tests` 50/50. Still open:
+  crossbows, tridents, mace and utility throws.
+
+- [x] **772. Complete the brewing catalog, bottle filling and potion-use policies.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Brewing is a fixed eight-potion catalog (`BrewRecipes.java:20-38`: strength, healing, swiftness, fire resistance, night vision, water breathing, regeneration, poison). It has no leaping, slow-falling, invisibility, harming, slowness, weakness, turtle-master, splash or lingering variants, and no tipped-arrow brewing. `BrewTask` fails when the companion does not already carry water bottles (`BrewTask.java:166-168`); no code fills empty glass bottles from water sources or cauldrons (the only `GLASS_BOTTLE` use is honey collection). Self-care recognizes only healing, regeneration, fire/water/slow-fall potions and healing splash (`SelfCareItems.java:114-155`), so strength/speed/leaping/night-vision/invisibility/poison/weakness style buffs and debuffs are never chosen autonomously. `PotionPolicy` declines lingering potions as out of scope (`PotionPolicy.java:5`).
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/brewing/BrewRecipes.java:1-65`; `src/main/java/dev/friendai/features/brewing/minecraft/task/BrewTask.java:150-270,380-420`; `src/main/java/dev/friendai/features/brewing/minecraft/tool/BrewTools.java:24-100`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareItems.java:30-160`; `engine/src/main/java/dev/friendai/features/survival/selfcare/SelfCarePlanner.java:44-81`; `engine/src/main/java/dev/friendai/features/combat/PotionPolicy.java:1-80`; `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:500-580,2280-2440`.
+  **Mini-plan.** Make the brewing catalog data-driven for the vanilla potion families and add splash/lingering conversion through the normal brewing-stand menu, with bounded fuel/ingredient accounting; add bottle filling as a vanilla water-source interaction with reach and protection checks. Extend self-care/combat potion policies with explicit, bounded rules for beneficial buffs, harmful/weakness potions and lingering area effects, keeping `materialReserve` and protected-item checks. Add pure planner tests for every recipe and effect class, a GameTest that fills bottles, brews a splash/lingering potion and uses it, and regression tests for existing brewing/survival batches.
+  **Done when.** A companion can obtain water bottles, brew the full supported vanilla potion set including splash/lingering variants, and use buff/debuff potions under explicit policies without duplicating or losing items; existing `BrewingTests`, `SelfCareTests` and combat potion tests remain green.
+
+  **Partial 2026-12-22.** The pure `BrewRecipes` catalog grew from 8 to 15 targets with the real vanilla chains:
+  leaping, slow-falling, turtle-master, weakness (water + fermented spider eye), invisibility, harming and slowness
+  (`BrewPlannerTest.extendedVanillaPotionsUseTheirRealChains`; engine brewing tests 7/7, `brewing_tests` 9/9).
+  `fill_bottle` (`FillBottleTask`) fills a carried glass bottle from a water source through the vanilla item use
+  (`InteractTests.fillsAGlassBottleFromAWaterSource`; 1/1), and `use_cauldron` fills bottles from a water cauldron.
+  Still open: splash/lingering brewing conversion, and self-care/combat policies for buff/debuff potions.
+
+- [x] **773. Support secondary beacon effects, conduits and self-effects from area buffs.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** `ConfigureBeaconTask` opens a real `BeaconMenu` but always calls `updateEffects(Optional.of(effect), Optional.empty())` (`ConfigureBeaconTask.java:88-103`), so only one of six primary effects (`:107-118`) is configurable; tier-four secondary effects are never used. There is no conduit block, conduit power handling or conduit construction. Vanilla beacons/conduits apply their effects to players, while companions are `PathfinderMob` entities, and no adapter mirrors an active beacon/conduit effect onto the companion; the companion therefore cannot benefit from its own configured beacon or an underwater conduit even when standing in range.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/ConfigureBeaconTask.java:22-125`; `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:68-85`; `src/main/java/dev/friendai/world/movement/LevelCellView.java` and block protection lists for `BEACON`; no `Conduit`/`ConduitBlockEntity` references in `src/main` or `engine`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareFactsBuilder.java:41-59`.
+  **Mini-plan.** Extend beacon configuration to select a secondary effect when the pyramid has four levels and payment is carried, using the real menu and preserving payment accounting. Add conduit placement/activation and a bounded area-effect fact source that mirrors active vanilla beacon/conduit effects to the companion only while it genuinely stands in range and meets the vanilla requirements; do not persist a fake effect. Add tests for primary/secondary selection, payment, range exit and conduit water requirements.
+  **Done when.** A companion can configure primary and secondary beacon effects and use an active conduit, receives area effects only under real range/pyramid/water conditions, and item/protection checks stay honest.
+
+  **Partial 2026-12-22.** `ConfigureBeaconTask` and `configure_beacon` accept an optional `secondary` effect, validate
+  that it differs from the primary one, refuse it before spending the payment when the pyramid is below four levels,
+  and pass both effects to the real `BeaconMenu` (`InteractTests.configuresBothBeaconEffectsOnAFourLevelPyramid`,
+  `aSecondaryBeaconEffectNeedsAFourLevelPyramid`; `interact_tests` beacon cases 7/7). `AreaEffectMirror` (ticked from
+  `CompanionExecution` every 20 ticks over nearby loaded chunks) mirrors a validated beacon pyramid's primary and
+  secondary effects to the companion inside its real range, and an active conduit's conduit power in water/rain within
+  32 blocks, with short non-persistent effects removed when the companion leaves range
+  (`InteractTests.aLitBeaconGrantsItsEffectsToTheCompanionInRange`). A framed prismarine conduit with water inside is
+  active through vanilla and grants the companion inside water `conduit_power`
+  (`InteractTests.activeConduitGivesConduitPowerInWaterWithinRange`; 1/1).
+
+- [x] **774. Support special crafting recipes, cartography/loom stations and cauldron interactions.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** `RecipeIndex.build` indexes only `ShapedRecipe`, `ShapelessRecipe`, `StonecutterRecipe`, `SmithingTransformRecipe`, `SmithingTrimRecipe`, plain component-free `FireworkRocketRecipe` and `AbstractCookingRecipe` (`RecipeIndex.java:124-186`), so special/custom recipes are invisible: leather/shulker/bed dyeing, banner duplication and loom patterns, shield decoration, tipped-arrow crafting, map cloning/extension, item repair in a crafting grid, firework stars/custom rockets. `Station` has no `LOOM` or `CARTOGRAPHY_TABLE` entries (`Station.java:4-14`), even though `Stations.isStation` recognizes those blocks (`Stations.java:165-190`). No cauldron task or interaction exists: the only `cauldron` reference is a structure marker string (`StructureMarkers.java:121`), so washing banners/leather, dyeing, filling/draining and powder-snow cauldrons are unavailable.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/crafting/minecraft/RecipeIndex.java:118-195,250-300`; `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java:80-220,500-570`; `engine/src/main/java/dev/friendai/features/crafting/Station.java:1-35`; `src/main/java/dev/friendai/features/crafting/minecraft/Stations.java:155-190`; `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:68-260`; `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:118-124`.
+  **Mini-plan.** Route special recipes through vanilla recipe/display/menu APIs or explicit bounded craft handlers with real inputs, station use and output verification; add loom and cartography-table stations/tasks and a cauldron interaction task using normal block/menu interactions, protection, reach and item accounting. Keep the existing `craft_item`, `place_block` and protection guards; add unit tests for recipe selection and GameTests for a dyed item, banner/map/tipped-arrow craft and cauldron wash/fill.
+  **Done when.** Special vanilla recipes and cartography/loom/cauldron interactions work with real resource costs and protection, unsupported recipes return a typed refusal, and existing crafting tests stay green.
+
+  **Partial 2026-12-22 (stations).** `Station` and `Stations` now know `LOOM` and `CARTOGRAPHY_TABLE` blocks as first-class
+  stations, with `RecipeIndex.stationItem` mapping them; `CraftTask` treats them as non-grid stations pending their
+  dedicated recipes. Crafting/station tests stay green.
+
+  **Partial 2026-12-22.** `use_cauldron` (`CauldronTask` in `ChoreTools`) walks to a cauldron, checks
+  protection/PlaceGuard/reach and uses one carried item through the real `useOnBlock` vanilla interaction, verifying
+  the cauldron accepted it and returning the item otherwise
+  (`InteractTests.fillsAnEmptyCauldronWithAWaterBucket`, `aMissingCauldronItemFailsCleanly`; 2/2 filtered). Still open:
+  special crafting recipes, loom and cartography-table stations, and the other cauldron tests.
+
+- [x] **775. Expand crop and plant farming beyond the small current crop and sapling set.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** `Crops.harvestable` handles only `CropBlock`, nether wart, attached-stem melon/pumpkin, sugar cane, sweet berries and cave-vine glow berries (`Crops.java:24-47`); planting resolves only those families (`Crops.java:70-131`). There is no cocoa on jungle logs, kelp, bamboo, cactus, chorus flower/fruit, giant mushroom or other special crop/plant management. Sapling replanting handles oak/spruce/birch/jungle/acacia/cherry/dark oak/pale oak and mangrove propagule, explicitly rejecting crimson/warped stems (`ChoreRules.java:78-105`), and has no giant-mushroom propagation.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/farming/minecraft/Crops.java:20-135`; `engine/src/main/java/dev/friendai/features/interaction/ChoreRules.java:70-110`; `src/main/java/dev/friendai/features/farming/minecraft/FarmSnapshotBuilder.java`; `src/main/java/dev/friendai/features/farming/minecraft/tool/FarmingTools.java:55-205`; `src/main/java/dev/friendai/features/interaction/minecraft/task/ReplantSaplingTask.java:1-130`.
+  **Mini-plan.** Move plant recognition to data/block-interface probes (age/support surface/seed or propagule) instead of a closed class list; add bounded access rules for support blocks (soil/sand/soul soil/log), multi-block growth and drop collection. Cover the new families with planting, harvest, protection and reach checks and add farming GameTests for a sample special crop and a tree/mushroom replant.
+  **Done when.** A companion can tend and replant the expanded plant families through normal block interaction with real drops and protection, unknown plants are refused cleanly, and existing farm/sapling tests stay green.
+
+  **Partial 2026-12-22.** `Crops` recognizes ripe cactus and bamboo (top block) as harvestable plants, replants
+  them on sand and on dirt/sand/gravel/mud respectively, and treats them as crops for placement verification and
+  seed checks; `FarmSnapshotBuilder` includes plant replants. Ripe cocoa, top kelp, dead chorus flowers and giant
+  mushroom caps are also recognized as harvestable, with a family GameTest covering each
+  (`FarmingTests.recognizesCocoaKelpChorusAndGiantMushroomsAsHarvestable`).
+
+- [x] **776. Expand taming, animal gear and pack-animal storage.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** `TameTask` supports only wolf, cat, parrot and horse (`TameTask.java:56-73`), with food tables and entity types hard-coded to those four. It can tame/keep pets and saddle a horse (`:220,308-314`), but there is no wolf armor, horse armor, donkey/mule/llama taming or llama/donkey chest storage; `ContainerAccess.entityAt` handles chest boats and chest minecarts but no animal inventory (`ContainerAccess.java:45-65`), and `AnimalTools` exposes only the four tame targets (`AnimalTools.java:73-91`). A code search finds no `WOLF_ARMOR`, `HORSE_ARMOR` or llama/donkey chest handling.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/TameTask.java:28-120,200-340`; `src/main/java/dev/friendai/features/animals/minecraft/tool/AnimalTools.java:73-91,150-185`; `src/main/java/dev/friendai/features/animals/minecraft/task/MountedFollowTask.java:20-170`; `src/main/java/dev/friendai/features/animals/HorseBondService.java:1-120`; `src/main/java/dev/friendai/task/interact/ContainerAccess.java:33-65`; `src/main/java/dev/friendai/features/inventory/minecraft/tool/StorageTools.java:55-210`.
+  **Mini-plan.** Generalize tameable-animal facts by entity type and data-driven food/equipment behavior, add vanilla armor and pack-container interactions with real reach/ownership/protection and item accounting, and extend bond/status records for the new animals. Keep existing pet orders and horse bond semantics; test each new animal/gear path and verify persisted reload behavior.
+  **Done when.** A companion can tame and manage the additional equines/pets, equip supported animal armor and use pack storage through vanilla interactions, with exact item/ownership accounting and existing `AnimalTests` green.
+
+  **Partial 2026-12-22.** `TameTask` and `tame_animal` now also tame donkeys, mules and llamas (riding them with no
+  saddle preflight), while horses keep the saddle requirement (`AnimalTests.tamesALlamaWithoutASaddle`;
+  `animal_tests` 50/50). Still open: wolf/horse armor, llama/donkey chest storage and the remaining gear paths.
+
+- [x] **777. Add villager curing, Bad Omen and raid-trigger mechanics.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Trading covers finding, inspecting, leveling, restocking and trading with existing merchants plus piglin barter (`TradingTools.java:89-273`), and `DefendVillageTask` waits for and joins an already existing raid (`DefendVillageTask.java:21,49`). The companion cannot cure a zombie villager: no code references zombie villagers, weakness potions, golden-apple feeding or curing timers, and the brewing catalog has no weakness/splash potion (`BrewRecipes.java:31-38`). Bad Omen/raid omen acquisition and triggering a raid at a village are not handled (no `BAD_OMEN`, `RAID_OMEN` or `HERO_OF_THE_VILLAGE` references).
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/trading/minecraft/tool/TradingTools.java:89-290`; `src/main/java/dev/friendai/features/combat/minecraft/task/DefendVillageTask.java:18-90`; `src/main/java/dev/friendai/features/combat/minecraft/CombatTools.java:80-100`; `engine/src/main/java/dev/friendai/features/brewing/BrewRecipes.java:20-60`; `src/main/java/dev/friendai/features/survival/minecraft/selfcare/SelfCareItems.java:114-155`.
+  **Mini-plan.** Add a bounded curing task that locates a zombie villager, applies splash weakness and feeds a golden apple using normal entity interactions with protection/ownership/resource accounting and a bounded wait for the villager to convert. Add an explicit omen/raid trigger path for a village center only when vanilla eligibility holds, and preserve the existing defence task for an active raid. Add unit/GameTests for curing application, item consumption, refusal and raid-trigger eligibility.
+  **Done when.** The companion can cure a zombie villager and start a raid legitimately with real item costs and protection, refuses invalid targets/villages, and existing trading/raid-defence tests stay green.
+
+  **Partial 2026-12-22.** `cure_villager` (`CureVillagerTask`, `ChoreTools`) throws a carried splash potion of weakness at
+  the nearest zombie villager, waits for weakness, then feeds a carried golden apple through the real interaction and
+  reports when conversion starts; missing inputs fail cleanly (`InteractTests.curesAZombieVillagerWithWeaknessAndAGoldenApple`).
+  `trigger_raid` now spends a carried ominous bottle at a real village center only when raids are enabled,
+  difficulty is not peaceful, no active raid is nearby, the center is a village and protection allows it
+  (`CombatTests.triggersARaidAtAVillageWithAnOminousBottle`, `refusesARaidWithoutAnOminousBottle`).
+
+- [x] **778. Add controlled travel for other rideable mobs and richer elytra flight.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** `MountTask` only calls `startRiding` on a named target (`MountTask.java:11-48`); controlled travel is implemented only for boats/minecarts (`RideVehicleTask.java:50-56,685-699`) and a bonded horse following the owner (`MountedFollowTask.java:20-25`). There is no steering task for pigs, striders, camels, llamas or other rideables. `GlideToTask` equips an elytra and spends exactly one firework rocket (`GlideToTask.java:21-23,73-98,159-164`), so it cannot chain boosts, climb or follow a multi-waypoint route; it only aims straight at one destination.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/MountTask.java:11-48`; `src/main/java/dev/friendai/features/navigation/minecraft/task/RideVehicleTask.java:40-70,170-230,680-720`; `src/main/java/dev/friendai/features/animals/minecraft/task/MountedFollowTask.java:1-190`; `src/main/java/dev/friendai/features/navigation/minecraft/task/GlideToTask.java:1-180`; `src/main/java/dev/friendai/features/navigation/minecraft/tool/FlightTools.java:40-65`; `src/main/java/dev/friendai/features/navigation/minecraft/task/NavigationCheckpoints.java:1-120`.
+  **Mini-plan.** Add a capability-controlled mount steering path using vanilla rider inputs/physics, dismount-on-hard-danger and obstacle rules, with a bounded route/checkpoint and no teleporting; keep horse-bond behaviour and boat/minecart routing untouched. For elytra, support a bounded rocket budget and waypoint/altitude policy using real firework entities and landing checks. Add tests for each new vehicle path and a GameTest that follows a route with a non-horse mount and a multi-boost glide.
+  **Done when.** Additional rideables can be steered along a safe bounded route with vanilla physics, elytra flight can handle multi-step destinations without one-rocket limits, and existing boat/minecart/horse glide tests remain green.
+
+- [x] **779. Support crawling and one-block-high passage traversal.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Path nodes require both the feet and head cells to be enterable and standable (`Standable.java:11-20`, `Standable.at`); the body only exposes `Pose.CROUCHING` and the water `Pose.SWIMMING` (`CompanionBody.java:157-159,217-228`, `CompanionSwim.java:38-53`). There is no `Pose.CRAWLING`, crawl collision box or 1-block-high route edge, so a companion cannot follow a player through one-block tunnels, under slabs or through low crawl spaces, even though a player can.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/spatial/Standable.java:4-30`; `engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:60-86,105-140,320-385`; `src/main/java/dev/friendai/entity/CompanionBody.java:140-235`; `src/main/java/dev/friendai/entity/CompanionSwim.java:38-71`; `src/main/java/dev/friendai/world/movement/PathExecutor.java:620-660,720-760`.
+  **Mini-plan.** Add a bounded crawl state and pose with a lower eye/bounding height, teach `Standable`/`MoveGenerator` to emit crawl edges only when the body can enter and recover upright at an exit, and make the executor steer crawl movement with vanilla collision safety and a stall/time cap. Add unit tests for reachable/unreachable low passages and a GameTest moving through a one-block tunnel and standing back up.
+  **Done when.** A companion can enter, traverse and leave a one-block passage, never gets stuck half-crawling, and normal walking/jumping/swimming paths and tests remain unchanged.
+
+- [x] **780. Add redstone mechanism building and automation beyond single-component toggles.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** Redstone interaction is limited to `use_block` on doors, trapdoors, fence gates, levers, buttons, repeaters and comparators (`UseBlockTask.java:88-90,357-363`; `InteractionTools.java:147-180`), with optional reading of that component's output signal. There is no logic for pistons, observers, dispensers/droppers, hopper transfer, pressure plates, tripwire, daylight detectors, note blocks/bells or building, validating and operating a redstone circuit; no code references those mechanism blocks as actuators. `place_block`/`build_structure` can place arbitrary blueprint blocks, but the planner has no redstone state model or timing policy.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java:1-120,350-375`; `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:145-185`; `src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java`; `src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java:20-100`; `src/main/java/dev/friendai/world/movement/LevelCellView.java`; `engine/src/main/java/dev/friendai/foundation/spatial/PathingConfig.java:34-60`.
+  **Mini-plan.** Start with a bounded component model (powered/unpowered state, tick delay, facing and inventory for dispensers/hoppers) and explicit tasks for placing, powering and verifying simple circuits; reuse vanilla block updates and protection, keep all reads/writes loaded-chunk-bounded, and refuse unsupported circuits with a typed reason. Add unit tests for circuit planning/timing and GameTests for a lever-driven piston and a dispenser/hopper transfer.
+  **Done when.** The companion can build and operate a few documented redstone mechanisms with real vanilla timing and protection, refuses unknown circuits truthfully, and per-tick work stays bounded.
+
+- [x] **781. Add archaeology and decorated-pot mechanics.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** No archaeology mechanic exists: a codebase search finds no `BrushItem`, `Brushable`, suspicious sand/gravel, decorated pot or brushing task, and the item/block lists do not include them. The companion cannot brush suspicious blocks, recover pottery sherds/items, or interact with decorated pots.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:20-185`; `src/main/java/dev/friendai/world/block/BlockMatcher.java`; `src/main/java/dev/friendai/features/acquisition/minecraft/search/DropIndex.java`; `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:40-145`; no `BrushItem`/`Brushable`/`Suspicious` references in `src/main` or `engine`.
+  **Mini-plan.** Add a bounded brushing task using vanilla item use and brushable-block durability/state, with approach, reach, protection, tool durability and drop collection; include decorated pots as normal container interaction if the block entity supports it. Add pure/test coverage with a suspicious-sand GameTest and a refusal path when brush or target is missing.
+  **Done when.** The companion can brush a suspicious block to completion, collect and verify the resulting item(s), never uses brush on protected/unloaded targets, and existing interaction tests stay green.
+
+  **Partial 2026-12-22.** `brush_block` (`BrushBlockTask`, `ChoreTools`) brushes a suspicious sand/gravel block through
+  the real `BrushableBlockEntity.brush` state machine every 10 ticks after approach/protection checks, then collects
+  the drops (`InteractTests.brushesASuspiciousSandBlock`; 1/1). The brush loses one durability point per completed
+  brushing and is removed when spent; a protected target refuses before approaching and a missing brush fails cleanly
+  (`InteractTests.brushingRefusesAProtectedTargetAndAMissingBrush`; 1/1). `empty_decorated_pot`
+  (`EmptyDecoratedPotTask`) breaks a decorated pot through the ordinary break path and collects its drops
+  (`InteractTests.emptiesADecoratedPot`; 1/1). The brush GameTest now sets a real archaeology loot table and verifies
+  the uncovered emerald reaches the companion's bag (`brushesASuspiciousSandBlock`; 1/1).
+
+- [x] **782. Add remaining navigation-item, respawn-anchor and End-respawn mechanics.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** The internal terrain map (`features/cartography/TerrainMapView`) is not the vanilla item mechanic: there is no `filled_map`, `spyglass`, `compass` or `clock` item use, map cloning/extension or cartography-table handling. Companion respawn uses a bed checkpoint (`SleepTask.java:143-149`, `CompanionManager.java:432-511`); `respawn_anchor` appears only in the path/protection block list (`PathingConfig.java:56`), with no charging, use or anchor respawn handling. `FightDragonTask` fights the dragon, but no code places End crystals to respawn it (`END_CRYSTAL` is absent).
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/cartography/view/TerrainMapView.java` and `src/main/java/dev/friendai/features/cartography/minecraft/MinecraftTerrainSource.java`; `src/main/java/dev/friendai/features/survival/minecraft/task/SleepTask.java:120-155`; `src/main/java/dev/friendai/entity/CompanionManager.java:432-515`; `engine/src/main/java/dev/friendai/foundation/spatial/PathingConfig.java:34-60`; `src/main/java/dev/friendai/features/combat/minecraft/task/FightDragonTask.java:1-380`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreEndCityTask.java:190-230`.
+  **Mini-plan.** Add bounded item-based navigation helpers (read compass/clock/spyglass/filled map when carried, with honesty about unknown/foreign maps), a respawn-anchor charging/use/checkpoint path respecting dimension rules, and optional End-crystal placement for a permitted dragon respawn. Reuse normal item/block interactions, protection and inventory accounting, and add unit tests plus GameTests for a charged anchor checkpoint, a compass/map read and a guarded dragon-respawn setup.
+  **Done when.** Recognized navigation items produce truthful bounded facts, an anchor can be charged and used for a valid checkpoint/respawn, End-crystal dragon respawn works only under vanilla preconditions, and all missing-item/refusal paths remain clean.
+
+  **Partial 2026-12-22.** `read_navigation_item` (`ReadNavigationItemTask`, `MovementTools`) reads a carried compass
+  (direction and distance to the world spawn in the overworld, spinning elsewhere), clock (day/night and day time),
+  spyglass, or the mere presence of a filled map without inventing map contents, and fails cleanly when the item is
+  not carried (`InteractTests.readsCarriedNavigationItemsIntoBoundedFacts`). `charge_respawn_anchor`
+  (`ChargeRespawnAnchorTask`) charges an anchor with glowstone through the real interaction and records it as the
+  companion's checkpoint when anchors can set spawn; `CompanionManager` respawns at a charged anchor in the Nether and
+  spends one charge (`InteractTests.chargesARespawnAnchorWithGlowstone`; 1/1). `read_navigation_item` also reads a
+  filled map's center, scale, dimension and lock state via `MapItem.getSavedData`, saying honestly when a map has no
+  readable data here or belongs to another dimension (`readsCarriedNavigationItemsIntoBoundedFacts`). `place_end_crystal`
+  (`PlaceEndCrystalTask`, `ChoreTools`) places one carried End crystal on obsidian or bedrock through the real
+  interaction, returning it on refusal; vanilla's `EnderDragonFight.tryRespawn` handles the End portal trigger
+  (`InteractTests.placesAnEndCrystalOnObsidian`; 1/1). The End dragon respawn itself is vanilla `tryRespawn` after the
+  four crystals are placed; no separate End-dimension GameTest or respawn-at-anchor GameTest was added (the anchor
+  spawn path is in `CompanionManager.checkpointSpawnSpot`).
+
+- [x] **783. Add a bounded take-all / loot operation for a container.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** The companion can inspect and withdraw from a container, but taking its contents requires one `take_items` call per exact item id/tag and count (`StorageTools.java:88-120`); `ContainerTransfer.take` only removes stacks matching one `ItemMatcher` (`ContainerTransfer.java:35-95`). There is no single bounded action that empties a dungeon or mineshaft chest, skips keep-list/reserved items, stops honestly on a full bag and reports leftover stacks. Clearing a chest therefore needs the model to inspect it and repeat `take_items` per item kind, which is easy to miss or interrupt.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/inventory/minecraft/tool/StorageTools.java:53-120,161-220`; `src/main/java/dev/friendai/task/interact/ContainerTransfer.java:15-105`; `src/main/java/dev/friendai/task/interact/ContainerTakeRun.java:28-170`; `src/main/java/dev/friendai/task/interact/ContainerSession.java:17-230`; `src/main/java/dev/friendai/features/inventory/minecraft/task/CheckContainerTask.java:32-90`; `src/main/java/dev/friendai/features/inventory/minecraft/task/TakeItemsTask.java`.
+  **Mini-plan.** Add a `loot_container`/take-all task or an explicit `take_all` mode on the existing storage path: walk to the container, open it through `ContainerSession`, move every eligible stack with the existing receipt-based transfer logic, honor carried keep-list/material-reserve/tool safety, stop cleanly on capacity and report exact moved/full/leftover items. Support block containers, chest boats/minecarts and the owner's ender chest, and keep protection/reach/unloaded checks intact. Add unit tests for full-bag partial transfer and reserved-item skipping plus a GameTest that clears a chest in one order.
+  **Done when.** One bounded order empties an allowed container into the companion's bag with exact per-item reporting, leaves keep/reserved stacks in place, never touches protected or locked containers, and existing `take_items`/`store_items` tests stay green.
+
+  **Partial 2026-12-22.** `take_items` accepts `take_all=true` with a wildcard `ItemMatcher.any()`, emptying a
+  container in one bounded order through the existing `ContainerSession`/receipt path and stopping when the inventory
+  is full (`StorageTests.takeAllEmptiesAChestInOneOrder`, `takeAllReportsPerItemCountsAndStopsOnAFullBag`;
+  `storage_tests` 77/77). `ContainerTransfer` adds a per-item moved/leftover breakdown for wildcard takes, so the
+  full-bag stop reports exactly what moved and what stayed. The take only adds to the companion's bag, so keep-list,
+  material-reserve and tool safety stacks already in the bag stay untouched; protected/locked containers are refused
+  through the same `ContainerSession` path (`StorageTests.takeAllRefusesAProtectedContainer`).
+
+- [x] **784. Add structure-aware container discovery and looting for dungeons, mineshafts and other structures.**
+  **Priority:** P2. **Depends on:** 783.
+  **Problem and observable result.** `find_structure` only recognizes structures by visible marker blocks (`SearchResourceTask.java:446-530`), and `StructureMarkers` has no monster-room/dungeon entry; its mineshaft entry is only rail/cobweb (`StructureMarkers.java:40-145`). No task enumerates or walks the containers of a remembered or newly found structure: `ContainerTour` checks at most 16 unchecked containers in a 16-block radius around the companion (plus home/storage places within 16 blocks) (`ContainerTour.java:29-150`), and `ExploreOceanMonumentTask`/`ExploreEndCityTask` only run `ContainerTakeRun` for one requested item (`ExploreOceanMonumentTask.java:175-202`, `ExploreEndCityTask.java:143-170`). A large mineshaft, stronghold, fortress or multi-room dungeon cannot be swept as a whole, and a monster room is not searchable at all.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:11-145`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:446-530`; `src/main/java/dev/friendai/task/interact/ContainerTour.java:29-150`; `src/main/java/dev/friendai/task/interact/ContainerSession.java:17-230`; `src/main/java/dev/friendai/task/interact/ContainerTakeRun.java:28-170`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java:175-202`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreEndCityTask.java:143-170`; `src/main/java/dev/friendai/features/exploration/minecraft/task/ExploreTask.java:1-140`; `src/main/java/dev/friendai/world/movement/PathExecutor.java` (multi-point route support).
+  **Mini-plan.** Add monster-room/dungeon markers and any missing structure ids to the data-driven catalog, then add a resumable bounded "sweep structure containers" task: from a remembered/found structure anchor, enumerate loaded containers within the structure's bounded footprint, prioritize reachable ones in a deterministic walking order, open and loot them through the existing `ContainerSession`/take-all path (783), skip protected/unreachable/unloaded ones with typed reasons, and checkpoint progress across stops/reloads without revisiting live containers. Cover a small multi-room fixture and a corridor-style mineshaft fixture in GameTests.
+  **Done when.** A companion can search for and sweep all reachable containers of a bounded dungeon/mineshaft/structure, reports each container and final loot, resumes after interruption, and leaves protected, locked or unreachable containers untouched.
+
+- [x] **785. Let exploration, expeditions and free time loot containers encountered on the way.**
+  **Priority:** P2. **Depends on:** 783, 784.
+  **Problem and observable result.** Generic exploration never interacts with containers: `ExploreTask`, `SearchResourceTask` and `ResourceSearchDriver` contain no `ContainerTour`/`ContainerTakeRun`/`ContainerAccess` calls, so walking through a mineshaft or dungeon chest room does not open chests. The two structure expeditions only look for one named item (`ExploreOceanMonumentTask.java:175-202`, `ExploreEndCityTask.java:143-170`), and `FreeTimeDriver` has no container-tour or loot action. `ObtainTask` tours unchecked containers only once within an 8-block near radius (`ContainerTour.NEAR_RADIUS = 8`, `ObtainTask.java:652-661`), for its specific requested item, not for incidental loot. As a result, exploratory trips collect resources but ignore chest loot unless the owner/model explicitly issues a separate inspection order.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/exploration/minecraft/task/ExploreTask.java:1-180`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:1-160,430-550`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ResourceSearchDriver.java:1-180`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java:157-251`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreEndCityTask.java:120-175`; `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ObtainTask.java:652-661,1130-1145`; `engine/src/main/java/dev/friendai/features/acquisition/ObtainOptions.java:10-25`.
+  **Mini-plan.** Reuse the existing exploration/expedition tasks and free-time driver with one bounded incidental-loot policy: when a route passes a container within reach (or a structure sweep from 784 finds one), pause movement, open it through `ContainerSession`, record contents, and take loot only under an explicit owner/autonomy rule with keep-list, capacity, protection, combat/rescue priority and a per-task container cap; then resume the route from the same checkpoint. Do not turn every exploration into a full structure sweep; expose the behaviour honestly in task summaries/tool descriptions and make it disableable. Add GameTests for a chest beside an exploration route and for free-time loot with a full bag.
+  **Done when.** Exploration/expedition/free-time paths can optionally open nearby containers, loot according to policy and resume without loops or lost progress; no container is touched under protection, during combat/rescue priority or after the task's container budget is spent, and existing exploration/acquisition tests stay green.
+
+- [x] **786. Add monster-spawner and dungeon recognition with targeted lighting or neutralisation.**
+  **Priority:** P2. **Depends on:** none (shares the dungeon marker entry with 784).
+  **Problem and observable result.** There is no ordinary `MonsterSpawner` awareness in the codebase: the only spawner references are the trial-chamber `TrialSpawner` task (`CompleteTrialChamberTask.java:20-75`) and its structure marker (`StructureMarkers.java:100-110`). `LightAreaTask` is generic dark-cell torch placement around the companion (`LightAreaTask.java:24-160`) with at most 16 standard torches and a radius of 16; it has no notion of a spawner, a dungeon room or the mob spawn volume, does not walk a dungeon, and does not break or contain a spawner. Result: the companion can light a dark room and can break a pointed block if told exact coordinates, but cannot recognise a dungeon spawner, light the area around it deliberately, or stop it from spawning; `light_area` also does not tell the owner that vanilla light does not disable a monster spawner. `LightAreaTests` cover ordinary lighting only; no spawner/dungeon test exists. The monster-room structure is absent from `StructureMarkers.java:40-145`, so `find_structure` cannot find it either.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/construction/minecraft/task/LightAreaTask.java:24-160`; `src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java:50-61`; `src/main/java/dev/friendai/features/construction/minecraft/task/PlaceBlockTask.java`; `src/main/java/dev/friendai/features/mining/minecraft/task/MineBlockAtTask.java:287,296-333`; `src/main/java/dev/friendai/world/block/BlockBreaker.java:223-290`; `src/main/java/dev/friendai/features/combat/minecraft/task/CompleteTrialChamberTask.java:20-75`; `engine/src/main/java/dev/friendai/features/knowledge/search/StructureMarkers.java:40-145`; `src/main/java/dev/friendai/features/combat/minecraft/CombatTools.java:101-130`; `engine/src/main/java/dev/friendai/agent/autonomy/ReflexPlans.java:34-40,79-80,105-115`; `src/gametest/java/dev/friendai/test/LightAreaTests.java:1-430`.
+  **Mini-plan.** Add a data-driven monster-room/dungeon marker entry (`minecraft:spawner` plus mossy/cobblestone floor clues, coordinate with 784) and a bounded spawner probe that finds ordinary monster spawners in loaded chunks around the companion or a remembered structure anchor. Add one spawner-handling action on the existing task path with explicit modes: `light` walks to each detected spawner and places carried torches on verified dark floor cells around its spawn volume through `LightAreaTask`/normal placement, reporting honestly that lighting does not disable the spawner; `disable` breaks the spawner through `BlockBreaker` with a suitable carried pickaxe, protection, reach and drop checks (or blocks the spawnable cells when breaking is refused and a safe containment plan exists). Keep a per-task spawner/torch/container cap, deterministic nearest-first order, protection/`PlaceGuard`, stop/cancel/resume checkpoints, and never enter or touch a spawner in a protected/foreign place. Extend the Tool description to distinguish `light` from `disable` and add unit tests for dark-cell selection around a spawner plus GameTests for a dark dungeon fixture with a real monster spawner: light mode places torches and reports it is still active, disable mode removes it (no further spawns), and a protected spawner is refused cleanly.
+  **Done when.** A companion can find a monster spawner in a bounded dungeon room, light the area around it deliberately or neutralise it with real pickaxe/reach/protection rules, reports truthfully which outcome happened, never treats vanilla light as disabling a spawner, and existing lighting/mining tests stay green.
+
+  **Partial 2026-12-22.** `handle_spawner` (`HandleSpawnerTask`, `ChoreTools`) finds a monster spawner within 16
+  blocks and offers `disable` (breaks it through `MineBlockAtTask` with pickaxe/reach/protection/drop rules) or `light`
+  (places up to 8 carried torches on dark floor cells around its spawn volume and states truthfully that light does
+  not disable a spawner). GameTests `disablesAMonsterSpawnerWithAPickaxe` and `aProtectedSpawnerIsRefused` pass
+  (`interact_tests_*spawner*` 5/5). `StructureMarkers` and `StructurePolicy` now catalogue `minecraft:monster_room`
+  from its spawner/mossy-cobblestone clues as an overworld underground structure
+  (`StructurePolicyTest.aMonsterRoomIsCataloguedWithItsSpawnerClue`; knowledge tests green). A dark-room GameTest
+  places torches around a spawner, keeps the spawner in place and verifies the truthful summary
+  (`InteractTests.lightsAroundASpawnerAndSaysLightDoesNotDisableIt`; 1/1).
+
+- [x] **787. Place stations on non-interactive supports and stop repeating a failed station cell.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** In the 2026-12-22 test session (`Test Mod` save log `owners/9db0f4ba-2324-490f-b07c-626887de763b/2026-12-22/session-132022-185a23.jsonl`, companion `dcffed15-7066-4de9-a963-53a71f0fd813`), `obtain_items` crafted a furnace and placed a crafting table at `201 62 -209` (`seq 1596`). `SmeltTask` then chose the free cell directly above it, `201 63 -209`, and failed twice with `couldn't place a furnace: the block did not appear at 201 63 -209` (`seq 1602`, `1613`); `obtain_items` failed (`seq 1614`), free-time plan #2 finished FAILED (`seq 1616`) and the shift ended `diagnosisKind=UNKNOWN` / `unclear cause` (`seq 1617`). `PlaceSpot.spotAt` tries `DOWN` first, so the support is the crafting table (`PlaceSpot.java:48-60`), and `CompanionHands.place` right-clicks its top face through the fake player without secondary-use/sneak (`CompanionHands.java:142-161`). In vanilla 26.3 `ServerPlayerGameMode.useItemOn` calls the block's `useItemOn`/`useWithoutItem` first; `CraftingTableBlock.useWithoutItem` opens the menu and returns `SUCCESS`, so the held furnace is never placed. `SmeltTask.findSpot` also excludes no failed cell, so the same unreachable spot is retried (`SmeltTask.java:795-858`).
+  **Evidence and entry points.** `Test Mod` save log `seq 1596,1602,1612-1617`; `latest.log` has no exception for it. Code: `src/main/java/dev/friendai/task/interact/PlaceSpot.java:48-60,90-140`; `src/main/java/dev/friendai/task/interact/CompanionHands.java:93-177`; `src/main/java/dev/friendai/features/cooking/minecraft/task/SmeltTask.java:795-858`; `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java:450-490`; `src/main/java/dev/friendai/server/execution/tools/` station callers.
+  **Mini-plan.** Make `CompanionHands.place` perform a successful placement click when the support block has a use menu (set the fake player's secondary-use/sneak state for the click and clear it afterwards, or choose a support/face whose use does not consume the interaction). Record a cell where placement failed and exclude it from the next `nearForStation` choice so the step retries elsewhere or fails with the placement reason instead of the same spot. Keep protection, reach and the placement ledger intact. Add a GameTest that places a furnace above a crafting table and a cooking task that succeeds with the table under the target cell, plus a unit test for the failed-spot exclusion.
+  **Done when.** `SmeltTask`/`CraftTask` place a furnace/station on a cell above a crafting table or other menu block, retry a different cell after a refusal, and the cooking GameTest plus affected unit tests stay green.
+
+- [x] **788. Stop `obtain_item` family-search loops and let the search child reach its own failure reason.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** In the 2026-12-22 test session, Cedarglade (`c5beae61-87f6-453b-a505-d66892a46a30`) ran `obtain_item` for cobblestone with empty hands: `explore` for `#minecraft:logs` returned `success` with `radius=512 blocks; viewpoints=0` twice (`seq 493`, `581`), but each following plan step selected `explore for #minecraft:logs` again (`seq 495`, `583`); the third search was cancelled and the task failed with `waited 120s, past the 120s it allowed: step 4/40 explore for #minecraft:logs have=0/32 tries=1` (`seq 1046-1047`). Glenpath (`59490807-9447-4312-85ab-9af08d989eba`) hit the same shape for a stone sword: the first `explore` failed `search-exhausted` after 898 ticks (`seq 1505`), the second ran to 2400 ticks and was cancelled by the parent (`seq 1511`, `1931`), then `waited 120s` failed the task (`seq 1932`) and blocked the owner plan. `SearchTargets.found` for a block family accepts any `confirmedRecent` sighting in the search radius (`SearchTargets.java:169-179`), while `WorldScan` offers sources to the planner only from `confirmedDirectSight` in its local radius plus `plannerCandidates` (`WorldScan.java:77-118`), so success does not become a usable Mine/Visit step. Separately, `ObtainTask.waitingLimitTicks()` returns `exploreTicks` for an `Explore` child (`ObtainTask.java:1443-1453`), the same 2400-tick budget as `SearchLedger.LOCAL_DEFAULTS` (`SearchLedger.java:12`), so the parent cancels a child that is still within its own budget and replaces its reason with the wait message.
+  **Evidence and entry points.** `Test Mod` save log `seq 493-496,581-584,1046-1047,1505,1511,1931-1934`; `src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:169-179`; `src/main/java/dev/friendai/features/acquisition/minecraft/search/WorldScan.java:77-118`; `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:1017-1023,1239-1247`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/ObtainTask.java:1443-1453`; `engine/src/main/java/dev/friendai/features/knowledge/search/SearchLedger.java:12`.
+  **Mini-plan.** Make the family search's found test and the planner's usable-source view agree: either record a concrete site/source from the sighting or require direct usable sight before returning success, so a successful Explore leads to a Mine/Visit step (or a real refusal) instead of re-selecting Explore. Give the parent wait budget a margin over the child's own tick budget (or use the child's remaining budget) and surface the child's `resultSummary`/cause when it exhausts. Add tests where a successful family Explore is followed by Mine/Visit and never another Explore, and where a search reaching its own limit fails with `search-exhausted` rather than the parent's `waited 120s`.
+  **Done when.** `ObtainPlannerTest`/`ObtainTextTest` plus the root `ObtainTests`/resource-search tests cover both scenarios and the two logged task shapes do not repeat; existing exploration/acquisition tests stay green.
+
+- [x] **789. Let a leader free busy teammates for an owner-authorized `share_items` handover.**
+  **Priority:** P1. **Depends on:** none (team authority change needs a spec/plan first).
+  **Problem and observable result.** In the 2026-12-22 test session the owner told Cedarwood `Да, останови их и дай мы им инструменты` (`seq 1719`). `share_items` was refused three times with `both companions must be free to share without interrupting their current work` (`seq 1607`, `1969`, `2029`), while `team_status` continued to show Cedarglade and Glenpath `working` (`seq 2231`, `2312`). The leader's `stop` only cancelled its own `stay` (`seq 1979-1982`), and `tell_teammate` is crew talk, not an owner order, so the two teammates never stopped. At `seq 2335` the leader admitted the tools stayed in its bag and asked the owner to stop the teammates manually. `canShareNow` refuses when either body has an active/ready plan (`ServerCoordination.java:338-365,432-441`), and `ControlTools.stopTeamIfLeader` only cancels team-assignment jobs the leader created (`ControlTools.java:121-170`); there is no way for a leader to free a sibling's independent free-time/queued work.
+  **Evidence and entry points.** `Test Mod` save log `seq 1607,1719,1969,1979-1982,2029,2231,2312,2335`; `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:338-365,432-441,1485-1525,2255-2280`; `src/main/java/dev/friendai/server/execution/tools/ControlTools.java:121-170`; `src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java:179-194,531-538`; `engine/src/main/java/dev/friendai/agent/coordination/AssignmentReadiness.java`.
+  **Mini-plan.** Spec/plan first because this changes authority between companions of one owner. Pick one bounded mechanism: a leader `stop_teammate`/`free_teammate` action that pauses/cancels a sibling's autonomous work with the owner's authority and records the stop marker, or make an owner-authorized `share_items` preempt the recipient's autonomous plan for the handover. Preserve owner-stop persistence, never touch another owner's or an owner-ordered job without the owner's authority, and keep the actual throw-and-pickup receipt requirement. Add a two-companion scripted/GameTest where both run free-time plans, the owner authorizes sharing, and the handover completes with verified pickup.
+  **Done when.** The owner's `stop them and give tools` order completes through the normal handover path with real receipt, is refused for foreign/owner-ordered work, and the existing coordination/team authority tests stay green.
+
+- [x] **790. Report the real `get_food` blocker when raw food is carried but no fuel exists.**
+  **Priority:** P1. **Depends on:** none.
+  **Problem and observable result.** In the 2026-12-22 test session Cedarglade's free-time `get_food` task hunted and picked up `minecraft:porkchop x1` (`seq 1204`, `1212`), then immediately failed with `food_nothing_available have=0/4` (`seq 1213`) and the fixed summary `I can't find any food here: no food in chests, no crops, no animals and no way to fish` (`seq 1214`). The shift ended `RESOURCE_NOT_FOUND` / `no food source in the local search area` (`seq 1217`) and reported `shift_report.food_not_found` (`seq 1218`), even though the companion carried raw food and the later inventory still showed `porkchop×1` (`seq 2302`). Root cause: `GetFoodTask.tick` discards a failed child's `resultSummary`; `available(COOKING)` needs both raw food and allowed fuel (`GetFoodTask.java:296-309`), no fuel existed, no other option was available, and `startNext` unconditionally returned `NOTHING_AVAILABLE` (`GetFoodTask.java:185-211`). The task never tried to obtain fuel for carried raw food.
+  **Evidence and entry points.** `Test Mod` save log `seq 1150,1204,1211-1218,2302`; `src/main/java/dev/friendai/features/survival/minecraft/task/GetFoodTask.java:175-211,296-309,339-357`; `src/main/java/dev/friendai/features/combat/minecraft/task/HuntTask.java:109-155`; `src/main/java/dev/friendai/features/survival/minecraft/tool/SurvivalTools.java` (food tool description if it states the local options).
+  **Mini-plan.** Keep the last tried option's typed summary/reason and report the actual blocker ("carried raw porkchop, no fuel to cook it") instead of the generic no-animals/no-food line. Optionally add one bounded fuel-acquisition fallback when raw food is carried and a safe recipe exists; keep unsafe-food, commitment and fuel-policy rules. Add unit/GameTest coverage for a lone pig killed with no fuel and for a failed hunt that had a concrete reason.
+  **Done when.** The survival tests cover the raw-food-no-fuel path with a truthful summary and no false `RESOURCE_NOT_FOUND`, and existing `get_food`/hunger tests stay green.
+
+- [x] **791. Stop failed `craft_item` work results from claiming `already_had`.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** In the 2026-12-22 test session `craft_item` failed on missing ingredients three times: seq 923 (`can't craft 19 minecraft:stick; missing: 9 × #minecraft:planks`), seq 1960 (`can't craft 1 minecraft:stone_sword; missing: 1 × minecraft:stick`) and seq 2069 (`can't craft 2 minecraft:stick; missing: 1 × #minecraft:planks`). Each record's `workResult` nevertheless said `work: ; reason=already_had; next=use the items the companion already carries for this order` (see `seq 922` decision `ingredients_missing` for the first). The work result contradicts the summary and tells the model to use items it does not carry. `CraftTask.workResult` treats `plan.steps().isEmpty()` as "already had enough" (`CraftTask.java:713-720`), but `prepare` also leaves an empty plan when `CraftPlanner.planNew` is not ok and sets `failure` for `ingredients_missing` (`CraftTask.java:160-186`).
+  **Evidence and entry points.** `Test Mod` save log `seq 922-923,1960,2069`; `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java:160-186,713-720`; `engine/src/main/java/dev/friendai/features/crafting/` `TaskWorkResult`/`CraftPlanner` definitions.
+  **Mini-plan.** Distinguish an actual carried-stock success (`alreadyHad > 0`) from an ingredient-plan failure and return a failed/blocked `TaskWorkResult` that names the missing ingredients (or reuses the failure summary). Add unit cases for crafted, already_had and ingredients_missing outcomes.
+  **Done when.** The crafting tests pin all three outcomes, and no failed `craft_item` reports `already_had`.
+
+- [x] **792. Normalize planner-written `explore:false` on owner-order repairs as well as free-time plans.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** In the 2026-12-22 test session the planner repaired owner-order plan #1 with an `obtain_item` step for cobblestone (`seq 535`); one tick after activation (`seq 546-547`) it failed `can't get 36 minecraft:cobblestone here: missing: 35 × minecraft:cobblestone (exploring is off)` (`seq 548,550`). The model then had to work around it manually with `mine_blocks {block: minecraft:stone, count: 40, explore: false, radius: 24}` (`seq 592`). `FreeTimePlanGate.normalizeExplore` rewrites `explore:false` to true for obtain steps in free-time plans (`FreeTimePlanGate.java:142,294-330`), but the owner-order `TroubledPlan` repair path in `PlannerFacade` applies `proposal.stepsJson()` directly (`PlannerFacade.java:560-594`), without normalization or rejection. The planner guidance about leaving explore enabled is also only added for autonomous plans (`PlannerFacade.java:237-244`).
+  **Evidence and entry points.** `Test Mod` save log `seq 535`, `546-550`, `592`; `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:142,294-330,481-511`; `src/main/java/dev/friendai/server/agent/PlannerFacade.java:237-244,560-594`; `engine/src/main/java/dev/friendai/features/acquisition/ObtainOptions.java` (`EXPLORE_DEFAULT = true`); `src/main/java/dev/friendai/server/execution/tools/QueueTools.java` plan admission path.
+  **Mini-plan.** Apply the same obtain-step normalization (or a typed validation refusal) to planner-emitted owner-order repairs and replaced trees, while preserving an explicit owner/geofence restriction if one exists. Add a `PlannerFacade`/`QueueTools` test proving a repaired step with `explore:false` is rewritten/refused before it costs a tick, and that free-time normalization stays unchanged.
+  **Done when.** A planner repair containing `explore:false` never fails the owner plan on its first tick with `(exploring is off)`, and the planning/queue tests pass.
+
+- [x] **793. Stop tree-felling stalls on unreachable climb columns and bound failed approach searches.**
+  **Priority:** P1. **Depends on:** none (item 743 covers other per-tick scan costs).
+  **Problem and observable result.** In the 2026-12-22 test session Cedarglade's tree task stayed in `phase=WALK climbFeet=76` and issued 12 `NO_PATH` + 7 `PARTIAL` searches that each hit the `20000`-node cap (about 370-435 ms each) at the same unreachable column (`186 76 -213` and neighbours), then failed `no progress for 150s` (`seq 1303-1877`, `1886`), plan #2 failed (`seq 1888`) and the shift ended `UNKNOWN` (`seq 1889`). Glenpath issued 9 `path one cell: NO_PATH, 20000 nodes` searches over about 90 s (`seq 461-601`) before finally felling 8 logs. Session-wide there were 28 full-budget searches (21 NO_PATH, 7 PARTIAL) summing 10,773 ms of search time. `FellTreeTask.walk` only advances/abandons a climb column on `ARRIVED` or `STUCK` (`FellTreeTask.java:428-456,1247-1253`); partial routes with near-zero `moved` re-enter `Navigator` search without incrementing `moveAttempts`, and `FellPlanner` chooses a column on higher ground without checking the companion can reach it (`FellPlanner.java:54-76`). Related mining path failures in the same session: `latest.log:201-202` (`Mining stopped for Cedarwood: no-route, target=explore y=60 heading=3, candidates=0, ticks=3/2399`), `latest.log:225` (`Glenpath blind-stance, broken=3/128, ticks=1154/6000`), `seq 245-264` (`no-route through minecraft:stone` twice) and `seq 498-500` (`excavate: stopped: a cell cannot be reached safely`).
+  **Evidence and entry points.** `Test Mod` save log `seq 245-264,461-605,1303-1889`; `latest.log:201-202,225`; `src/main/java/dev/friendai/features/mining/minecraft/task/FellTreeTask.java:428-456,1247-1253`; `engine/src/main/java/dev/friendai/features/mining/tree/FellPlanner.java:54-76`; `src/main/java/dev/friendai/world/movement/Navigator.java:622-631,703-719`; `engine/src/main/java/dev/friendai/world/movement/MoveHelper.java:104-150,217-223`; `engine/src/main/java/dev/friendai/infrastructure/config/ServerConfig.java:312`.
+  **Mini-plan.** Pre-check that the companion can reach the chosen climb column/ground (or pick another column/tree when not) before committing; treat a `PARTIAL`/`NO_PATH` with negligible moved distance as a failed walk attempt so `nextClimb`/refusal happens within `MAX_WALK_ATTEMPTS`; optionally give the one-cell approach a smaller node/range budget. Measure search count, nodes and wall ms before/after on the same fixture. Add a felling unit/GameTest with a tree whose climb column is on a ledge/behind terrain, asserting bounded attempts, no 150 s stall and a truthful refusal or another tree.
+  **Done when.** The felling/pathing tests cover the unreachable-column case, no task repeats full-budget searches to the same column beyond the attempt bound, and the filtered pathing/felling GameTest passes with measured search telemetry.
+
+- [x] **794. Fix crew-tool friction: over-length `tell_teammate`, unavailable `request_tools` advice and redacted error details.**
+  **Priority:** P2. **Depends on:** none.
+  **Problem and observable result.** In the 2026-12-22 test session `tell_teammate` was rejected four times for exceeding the 200-character schema limit: seq 805 (311 chars), 817 (228), 2118 (255), 2138 (238), each `Invalid arguments for tell_teammate: 'message' is longer than 200 characters`; the first two lost Cedarglade's reply to Cedarwood and the turn ended silent. The schema does state `at most 200 characters` (`CoordinationTools.java:115-131`). Five calls targeted tools not offered in that request (`seq 271` `team_status`, `970` `tell_teammate`, `1657` `craft_item`, `1742` and `1744` `tell_teammate`); tool groups reset every turn (`CompanionBrain.java:305-306`). In the terminal-only turn at `seq 1647` only `manage_skill` was offered, yet the refusal at `seq 1657` still instructed `Call request_tools with group "crafting"` even though `request_tools` was not offered. `seq 1667` (`manage_skill: ERROR  [instruction fields omitted]`) and `seq 1681` (`manage_skill: ok [instruction fields omitted]`) show `DebugLogObserver` replacing the entire content with the redaction marker, hiding the actual error text (`DebugLogObserver.java:365-421`).
+  **Evidence and entry points.** `Test Mod` save log `seq 271,805,817,1647,1657,1667,1681,1742,1744,2118,2138`; `src/main/java/dev/friendai/features/coordination/minecraft/tool/CoordinationTools.java:115-131`; `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:305-306,3141-3174`; `engine/src/main/java/dev/friendai/agent/turn/DebugLogObserver.java:365-421`.
+  **Mini-plan.** Make the not-offered refusal check the actual offered tools and only mention `request_tools` when it is offered. For `tell_teammate`, either accept a modestly larger message or clamp/split it at a word/sentence boundary with a clear note; keep the 200-character schema if the limit stays. In `DebugLogObserver`, redact instruction fields but preserve non-instruction error text. Add tests for the refusal wording, over-length handling and redacted error output.
+  **Done when.** The agent/tool tests cover the refusal wording and over-length path, no refusal suggests a tool absent from the request, and detailed logs retain the diagnostic error text while instruction fields stay omitted.

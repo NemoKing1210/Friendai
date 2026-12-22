@@ -27,19 +27,27 @@ public final class VoiceTranscriptHandler {
     private VoiceTranscriptHandler() {}
 
     public static void handle(AuthenticatedRequestContext context, String text) {
+        handle(context, new dev.friendai.protocol.speech.SpeechRequest.Transcript(text));
+    }
+
+    public static void handle(
+            AuthenticatedRequestContext context, dev.friendai.protocol.speech.SpeechRequest.Transcript request) {
         ServerPlayer player = context.player();
         ServerRuntime runtime = context.runtime();
         var server = player.level().getServer();
         if (server != null && !server.isSameThread()) {
             // Network threads call this directly; all world and memory access belongs to the server thread.
-            server.execute(() -> handle(context, text));
+            server.execute(() -> handle(context, request));
             return;
         }
-        String clean = VoiceTranscript.normalize(text);
+        String clean = VoiceTranscript.normalize(request.text());
         if (clean.isEmpty()) {
             // A blank line (or one made only of recognizer tokens) is never sent; there is nothing to acknowledge.
             return;
         }
+        dev.friendai.features.speech.SpeechRecognition recognition = new dev.friendai.features.speech.SpeechRecognition(
+                clean, request.alternatives(), request.confidencePercent());
+        boolean recognitionUnsure = recognition.uncertain();
         if (VoiceTranscript.wireBytes(clean) > VoiceTranscript.MAX_WIRE_BYTES) {
             acknowledge(context, SpeechAcknowledgement.Outcome.TOO_LONG);
             return;
@@ -122,8 +130,17 @@ public final class VoiceTranscriptHandler {
             ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousCount(heard);
         }
         if (ambiguity.isEmpty()
+                && !recognitionUnsure
                 && LocalOrderExecutor.tryRun(runtime, player, owner.get(), heard, target.orElse(null))) {
             return;
+        }
+        if (recognitionUnsure) {
+            runtime.sessions()
+                    .debug()
+                    .logOf(owner.get())
+                    .add(
+                            dev.friendai.foundation.diagnostics.LogKind.MANUAL,
+                            "voice uncertainty: " + recognition.uncertaintyLabel());
         }
         if (ambiguity.isPresent()) {
             runtime.sessions()

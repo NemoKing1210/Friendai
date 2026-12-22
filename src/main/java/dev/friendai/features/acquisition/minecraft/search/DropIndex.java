@@ -66,6 +66,9 @@ public final class DropIndex implements SourceBook {
     /** Cold builds in progress; each server tick spends a bounded slice on the owning server thread. */
     private static final Map<RecipeManager, Builder> PRIMING = new WeakHashMap<>();
 
+    /** The most recently completed index, returned while a newer recipe manager is still priming in slices. */
+    private static volatile DropIndex lastComplete;
+
     private static final long PRIME_SLICE_NANOS = 4_000_000L;
 
     private static final Set<MobCategory> MOB_CATEGORIES =
@@ -111,9 +114,29 @@ public final class DropIndex implements SourceBook {
         if (cached != null) {
             return cached;
         }
-        Builder pending = PRIMING.remove(manager);
-        DropIndex built = pending == null ? new Builder(level).finishFully() : pending.finishFully();
+        Builder pending = PRIMING.get(manager);
+        if (pending == null) {
+            pending = new Builder(level);
+            PRIMING.put(manager, pending);
+        }
+        if (pending.step(PRIME_SLICE_NANOS)) {
+            DropIndex built = pending.finish();
+            PRIMING.remove(manager);
+            CACHE.put(manager, built);
+            lastComplete = built;
+            return built;
+        }
+        DropIndex previous = lastComplete;
+        if (previous != null) {
+            return previous;
+        }
+        // The very first cold index on a server has no completed fallback yet; finish it once so the first order
+        // is not answered with an empty table. Every later cold rebuild returns the previous complete index while
+        // the replacement primes in bounded slices on the server tick.
+        DropIndex built = pending.finishFully();
+        PRIMING.remove(manager);
         CACHE.put(manager, built);
+        lastComplete = built;
         return built;
     }
 
@@ -132,8 +155,10 @@ public final class DropIndex implements SourceBook {
         }
         boolean done = builder.step(Math.max(0L, Math.min(budgetNanos, PRIME_SLICE_NANOS)));
         if (done) {
-            CACHE.put(manager, builder.finish());
+            DropIndex built = builder.finish();
+            CACHE.put(manager, built);
             PRIMING.remove(manager);
+            lastComplete = built;
         }
         return done;
     }

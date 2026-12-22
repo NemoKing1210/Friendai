@@ -1,6 +1,7 @@
 package dev.friendai.client.voice;
 
 import dev.friendai.features.speech.PcmConverter;
+import dev.friendai.features.speech.SpeechRecognition;
 import java.util.concurrent.CompletableFuture;
 
 public interface SpeechToText {
@@ -16,5 +17,15 @@ public interface SpeechToText {
     default CompletableFuture<String> transcribeClip(byte[] pcm16k, String language) {
         return CompletableFuture.supplyAsync(() -> PcmConverter.toFloat(pcm16k), SpeechWorker.executor())
                 .thenCompose(samples16k -> transcribe(samples16k, language));
+    }
+
+    /** The full recognition result with alternatives/confidence when the recognizer reports them. */
+    default CompletableFuture<SpeechRecognition> recognize(float[] samples16k, String language) {
+        return transcribe(samples16k, language).thenApply(SpeechRecognition::textOnly);
+    }
+
+    /** The full result for raw PCM; a text-only recognizer keeps its primary text and unknown confidence. */
+    default CompletableFuture<SpeechRecognition> recognizeClip(byte[] pcm16k, String language) {
+        return transcribeClip(pcm16k, language).thenApply(SpeechRecognition::textOnly);
     }
 }

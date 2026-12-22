@@ -72,7 +72,12 @@ public final class SelfCareItems {
                 counts[SelfCareItem.POTION_FIRE_RESISTANCE.ordinal()],
                 counts[SelfCareItem.POTION_WATER_BREATHING.ordinal()],
                 counts[SelfCareItem.POTION_SLOW_FALLING.ordinal()],
-                counts[SelfCareItem.SPLASH_POTION_HEALING.ordinal()]);
+                counts[SelfCareItem.SPLASH_POTION_HEALING.ordinal()],
+                counts[SelfCareItem.POTION_STRENGTH.ordinal()],
+                counts[SelfCareItem.POTION_SWIFTNESS.ordinal()],
+                counts[SelfCareItem.POTION_LEAPING.ordinal()],
+                counts[SelfCareItem.POTION_NIGHT_VISION.ordinal()],
+                counts[SelfCareItem.POTION_INVISIBILITY.ordinal()]);
     }
 
     /** Takes one item of {@code kind} out of the container, or an empty stack when it carries none. */
@@ -119,6 +124,11 @@ public final class SelfCareItems {
         boolean fire = false;
         boolean breath = false;
         boolean slow = false;
+        boolean strength = false;
+        boolean speed = false;
+        boolean leaping = false;
+        boolean nightVision = false;
+        boolean invisibility = false;
         for (MobEffectInstance instance : contents.getAllEffects()) {
             MobEffect effect = instance.getEffect().value();
             if (effect.getCategory() == MobEffectCategory.HARMFUL) {
@@ -131,6 +141,11 @@ public final class SelfCareItems {
             fire |= instance.getEffect().is(MobEffects.FIRE_RESISTANCE);
             breath |= instance.getEffect().is(MobEffects.WATER_BREATHING);
             slow |= instance.getEffect().is(MobEffects.SLOW_FALLING);
+            strength |= instance.getEffect().is(MobEffects.STRENGTH);
+            speed |= instance.getEffect().is(MobEffects.SPEED);
+            leaping |= instance.getEffect().is(MobEffects.JUMP_BOOST);
+            nightVision |= instance.getEffect().is(MobEffects.NIGHT_VISION);
+            invisibility |= instance.getEffect().is(MobEffects.INVISIBILITY);
         }
         if (splash) {
             return !harmful && beneficial && (heals || regenerates) ? SelfCareItem.SPLASH_POTION_HEALING : null;
@@ -152,6 +167,21 @@ public final class SelfCareItems {
         }
         if (slow) {
             return SelfCareItem.POTION_SLOW_FALLING;
+        }
+        if (strength) {
+            return SelfCareItem.POTION_STRENGTH;
+        }
+        if (speed) {
+            return SelfCareItem.POTION_SWIFTNESS;
+        }
+        if (leaping) {
+            return SelfCareItem.POTION_LEAPING;
+        }
+        if (nightVision) {
+            return SelfCareItem.POTION_NIGHT_VISION;
+        }
+        if (invisibility) {
+            return SelfCareItem.POTION_INVISIBILITY;
         }
         return null;
     }

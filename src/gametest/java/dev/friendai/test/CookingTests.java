@@ -59,6 +59,37 @@ public class CookingTests {
         return pos.getX() + " " + pos.getY() + " " + pos.getZ();
     }
 
+    @GameTest(maxTicks = 400)
+    public void smeltingPlacesFurnaceAboveACraftingTable(GameTestHelper h) {
+        int y = 311;
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                for (int scan = y; scan <= y + 5; scan++) {
+                    h.setBlock(x, scan, z, Blocks.AIR);
+                }
+            }
+        }
+        h.setBlock(2, y, 2, Blocks.STONE);
+        h.setBlock(3, y, 2, Blocks.STONE);
+        h.setBlock(3, y + 1, 2, Blocks.CRAFTING_TABLE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y + 1, 2);
+        c.inventory().addItem(new ItemStack(Items.RAW_GOLD, 1));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        c.inventory().addItem(new ItemStack(Items.FURNACE, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = smelt(c, result, "minecraft:raw_gold", 1, Station.FURNACE, null, true, 60);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.GOLD_INGOT), 1, "gold ingot smelted");
+            BlockPos furnace = h.absolutePos(new BlockPos(3, y + 2, 2));
+            h.assertTrue(
+                    h.getLevel().getBlockState(furnace).is(Blocks.FURNACE),
+                    "the furnace sits on the crafting table, not a crafting-table menu: "
+                            + h.getLevel().getBlockState(furnace));
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void smeltDebugTargetShowsActiveFurnace(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.FriendaiMod;
+import dev.friendai.agent.autonomy.Shift;
+import dev.friendai.agent.autonomy.ShiftPolicy;
 import dev.friendai.agent.autonomy.WorkConflict;
 import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.AssignmentReadiness;
@@ -355,6 +357,10 @@ public final class ServerCoordination {
             return ToolResult.error("the owner must be online to authorize sharing");
         }
         if (!canShareNow(source) || !canShareNow(target)) {
+            preemptAutonomousWork(source, owner);
+            preemptAutonomousWork(target, owner);
+        }
+        if (!canShareNow(source) || !canShareNow(target)) {
             return ToolResult.error("both companions must be free to share without interrupting their current work");
         }
         if (!CreativeModeService.mayStartWorldChangingTask(source, owner)
@@ -427,6 +433,27 @@ public final class ServerCoordination {
                         null,
                         false,
                         ExecutionCoordinator.ORIGIN_COMMAND);
+    }
+
+    /**
+     * An owner's own share order frees a companion's free-time shift and its autonomous plan for the handover, the
+     * same way any owner command replaces idle work. Safety shifts and every owner-ordered plan or job are kept, so
+     * a body still busy with the owner's other work is refused by {@link #canShareNow} afterwards.
+     */
+    private void preemptAutonomousWork(CompanionEntity body, UUID owner) {
+        CompanionId id = body.companionId().orElse(null);
+        if (id == null) return;
+        var freeTime = runtime.sessions().freeTime();
+        Shift shift = freeTime.state(owner).shiftFor(id);
+        if (shift != null && ShiftPolicy.cancelsRunningShift(shift.need())) return;
+        if (shift != null) {
+            freeTime.stop(
+                    owner,
+                    id,
+                    "the owner asked to share items",
+                    dev.friendai.agent.autonomy.ShiftStopWhen.WORK_CONFLICTS);
+        }
+        body.executionCoordinator().cancelAutonomousPlans("the owner asked to share items");
     }
 
     private static boolean canShareNow(CompanionEntity body) {
@@ -927,10 +954,12 @@ public final class ServerCoordination {
             return ToolResult.error(target.name() + " is out of earshot");
         }
         String text = message == null ? "" : message.strip();
-        if (text.isEmpty()
-                || dev.friendai.agent.coordination.TeammateText.length(text) > BrainEvent.TeammateSaid.MAX_TEXT) {
+        if (text.isEmpty()) {
             return ToolResult.error("a teammate message must be 1-" + BrainEvent.TeammateSaid.MAX_TEXT + " characters");
         }
+        String fitted = dev.friendai.agent.coordination.TeammateText.fit(text, BrainEvent.TeammateSaid.MAX_TEXT);
+        boolean shortened = !fitted.equals(text);
+        text = fitted;
         var brain = runtime.sessions().brainOf(from);
         var question = brain.flatMap(value -> value.activeTeammateQuestion());
         var opening = brain.flatMap(value -> value.activeTeammateOpening());
@@ -985,7 +1014,8 @@ public final class ServerCoordination {
                                 // The line answers a question this companion was asked, so the asker surfaces it as
                                 // grounded context on its next turn and its plan can target the named place.
                                 question.isPresent()));
-        return ToolResult.ok("told " + target.name());
+        return ToolResult.ok("told " + target.name()
+                + (shortened ? " (message shortened to " + BrainEvent.TeammateSaid.MAX_TEXT + " characters)" : ""));
     }
 
     private TeammateConversations conversations(UUID owner) {

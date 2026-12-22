@@ -17,7 +17,7 @@ import java.util.Optional;
  */
 public final class BrewRecipes {
     /** Most targets the catalog may hold; the map itself is smaller and fixed. */
-    public static final int MAX_TARGETS = 15;
+    public static final int MAX_TARGETS = 45;
 
     private static final String WATER = "minecraft:water";
     private static final String AWKWARD = "minecraft:awkward";
@@ -75,6 +75,20 @@ public final class BrewRecipes {
                                         "minecraft:swiftness",
                                         "minecraft:fermented_spider_eye",
                                         "minecraft:slowness"))));
+        // Splash and lingering variants are real vanilla conversions from each base potion: gunpowder turns a
+        // drinkable potion into a splash potion, and dragon's breath turns a splash potion into a lingering one.
+        for (Map.Entry<String, BrewRecipe> base : List.copyOf(recipes.entrySet())) {
+            String target = base.getKey();
+            String basePotion = base.getValue().steps().getLast().toPotion();
+            List<BrewStep> splash = new java.util.ArrayList<>(base.getValue().steps());
+            splash.add(
+                    new BrewStep(basePotion, "minecraft:gunpowder", basePotion, BrewStep.DRINKABLE, BrewStep.SPLASH));
+            recipes.put(target + "#splash", new BrewRecipe(target + "#splash", splash));
+            List<BrewStep> lingering = new java.util.ArrayList<>(splash);
+            lingering.add(new BrewStep(
+                    basePotion, "minecraft:dragon_breath", basePotion, BrewStep.SPLASH, BrewStep.LINGERING));
+            recipes.put(target + "#lingering", new BrewRecipe(target + "#lingering", lingering));
+        }
         if (recipes.size() > MAX_TARGETS) {
             throw new IllegalStateException("brewing catalog exceeds " + MAX_TARGETS);
         }

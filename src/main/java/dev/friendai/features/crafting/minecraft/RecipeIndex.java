@@ -140,6 +140,13 @@ public final class RecipeIndex implements RecipeBook {
             } else if (holder.value() instanceof ShapelessRecipe) {
                 boolean inventory = holder.value().placementInfo().ingredients().size() <= 4;
                 add(holder, inventory ? Station.INVENTORY : Station.CRAFTING_TABLE, context, byOutput, holders);
+            } else if (holder.value() instanceof net.minecraft.world.item.crafting.NormalCraftingRecipe normal
+                    && !(normal instanceof net.minecraft.world.item.crafting.ShapedRecipe)
+                    && !(normal instanceof net.minecraft.world.item.crafting.ShapelessRecipe)) {
+                // Dyeing, imbuing (tipped arrows) and transmuting recipes are ordinary placed crafting recipes with
+                // their own serializer; index them so the planner and the crafting grid can use them.
+                boolean inventory = normal.placementInfo().ingredients().size() <= 4;
+                add(holder, inventory ? Station.INVENTORY : Station.CRAFTING_TABLE, context, byOutput, holders);
             }
         }
         for (RecipeHolder<?> holder : sorted) {

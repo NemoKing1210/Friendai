@@ -48,4 +48,32 @@ final class DebugSpeechRequestCodecTest {
         byte[] badBoolean = {1, 6, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 2};
         assertInstanceOf(DecodeResult.Malformed.class, ClientRequestCodec.decode(badBoolean));
     }
+
+    @Test
+    void transcriptAlternativesAndConfidenceRoundTripAndTextOnlyStaysShort() {
+        SpeechRequest.Transcript rich =
+                new SpeechRequest.Transcript("bring me an irn ingot", java.util.List.of("bring me an iron ingot"), 42);
+        byte[] encoded = ClientRequestCodec.encode(1, rich);
+        assertEquals(
+                rich,
+                ((DecodedClientRequest) ((DecodeResult.Valid<?>) ClientRequestCodec.decode(encoded)).value())
+                        .request());
+
+        SpeechRequest.Transcript plain = new SpeechRequest.Transcript("hello");
+        byte[] plainBytes = ClientRequestCodec.encode(1, plain);
+        int richBody = encoded.length - 15;
+        int plainBody = plainBytes.length - 15;
+        assertEquals(
+                2 + "hello".length(),
+                plainBody,
+                "a text-only transcript keeps exactly its string length prefix and primary text");
+        assertEquals(
+                2 + "bring me an irn ingot".length() + 1 + 2 + "bring me an iron ingot".length() + 1,
+                richBody,
+                "the extended body appends count, one string and confidence after the unchanged primary text");
+        assertEquals(
+                plain,
+                ((DecodedClientRequest) ((DecodeResult.Valid<?>) ClientRequestCodec.decode(plainBytes)).value())
+                        .request());
+    }
 }

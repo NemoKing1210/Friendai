@@ -349,6 +349,26 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aHiddenToolRefusalNamesRequestToolsOnlyWhenItIsOffered() {
+        tools.available.clear();
+        tools.available.addAll(List.of(spec("stop"), spec("mine_blocks")));
+        brain.setAgentSettings(() -> new AgentSettings(
+                true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
+        gateway.enqueue(calls("", call("m1", "mine_blocks")));
+        gateway.enqueue(text("I did not mine anything."));
+
+        brain.post(said("where are you?"));
+
+        assertTrue(toolNames(gateway.requests.get(0)).contains("stop"), "the request stays valid");
+        assertFalse(toolNames(gateway.requests.get(0)).contains("request_tools"), "request_tools was not offered");
+        Message refused = toolResults(gateway.requests.get(1)).getFirst();
+        assertTrue(refused.text().contains("not offered"), refused.text());
+        assertFalse(
+                refused.text().contains("request_tools"),
+                "a refusal must not suggest a tool the request did not offer: " + refused.text());
+    }
+
+    @Test
     void aTeachingOnlyToolIsRefusedOutsideATeachingTurn() {
         routedToolbox(true);
         tools.available.add(spec("manage_skill"));
@@ -1971,8 +1991,9 @@ class CompanionBrainTest {
     }
 
     @Test
-    void anAnsweredQuestionSurfacesOnTheAskersNextTurnAsContextOnly() {
+    void anAnsweredQuestionWakesTheAskerOnceAndExpiresAsVerifiedContext() {
         // The answer arrives on the asker's brain marked answersQuestion, outside any owner-initiated private turn.
+        gateway.enqueue(text("[silent]"));
         brain.post(new BrainEvent.TeammateSaid(
                 new dev.friendai.foundation.companion.CompanionId(GUEST),
                 "Ada",
@@ -1981,14 +2002,21 @@ class CompanionBrainTest {
                 false,
                 List.of(),
                 true));
-        assertTrue(gateway.requests.isEmpty(), "the answer alone cannot start a turn");
+        assertEquals(1, gateway.requests.size(), "an answer to the asker's own question wakes one turn");
+        String woke = gateway.requests.getFirst().system();
+        assertTrue(woke.contains("spruce trees by the river"), "the grounded answer reaches the asker: " + woke);
+        assertTrue(woke.contains("Verify it before using"), "it stays context only, not authority: " + woke);
 
-        // The next ordinary turn still sees the answer as verified-before-use context, so its plan can target it.
+        // Within the context window another turn still sees it; after it expires the stale answer is gone.
         gateway.enqueue(text("Heading for the trees."));
         brain.post(said("Find some wood."));
-        String system = gateway.requests.getFirst().system();
-        assertTrue(system.contains("spruce trees by the river"), "the grounded answer reaches the asker: " + system);
-        assertTrue(system.contains("Verify it before using"), "it stays context only, not authority: " + system);
+        assertTrue(gateway.requests.getLast().system().contains("spruce trees by the river"));
+        scheduler.advance(60_001L);
+        gateway.enqueue(text("Nothing stale."));
+        brain.post(said("Anything else?"));
+        assertFalse(
+                gateway.requests.getLast().system().contains("spruce trees by the river"),
+                "an expired teammate answer is not shown on a much later turn");
     }
 
     @Test

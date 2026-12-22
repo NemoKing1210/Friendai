@@ -414,11 +414,13 @@ public final class DebugLogObserver implements BrainObserver {
         if (legacy != null) {
             legacy.add(
                     LogKind.TOOL_RESULT,
-                    name + ": " + (error ? "ERROR " : "") + (instruction ? "[instruction fields omitted]" : content));
+                    name + ": "
+                            + (error ? "ERROR " : "")
+                            + (instruction && !error ? "[instruction fields omitted]" : content));
             return;
         }
         String message = instruction
-                ? name + ": " + (error ? "ERROR " : "ok") + " [instruction fields omitted]"
+                ? name + ": " + (error ? "ERROR " + content : "ok [instruction fields omitted]")
                 : includesBodies()
                         ? name + ": " + (error ? "ERROR " : "") + content
                         : name + ": " + (error ? "ERROR" : "ok") + " (" + content.length() + " chars)";

@@ -1484,4 +1484,53 @@ public class CombatTests {
         h.assertValueEqual(c.inventory().countItem(Items.TOTEM_OF_UNDYING), 0, "the totem left the bag");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void triggersARaidAtAVillageWithAnOminousBottle(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 290, 16);
+        BlockPos center = h.absolutePos(new BlockPos(8, 291, 8));
+        h.setBlock(new BlockPos(8, 291, 8), Blocks.BELL);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "raid-trigger-owner", 2, 291, 2, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 291, 2);
+        c.setOwner(ownerOnline.player().getUUID());
+        c.inventory().addItem(new ItemStack(Items.OMINOUS_BOTTLE, 1));
+        Notices notices = listen(c);
+        boolean[] started = {false};
+        h.succeedWhen(() -> {
+            var level = h.getLevel();
+            if (!started[0]) {
+                if (!level.isVillage(center)) return;
+                c.executionCoordinator()
+                        .start(new dev.friendai.features.combat.minecraft.task.TriggerRaidTask(center), "trigger_raid");
+                started[0] = true;
+                return;
+            }
+            h.assertTrue(
+                    notices.finalStatus == TaskStatus.SUCCESS,
+                    "not finished: " + notices.finalStatus + " " + notices.finalSummary);
+            h.assertTrue(level.getRaidAt(center) != null, "a real raid should exist at the village");
+            h.assertTrue(notices.finalSummary.contains("raid at"), "summary was " + notices.finalSummary);
+            h.assertValueEqual(c.inventory().countItem(Items.OMINOUS_BOTTLE), 0, "the ominous bottle was spent");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void refusesARaidWithoutAnOminousBottle(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 288, 16);
+        BlockPos center = h.absolutePos(new BlockPos(8, 289, 8));
+        h.setBlock(new BlockPos(8, 289, 8), Blocks.BELL);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 289, 2);
+        var notices = listen(c);
+        c.executionCoordinator()
+                .start(new dev.friendai.features.combat.minecraft.task.TriggerRaidTask(center), "trigger_raid");
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    if (notices.finalStatus == null) return;
+                    h.assertValueEqual(notices.finalStatus, TaskStatus.FAILED, "status");
+                    h.assertTrue(
+                            notices.finalSummary.contains("ominous bottle") || notices.finalSummary.contains("village"),
+                            "summary was " + notices.finalSummary);
+                })
+                .thenSucceed();
+    }
 }

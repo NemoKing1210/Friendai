@@ -10,7 +10,12 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.AttachedStemBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CaveVines;
+import net.minecraft.world.level.block.ChorusFlowerBlock;
+import net.minecraft.world.level.block.CocoaBlock;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.HugeMushroomBlock;
+import net.minecraft.world.level.block.KelpBlock;
+import net.minecraft.world.level.block.KelpPlantBlock;
 import net.minecraft.world.level.block.NetherWartBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
@@ -48,6 +53,22 @@ public final class Crops {
         }
         if (state.is(Blocks.BAMBOO) && !level.getBlockState(pos.above()).is(Blocks.BAMBOO)) {
             return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.PLANT, Items.BAMBOO));
+        }
+        if (state.getBlock() instanceof CocoaBlock && state.getValue(CocoaBlock.AGE) >= CocoaBlock.MAX_AGE) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.PLANT, null));
+        }
+        if (state.getBlock() instanceof KelpBlock
+                && !(level.getBlockState(pos.above()).getBlock() instanceof KelpBlock)
+                && !(level.getBlockState(pos.above()).getBlock() instanceof KelpPlantBlock)) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.PLANT, null));
+        }
+        if (state.getBlock() instanceof ChorusFlowerBlock
+                && state.getValue(ChorusFlowerBlock.AGE) >= ChorusFlowerBlock.DEAD_AGE) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.FRUIT, null));
+        }
+        if (state.getBlock() instanceof HugeMushroomBlock
+                && !(level.getBlockState(pos.above()).getBlock() instanceof HugeMushroomBlock)) {
+            return Optional.of(new Harvestable(pos.immutable(), Harvestable.Kind.FRUIT, null));
         }
         return Optional.empty();
     }
@@ -91,6 +112,9 @@ public final class Crops {
             case "minecraft:carrots", "minecraft:carrot" -> "minecraft:carrot";
             case "minecraft:potatoes", "minecraft:potato" -> "minecraft:potato";
             case "minecraft:nether_wart" -> "minecraft:nether_wart";
+            case "minecraft:cocoa", "minecraft:cocoa_beans" -> "minecraft:cocoa_beans";
+            case "minecraft:kelp" -> "minecraft:kelp";
+            case "minecraft:chorus_fruit", "minecraft:chorus_flower" -> "minecraft:chorus_flower";
             default -> null;
         };
         if (seedId != null) {
@@ -148,6 +172,11 @@ public final class Crops {
     public static boolean isCrop(BlockState state) {
         return state.getBlock() instanceof CropBlock
                 || state.getBlock() instanceof NetherWartBlock
+                || state.getBlock() instanceof CocoaBlock
+                || state.getBlock() instanceof KelpBlock
+                || state.getBlock() instanceof KelpPlantBlock
+                || state.getBlock() instanceof ChorusFlowerBlock
+                || state.getBlock() instanceof HugeMushroomBlock
                 || state.is(Blocks.CACTUS)
                 || state.is(Blocks.BAMBOO);
     }

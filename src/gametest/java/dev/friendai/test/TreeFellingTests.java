@@ -313,6 +313,62 @@ public class TreeFellingTests {
         });
     }
 
+    /**
+     * An unreachable climb side fails after bounded attempts instead of replanning partial routes until the stall
+     * watchdog fires; no progress means the task refuses with the reach failure.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void anUnreachableClimbSideFailsWithinABoundedWalk(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        List<BlockPos> logs = new java.util.ArrayList<>();
+        for (int y = 2; y <= 6; y++) {
+            BlockPos p = new BlockPos(10, y, 10);
+            h.setBlock(p, Blocks.OAK_LOG);
+            logs.add(p);
+        }
+        // Only the east column stays clear; every other side is structurally blocked.
+        for (int x = 8; x <= 12; x++) {
+            for (int z = 8; z <= 12; z++) {
+                if ((x == 10 && z == 10) || (x == 11 && z == 10)) {
+                    continue;
+                }
+                for (int y = 2; y <= 7; y++) {
+                    h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+                }
+            }
+        }
+        // Seal the companion in a bedrock cell away from the tree, so the clear side cannot be reached.
+        for (int x = 3; x <= 5; x++) {
+            for (int z = 3; z <= 5; z++) {
+                for (int y = 1; y <= 4; y++) {
+                    h.setBlock(new BlockPos(x, y, z), Blocks.BEDROCK);
+                }
+            }
+        }
+        h.setBlock(new BlockPos(4, 2, 4), Blocks.AIR);
+        h.setBlock(new BlockPos(4, 3, 4), Blocks.AIR);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        List<BlockPos> absolute = logs.stream().map(h::absolutePos).toList();
+        TreeFinder.TreeInfo tree = new TreeFinder.TreeInfo(
+                "oak_log", absolute, absolute.get(0), 5, TreeFinder.Kind.STANDING_TREE, 8.0, "east");
+        Result result = new Result();
+        ExecutionCoordinator runner = start(c, result, new FellTreeTask(tree, oak(), 0, false), 120);
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            runner.tick();
+            ticks[0]++;
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the bounded walk to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "unreachable climb side fails: " + result.summary);
+            h.assertTrue(
+                    result.summary != null && result.summary.contains("couldn't reach the climb side"),
+                    "the refusal names the unreachable climb side: " + result.summary);
+            h.assertTrue(ticks[0] < 400, "the task must settle within its bounded walk, took " + ticks[0] + " ticks");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
     public void aTreeWithNoUsableClimbIsCutFromTheGround(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

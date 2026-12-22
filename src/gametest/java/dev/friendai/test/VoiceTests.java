@@ -189,6 +189,61 @@ public class VoiceTests {
         });
     }
 
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void aHighConfidenceShortControlStaysLocal(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 82, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        var online = GameTestSupport.onlinePlayer(h, "voice-confidence", 2, 83, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        Recorder recorder = new Recorder();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), recorder);
+
+        // A clear, high-confidence short control still runs locally without spending a model request.
+        TestMenuRequests.voice(owner, "follow me", List.of(), 96);
+        h.succeedWhen(() -> {
+            h.assertValueEqual(currentTask(companion), "follow", "a clear high-confidence control starts locally");
+            h.assertValueEqual(recorder.requests.size(), 0, "no model request is spent on a clear local control");
+        });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void lowConfidenceMisheardOrderWaitForTheBrain(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 86, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        var online = GameTestSupport.onlinePlayer(h, "voice-uncertain", 2, 87, 2, true);
+        ServerPlayer owner = online.player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        Recorder recorder = new Recorder();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), recorder);
+
+        TestMenuRequests.voice(owner, "follow me", List.of("follow MD"), 35);
+        h.succeedWhen(() -> {
+            h.assertTrue(!recorder.requests.isEmpty(), "a low-confidence order is handed to the brain to clarify");
+            h.assertTrue(
+                    companion.executionCoordinator().current().isEmpty(),
+                    "an uncertain short order must not start a task locally");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void anAmbiguousSpokenItemStillReachesTheBrainToBeClarified(GameTestHelper h) {
         GameTestSupport.platformAt(h, 78, 16);

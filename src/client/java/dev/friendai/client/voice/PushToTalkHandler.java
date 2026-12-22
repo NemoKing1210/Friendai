@@ -350,10 +350,11 @@ public final class PushToTalkHandler {
         if (ownsHud) VoiceState.set(VoiceState.Kind.TRANSCRIBING, null);
         String language = release.language;
         release.recognitionStartedNanos = System.nanoTime();
-        CompletableFuture<String> transcript = release.stream != null
-                ? release.stream.finish()
-                : release.recognizer.transcribeClip(release.pcm, language);
-        transcript.whenComplete((text, error) -> mc.execute(() -> {
+        CompletableFuture<dev.friendai.features.speech.SpeechRecognition> transcript = release.stream != null
+                ? release.stream.finish().thenApply(dev.friendai.features.speech.SpeechRecognition::textOnly)
+                : release.recognizer.recognizeClip(release.pcm, language);
+        transcript.whenComplete((recognition, error) -> mc.execute(() -> {
+            String text = recognition == null ? null : recognition.text();
             logInput(release, error != null ? "failed" : text == null || text.isBlank() ? "empty" : "ok");
             boolean currentEpoch = VoiceRuntime.isCurrentInvalidation(release.session, release.invalidationEpoch);
             boolean ownsIndicator = currentEpoch
@@ -364,21 +365,21 @@ public final class PushToTalkHandler {
             }
             if (error != null) {
                 if (!currentEpoch) {
-                    reservation.settle(null);
+                    reservation.settleResult(null);
                     return;
                 }
                 FriendaiMod.LOGGER.warn("Speech recognition failed", error);
-                reservation.settle(null);
+                reservation.settleResult(null);
                 if (ownsIndicator && VoiceRuntime.isCurrentSession(release.session)) {
                     VoiceState.set(VoiceState.Kind.ERROR, VoiceErrors.userMessage(error));
                 }
                 return;
             }
             if (!currentEpoch) {
-                reservation.settle(null);
+                reservation.settleResult(null);
                 return;
             }
-            reservation.settle(text);
+            reservation.settleResult(recognition);
         }));
     }
 

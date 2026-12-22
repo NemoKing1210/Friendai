@@ -978,9 +978,33 @@ public final class QueueTools implements FeatureToolContributor {
             List<PlanNode> nodes, Map<String, TaskToolDefinition> allowed, Caller caller) {
         return nodes.stream()
                 .map(node -> {
-                    if (node instanceof PlanNode.Action action)
-                        return (PlanNode) new PlanNode.Action(bindCaller(
-                                action.step(), allowed.get(action.step().tool()), caller));
+                    if (node instanceof PlanNode.Action action) {
+                        QueuedStep bound = bindCaller(
+                                action.step(), allowed.get(action.step().tool()), caller);
+                        // A queued build needs a stable id from admission onward: the site board cancels only the
+                        // job that owns its record, even when the build picks its site at start or shares origin
+                        // with a build in another dimension.
+                        if ("build_structure".equals(bound.tool())
+                                && dev.friendai.features.construction.minecraft.task.BuildTask.idFromArgs(bound.args())
+                                        .isEmpty()) {
+                            JsonObject args = bound.args();
+                            args.addProperty(
+                                    dev.friendai.features.construction.minecraft.task.BuildTask.BUILD_ID_ARG,
+                                    dev.friendai.features.construction.minecraft.task.BuildTask.newId());
+                            bound = new QueuedStep(
+                                    bound.tool(),
+                                    args,
+                                    bound.priority(),
+                                    bound.guards(),
+                                    bound.onUnmet(),
+                                    bound.onFailure(),
+                                    bound.maxAttempts(),
+                                    bound.afterSteps(),
+                                    bound.principal(),
+                                    bound.creativeSensitive());
+                        }
+                        return (PlanNode) new PlanNode.Action(bound);
+                    }
                     if (node instanceof PlanNode.Conditional conditional)
                         return new PlanNode.Conditional(
                                 conditional.condition(),

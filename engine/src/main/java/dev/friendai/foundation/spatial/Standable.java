@@ -20,6 +20,22 @@ public final class Standable {
         return view.at(node.support()).supports();
     }
 
+    /**
+     * Whether a body can crawl into {@code node}: the foot cell clear and supported, the cell above blocked by
+     * something solid (not a hazard or water) so the body must be low, and no hazard at the feet.
+     */
+    public static boolean crawlable(CellView view, Node node) {
+        Cell foot = view.at(node.pos());
+        Cell head = view.at(node.head());
+        if (foot.kind() == Cell.Kind.WATER || !enterable(foot)) {
+            return false;
+        }
+        if (enterable(head) || head.hazard() || head.kind() == Cell.Kind.WATER) {
+            return false;
+        }
+        return view.at(node.support()).supports();
+    }
+
     /** Whether a cell can be entered at all: free, or a door a walk opens, and never a hazard. */
     public static boolean enterable(Cell cell) {
         if (cell.hazard()) {

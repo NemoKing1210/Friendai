@@ -23,9 +23,17 @@ public final class GlideToTask implements Task {
     private static final int MAX_TICKS = 1_200;
     private static final double HORIZONTAL_TOLERANCE = 4.0;
     private static final double VERTICAL_TOLERANCE = 1.0;
-    private final Vec3 destination;
+    private static final int MAX_BOOSTS = 8;
+    private static final int BOOST_COOLDOWN_TICKS = 30;
+    private static final double WAYPOINT_RADIUS = 5.0;
+
+    private final List<Vec3> waypoints;
+    private final int maxBoosts;
     private final BiPredicate<ServerLevel, FireworkRocketEntity> insert;
     private int ticks;
+    private int waypointIndex;
+    private int boostsUsed;
+    private int boostCooldown;
     private boolean launched;
     private boolean rocketSpent;
     private boolean soaring;
@@ -38,14 +46,33 @@ public final class GlideToTask implements Task {
 
     /** Test seam: the predicate performs the rocket insertion and reports whether the level accepted it. */
     public GlideToTask(Vec3 destination, BiPredicate<ServerLevel, FireworkRocketEntity> insert) {
-        if (destination == null
-                || !Double.isFinite(destination.x)
-                || !Double.isFinite(destination.y)
-                || !Double.isFinite(destination.z)) {
-            throw new IllegalArgumentException("destination must be finite");
+        this(List.of(destination), 1, insert);
+    }
+
+    /** A bounded multi-leg flight that may spend up to {@code maxBoosts} carried rockets. */
+    public GlideToTask(List<Vec3> waypoints, int maxBoosts) {
+        this(waypoints, maxBoosts, ServerLevel::addFreshEntity);
+    }
+
+    public GlideToTask(List<Vec3> waypoints, int maxBoosts, BiPredicate<ServerLevel, FireworkRocketEntity> insert) {
+        if (waypoints == null || waypoints.isEmpty() || waypoints.size() > 16) {
+            throw new IllegalArgumentException("waypoints must contain 1 to 16 points");
         }
-        this.destination = destination;
+        if (maxBoosts < 1 || maxBoosts > MAX_BOOSTS) {
+            throw new IllegalArgumentException("maxBoosts must be 1 to " + MAX_BOOSTS);
+        }
+        for (Vec3 point : waypoints) {
+            if (point == null || !Double.isFinite(point.x) || !Double.isFinite(point.y) || !Double.isFinite(point.z)) {
+                throw new IllegalArgumentException("destination must be finite");
+            }
+        }
+        this.waypoints = List.copyOf(waypoints);
+        this.maxBoosts = maxBoosts;
         this.insert = insert;
+    }
+
+    private Vec3 destination() {
+        return waypoints.get(waypointIndex);
     }
 
     @Override
@@ -62,8 +89,14 @@ public final class GlideToTask implements Task {
         if (++ticks > MAX_TICKS) return fail("I could not land at the destination in time");
         CompanionEntity companion = c.companion();
         if (!(c.level() instanceof ServerLevel level)) return fail("I need a loaded world to glide");
-        if (!level.hasChunkAt(net.minecraft.core.BlockPos.containing(destination))) {
+        if (!level.hasChunkAt(net.minecraft.core.BlockPos.containing(destination()))) {
             return fail("the destination is not loaded");
+        }
+        if (boostCooldown > 0) boostCooldown--;
+        while (waypointIndex < waypoints.size() - 1) {
+            Vec3 point = destination();
+            if (Math.hypot(companion.getX() - point.x, companion.getZ() - point.z) > WAYPOINT_RADIUS) break;
+            waypointIndex++;
         }
         if (!soaring) {
             if (!hasDurableElytra(companion) && !equipElytra(companion)) {
@@ -95,15 +128,36 @@ public final class GlideToTask implements Task {
                     return fail("I could not launch the firework rocket");
                 }
                 rocketSpent = true;
+                boostsUsed++;
                 soaring = true;
+                boostCooldown = BOOST_COOLDOWN_TICKS;
             }
+        } else if (!companion.isFallFlying()) {
+            return fail("the elytra did not deploy");
+        }
+        if (soaring
+                && companion.isFallFlying()
+                && boostsUsed < maxBoosts
+                && boostCooldown <= 0
+                && needsBoost(companion)) {
+            List<ItemStack> taken = InventoryOps.remove(companion.inventory(), ROCKETS, 1);
+            if (taken.isEmpty() || taken.get(0).isEmpty()) {
+                return fail("I have no firework rocket left to boost");
+            }
+            FireworkRocketEntity rocket = new FireworkRocketEntity(level, taken.get(0), companion);
+            if (!insert.test(level, rocket)) {
+                InventoryOps.insertOrDrop(companion, taken.get(0));
+                return fail("I could not launch the firework rocket");
+            }
+            boostsUsed++;
+            boostCooldown = BOOST_COOLDOWN_TICKS;
         }
         if (companion.onGround()) {
             companion.stopFallFlying();
-            double dx = companion.getX() - destination.x;
-            double dz = companion.getZ() - destination.z;
+            double dx = companion.getX() - destination().x;
+            double dz = companion.getZ() - destination().z;
             double horizontal = Math.hypot(dx, dz);
-            double vertical = Math.abs(companion.getY() - destination.y);
+            double vertical = Math.abs(companion.getY() - destination().y);
             if (horizontal <= HORIZONTAL_TOLERANCE && vertical <= VERTICAL_TOLERANCE) {
                 summary = "glided and landed at " + Math.round(companion.getX()) + " " + Math.round(companion.getY())
                         + " " + Math.round(companion.getZ());
@@ -116,7 +170,16 @@ public final class GlideToTask implements Task {
         return TaskStatus.RUNNING;
     }
 
+    private boolean needsBoost(CompanionEntity companion) {
+        Vec3 target = destination();
+        double horizontal = Math.hypot(target.x - companion.getX(), target.z - companion.getZ());
+        double vertical = target.y - companion.getY();
+        double speed = companion.getDeltaMovement().horizontalDistance();
+        return horizontal > 10.0 && (speed < 0.55 || vertical > 8.0);
+    }
+
     private void aim(CompanionEntity companion) {
+        Vec3 destination = destination();
         double dx = destination.x - companion.getX();
         double dz = destination.z - companion.getZ();
         double dy = destination.y - companion.getY();
@@ -156,7 +219,18 @@ public final class GlideToTask implements Task {
 
     @Override
     public String saveData() {
-        return "v1|" + destination.x + "|" + destination.y + "|" + destination.z + "|" + rocketSpent;
+        if (waypoints.size() == 1) {
+            Vec3 destination = waypoints.getFirst();
+            return "v1|" + destination.x + "|" + destination.y + "|" + destination.z + "|" + rocketSpent;
+        }
+        StringBuilder data =
+                new StringBuilder("v2|").append(rocketSpent ? "true" : "false").append('|');
+        for (int i = 0; i < waypoints.size(); i++) {
+            Vec3 point = waypoints.get(i);
+            if (i > 0) data.append(';');
+            data.append(point.x).append(',').append(point.y).append(',').append(point.z);
+        }
+        return data.toString();
     }
 
     /** Whether a paid boost was committed; a restored flight cannot safely resume it without spending again. */
@@ -176,7 +250,7 @@ public final class GlideToTask implements Task {
 
     @Override
     public String describe() {
-        return "gliding to "
-                + String.format(Locale.ROOT, "%.1f %.1f %.1f", destination.x, destination.y, destination.z);
+        Vec3 target = destination();
+        return "gliding to " + String.format(Locale.ROOT, "%.1f %.1f %.1f", target.x, target.y, target.z);
     }
 }

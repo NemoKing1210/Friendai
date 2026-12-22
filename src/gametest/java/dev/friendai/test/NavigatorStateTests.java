@@ -391,4 +391,36 @@ public class NavigatorStateTests {
             h.assertTrue(navigator.routeTelemetry().contains("moved=0.0"), navigator.routeTelemetry());
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void crawlsThroughAOneBlockTunnelAndStandsBackUp(GameTestHelper h) {
+        int floor = 268;
+        GameTestSupport.platformAt(h, floor, 16);
+        for (int x = 3; x <= 9; x++) {
+            h.setBlock(new BlockPos(x, floor + 2, 8), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 1, 7), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 1, 9), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 2, 7), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 2, 9), Blocks.STONE);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, floor + 1, 8);
+        c.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, floor - 1, 6)), h.absoluteVec(new Vec3(17, floor + 8, 11))));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        Navigator navigator = new Navigator(context, true);
+        Vec3 target = h.absoluteVec(new Vec3(11.5, floor + 1, 8.5));
+        navigator.setGoal(new GoalPoint(target.x, target.y, target.z, 1.0, 2.0));
+        boolean[] crawled = {false};
+        h.succeedWhen(() -> {
+            navigator.tick(context);
+            if (c.body().crawling()) crawled[0] = true;
+            if ("ARRIVED".equals(navigator.state().name())) {
+                h.assertTrue(crawled[0], "the route must actually crawl through the low tunnel");
+                h.assertFalse(c.body().crawling(), "the body must stand back up after leaving the tunnel");
+                h.assertTrue(
+                        c.position().distanceTo(target) <= 3.0,
+                        "reached the far end, distance=" + c.position().distanceTo(target));
+            }
+        });
+    }
 }

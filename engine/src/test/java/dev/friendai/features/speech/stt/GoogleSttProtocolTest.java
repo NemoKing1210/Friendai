@@ -3,6 +3,7 @@ package dev.friendai.features.speech.stt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -46,5 +47,18 @@ class GoogleSttProtocolTest {
                 UserFacingException.class,
                 () -> new GoogleSttProtocol()
                         .parse(JsonParser.parseString("{\"results\":[]}").getAsJsonObject()));
+    }
+
+    @Test
+    void keepsAlternativeHypothesesAndConfidence() {
+        JsonObject response = JsonParser.parseString(
+                        "{\"results\":[{\"alternatives\":[{\"transcript\":\"mine iron\",\"confidence\":0.55},"
+                                + "{\"transcript\":\"mine coal\",\"confidence\":0.2}]}]}")
+                .getAsJsonObject();
+        var recognition = new GoogleSttProtocol().recognize(response);
+        assertEquals("mine iron", recognition.text());
+        assertEquals(java.util.List.of("mine coal"), recognition.alternatives());
+        assertEquals(55, recognition.confidencePercent());
+        assertTrue(recognition.uncertain());
     }
 }

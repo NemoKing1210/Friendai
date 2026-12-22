@@ -1598,6 +1598,7 @@ public final class MiningSession {
             case ASCEND, DIG_ASCEND -> "ascend";
             case DESCEND, DIG_DESCEND -> "descend";
             case DIG -> "tunnel";
+            case CRAWL -> "crawl";
             default -> "approach";
         };
     }

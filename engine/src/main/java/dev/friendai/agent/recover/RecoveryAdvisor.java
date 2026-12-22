@@ -51,6 +51,13 @@ public final class RecoveryAdvisor {
                     List.of(),
                     false),
             new Rule(
+                    Pattern.compile("i have raw ([a-z0-9_:./,-]+(?:, [a-z0-9_:./,-]+)*) but no fuel to cook it"),
+                    FailureKind.PREREQUISITE,
+                    1,
+                    "raw food needs fuel: ",
+                    List.of("obtain_item minecraft:coal", "obtain_item for fuel to cook with"),
+                    false),
+            new Rule(
                     Pattern.compile("missing materials: (?:(\\d+) " + TIMES + " )?([a-z0-9_:./-]+)"),
                     FailureKind.MISSING_ITEM,
                     0,

@@ -848,6 +848,27 @@ public class HungerTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void getFoodReportsRawFoodWithoutFuel(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 320, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 321, 2);
+        c.inventory().addItem(new ItemStack(Items.PORKCHOP, 1));
+        FoodListener n = new FoodListener(c);
+        c.executionCoordinator().setEventSink(n);
+        c.executionCoordinator().start(new GetFoodTask(1), "get_food");
+        h.succeedWhen(() -> {
+            h.assertTrue(n.status == TaskStatus.FAILED, "not failed: " + n.status + " " + n.summary);
+            h.assertTrue(n.summary.contains("raw minecraft:porkchop"), "summary names the raw food: " + n.summary);
+            h.assertTrue(n.summary.contains("no fuel to cook it"), "summary names the fuel blocker: " + n.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.PORKCHOP), 1, "the raw food stays with the companion");
+            var diagnosis =
+                    new dev.friendai.agent.recover.RecoveryAdvisor().diagnose("", n.summary, java.util.Set.of());
+            h.assertTrue(
+                    diagnosis.kind() == dev.friendai.agent.recover.FailureKind.PREREQUISITE,
+                    "diagnosis is a fuel prerequisite, not missing food: " + diagnosis.kind());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void getFoodNothing(GameTestHelper h) {
         GameTestSupport.platformAt(h, 26, 16);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 27, 2);

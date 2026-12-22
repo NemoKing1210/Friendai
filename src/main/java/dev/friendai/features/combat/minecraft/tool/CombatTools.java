@@ -21,6 +21,7 @@ import dev.friendai.features.combat.minecraft.task.DefeatWitherTask;
 import dev.friendai.features.combat.minecraft.task.DefendVillageTask;
 import dev.friendai.features.combat.minecraft.task.FightDragonTask;
 import dev.friendai.features.combat.minecraft.task.HuntTask;
+import dev.friendai.features.combat.minecraft.task.TriggerRaidTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -101,6 +102,30 @@ public final class CombatTools implements FeatureToolContributor {
                         true,
                         true,
                         metadata("defend_village"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(new TaskToolDefinition(
+                        "trigger_raid",
+                        "Start a vanilla raid at the given village center by spending one carried ominous bottle. Refuses when raids are disabled, difficulty is peaceful, no village is there, a raid is already active or the center is protected.",
+                        SchemaBuilder.object()
+                                .integer("x", "Village center X coordinate")
+                                .integer("y", "Village center Y coordinate")
+                                .integer("z", "Village center Z coordinate")
+                                .required("x", "y", "z")
+                                .build(),
+                        (c, a) -> new TriggerRaidTask(new BlockPos(
+                                a.get("x").getAsInt(),
+                                a.get("y").getAsInt(),
+                                a.get("z").getAsInt())),
+                        (c, caller, a) -> new TriggerRaidTask(new BlockPos(
+                                a.get("x").getAsInt(),
+                                a.get("y").getAsInt(),
+                                a.get("z").getAsInt())),
+                        true,
+                        AccessLevel.OWNER,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        true,
+                        true,
+                        metadata("trigger_raid"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(new TaskToolDefinition(
                         "complete_trial_chamber",

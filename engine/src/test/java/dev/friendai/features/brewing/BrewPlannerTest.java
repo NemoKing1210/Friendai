@@ -65,6 +65,32 @@ class BrewPlannerTest {
     }
 
     @Test
+    void splashAndLingeringVariantsUseGunpowderAndDragonsBreath() {
+        BrewRecipe splash = BrewPlanner.plan("minecraft:strength#splash").orElseThrow();
+        assertEquals(
+                List.of("minecraft:nether_wart", "minecraft:blaze_powder", "minecraft:gunpowder"),
+                splash.ingredients());
+        assertEquals("minecraft:splash_potion", splash.steps().getLast().toBottle());
+        BrewRecipe lingering = BrewPlanner.plan("minecraft:strength#lingering").orElseThrow();
+        assertEquals(
+                List.of(
+                        "minecraft:nether_wart",
+                        "minecraft:blaze_powder",
+                        "minecraft:gunpowder",
+                        "minecraft:dragon_breath"),
+                lingering.ingredients());
+        assertEquals("minecraft:lingering_potion", lingering.steps().getLast().toBottle());
+        assertEquals(
+                1,
+                BrewPlanner.plan("minecraft:strength#splash", "minecraft:strength")
+                        .orElseThrow()
+                        .steps()
+                        .size(),
+                "starting from a strength potion only converts it to splash");
+        assertEquals(BrewRecipes.MAX_TARGETS, BrewRecipes.targets().size());
+    }
+
+    @Test
     void malformedCatalogDataIsRejectedBeforeItCanBeUsed() {
         assertThrows(IllegalArgumentException.class, () -> new BrewStep("", "a", "b"));
         assertThrows(IllegalArgumentException.class, () -> new BrewStep("a", "", "b"));

@@ -54,10 +54,113 @@ public final class ContainerAccess {
     public static Optional<Container> entityAt(ServerLevel level, java.util.UUID entityId) {
         if (level == null || entityId == null) return Optional.empty();
         net.minecraft.world.entity.Entity entity = level.getEntity(entityId);
-        if (!(entity instanceof net.minecraft.world.entity.vehicle.ContainerEntity container) || entity.isRemoved()) {
+        if (entity == null || entity.isRemoved()) {
             return Optional.empty();
         }
-        return Optional.of(container);
+        if (entity instanceof net.minecraft.world.entity.vehicle.ContainerEntity container) {
+            return Optional.of(container);
+        }
+        if (entity instanceof net.minecraft.world.entity.animal.equine.AbstractChestedHorse chested
+                && chested.isAlive()
+                && chested.hasChest()) {
+            return Optional.of(new MountInventoryContainer(chested));
+        }
+        return Optional.empty();
+    }
+
+    /** A view of a chested llama, donkey or mule's saddlebag slots through the entity's own slot access. */
+    private static final class MountInventoryContainer implements Container {
+        private static final int SLOT_OFFSET = 500;
+        private final net.minecraft.world.entity.animal.equine.AbstractChestedHorse horse;
+        private final int size;
+
+        private MountInventoryContainer(net.minecraft.world.entity.animal.equine.AbstractChestedHorse horse) {
+            this.horse = horse;
+            this.size = Math.max(horse.getInventoryColumns() * 3, horse.getInventorySize());
+        }
+
+        private net.minecraft.world.entity.SlotAccess access(int slot) {
+            return slot >= 0 && slot < size ? horse.getSlot(SLOT_OFFSET + slot) : null;
+        }
+
+        @Override
+        public int getContainerSize() {
+            return horse.isAlive() && horse.hasChest() ? size : 0;
+        }
+
+        @Override
+        public boolean isEmpty() {
+            for (int i = 0; i < getContainerSize(); i++) {
+                if (!getItem(i).isEmpty()) return false;
+            }
+            return true;
+        }
+
+        @Override
+        public ItemStack getItem(int slot) {
+            var access = access(slot);
+            return access == null ? ItemStack.EMPTY : access.get();
+        }
+
+        @Override
+        public ItemStack removeItem(int slot, int count) {
+            var access = access(slot);
+            if (access == null || count <= 0) return ItemStack.EMPTY;
+            ItemStack stack = access.get();
+            if (stack.isEmpty()) return ItemStack.EMPTY;
+            ItemStack taken = stack.split(count);
+            access.set(stack);
+            setChanged();
+            return taken;
+        }
+
+        @Override
+        public ItemStack removeItemNoUpdate(int slot) {
+            var access = access(slot);
+            if (access == null) return ItemStack.EMPTY;
+            ItemStack stack = access.get();
+            access.set(ItemStack.EMPTY);
+            return stack;
+        }
+
+        @Override
+        public void setItem(int slot, ItemStack stack) {
+            var access = access(slot);
+            if (access != null) {
+                access.set(stack.copy());
+                setChanged();
+            }
+        }
+
+        @Override
+        public int getMaxStackSize() {
+            return 64;
+        }
+
+        @Override
+        public void setChanged() {}
+
+        @Override
+        public boolean stillValid(net.minecraft.world.entity.player.Player player) {
+            return horse.isAlive();
+        }
+
+        public void startOpen(net.minecraft.world.entity.player.Player player) {}
+
+        public void stopOpen(net.minecraft.world.entity.player.Player player) {}
+
+        @Override
+        public boolean canPlaceItem(int slot, ItemStack stack) {
+            return access(slot) != null;
+        }
+
+        @Override
+        public void clearContent() {
+            for (int i = 0; i < size; i++) {
+                var access = access(i);
+                if (access != null) access.set(ItemStack.EMPTY);
+            }
+        }
     }
 
     /** The owner's own ender-chest inventory, only while the owner is online in the same level. */

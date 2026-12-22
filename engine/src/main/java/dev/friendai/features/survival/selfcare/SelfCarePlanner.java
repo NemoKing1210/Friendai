@@ -38,6 +38,11 @@ public final class SelfCarePlanner {
     private static final String FIRE_RESISTANCE = "minecraft:fire_resistance";
     private static final String WATER_BREATHING = "minecraft:water_breathing";
     private static final String SLOW_FALLING = "minecraft:slow_falling";
+    private static final String STRENGTH = "minecraft:strength";
+    private static final String SPEED = "minecraft:speed";
+    private static final String JUMP_BOOST = "minecraft:jump_boost";
+    private static final String NIGHT_VISION = "minecraft:night_vision";
+    private static final String INVISIBILITY = "minecraft:invisibility";
 
     private SelfCarePlanner() {}
 
@@ -77,6 +82,25 @@ public final class SelfCarePlanner {
                 && !f.ownerThreatNear()
                 && f.stock().splashHealingPotions() > 0) {
             return spend(f, critical, SelfCareKind.SPLASH_HEAL_OWNER, SelfCareItem.SPLASH_POTION_HEALING);
+        }
+        // A planned task is the only time a beneficial buff potion is worth spending: the work lasts long enough
+        // to use it, and a buff that is already active is never stacked again.
+        if (f.working()) {
+            if (!f.hasEffect(STRENGTH) && f.stock().count(SelfCareItem.POTION_STRENGTH) > 0) {
+                return spend(f, critical, SelfCareKind.STRENGTH_POTION, SelfCareItem.POTION_STRENGTH);
+            }
+            if (!f.hasEffect(SPEED) && f.stock().count(SelfCareItem.POTION_SWIFTNESS) > 0) {
+                return spend(f, critical, SelfCareKind.SWIFTNESS_POTION, SelfCareItem.POTION_SWIFTNESS);
+            }
+            if (!f.hasEffect(JUMP_BOOST) && f.stock().count(SelfCareItem.POTION_LEAPING) > 0) {
+                return spend(f, critical, SelfCareKind.LEAPING_POTION, SelfCareItem.POTION_LEAPING);
+            }
+            if (!f.hasEffect(NIGHT_VISION) && f.stock().count(SelfCareItem.POTION_NIGHT_VISION) > 0) {
+                return spend(f, critical, SelfCareKind.NIGHT_VISION_POTION, SelfCareItem.POTION_NIGHT_VISION);
+            }
+            if (!f.hasEffect(INVISIBILITY) && f.stock().count(SelfCareItem.POTION_INVISIBILITY) > 0) {
+                return spend(f, critical, SelfCareKind.INVISIBILITY_POTION, SelfCareItem.POTION_INVISIBILITY);
+            }
         }
         return Optional.empty();
     }

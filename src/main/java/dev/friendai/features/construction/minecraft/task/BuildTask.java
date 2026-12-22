@@ -491,9 +491,56 @@ public final class BuildTask implements Task {
         return StructureParts.names(parts);
     }
 
+    /** Hidden queued-argument field carrying the stable build id so a board cancel can match a queued job. */
+    public static final String BUILD_ID_ARG = "_build_id";
+
     /** A fresh file id: a UUID without dashes, so it is a legal, unique file name. */
-    private static String newId() {
+    public static String newId() {
         return UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** The stable build id carried by queued arguments, or empty when absent or malformed. */
+    public static java.util.Optional<String> idFromArgs(com.google.gson.JsonObject args) {
+        if (args == null || !args.has(BUILD_ID_ARG) || !args.get(BUILD_ID_ARG).isJsonPrimitive()) {
+            return java.util.Optional.empty();
+        }
+        try {
+            String value = args.get(BUILD_ID_ARG).getAsString();
+            return BlueprintStore.validBuildId(value) ? java.util.Optional.of(value) : java.util.Optional.empty();
+        } catch (RuntimeException invalid) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /**
+     * A fresh build that keeps the stable id carried by a queued step (or a fresh id when the arguments have none),
+     * so the activation that runs from the job and the board record it creates carry one identity.
+     */
+    public static BuildTask fresh(
+            Blueprint blueprint,
+            BlockPos origin,
+            Rotation rotation,
+            boolean clearSite,
+            boolean gather,
+            ObtainFactory obtainFactory,
+            Set<PartKind> parts,
+            String id) {
+        return new BuildTask(
+                blueprint,
+                origin,
+                rotation,
+                clearSite,
+                gather,
+                obtainFactory,
+                id == null || !BlueprintStore.validBuildId(id) ? newId() : id,
+                List.of(),
+                parts);
+    }
+
+    @Override
+    public void prepareQueuedArgs(com.google.gson.JsonObject args) {
+        if (args == null) return;
+        args.addProperty(BUILD_ID_ARG, id);
     }
 
     @Override

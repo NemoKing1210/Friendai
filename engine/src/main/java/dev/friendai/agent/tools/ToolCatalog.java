@@ -303,7 +303,8 @@ public final class ToolCatalog {
                 "step",
                 "back_away",
                 "approach",
-                "circle");
+                "circle",
+                "read_navigation_item");
         hint(
                 metas,
                 "follow_player",
@@ -326,6 +327,10 @@ public final class ToolCatalog {
                 metas,
                 "ride_to",
                 "- Use ride_to to row a real boat (from carried stock or an empty boat nearby) or ride a minecart to the destination and dismount safely; it launches from the bank, docks and retrieves your own boat, and refuses an occupied seat or a landlocked goal. Use role=passenger to take a free seat in the boat the owner is rowing.");
+        hint(
+                metas,
+                "read_navigation_item",
+                "- Use read_navigation_item when the owner asks about the compass or clock, or which way home is, instead of guessing.");
         hint(metas, "jump", "- Use jump for a single hop; put several jump steps in one plan for repeats.");
         group(
                 metas,
@@ -363,6 +368,8 @@ public final class ToolCatalog {
                 "take_items",
                 "check_container",
                 "check_containers",
+                "sweep_structure_containers",
+                "loot_containers",
                 "deposit_items");
         hint(
                 metas,
@@ -401,6 +408,8 @@ public final class ToolCatalog {
                 Cost.MEDIUM,
                 "attack",
                 "attack_player",
+                "defend_village",
+                "trigger_raid",
                 "get_combat_settings",
                 "set_combat_settings");
         group(
@@ -433,6 +442,7 @@ public final class ToolCatalog {
                 "shear",
                 "milk",
                 "tame_animal",
+                "ride_mount",
                 "lead_animals",
                 "harvest_honey",
                 "fish");
@@ -528,6 +538,15 @@ public final class ToolCatalog {
                 "feed_composter",
                 "collect_eggs",
                 "strip_log",
+                "brush_block",
+                "empty_decorated_pot",
+                "fill_bottle",
+                "handle_spawner",
+                "place_end_crystal",
+                "charge_respawn_anchor",
+                "cure_villager",
+                "use_cauldron",
+                "redstone_mechanism",
                 "activate_end_portal",
                 "open_vault",
                 "configure_beacon");

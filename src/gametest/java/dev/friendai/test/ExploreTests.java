@@ -301,4 +301,54 @@ public final class ExploreTests {
                 "the explored log should be recorded as a recent sighting");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void exploreLootsAChestBesideTheRouteAndCanDisableIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        h.setBlock(4, 2, 2, Blocks.CHEST);
+        var chest = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(4, 2, 2)));
+        chest.setItem(0, new ItemStack(Items.DIAMOND, 2));
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 200, () -> false);
+        runner.setEventSink(result);
+        ExploreTask task = new ExploreTask(
+                        BlockMatcher.parse("minecraft:diamond_ore").orElseThrow(), false, 0, 16, 128, 600)
+                .withContainerLoot(true);
+        runner.start(task, "explore");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertValueEqual(chest.countItem(Items.DIAMOND), 0, "the chest beside the route is looted");
+            h.assertValueEqual(companion.inventory().countItem(Items.DIAMOND), 2, "the diamond is in the bag");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void exploreCanDisableIncidentalContainerLooting(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        h.setBlock(4, 2, 2, Blocks.CHEST);
+        var chest = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(4, 2, 2)));
+        chest.setItem(0, new ItemStack(Items.DIAMOND, 2));
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 200, () -> false);
+        runner.setEventSink(result);
+        ExploreTask task = new ExploreTask(
+                        BlockMatcher.parse("minecraft:diamond_ore").orElseThrow(), false, 0, 16, 128, 80)
+                .withContainerLoot(false);
+        runner.start(task, "explore");
+        h.startSequence()
+                .thenExecute(() -> {
+                    for (int i = 0; i < 60; i++) runner.tick();
+                })
+                .thenExecute(() -> {
+                    h.assertValueEqual(chest.countItem(Items.DIAMOND), 2, "disabled looting leaves the chest alone");
+                    h.assertValueEqual(companion.inventory().countItem(Items.DIAMOND), 0, "no diamond was taken");
+                })
+                .thenSucceed();
+    }
 }

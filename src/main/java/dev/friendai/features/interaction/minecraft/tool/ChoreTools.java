@@ -6,6 +6,7 @@ import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.combat.minecraft.task.HandleSpawnerTask;
+import dev.friendai.features.construction.RedstoneMechanism;
 import dev.friendai.features.interaction.minecraft.task.BrushBlockTask;
 import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
@@ -150,6 +151,26 @@ public final class ChoreTools implements FeatureToolContributor {
                                 : HandleSpawnerTask.Mode.DISABLE,
                         optionalPos(a))));
         registry.registerTask(task(
+                "redstone_mechanism",
+                "Build and operate one simple redstone mechanism at x, y, z with carried materials through vanilla placement: piston pushes a block when a lever is switched, dispenser fires a carried item when a lever is switched, or hopper moves a carried item into a chest below. Refuses blocked, unsupported or protected sites clearly.",
+                SchemaBuilder.object()
+                        .enumeration("kind", "Which mechanism to build", "piston", "dispenser", "hopper")
+                        .integer("x", "Mechanism X coordinate")
+                        .integer("y", "Mechanism Y coordinate")
+                        .integer("z", "Mechanism Z coordinate")
+                        .enumeration(
+                                "facing", "Horizontal facing for piston or dispenser", "north", "south", "east", "west")
+                        .required("kind", "x", "y", "z")
+                        .build(),
+                (c, a) -> new dev.friendai.features.construction.minecraft.task.RedstoneMechanismTask(
+                        RedstoneMechanism.Kind.parse(a.get("kind").getAsString())
+                                .orElseThrow(() -> new IllegalArgumentException("unknown mechanism kind")),
+                        new BlockPos(
+                                a.get("x").getAsInt(),
+                                a.get("y").getAsInt(),
+                                a.get("z").getAsInt()),
+                        facing(a))));
+        registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",
                 SchemaBuilder.object()
@@ -197,5 +218,18 @@ public final class ChoreTools implements FeatureToolContributor {
             throw new IllegalArgumentException("give x, y and z together");
         }
         return pos(a);
+    }
+
+    private static net.minecraft.core.Direction facing(JsonObject args) {
+        String raw = args.has("facing") && !args.get("facing").isJsonNull()
+                ? args.get("facing").getAsString().strip().toLowerCase()
+                : "east";
+        return switch (raw) {
+            case "north" -> net.minecraft.core.Direction.NORTH;
+            case "south" -> net.minecraft.core.Direction.SOUTH;
+            case "west" -> net.minecraft.core.Direction.WEST;
+            case "east" -> net.minecraft.core.Direction.EAST;
+            default -> throw new IllegalArgumentException("facing must be north, south, east or west");
+        };
     }
 }

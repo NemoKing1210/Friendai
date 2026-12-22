@@ -26,14 +26,26 @@ final class CloudStt implements SpeechToText {
 
     @Override
     public CompletableFuture<String> transcribe(float[] samples16k, String language) {
-        return CompletableFuture.supplyAsync(() -> PcmConverter.fromFloat(samples16k), SpeechWorker.executor())
-                .thenCompose(pcm16k -> transcribeClip(pcm16k, language));
+        return recognize(samples16k, language).thenApply(dev.friendai.features.speech.SpeechRecognition::text);
     }
 
     @Override
     public CompletableFuture<String> transcribeClip(byte[] pcm16k, String language) {
+        return recognizeClip(pcm16k, language).thenApply(dev.friendai.features.speech.SpeechRecognition::text);
+    }
+
+    @Override
+    public CompletableFuture<dev.friendai.features.speech.SpeechRecognition> recognize(
+            float[] samples16k, String language) {
+        return CompletableFuture.supplyAsync(() -> PcmConverter.fromFloat(samples16k), SpeechWorker.executor())
+                .thenCompose(pcm16k -> recognizeClip(pcm16k, language));
+    }
+
+    @Override
+    public CompletableFuture<dev.friendai.features.speech.SpeechRecognition> recognizeClip(
+            byte[] pcm16k, String language) {
         return CompletableFuture.supplyAsync(
-                        () -> client.transcribe(settings, WavCodec.encode(pcm16k, SAMPLE_RATE), pcm16k),
+                        () -> client.transcribeResult(settings, WavCodec.encode(pcm16k, SAMPLE_RATE), pcm16k),
                         SpeechWorker.executor())
                 .thenCompose(future -> future);
     }

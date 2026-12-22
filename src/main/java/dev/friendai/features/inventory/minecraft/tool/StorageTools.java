@@ -17,6 +17,7 @@ import dev.friendai.features.inventory.minecraft.task.MoveItemsTask;
 import dev.friendai.features.inventory.minecraft.task.SortChestsCheckpoints;
 import dev.friendai.features.inventory.minecraft.task.SortChestsTask;
 import dev.friendai.features.inventory.minecraft.task.StoreItemsTask;
+import dev.friendai.features.inventory.minecraft.task.SweepContainersTask;
 import dev.friendai.features.inventory.minecraft.task.TakeItemsTask;
 import dev.friendai.features.storage.StorageText;
 import dev.friendai.features.storage.StoredCandidate;
@@ -126,6 +127,45 @@ public final class StorageTools implements FeatureToolContributor {
                             return new TakeItemsTask(matcher, count, optionalPos(a));
                         })
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+        registry.registerTask(task(
+                        "sweep_structure_containers",
+                        "Sweep the containers of a structure or bounded footprint at x, y, z: enumerate loaded containers within radius, open them in nearest-first order through the normal protected storage path, loot every eligible item, skip recently opened containers, and report per-container skips and final loot. Stops honestly when the inventory is full.",
+                        SchemaBuilder.object()
+                                .integer("x", "Structure center X coordinate")
+                                .integer("y", "Structure center Y coordinate")
+                                .integer("z", "Structure center Z coordinate")
+                                .integer("radius", "Footprint radius in blocks", 4, 64)
+                                .bool("loot", "Take the items; false only inspects (default true)")
+                                .build(),
+                        (c, a) -> {
+                            int radius = a.has("radius") && !a.get("radius").isJsonNull()
+                                    ? a.get("radius").getAsInt()
+                                    : 16;
+                            boolean loot = !a.has("loot")
+                                    || a.get("loot").isJsonNull()
+                                    || a.get("loot").getAsBoolean();
+                            BlockPos anchor = optionalPos(a);
+                            return SweepContainersTask.structure(
+                                    anchor == null ? c.blockPosition() : anchor, radius, loot);
+                        })
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(task(
+                        "loot_containers",
+                        "Loot the containers near the companion (bounded radius, nearest-first): opens each unchecked container through the protected storage path, takes every eligible item and stops when the inventory is full. Usable in free time.",
+                        SchemaBuilder.object()
+                                .integer("radius", "Search radius in blocks", 2, 16)
+                                .bool("loot", "Take the items; false only inspects (default true)")
+                                .build(),
+                        (c, a) -> {
+                            int radius = a.has("radius") && !a.get("radius").isJsonNull()
+                                    ? a.get("radius").getAsInt()
+                                    : 8;
+                            boolean loot = !a.has("loot")
+                                    || a.get("loot").isJsonNull()
+                                    || a.get("loot").getAsBoolean();
+                            return SweepContainersTask.nearby(c.blockPosition(), radius, loot);
+                        })
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(task(
                         "check_container",
                         "Walk to a chest, barrel or other storage container and report what is inside.",

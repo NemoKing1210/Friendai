@@ -53,6 +53,39 @@ class BuildSiteChestTest {
     }
 
     @Test
+    void neededTypesIncludeFoundationFillCells() {
+        dev.friendai.features.construction.blueprint.Blueprint blueprint =
+                new dev.friendai.features.construction.blueprint.Blueprint(
+                        "site",
+                        1,
+                        1,
+                        1,
+                        List.of(new dev.friendai.features.construction.blueprint.BlockSpec(
+                                0, 0, 0, "minecraft:oak_planks")));
+        var record = new BlueprintStore.InProgress(
+                blueprint,
+                net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.world.level.block.Rotation.NONE,
+                true,
+                false,
+                List.of(),
+                "0123456789abcdef0123456789abcdef",
+                Set.of(),
+                List.of(),
+                "",
+                "minecraft:overworld",
+                "");
+        var foundation = List.of(new Placement.PlacedSpec(
+                new net.minecraft.core.BlockPos(0, -1, 0),
+                net.minecraft.world.level.block.Blocks.DIRT.defaultBlockState()));
+
+        Set<Item> types = BuildSiteChest.neededTypes(record, foundation);
+
+        assertTrue(types.contains(Items.OAK_PLANKS), "blueprint material stays needed");
+        assertTrue(types.contains(Items.DIRT), "foundation fill material is included: " + types);
+    }
+
+    @Test
     void rowsReportNeededCarriedAndStoredCountsSortedByItemId() {
         SimpleContainer chest = new SimpleContainer(BuildSiteChest.SLOTS);
         chest.setItem(0, stack(Items.COBBLESTONE, 4));

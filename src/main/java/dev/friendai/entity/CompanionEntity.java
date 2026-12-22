@@ -1355,6 +1355,14 @@ public class CompanionEntity extends PathfinderMob {
     }
 
     /** Crouching, sitting, held gaze and idle preferences; transient, not saved. */
+    @Override
+    public net.minecraft.world.entity.EntityDimensions getDefaultDimensions(net.minecraft.world.entity.Pose pose) {
+        if (pose == net.minecraft.world.entity.Pose.SWIMMING) {
+            return net.minecraft.world.entity.EntityDimensions.scalable(0.6F, 0.6F);
+        }
+        return super.getDefaultDimensions(pose);
+    }
+
     public CompanionBody body() {
         return body;
     }

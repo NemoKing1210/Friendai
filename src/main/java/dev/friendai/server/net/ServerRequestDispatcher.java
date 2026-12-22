@@ -25,7 +25,7 @@ public final class ServerRequestDispatcher {
         } else if (request instanceof TradeRequest trade) {
             TradeRequestHandler.handle(context, trade);
         } else if (request instanceof SpeechRequest.Transcript transcript) {
-            VoiceTranscriptHandler.handle(context, transcript.text());
+            VoiceTranscriptHandler.handle(context, transcript);
         } else if (request instanceof BuildRequest build) {
             BuildRequestHandler.handle(context, build);
         }

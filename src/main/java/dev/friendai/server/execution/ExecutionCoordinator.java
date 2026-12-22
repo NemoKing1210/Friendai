@@ -759,6 +759,44 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 && activeTask().planId() > 0
                 && queueDriver.isAutonomous(activeTask().planId());
     }
+
+    /**
+     * Moves a queued build job from the id its admission assigned to the id of the unfinished record it resumes, so
+     * the job, the record and the site board share one identity. Runs while that job is still pending activation.
+     */
+    public void rekeyPendingBuild(String fromId, String toId) {
+        if (fromId == null || toId == null || fromId.equals(toId)) return;
+        for (Job job : queueDriver.queue().jobs()) {
+            if (job.state() != JobState.PENDING || !"build_structure".equals(job.tool())) continue;
+            var args = job.args();
+            java.util.Optional<String> current =
+                    dev.friendai.features.construction.minecraft.task.BuildTask.idFromArgs(args);
+            if (current.isPresent() && current.get().equals(fromId)) {
+                args.addProperty(dev.friendai.features.construction.minecraft.task.BuildTask.BUILD_ID_ARG, toId);
+                queueDriver.queue().updateArgs(job.id(), args);
+            }
+        }
+    }
+
+    /**
+     * Cancels only the plans free time queued for this companion (including saved plans whose in-memory mark was lost
+     * after a restart). Owner-ordered plans and jobs are never touched; returns how many plans were cancelled.
+     */
+    public int cancelAutonomousPlans(String reason) {
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        for (dev.friendai.execution.queue.PlanRecord plan : queueDriver.queue().plans()) {
+            var status = queueDriver.queue().planStatus(plan.id());
+            if ((status == dev.friendai.execution.queue.PlanStatus.ACTIVE
+                            || status == dev.friendai.execution.queue.PlanStatus.NEEDS_DECISION)
+                    && queueDriver.autonomousPlan(plan.id())) {
+                ids.add(plan.id());
+            }
+        }
+        for (long id : ids) {
+            cancelPlan(id, reason);
+        }
+        return ids.size();
+    }
     /** True while a queued job belongs to the owner rather than to a plan free time started. */
     public boolean ownerWorkQueued() {
         for (Job job : queueDriver.queue().jobs())

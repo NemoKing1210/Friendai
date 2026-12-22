@@ -3,6 +3,7 @@ package dev.friendai.features.speech.stt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonParser;
 import dev.friendai.features.speech.PreparedRequest;
@@ -40,5 +41,18 @@ class DeepgramSttProtocolTest {
                 UserFacingException.class,
                 () -> new DeepgramSttProtocol()
                         .parse(JsonParser.parseString(empty).getAsJsonObject()));
+    }
+
+    @Test
+    void keepsAlternativeHypothesesAndConfidence() {
+        String json = "{\"results\":{\"channels\":[{\"alternatives\":["
+                + "{\"transcript\":\"mine iron\",\"confidence\":0.41},"
+                + "{\"transcript\":\"mine coal\",\"confidence\":0.3}]}]}}";
+        var recognition =
+                new DeepgramSttProtocol().recognize(JsonParser.parseString(json).getAsJsonObject());
+        assertEquals("mine iron", recognition.text());
+        assertEquals(java.util.List.of("mine coal"), recognition.alternatives());
+        assertEquals(41, recognition.confidencePercent());
+        assertTrue(recognition.uncertain());
     }
 }

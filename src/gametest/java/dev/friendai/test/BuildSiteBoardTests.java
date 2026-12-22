@@ -146,6 +146,30 @@ public class BuildSiteBoardTests {
         });
     }
 
+    /** The site board and chest count the foundation fill the build still has to place, not only blueprint cells. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void siteBoardCountsFoundationMaterials(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(new BlockPos(5, 0, 5), Blocks.STONE);
+        h.setBlock(new BlockPos(5, 1, 5), Blocks.AIR);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 14, 2, 1);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint blueprint = platform(2, 2);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        BuildSiteBoard board = deploy(h, owner, companion, task, blueprint, origin);
+        BuildSiteChest.Row cobble = board.rows().stream()
+                .filter(row -> row.itemId().equals("minecraft:cobblestone"))
+                .findFirst()
+                .orElse(null);
+        h.assertTrue(cobble != null, "the board lists its cobblestone demand: " + board.rows());
+        h.assertValueEqual(
+                cobble.needed(), 5, "four blueprint cells plus one foundation cell of cobblestone: " + cobble);
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
     public void ownerCanPauseResumeAndCancelThroughTheBoard(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
@@ -331,6 +355,76 @@ public class BuildSiteBoardTests {
         h.assertTrue(runner.queue().plan(pending).isEmpty(), "the pending build job for the cancelled site is gone");
         h.assertTrue(
                 runner.queue().plan(unrelated).isPresent(), "an unrelated queued plan survives a build-board cancel");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
+    public void boardCancelMatchesPendingBuildByIdEvenWithoutCoordinates(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "board-cancel-id-owner", 14, 2, 1, true)
+                .player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 64));
+        Blueprint blueprint = platform(2, 2);
+        BlockPos origin = h.absolutePos(new BlockPos(5, 2, 5));
+        BuildTask task = new BuildTask(blueprint, origin, Rotation.NONE, true, false);
+        deploy(h, owner, companion, task, blueprint, origin);
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        runner.start(task, "build_structure");
+        runner.tick();
+        // A queued build with no coordinates at all is identified only by its stable build id.
+        com.google.gson.JsonObject byId = new com.google.gson.JsonObject();
+        byId.addProperty("_build_id", task.buildId());
+        long matching = runner.queue()
+                .addPlan(
+                        "same build later",
+                        List.of(new dev.friendai.execution.queue.QueuedStep(
+                                "build_structure",
+                                byId,
+                                null,
+                                List.of(),
+                                dev.friendai.execution.queue.GuardAction.WAIT,
+                                dev.friendai.execution.queue.FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .planId();
+        // Another build with the same coordinates in another dimension has a different id and must survive.
+        com.google.gson.JsonObject otherDimension = new com.google.gson.JsonObject();
+        otherDimension.addProperty("_build_id", "0123456789abcdef0123456789abcdef");
+        otherDimension.addProperty("x", origin.getX());
+        otherDimension.addProperty("y", origin.getY());
+        otherDimension.addProperty("z", origin.getZ());
+        long other = runner.queue()
+                .addPlan(
+                        "other dimension build",
+                        List.of(new dev.friendai.execution.queue.QueuedStep(
+                                "build_structure",
+                                otherDimension,
+                                null,
+                                List.of(),
+                                dev.friendai.execution.queue.GuardAction.WAIT,
+                                dev.friendai.execution.queue.FailurePolicy.ASK,
+                                1,
+                                List.of())),
+                        dev.friendai.execution.queue.PlanOptions.DEFAULT)
+                .planId();
+        long tick = h.getLevel().getGameTime();
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick),
+                BuildSiteBoardService.CancelResult.ARMED,
+                "the first board cancel click arms");
+        h.assertValueEqual(
+                BuildSiteBoardService.requestCancel(h.getLevel(), owner, task.buildId(), tick + 2),
+                BuildSiteBoardService.CancelResult.CANCELLED,
+                "the second board cancel click cancels");
+        h.assertTrue(
+                runner.queue().plan(matching).isEmpty(),
+                "a pending no-coordinate build with the board's build id is cancelled");
+        h.assertTrue(
+                runner.queue().plan(other).isPresent(),
+                "a pending build with a different id and the same origin is left alone");
         h.succeed();
     }
 

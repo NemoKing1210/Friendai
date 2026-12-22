@@ -505,8 +505,10 @@ public final class WakeWordHandler {
         }
         VoiceState.set(VoiceState.Kind.TRANSCRIBING, null);
         long recognitionStart = System.nanoTime();
-        CompletableFuture<String> transcript = transcribe(recognizer, pcm, config.get().voice.stt.language);
-        transcript.whenComplete((text, error) -> host.execute(() -> {
+        CompletableFuture<dev.friendai.features.speech.SpeechRecognition> transcript =
+                transcribe(recognizer, pcm, config.get().voice.stt.language);
+        transcript.whenComplete((recognition, error) -> host.execute(() -> {
+            String text = recognition == null ? null : recognition.text();
             long recognitionMs = Math.max(0L, (System.nanoTime() - recognitionStart) / 1_000_000L);
             safeLogSpeech(
                     LogLevel.INFO,
@@ -524,7 +526,7 @@ public final class WakeWordHandler {
                             Long.toString(recognitionMs)));
             if (error != null) {
                 FriendaiMod.LOGGER.warn("Wake word speech recognition failed", error);
-                reservation.settle(null);
+                reservation.settleResult(null);
                 if (host.isCurrent(sessionId, generation)) {
                     VoiceState.set(VoiceState.Kind.ERROR, VoiceErrors.userMessage(error));
                 }
@@ -535,14 +537,15 @@ public final class WakeWordHandler {
             if (host.isCurrent(sessionId, generation)) {
                 restoreIndicator();
             }
-            reservation.settle(text);
+            reservation.settleResult(recognition);
         }));
     }
 
     /** Streaming recognizers need their session for the whole clip; a clip-only one is called directly. */
-    private CompletableFuture<String> transcribe(SpeechToText recognizer, byte[] pcm, String language) {
+    private CompletableFuture<dev.friendai.features.speech.SpeechRecognition> transcribe(
+            SpeechToText recognizer, byte[] pcm, String language) {
         if (!(recognizer instanceof StreamingSpeechToText streaming) || !streaming.supportsStreaming()) {
-            return recognizer.transcribeClip(pcm, language);
+            return recognizer.recognizeClip(pcm, language);
         }
         return CompletableFuture.supplyAsync(() -> PcmConverter.toFloat(pcm), SpeechWorker.executor())
                 .thenCompose(samples -> {
@@ -550,15 +553,15 @@ public final class WakeWordHandler {
                     try {
                         utterance = streaming.startStreaming(language, null);
                     } catch (RuntimeException failure) {
-                        return CompletableFuture.<String>failedFuture(failure);
+                        return CompletableFuture.<dev.friendai.features.speech.SpeechRecognition>failedFuture(failure);
                     }
                     try {
                         utterance.feed(samples);
                     } catch (RuntimeException overflow) {
                         utterance.cancel();
-                        return CompletableFuture.<String>failedFuture(overflow);
+                        return CompletableFuture.<dev.friendai.features.speech.SpeechRecognition>failedFuture(overflow);
                     }
-                    return utterance.finish();
+                    return utterance.finish().thenApply(dev.friendai.features.speech.SpeechRecognition::textOnly);
                 });
     }
 

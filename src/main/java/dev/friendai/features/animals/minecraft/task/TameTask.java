@@ -17,9 +17,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.animal.equine.AbstractChestedHorse;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.animal.wolf.Wolf;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -46,6 +49,7 @@ public final class TameTask implements Task {
     private int cooldown;
     private int tamed;
     private boolean saddleEquipped;
+    private String gearNote = "";
     private int mountedTicks;
     private OwnerItemWait itemWait;
 
@@ -125,6 +129,7 @@ public final class TameTask implements Task {
                     saddleEquipped = horse.isSaddled();
                     recordHorseBond(c, horse);
                 }
+                prepareGear(c, animal);
                 tamed++;
             }
             animal = null;
@@ -194,6 +199,7 @@ public final class TameTask implements Task {
         cooldown = ATTEMPT_INTERVAL;
         if (isTame(animal)) {
             tameOwner(c, animal);
+            prepareGear(c, animal);
             tamed++;
             animal = null;
             approach = null;
@@ -304,7 +310,8 @@ public final class TameTask implements Task {
     private TaskStatus finish(TaskContext c) {
         finished = true;
         summary = "tamed " + tamed + " " + id + " for " + ownerName(c)
-                + (isHorse() && saddleEquipped ? "; saddled it" : "");
+                + (isHorse() && saddleEquipped ? "; saddled it" : "")
+                + (gearNote.isEmpty() ? "" : "; " + gearNote);
         return TaskStatus.SUCCESS;
     }
 
@@ -316,13 +323,82 @@ public final class TameTask implements Task {
         return "horse".equals(target) || "donkey".equals(target) || "mule".equals(target) || "llama".equals(target);
     }
 
-    /** Equips one carried saddle through the vanilla interact path; the saddle is consumed only if it takes. */
-    private static boolean readyHorse(TaskContext c, AbstractHorse horse) {
-        if (horse.isSaddled()) return true;
-        ItemStack one = takeOne(c.companion(), Items.SADDLE);
-        if (one.isEmpty()) return false;
-        c.companion().hands().interact(horse, one);
-        return horse.isSaddled();
+    /** Equips one carried saddle and horse armor through the vanilla interact path; each is consumed only if it takes. */
+    private boolean readyHorse(TaskContext c, AbstractHorse horse) {
+        boolean saddled = horse.isSaddled();
+        if (!saddled) {
+            ItemStack one = takeOne(c.companion(), Items.SADDLE);
+            if (!one.isEmpty()) {
+                c.companion().hands().interact(horse, one);
+                saddled = horse.isSaddled();
+            }
+        }
+        if (horse.getItemBySlot(EquipmentSlot.BODY).isEmpty()) {
+            ItemStack armor = takeHorseArmor(c.companion());
+            if (!armor.isEmpty()) {
+                c.companion().hands().interact(horse, armor);
+                if (horse.getItemBySlot(EquipmentSlot.BODY).isEmpty()) {
+                    ref(c.companion(), armor);
+                } else {
+                    gearNote = joinGear(gearNote, "armored it");
+                }
+            }
+        }
+        return saddled;
+    }
+
+    /** Arms or packs a freshly tamed animal with carried gear through the same vanilla interaction. */
+    private void prepareGear(TaskContext c, Animal animal) {
+        if (animal instanceof Wolf wolf
+                && wolf.getItemBySlot(EquipmentSlot.BODY).isEmpty()) {
+            ItemStack armor = takeOne(c.companion(), Items.WOLF_ARMOR);
+            if (!armor.isEmpty()) {
+                // The vanilla wolf armor slot: the owner check on mobInteract cannot pass for a fake player that is
+                // not the wolf's owner entity, so the equipped item is placed through the same equipment slot.
+                if (!wolf.isBaby() && wolf.isEquippableInSlot(armor, EquipmentSlot.BODY)) {
+                    wolf.setItemSlot(EquipmentSlot.BODY, armor.copyWithCount(1));
+                    gearNote = joinGear(gearNote, "armored it");
+                } else {
+                    ref(c.companion(), armor);
+                }
+            }
+        }
+        if (animal instanceof AbstractChestedHorse chested && !chested.hasChest()) {
+            ItemStack chest = takeOne(c.companion(), Items.CHEST);
+            if (!chest.isEmpty()) {
+                c.companion().hands().interact(chested, chest);
+                if (!chested.hasChest()) {
+                    ref(c.companion(), chest);
+                } else {
+                    gearNote = joinGear(gearNote, "gave it a chest");
+                }
+            }
+        }
+    }
+
+    private static String joinGear(String current, String addition) {
+        return current.isEmpty() ? addition : current + ", " + addition;
+    }
+
+    private static void ref(CompanionEntity companion, ItemStack stack) {
+        if (!stack.isEmpty()) {
+            dev.friendai.task.inventory.InventoryOps.insertOrDrop(companion, stack);
+        }
+    }
+
+    private static ItemStack takeHorseArmor(CompanionEntity companion) {
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+            if (id.endsWith("_horse_armor")) {
+                ItemStack one = stack.copyWithCount(1);
+                stack.shrink(1);
+                if (stack.isEmpty()) companion.inventory().setItem(slot, ItemStack.EMPTY);
+                companion.inventory().setChanged();
+                return one;
+            }
+        }
+        return ItemStack.EMPTY;
     }
 
     /** Remembers the one stable companion horse bond; real ownership still points at the owner player. */

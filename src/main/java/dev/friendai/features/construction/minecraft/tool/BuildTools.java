@@ -167,14 +167,15 @@ final class BuildTools {
                                 }
                                 // A companion already works this site: join as a crew part with its own record,
                                 // its own cells and the same origin, instead of duplicating or resuming its task.
-                                return new BuildTask(
+                                return BuildTask.fresh(
                                         blueprint,
                                         record.origin(),
                                         record.rotation(),
                                         clearSite(a),
                                         gather(a),
                                         obtainFactory,
-                                        requestedParts);
+                                        requestedParts,
+                                        BuildTask.idFromArgs(a).orElse(null));
                             }
                         }
                         return resumed(
@@ -184,7 +185,8 @@ final class BuildTools {
                                 clearSiteOption(a),
                                 gatherOption(a),
                                 partsOption(a),
-                                obtainFactory);
+                                obtainFactory,
+                                BuildTask.idFromArgs(a).orElse(null));
                     }
                     Placement.PlacedBlueprint placed;
                     if (requested != null) {
@@ -208,14 +210,15 @@ final class BuildTools {
                                 siblingClaims(c));
                         placed = found.placed();
                     }
-                    return new BuildTask(
+                    return BuildTask.fresh(
                             blueprint,
                             placed.origin(),
                             placed.rotation(),
                             clearSite(a),
                             gather(a),
                             obtainFactory,
-                            parts(a));
+                            parts(a),
+                            BuildTask.idFromArgs(a).orElse(null));
                 },
                 true,
                 "build_structure",
@@ -455,7 +458,7 @@ final class BuildTools {
     private static BuildTask fromPreview(
             CompanionEntity companion, ServerLevel level, JsonObject args, BuildTask.ObtainFactory obtainFactory) {
         for (String key : args.keySet()) {
-            if (!key.equals("use_preview")) {
+            if (!key.equals("use_preview") && !key.equals(BuildTask.BUILD_ID_ARG)) {
                 throw new IllegalArgumentException("use_preview builds exactly the last preview; call preview_structure"
                         + " with the new options first");
             }
@@ -489,16 +492,18 @@ final class BuildTools {
                     intent.clearSite(),
                     intent.gather(),
                     intent.parts(),
-                    obtainFactory);
+                    obtainFactory,
+                    BuildTask.idFromArgs(args).orElse(null));
         }
-        return new BuildTask(
+        return BuildTask.fresh(
                 intent.blueprint(),
                 intent.origin(),
                 intent.rotation(),
                 intent.clearSite(),
                 intent.gather(),
                 obtainFactory,
-                intent.parts());
+                intent.parts(),
+                BuildTask.idFromArgs(args).orElse(null));
     }
 
     /**
@@ -513,7 +518,8 @@ final class BuildTools {
             Boolean clearSite,
             Boolean gather,
             Set<PartKind> parts,
-            BuildTask.ObtainFactory obtainFactory) {
+            BuildTask.ObtainFactory obtainFactory,
+            String requestedId) {
         String id = record.id();
         if (companion != null && companion.level() instanceof ServerLevel level) {
             String busy = activeBuildSibling(companion, level, id);
@@ -521,6 +527,11 @@ final class BuildTools {
                 throw new IllegalArgumentException(
                         "the unfinished build at " + coords(record.origin()) + " is already being built by " + busy);
             }
+        }
+        if (requestedId != null && !requestedId.equals(id) && companion != null) {
+            // The queued step carried its own admission id; the running record keeps the identity that actually
+            // owns the progress file, so the queued job is re-keyed to match it for a later board cancel.
+            companion.executionCoordinator().rekeyPendingBuild(requestedId, id);
         }
         Rotation effective = rotation == null ? record.rotation() : rotation;
         if (effective != record.rotation() && started(record)) {

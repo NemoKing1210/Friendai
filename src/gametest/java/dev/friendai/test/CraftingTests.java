@@ -4,6 +4,7 @@ import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.cooking.minecraft.task.CollectStationTask;
@@ -499,11 +500,36 @@ public class CraftingTests {
     public void missingMaterialsFails(GameTestHelper h) {
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         Result result = new Result();
-        ExecutionCoordinator runner = craft(c, result, "minecraft:stick", 1);
+        CraftTask task = new CraftTask("minecraft:stick", 1, StationPolicy.AUTO);
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(result);
+        runner.start(task, "craft_item");
         runner.tick();
         h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
         h.assertValueEqual("can't craft 1 minecraft:stick; missing: 2 × #minecraft:planks", result.summary, "summary");
+        TaskWorkResult work = task.workResult().orElseThrow();
+        h.assertTrue(
+                !"already_had".equals(work.reasonCode()), "failed craft must not claim already_had: " + work.compact());
+        h.assertValueEqual("blocked", work.reasonCode(), "failed craft reason");
+        h.assertTrue(work.blocker().contains("missing"), "blocker names the missing ingredients: " + work.blocker());
         h.succeed();
+    }
+
+    @GameTest(maxTicks = 200)
+    public void alreadyCarriedPlanksReportAlreadyHad(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 4));
+        Result result = new Result();
+        CraftTask task = new CraftTask("minecraft:oak_planks", 4, StationPolicy.AUTO);
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(result);
+        runner.start(task, "craft_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertValueEqual("already_had", task.workResult().orElseThrow().reasonCode(), "already had reason");
+        });
     }
 
     @GameTest
@@ -1010,6 +1036,30 @@ public class CraftingTests {
             h.assertTrue(protectedOnce[0], "the table was never placed");
             h.assertTrue(result.summary.contains("but couldn't take it back: "), "summary was " + result.summary);
             h.assertTrue(hasBlock(h, Blocks.CRAFTING_TABLE, 16, TAKE_FAIL_DECK), "the protected table should remain");
+        });
+    }
+
+    @GameTest(maxTicks = 600)
+    public void specialRecipeImbuesTippedArrows(GameTestHelper h) {
+        int y = 292;
+        deck(h, 16, y);
+        BlockPos table = h.absolutePos(new BlockPos(4, y + 1, 4));
+        h.setBlock(new BlockPos(4, y + 1, 4), Blocks.CRAFTING_TABLE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y + 1, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, table), "crafting table should be visible");
+        c.inventory()
+                .addItem(net.minecraft.world.item.alchemy.PotionContents.createItemStack(
+                        Items.LINGERING_POTION, net.minecraft.world.item.alchemy.Potions.STRONG_HEALING));
+        c.inventory().addItem(new ItemStack(Items.ARROW, 8));
+        Result result = new Result();
+        ExecutionCoordinator runner = craft(c, result, "minecraft:tipped_arrow", 8, StationPolicy.KEEP);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(
+                    c.inventory().countItem(Items.TIPPED_ARROW) >= 8,
+                    "tipped arrows were crafted: " + c.inventory().countItem(Items.TIPPED_ARROW));
+            h.assertValueEqual(c.inventory().countItem(Items.ARROW), 0, "arrows were consumed");
         });
     }
 }

@@ -54,7 +54,8 @@ class FeatureToolRegistryTest {
                 "step",
                 "back_away",
                 "approach",
-                "circle");
+                "circle",
+                "read_navigation_item");
         Set<String> runtimeNames =
                 tools.specs().stream().map(spec -> spec.name()).collect(java.util.stream.Collectors.toSet());
         Set<String> metadataNames = registry.catalogMetadata().stream()
@@ -168,6 +169,8 @@ class FeatureToolRegistryTest {
                 "throw_item",
                 "store_items",
                 "take_items",
+                "sweep_structure_containers",
+                "loot_containers",
                 "check_container",
                 "check_containers",
                 "deposit_items",
@@ -186,6 +189,8 @@ class FeatureToolRegistryTest {
                 "throw_item",
                 "store_items",
                 "take_items",
+                "sweep_structure_containers",
+                "loot_containers",
                 "check_container",
                 "check_containers",
                 "deposit_items",
@@ -335,7 +340,20 @@ class FeatureToolRegistryTest {
         FeatureToolRegistry registry = new FeatureToolRegistry(tools, FeatureToolRegistryTest::taskTool);
         new ChoreTools().register(registry);
 
-        Set<String> expectedNames = Set.of("replant_sapling", "feed_composter", "collect_eggs", "strip_log");
+        Set<String> expectedNames = Set.of(
+                "replant_sapling",
+                "feed_composter",
+                "collect_eggs",
+                "strip_log",
+                "brush_block",
+                "empty_decorated_pot",
+                "fill_bottle",
+                "handle_spawner",
+                "place_end_crystal",
+                "charge_respawn_anchor",
+                "cure_villager",
+                "use_cauldron",
+                "redstone_mechanism");
         Set<String> runtimeNames =
                 tools.specs().stream().map(spec -> spec.name()).collect(java.util.stream.Collectors.toSet());
         Set<String> metadataNames = registry.catalogMetadata().stream()

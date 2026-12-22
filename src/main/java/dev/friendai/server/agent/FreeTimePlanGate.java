@@ -290,6 +290,13 @@ final class FreeTimePlanGate {
         return !plan.limited() && (plan.ok() || plan.actionable());
     }
 
+    /** A normalized copy of a plan tree: acquisition steps in it leave exploration enabled. */
+    static JsonArray normalizedExplore(JsonArray steps, ServerConfig config) {
+        JsonArray copy = steps == null ? new JsonArray() : steps.deepCopy();
+        normalizeExplore(copy, config);
+        return copy;
+    }
+
     /** A carried resource is already obtainable; a limited check is not evidence that it is absent. */
     private static void normalizeExplore(JsonArray nodes, ServerConfig config) {
         for (JsonElement element : nodes) {

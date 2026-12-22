@@ -1,6 +1,7 @@
 package dev.friendai.features.speech.stt;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.features.speech.PreparedRequest;
 import dev.friendai.features.speech.ResolvedStt;
@@ -33,16 +34,37 @@ public final class DeepgramSttProtocol implements SttProtocol {
 
     @Override
     public String parse(JsonObject response) {
+        return recognize(response).text();
+    }
+
+    @Override
+    public dev.friendai.features.speech.SpeechRecognition recognize(JsonObject response) {
         try {
             JsonArray channels = response.getAsJsonObject("results").getAsJsonArray("channels");
             JsonObject first = channels.get(0).getAsJsonObject();
             JsonArray alternatives = first.getAsJsonArray("alternatives");
-            String transcript =
-                    alternatives.get(0).getAsJsonObject().get("transcript").getAsString();
-            if (transcript.isBlank()) {
-                throw failed();
+            java.util.List<String> texts = new java.util.ArrayList<>();
+            int confidence = dev.friendai.features.speech.SpeechRecognition.UNKNOWN_CONFIDENCE;
+            for (int i = 0;
+                    i < alternatives.size()
+                            && texts.size() <= dev.friendai.features.speech.SpeechRecognition.MAX_ALTERNATIVES;
+                    i++) {
+                JsonObject option = alternatives.get(i).getAsJsonObject();
+                JsonElement transcript = option.get("transcript");
+                if (transcript == null || !transcript.isJsonPrimitive()) continue;
+                String text = transcript.getAsString().strip();
+                if (text.isEmpty()) continue;
+                if (texts.isEmpty()
+                        && option.has("confidence")
+                        && option.get("confidence").isJsonPrimitive()) {
+                    confidence = dev.friendai.features.speech.SpeechRecognition.confidencePercentOf(
+                            option.get("confidence").getAsDouble());
+                }
+                texts.add(text);
             }
-            return transcript.strip();
+            if (texts.isEmpty()) throw failed();
+            return new dev.friendai.features.speech.SpeechRecognition(
+                    texts.get(0), texts.subList(1, texts.size()), confidence);
         } catch (RuntimeException e) {
             throw failed();
         }

@@ -40,6 +40,8 @@ public final class CompanionBody {
 
     private boolean sitting;
     private boolean crouchApplied;
+    private boolean crawling;
+    private boolean crawlApplied;
     private int lookTicks;
 
     @Nullable
@@ -78,6 +80,17 @@ public final class CompanionBody {
     /** Sits down (a low crouch) or stands up. A seated companion does not walk: the sitting task keeps it put. */
     public void setSitting(boolean on) {
         this.sitting = on;
+        apply();
+    }
+
+    /** True while the body is low in a one-block passage; the pose is re-asserted like a crouch. */
+    public boolean crawling() {
+        return crawling;
+    }
+
+    /** Lowers the body to crawl through a one-block passage, or stands it back up. */
+    public void setCrawling(boolean on) {
+        this.crawling = on;
         apply();
     }
 
@@ -131,6 +144,7 @@ public final class CompanionBody {
     public void reset() {
         sneaking = false;
         sitting = false;
+        crawling = false;
         sneakTicks = 0;
         idleGestureKind = null;
         idleGestureTicks = 0;
@@ -155,7 +169,9 @@ public final class CompanionBody {
             }
         }
         // The pose is re-asserted because the entity's own pose update would otherwise stand it up again.
-        if (crouched() && !companion.isSleeping() && companion.getPose() != Pose.CROUCHING) {
+        if (crawling && !companion.isSleeping() && companion.getPose() != Pose.SWIMMING) {
+            companion.setPose(Pose.SWIMMING);
+        } else if (!crawling && crouched() && !companion.isSleeping() && companion.getPose() != Pose.CROUCHING) {
             companion.setPose(Pose.CROUCHING);
         }
     }
@@ -219,12 +235,28 @@ public final class CompanionBody {
     }
 
     private void apply() {
-        boolean crouch = crouched();
-        if (crouch != crouchApplied) {
-            crouchApplied = crouch;
-            companion.setShiftKeyDown(crouch);
+        boolean crawl = crawling;
+        if (crawl != crawlApplied) {
+            crawlApplied = crawl;
             if (!companion.isSleeping()) {
-                companion.setPose(crouch ? Pose.CROUCHING : Pose.STANDING);
+                if (crawl) {
+                    companion.setPose(Pose.SWIMMING);
+                } else {
+                    boolean crouchNow = crouched();
+                    crouchApplied = crouchNow;
+                    companion.setShiftKeyDown(crouchNow);
+                    companion.setPose(crouchNow ? Pose.CROUCHING : Pose.STANDING);
+                }
+            }
+        }
+        if (!crawl) {
+            boolean crouch = crouched();
+            if (crouch != crouchApplied) {
+                crouchApplied = crouch;
+                companion.setShiftKeyDown(crouch);
+                if (!companion.isSleeping()) {
+                    companion.setPose(crouch ? Pose.CROUCHING : Pose.STANDING);
+                }
             }
         }
         AttributeInstance speed = companion.getAttribute(Attributes.MOVEMENT_SPEED);

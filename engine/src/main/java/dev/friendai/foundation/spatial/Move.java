@@ -18,6 +18,8 @@ public enum Move {
     CLIMB,
     /** Through a closed wooden door or gate. */
     DOOR,
+    /** Low through a one-block-high passage with the body down. */
+    CRAWL,
     /** Break the blocking cells of a neighbour, then walk in. */
     DIG,
     /** Break the cells above, then step up. */

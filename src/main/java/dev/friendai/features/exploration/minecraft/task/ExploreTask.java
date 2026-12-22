@@ -15,6 +15,9 @@ import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.task.interact.ContainerSession;
+import dev.friendai.task.interact.ContainerTransfer;
 import dev.friendai.task.interact.PlaceSpot;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
@@ -72,6 +75,15 @@ public final class ExploreTask implements Task {
     private Spiral spiral;
     private Vec3 waypoint;
     private boolean coveredExhausted;
+    /** Whether containers passed on the surface route are opened and looted; disable with withContainerLoot(false). */
+    private boolean lootContainers = true;
+
+    private ContainerSession lootSession;
+    private final java.util.Set<Long> incidentalTried = new java.util.HashSet<>();
+    private int incidentalChecked;
+    private int incidentalMoved;
+    private static final int INCIDENTAL_BUDGET = 4;
+    private static final int INCIDENTAL_RADIUS = 4;
 
     private Direction heading;
     private MiningSession miningSession;
@@ -85,6 +97,12 @@ public final class ExploreTask implements Task {
         this.undergroundRadius = Math.max(0, maxRadius);
         this.maxBlocks = maxBlocks;
         this.maxTicks = maxTicks;
+    }
+
+    /** Enables or disables looting containers found beside the surface route. */
+    public ExploreTask withContainerLoot(boolean on) {
+        this.lootContainers = on;
+        return this;
     }
 
     @Override
@@ -126,6 +144,22 @@ public final class ExploreTask implements Task {
         if (++ticks > maxTicks) {
             return finishFailure(c);
         }
+        if (lootSession != null) {
+            TaskStatus state = lootSession.tick(c, (context, at, container) -> {
+                ContainerTransfer.Result result =
+                        ContainerTransfer.take(context, at, container, ItemMatcher.any(), 2304);
+                incidentalMoved += result.moved();
+                return TaskStatus.SUCCESS;
+            });
+            if (state == TaskStatus.RUNNING) return TaskStatus.RUNNING;
+            lootSession.stop(c);
+            lootSession = null;
+            incidentalChecked++;
+            return TaskStatus.RUNNING;
+        }
+        if (!down && lootContainers && ticks % 20 == 0) {
+            maybeLootNearby(c);
+        }
         if ((down ? ticks % 4 == 0 : ticks % 16 == 0) && found(c)) {
             if (miningSession != null) {
                 miningSession.stop(c);
@@ -133,6 +167,44 @@ public final class ExploreTask implements Task {
             return TaskStatus.SUCCESS;
         }
         return down ? digTick(c) : surfaceTick(c);
+    }
+
+    /**
+     * Opens one nearby unchecked container when the route passes it and the companion is not fighting or rescuing.
+     * The session owns protection, reach and live-content recording; the route resumes after it closes.
+     */
+    private void maybeLootNearby(TaskContext c) {
+        if (incidentalChecked + incidentalTried.size() >= INCIDENTAL_BUDGET) return;
+        CompanionEntity companion = c.companion();
+        if (companion.combatController().state()
+                != dev.friendai.features.combat.minecraft.CombatController.State.IDLE) {
+            return;
+        }
+        if (companion.rescueReflex().busy()) return;
+        BlockPos here = companion.blockPosition();
+        List<BlockPos> found = ContainerAccess.all(c.level(), here, INCIDENTAL_RADIUS);
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (BlockPos pos : found) {
+            BlockPos canonical = ContainerAccess.canonicalChest(c.level(), pos);
+            if (incidentalTried.contains(canonical.asLong())) continue;
+            if (companion.ownerUuid() != null && ContainerAccess.seenLive(c.ownerKnowledge(), c.level(), canonical))
+                continue;
+            double distance = canonical.distSqr(here);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = canonical;
+            }
+        }
+        if (best == null) return;
+        incidentalTried.add(best.asLong());
+        lootSession = new ContainerSession(
+                best,
+                null,
+                true,
+                () -> "",
+                position -> "there is no container at " + position.getX() + " " + position.getY() + " "
+                        + position.getZ() + " any more");
     }
 
     /** Number of blocks actually removed by this bounded exploration leg. */
@@ -355,7 +427,7 @@ public final class ExploreTask implements Task {
             }
             BlockState state = level.getBlockState(pos);
             summary = "found " + BuiltInRegistries.BLOCK.getKey(state.getBlock()) + " at " + pos.getX() + " "
-                    + pos.getY() + " " + pos.getZ();
+                    + pos.getY() + " " + pos.getZ() + lootSuffix();
             evidence.observe(
                     companion,
                     new ResourceObservation(
@@ -400,6 +472,13 @@ public final class ExploreTask implements Task {
         }
         note.append(") why=unusable-source");
         return note.toString();
+    }
+
+    private String lootSuffix() {
+        return incidentalChecked > 0
+                ? "; looted " + incidentalChecked + " nearby container" + (incidentalChecked == 1 ? "" : "s") + " ("
+                        + incidentalMoved + " items)"
+                : "";
     }
 
     private TaskStatus finishFailure(TaskContext c) {

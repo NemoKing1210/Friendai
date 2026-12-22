@@ -7,7 +7,9 @@ import dev.friendai.features.interaction.minecraft.task.StripLogTask;
 import dev.friendai.features.navigation.minecraft.task.ApproachEntityTask;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.interact.PlaceSpot;
 import dev.friendai.world.movement.Approach;
+import java.util.Optional;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -22,6 +24,20 @@ import net.minecraft.world.level.block.RespawnAnchorBlock;
 import net.minecraft.world.phys.Vec3;
 
 public class InteractTests {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stationSpotSearchSkipsFailedCells(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        Optional<PlaceSpot.Spot> first = PlaceSpot.nearForStation(h.getLevel(), c, 4);
+        h.assertTrue(first.isPresent(), "a free station spot exists on the platform");
+        Optional<PlaceSpot.Spot> second = PlaceSpot.nearForStation(
+                h.getLevel(), c, 4, pos -> pos.equals(first.get().pos()));
+        h.assertTrue(second.isPresent(), "another free spot exists after excluding the failed one");
+        h.assertFalse(
+                second.get().pos().equals(first.get().pos()), "the failed cell must be excluded from the next choice");
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void stripLogRollbackLeavesAProtectedLogInPlace(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
@@ -1704,6 +1720,124 @@ public class InteractTests {
                 h.assertTrue(
                         h.getBlockState(new BlockPos(7, 2, 7)).is(Blocks.SPAWNER), "the spawner itself is still there");
             });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void steersASaddledPigAlongARoute(GameTestHelper h) {
+        int floor = 274;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, floor + 1, 8);
+        var pig = h.spawn(EntityTypes.PIG, 4, floor + 1, 8);
+        pig.setItemSlot(net.minecraft.world.entity.EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
+        Vec3 destination = h.absoluteVec(new Vec3(12.5, floor + 1, 8.5));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.animals.minecraft.task.RideMountTask(destination, EntityTypes.PIG);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(c.getVehicle() == null, "dismounted after arriving");
+            h.assertTrue(pig.getX() > destination.x - 4.0, "pig moved along the route, x=" + pig.getX());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void glidesAMultiWaypointRouteWithBoundedBoosts(GameTestHelper h) {
+        int floor = 272;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, floor + 10, 8);
+        c.setPos(h.absoluteVec(new Vec3(2.5, floor + 10, 8.5)));
+        c.inventory().addItem(new ItemStack(Items.ELYTRA));
+        c.inventory().addItem(new ItemStack(Items.FIREWORK_ROCKET, 4));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.navigation.minecraft.task.GlideToTask(
+                java.util.List.of(
+                        h.absoluteVec(new Vec3(6.5, floor + 8, 8.5)), h.absoluteVec(new Vec3(12.5, floor + 1, 8.5))),
+                3);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            int left = c.inventory().countItem(Items.FIREWORK_ROCKET);
+            h.assertTrue(left < 4 && left >= 1, "between one and three rockets spent: left=" + left);
+            h.assertTrue(c.onGround(), "landed at the route end");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void buildsAndOperatesALeverDrivenPiston(GameTestHelper h) {
+        int floor = 264;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, floor + 1, 8);
+        c.inventory().addItem(new ItemStack(Items.PISTON));
+        c.inventory().addItem(new ItemStack(Items.LEVER));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE));
+        BlockPos anchor = h.absolutePos(new BlockPos(8, floor + 1, 8));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.construction.minecraft.task.RedstoneMechanismTask(
+                dev.friendai.features.construction.RedstoneMechanism.Kind.PISTON, anchor, Direction.EAST);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            var state = h.getLevel().getBlockState(anchor);
+            h.assertTrue(
+                    state.is(Blocks.PISTON)
+                            && state.getValue(net.minecraft.world.level.block.piston.PistonBaseBlock.EXTENDED),
+                    "piston should be extended: " + state);
+            h.assertTrue(
+                    h.getLevel()
+                            .getBlockState(anchor.relative(Direction.EAST, 2))
+                            .is(Blocks.COBBLESTONE),
+                    "the pushed block moved two cells east");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void buildsAndFiresALeverDrivenDispenser(GameTestHelper h) {
+        int floor = 262;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, floor + 1, 8);
+        c.inventory().addItem(new ItemStack(Items.DISPENSER));
+        c.inventory().addItem(new ItemStack(Items.LEVER));
+        c.inventory().addItem(new ItemStack(Items.ARROW));
+        BlockPos anchor = h.absolutePos(new BlockPos(8, floor + 1, 8));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.construction.minecraft.task.RedstoneMechanismTask(
+                dev.friendai.features.construction.RedstoneMechanism.Kind.DISPENSER, anchor, Direction.EAST);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(h.getLevel().getBlockState(anchor).is(Blocks.DISPENSER), "dispenser placed");
+            var dispenser = dev.friendai.task.interact.ContainerAccess.at(h.getLevel(), anchor)
+                    .orElseThrow();
+            h.assertValueEqual(dispenser.isEmpty(), true, "the dispenser fired its arrow");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void buildsAHopperThatMovesAnItemIntoTheChestBelow(GameTestHelper h) {
+        int floor = 260;
+        GameTestSupport.platformAt(h, floor, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 5, floor + 1, 8);
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE));
+        c.inventory().addItem(new ItemStack(Items.CHEST));
+        c.inventory().addItem(new ItemStack(Items.HOPPER));
+        BlockPos anchor = h.absolutePos(new BlockPos(8, floor + 2, 8));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.construction.minecraft.task.RedstoneMechanismTask(
+                dev.friendai.features.construction.RedstoneMechanism.Kind.HOPPER, anchor, Direction.EAST);
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(h.getLevel().getBlockState(anchor).is(Blocks.HOPPER), "hopper placed");
+            h.assertTrue(h.getLevel().getBlockState(anchor.below()).is(Blocks.CHEST), "chest placed below");
+            var chest = dev.friendai.task.interact.ContainerAccess.at(h.getLevel(), anchor.below())
+                    .orElseThrow();
+            h.assertTrue(!chest.isEmpty(), "the chest received the item");
         });
     }
 }

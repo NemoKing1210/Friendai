@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -79,7 +80,7 @@ public final class PlaceSpot {
 
     /** An automatic spot near the companion, for blocks like a crafting table. */
     public static Optional<Spot> near(ServerLevel level, CompanionEntity companion, int radius) {
-        return scan(level, companion, radius, -1, 1, false);
+        return scan(level, companion, radius, -1, 1, false, pos -> false);
     }
 
     /**
@@ -88,14 +89,30 @@ public final class PlaceSpot {
      * tunnel it dug is one wide — while the ground it came from is right above its head and it can walk back up.
      */
     public static Optional<Spot> nearForStation(ServerLevel level, CompanionEntity companion, int radius) {
-        Optional<Spot> atFeet = near(level, companion, radius);
+        return nearForStation(level, companion, radius, pos -> false);
+    }
+
+    /**
+     * The same station search, skipping every cell the caller refuses (for example a spot where a placement click
+     * already failed), so a retry moves to a different cell instead of choosing the same one again.
+     */
+    public static Optional<Spot> nearForStation(
+            ServerLevel level, CompanionEntity companion, int radius, Predicate<BlockPos> excluded) {
+        Predicate<BlockPos> skip = excluded == null ? pos -> false : excluded;
+        Optional<Spot> atFeet = scan(level, companion, radius, -1, 1, false, skip);
         if (atFeet.isPresent()) return atFeet;
-        Optional<Spot> compact = scan(level, companion, radius, -1, 1, true);
-        return compact.isPresent() ? compact : scan(level, companion, radius, 2, radius, true);
+        Optional<Spot> compact = scan(level, companion, radius, -1, 1, true, skip);
+        return compact.isPresent() ? compact : scan(level, companion, radius, 2, radius, true, skip);
     }
 
     private static Optional<Spot> scan(
-            ServerLevel level, CompanionEntity companion, int radius, int lowest, int highest, boolean station) {
+            ServerLevel level,
+            CompanionEntity companion,
+            int radius,
+            int lowest,
+            int highest,
+            boolean station,
+            Predicate<BlockPos> excluded) {
         BlockPos origin = companion.blockPosition();
         BlockPos ownerCell = companion
                 .owner()
@@ -113,6 +130,9 @@ public final class PlaceSpot {
                 for (int dy = lowest; dy <= highest; dy++) {
                     BlockPos pos = origin.offset(dx, dy, dz);
                     if (pos.equals(origin) || pos.equals(ownerCell) || pos.equals(ownerAbove)) {
+                        continue;
+                    }
+                    if (excluded.test(pos)) {
                         continue;
                     }
                     if (!level.hasChunkAt(pos)) {

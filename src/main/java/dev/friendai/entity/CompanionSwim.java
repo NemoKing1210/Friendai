@@ -40,7 +40,9 @@ public final class CompanionSwim {
         boolean swimming = inWater && companion.pathing() && deepEnough();
         if (swimming && companion.getPose() != Pose.SWIMMING) {
             companion.setPose(Pose.SWIMMING);
-        } else if (!swimming && companion.getPose() == Pose.SWIMMING) {
+        } else if (!swimming
+                && companion.getPose() == Pose.SWIMMING
+                && !companion.body().crawling()) {
             companion.setPose(Pose.STANDING);
         }
         if (inWater && !companion.pathing()) {

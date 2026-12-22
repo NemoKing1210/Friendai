@@ -12,9 +12,46 @@ public record SelfCareStock(
         int fireResistancePotions,
         int waterBreathingPotions,
         int slowFallingPotions,
-        int splashHealingPotions) {
+        int splashHealingPotions,
+        int strengthPotions,
+        int swiftnessPotions,
+        int leapingPotions,
+        int nightVisionPotions,
+        int invisibilityPotions) {
 
-    public static final SelfCareStock EMPTY = new SelfCareStock(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    /** Compatibility shape for callers that predate the beneficial buff potions. */
+    public SelfCareStock(
+            int waterBuckets,
+            int emptyBuckets,
+            int milkBuckets,
+            int goldenApples,
+            int enchantedGoldenApples,
+            int healingPotions,
+            int regenerationPotions,
+            int fireResistancePotions,
+            int waterBreathingPotions,
+            int slowFallingPotions,
+            int splashHealingPotions) {
+        this(
+                waterBuckets,
+                emptyBuckets,
+                milkBuckets,
+                goldenApples,
+                enchantedGoldenApples,
+                healingPotions,
+                regenerationPotions,
+                fireResistancePotions,
+                waterBreathingPotions,
+                slowFallingPotions,
+                splashHealingPotions,
+                0,
+                0,
+                0,
+                0,
+                0);
+    }
+
+    public static final SelfCareStock EMPTY = new SelfCareStock(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     public int count(SelfCareItem item) {
         return switch (item) {
@@ -29,6 +66,11 @@ public record SelfCareStock(
             case POTION_WATER_BREATHING -> waterBreathingPotions;
             case POTION_SLOW_FALLING -> slowFallingPotions;
             case SPLASH_POTION_HEALING -> splashHealingPotions;
+            case POTION_STRENGTH -> strengthPotions;
+            case POTION_SWIFTNESS -> swiftnessPotions;
+            case POTION_LEAPING -> leapingPotions;
+            case POTION_NIGHT_VISION -> nightVisionPotions;
+            case POTION_INVISIBILITY -> invisibilityPotions;
         };
     }
 
@@ -69,6 +111,11 @@ public record SelfCareStock(
                 && fireResistancePotions == 0
                 && waterBreathingPotions == 0
                 && slowFallingPotions == 0
-                && splashHealingPotions == 0;
+                && splashHealingPotions == 0
+                && strengthPotions == 0
+                && swiftnessPotions == 0
+                && leapingPotions == 0
+                && nightVisionPotions == 0
+                && invisibilityPotions == 0;
     }
 }

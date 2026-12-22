@@ -7,6 +7,11 @@ const RU_PLURALS = {
 };
 
 const RU = {
+  "Ride a saddled pig or strider, or another rideable animal, to coordinates with vanilla motion.": "Проехать на осёдланной свинье или страйдере либо другом ездовом животном до координат обычным движением.",
+  "Start a vanilla raid at a village center by spending a carried ominous bottle.": "Начать набег в центре деревни, потратив принесённую зловещую бутылочку.",
+  "Build and operate a lever-driven piston or dispenser, or a hopper feeding a chest.": "Построить и запустить поршень или раздатчик с рычагом либо воронку, подающую предметы в сундук.",
+  "Sweep and loot reachable containers in a bounded structure footprint.": "Обойти и обыскать доступные контейнеры в ограниченной области строения.",
+  "Loot nearby unchecked containers, stopping when the bag is full.": "Обыскать ближайшие непроверенные контейнеры, остановившись при заполненном рюкзаке.",
   /* ---- page chrome ---- */
   "Overview": "Обзор",
   "Skills & Systems": "Навыки и системы",

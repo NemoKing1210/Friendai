@@ -64,6 +64,12 @@ public final class FellTreeTask implements Task {
     static final int MAX_CLIMB = 32;
     /** How many times the companion tries to stand at the chosen column before another side is tried. */
     private static final int MAX_WALK_ATTEMPTS = 2;
+    /** Ticks a walk may fail to close the gap to its climb column before it counts as a failed attempt. */
+    private static final int WALK_STALL_TICKS = 60;
+    /** Minimum horizontal progress toward the column that resets the stall timer. */
+    private static final double WALK_PROGRESS = 0.5;
+    /** Total ticks one felling may spend walking to a climb side before it cuts from the ground or refuses. */
+    private static final int MAX_WALK_TICKS = 1_200;
     /** How many stranded drops one felling may rescue, and how many leaves it may break under one drop. */
     private static final int MAX_RESCUES = 8;
 
@@ -133,6 +139,10 @@ public final class FellTreeTask implements Task {
     private int logIndex;
     private int candidateIndex;
     private int moveAttempts;
+    private double walkBestGap = Double.MAX_VALUE;
+    private int walkStallTicks;
+    private int walkTicks;
+    private String walkRefusal = "";
     private int cutCount;
     private Phase phase = Phase.WALK;
 
@@ -433,6 +443,15 @@ public final class FellTreeTask implements Task {
         if (mover == null) {
             mover = new MoveHelper(1.0, 0.3, false);
         }
+        if (++walkTicks > MAX_WALK_TICKS) {
+            mover.stop(c);
+            mover = null;
+            cutFromGroundOrRefuse(
+                    c,
+                    "couldn't reach a climb side of the " + label + " tree at " + coords(tree.base()) + " within "
+                            + (MAX_WALK_TICKS / 20) + "s");
+            return TaskStatus.RUNNING;
+        }
         MoveHelper.State state = mover.tick(c, Vec3.atBottomCenterOf(column));
         if (state == MoveHelper.State.ARRIVED) {
             BlockPos feet = c.companion().blockPosition();
@@ -443,12 +462,32 @@ public final class FellTreeTask implements Task {
                 return TaskStatus.RUNNING;
             }
             if (++moveAttempts >= MAX_WALK_ATTEMPTS) {
-                nextClimb();
+                nextClimb("couldn't stand at the climb side " + coords(column));
             }
-        } else if (state == MoveHelper.State.STUCK) {
+            return TaskStatus.RUNNING;
+        }
+        if (state == MoveHelper.State.STUCK) {
             mover.reset(c);
+            walkBestGap = Double.MAX_VALUE;
+            walkStallTicks = 0;
             if (++moveAttempts >= MAX_WALK_ATTEMPTS) {
-                nextClimb();
+                nextClimb("couldn't reach the climb side at " + coords(column));
+            }
+            return TaskStatus.RUNNING;
+        }
+        // Navigator can spend a long time replanning partial routes that close almost no distance. A walk that has
+        // not moved meaningfully toward the column for this long is a failed attempt, not endless planning.
+        double gap = Math.hypot(
+                c.companion().getX() - (column.getX() + 0.5), c.companion().getZ() - (column.getZ() + 0.5));
+        if (gap < walkBestGap - WALK_PROGRESS) {
+            walkBestGap = gap;
+            walkStallTicks = 0;
+        } else if (++walkStallTicks >= WALK_STALL_TICKS) {
+            mover.reset(c);
+            walkBestGap = Double.MAX_VALUE;
+            walkStallTicks = 0;
+            if (++moveAttempts >= MAX_WALK_ATTEMPTS) {
+                nextClimb("couldn't reach the climb side at " + coords(column));
             }
         }
         return TaskStatus.RUNNING;
@@ -488,10 +527,23 @@ public final class FellTreeTask implements Task {
             climb = candidate;
             stages = candidate.stages();
             moveAttempts = 0;
+            walkBestGap = Double.MAX_VALUE;
+            walkStallTicks = 0;
             return true;
+        }
+        if (!walkRefusal.isEmpty()) {
+            // A side the companion actually tried and could not reach is the useful reason, even when the sides after
+            // it were also structurally blocked.
+            last = walkRefusal;
         }
         String reason = "there is no clear side to climb the " + label + " tree at " + coords(tree.base())
                 + (last.isEmpty() ? "" : ": " + last);
+        cutFromGroundOrRefuse(c, reason);
+        return false;
+    }
+
+    /** Cuts reachable low logs from the ground, or refuses with the reason when none is in reach either. */
+    private void cutFromGroundOrRefuse(TaskContext c, String reason) {
         if (groundReaches(c)) {
             // No column can be climbed, but the lower logs are within reach from where it stands: cut those rather
             // than leaving the whole tree untouched.
@@ -501,10 +553,9 @@ public final class FellTreeTask implements Task {
             logIndex = 0;
             refusal = "";
             phase = Phase.CUT;
-            return false;
+            return;
         }
         refuse(reason);
-        return false;
     }
 
     /** Whether a remaining log is within arm's reach from where the companion stands. */
@@ -1244,13 +1295,18 @@ public final class FellTreeTask implements Task {
         return "";
     }
 
-    private void nextClimb() {
+    private void nextClimb(String reason) {
         if (climb != null) {
             candidateIndex++;
+        }
+        if (reason != null && !reason.isBlank()) {
+            walkRefusal = reason;
         }
         climb = null;
         mover = null;
         moveAttempts = 0;
+        walkBestGap = Double.MAX_VALUE;
+        walkStallTicks = 0;
     }
 
     private void refuse(String reason) {

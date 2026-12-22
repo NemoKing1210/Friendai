@@ -87,6 +87,7 @@ public final class WorldScan {
         Map<String, Integer> blocks = new LinkedHashMap<>();
         // The nearest visible block of each id, so a near source prices below a far one in the planner's route cost.
         Map<String, Double> nearest = new LinkedHashMap<>();
+        java.util.Set<BlockPos> visibleSources = new java.util.HashSet<>();
         for (var observation : evidence.confirmedDirectSight(companion, radius)) {
             var at = observation.location().pos();
             BlockPos pos = new BlockPos(at.x(), at.y(), at.z());
@@ -95,6 +96,7 @@ public final class WorldScan {
             // an accessible one.
             if (MiningRefusal.check(context, pos, true) != null) continue;
             blocks.merge(observation.blockId(), 1, Integer::sum);
+            visibleSources.add(pos);
             double distance = Math.sqrt(companion.distanceToSqr(at.x() + 0.5, at.y() + 0.5, at.z() + 0.5));
             nearest.merge(observation.blockId(), distance, Math::min);
         }
@@ -114,7 +116,12 @@ public final class WorldScan {
                         stations,
                         explore,
                         Level.OVERWORLD.equals(level.dimension()),
-                        explore ? evidence.plannerCandidates(companion, 20) : java.util.List.of(),
+                        explore
+                                ? evidence.plannerCandidates(
+                                        companion,
+                                        20,
+                                        pos -> visibleSources.contains(new BlockPos(pos.x(), pos.y(), pos.z())))
+                                : java.util.List.of(),
                         verifiedSiteIds,
                         excludedSiteIds,
                         Map.of())

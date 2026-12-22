@@ -1316,6 +1316,80 @@ public class ObtainTests {
      * An owner's travel step becomes a real portal trip; a guest's is refused before it leaves, so an acquisition can
      * never carry a non-owner into another dimension and a refused trip changes nothing.
      */
+    /** A stub explore child that exhausts its own budget and reports a typed reason. */
+    private static final class FixedLengthExplore implements Task {
+        private final int limit;
+        private int ticks;
+        private String summary = "";
+
+        FixedLengthExplore(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public String type() {
+            return "explore";
+        }
+
+        @Override
+        public void start(TaskContext c) {}
+
+        @Override
+        public TaskStatus tick(TaskContext c) {
+            if (++ticks >= limit) {
+                summary = "why=search-exhausted synthetic search budget reached";
+                return TaskStatus.FAILED;
+            }
+            return TaskStatus.RUNNING;
+        }
+
+        @Override
+        public void stop(TaskContext c) {}
+
+        @Override
+        public String describe() {
+            return "exploring for logs";
+        }
+
+        @Override
+        public String resultSummary() {
+            return summary;
+        }
+    }
+
+    /**
+     * The parent's explore wait window outlasts the child's own tick budget, so the search fails with its own
+     * {@code search-exhausted} reason instead of the runner cancelling it with a generic wait-expired message.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anExploreChildReachesItsOwnFailureReason(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        boolean[] sawExplore = {false};
+        dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory factory = (context, step, options) -> {
+            if (step instanceof dev.friendai.features.acquisition.ObtainStep.Explore) sawExplore[0] = true;
+            return dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory.Created.task(
+                    new FixedLengthExplore(8));
+        };
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:oak_planks", 1, false, true, 12, 2400, 16, 64, 5, "local", null, null, factory);
+        ExecutionCoordinator runner = obtain(c, result, task);
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertTrue(sawExplore[0], "the order started an Explore step");
+            h.assertTrue(
+                    result.summary != null && result.summary.contains("search-exhausted"),
+                    "the child's own search-exhausted reason survives: " + result.summary);
+            h.assertTrue(
+                    result.summary == null || !result.summary.contains("waited "),
+                    "the parent wait expiry must not replace the child's reason: " + result.summary);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
     public void aTravelStepIsAuthorizedForTheOwnerAndRefusedForAGuest(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

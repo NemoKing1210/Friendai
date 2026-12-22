@@ -40,6 +40,11 @@ public final class VoiceSubmission {
     public interface Reservation {
         /** The recognized text, or null when the recording failed or was deliberately cancelled. */
         void settle(String text);
+
+        /** The full recognition result; recognizers with alternatives or confidence report through this call. */
+        default void settleResult(dev.friendai.features.speech.SpeechRecognition recognition) {
+            settle(recognition == null ? null : recognition.text());
+        }
     }
 
     /** The seam both voice handlers submit through, so a test can drive the whole path without a device. */
@@ -79,7 +84,21 @@ public final class VoiceSubmission {
             }
             entry = reserved.get();
         }
-        return text -> settle(entry, session, origin, text);
+        return new Reservation() {
+            @Override
+            public void settle(String text) {
+                settleEntry(
+                        entry,
+                        session,
+                        origin,
+                        text == null ? null : dev.friendai.features.speech.SpeechRecognition.textOnly(text));
+            }
+
+            @Override
+            public void settleResult(dev.friendai.features.speech.SpeechRecognition recognition) {
+                settleEntry(entry, session, origin, recognition);
+            }
+        };
     }
 
     /** One client tick: lets the oldest completed recording leave when the connection is ready for it. */
@@ -160,12 +179,17 @@ public final class VoiceSubmission {
         }
     }
 
-    private static void settle(VoiceOutbox.Entry entry, ClientSessionId session, Origin origin, String text) {
-        if (text == null) {
+    private static void settleEntry(
+            VoiceOutbox.Entry entry,
+            ClientSessionId session,
+            Origin origin,
+            dev.friendai.features.speech.SpeechRecognition result) {
+        if (result == null) {
             // A failed or cancelled recording owes the owner nothing here; the handler already reported it.
             drop(entry);
             return;
         }
+        String text = result.text();
         if (!VoiceRuntime.isCurrentSession(session) || entry.status() == VoiceOutbox.Status.SENDING) {
             drop(entry);
             return;
@@ -177,7 +201,7 @@ public final class VoiceSubmission {
             return;
         }
         synchronized (LOCK) {
-            OUTBOX.settle(entry, VoiceTranscript.normalize(text));
+            OUTBOX.settle(entry, result);
         }
         tick();
     }
@@ -196,7 +220,13 @@ public final class VoiceSubmission {
             release(entry, Outcome.NOT_CONNECTED, origin);
             return true;
         }
-        long requestId = CompanionRequests.send(session, new SpeechRequest.Transcript(entry.text()));
+        var recognition = entry.recognition() == null
+                ? dev.friendai.features.speech.SpeechRecognition.textOnly(entry.text())
+                : entry.recognition();
+        long requestId = CompanionRequests.send(
+                session,
+                new SpeechRequest.Transcript(
+                        recognition.text(), recognition.alternatives(), recognition.confidencePercent()));
         if (requestId <= 0) {
             release(entry, Outcome.NOT_CONNECTED, origin);
             return true;

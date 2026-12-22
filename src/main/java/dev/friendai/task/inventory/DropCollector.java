@@ -275,9 +275,23 @@ public final class DropCollector {
                                 && safe(e));
     }
 
+    private AABB feetBox;
+    private double feetBoxX = Double.NaN;
+    private double feetBoxY = Double.NaN;
+    private double feetBoxZ = Double.NaN;
+
     private int collectAtFeet(TaskContext c, double radius) {
         CompanionEntity companion = c.companion();
-        AABB bounds = companion.getBoundingBox().inflate(radius);
+        if (feetBox == null
+                || companion.getX() != feetBoxX
+                || companion.getY() != feetBoxY
+                || companion.getZ() != feetBoxZ) {
+            feetBox = companion.getBoundingBox().inflate(radius);
+            feetBoxX = companion.getX();
+            feetBoxY = companion.getY();
+            feetBoxZ = companion.getZ();
+        }
+        AABB bounds = feetBox;
         List<ItemEntity> nearby = c.level()
                 .getEntitiesOfClass(
                         ItemEntity.class,
@@ -492,6 +506,7 @@ public final class DropCollector {
             navigator = null;
         }
         goalPoints = List.of();
-        rescanNow = true;
+        // No forced rescan: the ordinary scan cadence and a stale drop list pick up the new route next time, so a
+        // threat pause does not rebuild the scan every tick.
     }
 }

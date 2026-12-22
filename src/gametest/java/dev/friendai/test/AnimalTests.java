@@ -1449,4 +1449,53 @@ public class AnimalTests {
         }
         return total;
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void tamedWolfGetsCarriedWolfArmor(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 294, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "wolf-armor-owner", 2, 295, 2, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 295, 2);
+        c.setOwner(ownerOnline.player().getUUID());
+        Wolf wolf = h.spawn(EntityTypes.WOLF, 5, 295, 4);
+        c.inventory().addItem(new ItemStack(Items.BONE, 64));
+        c.inventory().addItem(new ItemStack(Items.WOLF_ARMOR, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TameTask("wolf", 1), "tame_animal");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(wolf.getItemBySlot(EquipmentSlot.BODY).is(Items.WOLF_ARMOR), "wolf armor was not equipped");
+            h.assertValueEqual(c.inventory().countItem(Items.WOLF_ARMOR), 0, "armor consumed once");
+            h.assertTrue(result.summary.contains("armored it"), "summary was " + result.summary);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void tamedDonkeyGetsAChestAndExposesItsStorage(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 296, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "llama-chest-owner", 2, 297, 2, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 297, 2);
+        c.setOwner(ownerOnline.player().getUUID());
+        net.minecraft.world.entity.animal.equine.Donkey llama = h.spawn(EntityTypes.DONKEY, 5, 297, 4);
+        c.inventory().addItem(new ItemStack(Items.CHEST, 1));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TameTask("donkey", 1), "tame_animal");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(llama.hasChest(), "llama has no chest");
+            h.assertTrue(result.summary.contains("gave it a chest"), "summary was " + result.summary);
+            var found = dev.friendai.task.interact.ContainerAccess.entityAt(h.getLevel(), llama.getUUID());
+            h.assertTrue(
+                    found.isPresent(),
+                    "no storage: cols=" + llama.getInventoryColumns() + " size=" + llama.getInventorySize() + " alive="
+                            + llama.isAlive() + " same=" + (h.getLevel().getEntity(llama.getUUID()) == llama));
+            var storage = found.orElseThrow();
+            h.assertTrue(storage.getContainerSize() > 0, "chested llama storage is empty");
+            storage.setItem(0, new ItemStack(Items.DIAMOND, 3));
+            h.assertValueEqual(storage.getItem(0).getCount(), 3, "stored diamonds");
+        });
+    }
 }

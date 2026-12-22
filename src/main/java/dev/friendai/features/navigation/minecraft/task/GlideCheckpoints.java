@@ -14,6 +14,22 @@ public final class GlideCheckpoints {
         if (state == null || state.data() == null || state.data().isBlank()) return Optional.empty();
         try {
             String[] p = state.data().split("\\|", -1);
+            if (p.length >= 2 && "v2".equals(p[0])) {
+                if (p.length != 3 || Boolean.parseBoolean(p[1])) return Optional.empty();
+                String[] points = p[2].split(";", -1);
+                if (points.length == 0 || points.length > 16) return Optional.empty();
+                java.util.List<Vec3> waypoints = new java.util.ArrayList<>();
+                for (String point : points) {
+                    String[] c = point.split(",", -1);
+                    if (c.length != 3) return Optional.empty();
+                    double x = Double.parseDouble(c[0]);
+                    double y = Double.parseDouble(c[1]);
+                    double z = Double.parseDouble(c[2]);
+                    if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return Optional.empty();
+                    waypoints.add(new Vec3(x, y, z));
+                }
+                return Optional.of(new GlideToTask(waypoints, Math.min(8, waypoints.size() + 1)));
+            }
             if (p.length != 5 || !"v1".equals(p[0])) return Optional.empty();
             boolean spent = Boolean.parseBoolean(p[4]);
             if (spent) return Optional.empty();

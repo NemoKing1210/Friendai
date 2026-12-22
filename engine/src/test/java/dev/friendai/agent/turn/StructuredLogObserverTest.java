@@ -279,6 +279,19 @@ class StructuredLogObserverTest {
     }
 
     @Test
+    void instructionSkillErrorsKeepTheirDiagnosticText() {
+        Recall sink = new Recall();
+        DebugLogObserver observer = new DebugLogObserver(OWNER, COMPANION, "s1", pipeline(sink, LogLevel.DEBUG));
+        observer.onToolResult(
+                new ToolCall("c", "manage_skill", null, "{\"body\":\"secret text\"}", null),
+                ToolResult.error("Invalid instruction change: body must be a string."));
+        String message = sink.records.getLast().message();
+        assertTrue(message.contains("ERROR"), message);
+        assertTrue(message.contains("Invalid instruction change: body must be a string."), message);
+        assertFalse(message.contains("secret text"), message);
+    }
+
+    @Test
     void requestAndResponseAreReachableAtDetailed() {
         Recall sink = new Recall();
         DebugLogObserver observer = new DebugLogObserver(OWNER, COMPANION, "s1", pipeline(sink, LogLevel.DEBUG));

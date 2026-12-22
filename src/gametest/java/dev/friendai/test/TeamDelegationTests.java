@@ -44,6 +44,50 @@ import net.minecraft.world.phys.AABB;
 /** Crew talk, leader delegation, the team status view and a leader stop, isolated from the crew-order fixtures. */
 public class TeamDelegationTests {
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aLongTeammateMessageIsShortenedInsteadOfRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-long-message", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        var second = manager.create(owner, "Second");
+        h.assertTrue(
+                second.created(),
+                "a second companion is admitted: " + second.reason().orElse("ok"));
+        CompanionEntity sibling = second.body().orElseThrow();
+        List<List<Message>> requests = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(sibling.companionId().orElseThrow(), (system, messages, tools) -> {
+            synchronized (requests) {
+                requests.add(new ArrayList<>(messages));
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        String longMessage = "Please bring the oak logs from the chest behind the house. ".repeat(6);
+        h.assertTrue(longMessage.length() > 200, "the fixture message is over the 200-character limit");
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Second");
+        args.addProperty("message", longMessage);
+        args.addProperty("expects_reply", true);
+        ToolResult sent = run(runtime, leader, "tell_teammate", args, owner);
+        h.assertFalse(sent.error(), "a long message is shortened instead of rejected: " + sent.content());
+        h.assertTrue(
+                sent.content().contains("shortened"), "the result says the message was shortened: " + sent.content());
+        h.succeedWhen(() -> {
+            synchronized (requests) {
+                String carried = requests.stream()
+                        .flatMap(List::stream)
+                        .map(Message::text)
+                        .filter(java.util.Objects::nonNull)
+                        .reduce("", (a, b) -> a + "\n" + b);
+                h.assertTrue(carried.contains("Please bring the oak logs"), "the shortened line reaches the sibling");
+                h.assertFalse(carried.contains(longMessage), "the full over-length line is not delivered");
+            }
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aTeammateMessageReachesTheNamedSiblingAndIsRateLimited(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerRuntime runtime = GameTestSupport.runtime(h);
@@ -461,6 +505,132 @@ public class TeamDelegationTests {
                 "an owner stop finds the restored assignment");
         Job after = queue.job(job.id()).orElse(null);
         h.assertTrue(after == null || Job.TEAM_STOPPED.equals(after.result()), "the saved job actually stops");
+        h.succeed();
+    }
+
+    /** Queues one long-running plan on a body, tagged as free time or owner work, and starts it. */
+    private static long busyPlan(
+            GameTestHelper h, ServerRuntime runtime, CompanionEntity body, java.util.UUID owner, boolean freeTime) {
+        var runner = body.executionCoordinator();
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "wait",
+                new JsonObject(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                dev.friendai.execution.queue.FailurePolicy.STOP_PLAN,
+                1,
+                List.of());
+        String goal = freeTime ? dev.friendai.server.agent.FreeTimeDriver.PLAN_PREFIX + "busy test" : "owner busy test";
+        long plan = runner.enqueuePlan(
+                goal,
+                List.of(step),
+                List.of(ctx -> new dev.friendai.features.interaction.minecraft.task.WaitTask(6000)),
+                new dev.friendai.execution.queue.PlanOptions(
+                        -10, dev.friendai.execution.queue.FailurePolicy.STOP_PLAN, 0));
+        if (freeTime) {
+            runner.markAutonomousPlan(plan);
+            var service = runtime.freeTime();
+            service.beginShift(
+                    owner,
+                    body.companionId().orElseThrow(),
+                    "busy test",
+                    List.of(),
+                    "test",
+                    dev.friendai.agent.autonomy.NeedKind.EXPLORE,
+                    false,
+                    0,
+                    Long.MAX_VALUE);
+            service.linkPlan(owner, body.companionId().orElseThrow(), plan);
+        }
+        runner.tick();
+        return plan;
+    }
+
+    private static dev.friendai.execution.queue.PlanStatus planStatus(CompanionEntity body, long planId) {
+        var queue = body.executionCoordinator().queue();
+        return queue.plan(planId).map(plan -> queue.planStatus(plan.id())).orElse(null);
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void anOwnerSharePreemptsBusyFreeTimePlansAndCompletesTheHandover(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "crew-share-free", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity giver = manager.summon(owner);
+        CompanionEntity recipient = manager.create(owner, "Receiver").body().orElseThrow();
+        var giverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(3.0, 2, 3.0));
+        giver.teleportTo(giverSpot.x, giverSpot.y, giverSpot.z);
+        var recipientSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(6.0, 2, 3.0));
+        recipient.teleportTo(recipientSpot.x, recipientSpot.y, recipientSpot.z);
+        giver.inventory().addItem(new ItemStack(Items.JUNGLE_LOG, 5));
+        long giverPlan = busyPlan(h, runtime, giver, owner.getUUID(), true);
+        long recipientPlan = busyPlan(h, runtime, recipient, owner.getUUID(), true);
+        h.assertTrue(
+                planStatus(giver, giverPlan) == dev.friendai.execution.queue.PlanStatus.ACTIVE
+                        && planStatus(recipient, recipientPlan) == dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "both free-time plans are running before the share");
+
+        var matcher = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Receiver");
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult started = run(runtime, giver, "share_items", args, owner);
+        h.assertFalse(started.error(), "the owner's share order preempts free time: " + started.content());
+        h.assertTrue(
+                planStatus(giver, giverPlan) != dev.friendai.execution.queue.PlanStatus.ACTIVE
+                        && planStatus(recipient, recipientPlan) != dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the free-time plans were stopped for the handover");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), matcher),
+                0,
+                "no immediate credit");
+        TaskTrace.of(h, giver.executionCoordinator(), giver).succeedWhen(() -> {
+            giver.executionCoordinator().tick();
+            recipient.executionCoordinator().tick();
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), matcher),
+                    3,
+                    "the receiver picked up its share: " + started.content());
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), matcher),
+                    2,
+                    "the giver kept the remainder");
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anOwnerShareDoesNotPreemptOwnerOrderedWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "crew-share-owner-work", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity giver = manager.summon(owner);
+        CompanionEntity recipient = manager.create(owner, "Receiver").body().orElseThrow();
+        giver.inventory().addItem(new ItemStack(Items.JUNGLE_LOG, 5));
+        long ownerPlan = busyPlan(h, runtime, recipient, owner.getUUID(), false);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Receiver");
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult refused = run(runtime, giver, "share_items", args, owner);
+        h.assertTrue(refused.error(), "an owner-ordered job is not preempted: " + refused.content());
+        h.assertTrue(refused.content().contains("must be free"), refused.content());
+        h.assertTrue(
+                planStatus(recipient, ownerPlan) == dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the owner's own plan stays active");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(
+                        giver.inventory(),
+                        dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                                .orElseThrow()),
+                5,
+                "no handover started, the giver still holds all five logs");
         h.succeed();
     }
 
@@ -1820,7 +1990,7 @@ public class TeamDelegationTests {
      * the leader's next turn carries the answer, marked verify-before-use, so its plan can target the named place.
      */
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void aSiblingsAnswerReachesTheAskerAsContextOnly(GameTestHelper h) {
+    public void aSiblingsAnswerWakesTheAskerAsVerifiedContextOnly(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         ServerRuntime runtime = GameTestSupport.runtime(h);
         ServerPlayer owner =
@@ -1829,6 +1999,14 @@ public class TeamDelegationTests {
         CompanionEntity leader = manager.summon(owner);
         CompanionEntity sibling = manager.create(owner, "Scout").body().orElseThrow();
         var leaderId = leader.companionId().orElseThrow();
+        List<String> leaderPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicReference<String> chosenTarget =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        runtime.sessions().setGatewayOverride(leaderId, (system, messages, tools) -> {
+            leaderPrompts.add(system);
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
 
         // The Scout answers with one line and closes the exchange (expects_reply=false).
         runtime.sessions().setGatewayOverride(sibling.companionId().orElseThrow(), (system, messages, tools) -> {
@@ -1851,14 +2029,203 @@ public class TeamDelegationTests {
         h.assertTrue(!asked.error(), "the leader's question was sent: " + asked.content());
 
         h.succeedWhen(() -> {
-            String prompt = runtime.sessions()
-                    .brainOf(leaderId)
-                    .map(brain -> brain.currentSystemPrompt())
-                    .orElse("");
             h.assertTrue(
-                    prompt.contains("spruce trees by the river"),
-                    "the sibling's grounded answer reaches the asker's next turn: " + prompt);
-            h.assertTrue(prompt.contains("Verify it before using"), "it stays context only, not authority: " + prompt);
+                    leaderPrompts.stream().anyMatch(prompt -> prompt.contains("spruce trees by the river")),
+                    "the sibling's grounded answer wakes the asker's turn: " + leaderPrompts);
+            h.assertTrue(
+                    leaderPrompts.stream().anyMatch(prompt -> prompt.contains("Verify it before using")),
+                    "it stays context only, not authority: " + leaderPrompts);
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aGroundedTeammateAnswerWakesTheAskerAndFeedsItsPlan(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-ground", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity scout = manager.create(owner, "Scout").body().orElseThrow();
+        var leaderId = leader.companionId().orElseThrow();
+        // The spruce tree is visible to the Scout only; the leader never observed it.
+        var leaderSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(2.5, 2, 2.5));
+        leader.teleportTo(leaderSpot.x, leaderSpot.y, leaderSpot.z);
+        var scoutSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(10.5, 2, 10.5));
+        scout.teleportTo(scoutSpot.x, scoutSpot.y, scoutSpot.z);
+        BlockPos base = new BlockPos(12, 2, 12);
+        for (int y = 2; y <= 5; y++) {
+            h.setBlock(new BlockPos(12, y, 12), net.minecraft.world.level.block.Blocks.SPRUCE_LOG.defaultBlockState());
+        }
+        for (int y = 2; y <= 5; y++) {
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, scout, h.absolutePos(new BlockPos(12, y, 12))),
+                    "the Scout must observe the spruce log at height " + y);
+        }
+
+        runtime.sessions().setGatewayOverride(scout.companionId().orElseThrow(), (system, messages, tools) -> {
+            boolean findResult = messages.stream()
+                    .anyMatch(message -> message.role() == dev.friendai.agent.llm.model.Role.TOOL
+                            && message.text() != null
+                            && message.text().contains("spruce_log"));
+            JsonObject reply = new JsonObject();
+            reply.addProperty("name", leader.getName().getString());
+            reply.addProperty("expects_reply", false);
+            if (!findResult) {
+                JsonObject find = new JsonObject();
+                find.addProperty("block", "minecraft:spruce_log");
+                find.addProperty("radius", 16);
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "",
+                        List.of(new ToolCall("find-1", "find_blocks", find, find.toString(), null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)));
+            }
+            String evidence = messages.stream()
+                    .filter(message -> message.role() == dev.friendai.agent.llm.model.Role.TOOL)
+                    .map(Message::text)
+                    .filter(java.util.Objects::nonNull)
+                    .filter(text -> text.contains("spruce_log"))
+                    .findFirst()
+                    .orElse("");
+            java.util.regex.Matcher coordinates = java.util.regex.Pattern.compile("(-?\\d+) (-?\\d+) (-?\\d+) \\(")
+                    .matcher(evidence);
+            if (!coordinates.find()) {
+                reply.addProperty("message", "I haven't seen any spruce logs nearby");
+            } else {
+                reply.addProperty(
+                        "message",
+                        "I see spruce logs at " + coordinates.group(1) + " " + coordinates.group(2) + " "
+                                + coordinates.group(3));
+            }
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "",
+                    List.of(new ToolCall("answer-1", "tell_teammate", reply, reply.toString(), null)),
+                    StopReason.TOOL_USE,
+                    new Usage(0, 0)));
+        });
+        List<String> leaderPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicReference<String> chosenTarget =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        runtime.sessions().setGatewayOverride(leaderId, (system, messages, tools) -> {
+            String joined = system + "\n"
+                    + messages.stream()
+                            .map(Message::text)
+                            .filter(java.util.Objects::nonNull)
+                            .reduce("", (a, b) -> a + "\n" + b);
+            leaderPrompts.add(joined);
+            java.util.regex.Matcher answer = java.util.regex.Pattern.compile(
+                            "spruce logs at (-?\\d+) (-?\\d+) (-?\\d+)")
+                    .matcher(joined);
+            if (answer.find()) {
+                JsonObject target = new JsonObject();
+                target.addProperty("x", Integer.parseInt(answer.group(1)));
+                target.addProperty("y", Integer.parseInt(answer.group(2)));
+                target.addProperty("z", Integer.parseInt(answer.group(3)));
+                chosenTarget.set(answer.group(1) + " " + answer.group(2) + " " + answer.group(3));
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "",
+                        List.of(new ToolCall("go-1", "go_to", target, target.toString(), null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)));
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+
+        JsonObject ask = new JsonObject();
+        ask.addProperty("name", "Scout");
+        ask.addProperty("message", "Do you see any spruce trees nearby?");
+        ask.addProperty("expects_reply", true);
+        ToolResult asked = run(runtime, leader, "tell_teammate", ask, owner);
+        h.assertTrue(!asked.error(), "the leader's question was sent: " + asked.content());
+        BlockPos absoluteBase = h.absolutePos(base);
+
+        java.util.List<String> seenJobs = java.util.Collections.synchronizedList(new ArrayList<>());
+        h.succeedWhen(() -> {
+            for (Job j : leader.executionCoordinator().queue().jobs()) {
+                String row = j.tool() + " " + j.args();
+                if (!seenJobs.contains(row)) seenJobs.add(row);
+            }
+            if (leader.executionCoordinator().current().isPresent()) {
+                String row = "active:"
+                        + leader.executionCoordinator().current().get().type();
+                if (!seenJobs.contains(row)) seenJobs.add(row);
+            }
+            h.assertTrue(
+                    leaderPrompts.stream()
+                            .anyMatch(prompt -> prompt.contains("I see spruce logs at " + absoluteBase.getX() + " "
+                                    + absoluteBase.getY() + " " + absoluteBase.getZ())),
+                    "the Scout's answer names its own observed tree and wakes the leader: " + leaderPrompts);
+            h.assertValueEqual(
+                    chosenTarget.get(),
+                    absoluteBase.getX() + " " + absoluteBase.getY() + " " + absoluteBase.getZ(),
+                    "the leader's next action targets the named tree coordinates");
+            h.assertTrue(
+                    seenJobs.contains("active:go_to"), "the leader started walking toward the named tree: " + seenJobs);
+        });
+    }
+
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aTeammateWithoutEvidenceSaysSoInsteadOfInventingATree(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "crew-no-evidence", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity scout = manager.create(owner, "Scout").body().orElseThrow();
+        var leaderId = leader.companionId().orElseThrow();
+        runtime.sessions().setGatewayOverride(scout.companionId().orElseThrow(), (system, messages, tools) -> {
+            boolean findResult = messages.stream()
+                    .anyMatch(message -> message.role() == dev.friendai.agent.llm.model.Role.TOOL
+                            && message.text() != null
+                            && message.text().contains("no minecraft:spruce_log"));
+            JsonObject reply = new JsonObject();
+            reply.addProperty("name", leader.getName().getString());
+            reply.addProperty("expects_reply", false);
+            if (!findResult) {
+                JsonObject find = new JsonObject();
+                find.addProperty("block", "minecraft:spruce_log");
+                find.addProperty("radius", 16);
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "",
+                        List.of(new ToolCall("find-1", "find_blocks", find, find.toString(), null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)));
+            }
+            reply.addProperty("message", "I haven't seen any spruce logs nearby");
+            return CompletableFuture.completedFuture(new LlmResponse(
+                    "",
+                    List.of(new ToolCall("answer-1", "tell_teammate", reply, reply.toString(), null)),
+                    StopReason.TOOL_USE,
+                    new Usage(0, 0)));
+        });
+        List<String> leaderPrompts = java.util.Collections.synchronizedList(new ArrayList<>());
+        java.util.concurrent.atomic.AtomicReference<String> chosenTarget =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        runtime.sessions().setGatewayOverride(leaderId, (system, messages, tools) -> {
+            leaderPrompts.add(system + "\n"
+                    + messages.stream()
+                            .map(Message::text)
+                            .filter(java.util.Objects::nonNull)
+                            .reduce("", (a, b) -> a + "\n" + b));
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        JsonObject ask = new JsonObject();
+        ask.addProperty("name", "Scout");
+        ask.addProperty("message", "Do you see any spruce trees nearby?");
+        ask.addProperty("expects_reply", true);
+        ToolResult asked = run(runtime, leader, "tell_teammate", ask, owner);
+        h.assertTrue(!asked.error(), "the leader's question was sent: " + asked.content());
+        h.succeedWhen(() -> {
+            h.assertTrue(
+                    leaderPrompts.stream().anyMatch(prompt -> prompt.contains("haven't seen any spruce logs")),
+                    "an evidence-free teammate says so honestly: " + leaderPrompts);
+            h.assertTrue(
+                    leader.executionCoordinator().queue().jobs().stream().noneMatch(job -> "go_to".equals(job.tool())),
+                    "no plan is made on an invented location");
         });
     }
 

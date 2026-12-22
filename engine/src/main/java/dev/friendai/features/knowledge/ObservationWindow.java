@@ -14,6 +14,7 @@ public final class ObservationWindow {
     private final long maxAgeTicks;
     private final LinkedHashMap<ResourceObservation.Location, ResourceObservation> entries = new LinkedHashMap<>();
     private long newestTick = Long.MIN_VALUE;
+    private long revision;
 
     public ObservationWindow(int capacity, long maxAgeTicks) {
         if (capacity < 1) throw new IllegalArgumentException("capacity must be positive: " + capacity);
@@ -29,9 +30,11 @@ public final class ObservationWindow {
         newestTick = Math.max(newestTick, tick);
         entries.remove(observation.location());
         entries.put(observation.location(), observation);
+        revision++;
         purge(newestTick);
         while (entries.size() > capacity) {
             entries.remove(entries.keySet().iterator().next());
+            revision++;
         }
         return entries.containsValue(observation);
     }
@@ -43,12 +46,20 @@ public final class ObservationWindow {
     }
 
     public boolean forget(ResourceObservation.Location location) {
-        return entries.remove(location) != null;
+        boolean removed = entries.remove(location) != null;
+        if (removed) revision++;
+        return removed;
     }
 
     public void clear() {
+        if (!entries.isEmpty()) revision++;
         entries.clear();
         newestTick = Long.MIN_VALUE;
+    }
+
+    /** Changes whenever the window contents change, so derived evidence can be cached until then. */
+    public long revision() {
+        return revision;
     }
 
     public int size() {
@@ -56,8 +67,9 @@ public final class ObservationWindow {
     }
 
     private void purge(long now) {
-        entries.values()
+        boolean changed = entries.values()
                 .removeIf(observation ->
                         observation.observedTick() > now || now - observation.observedTick() > maxAgeTicks);
+        if (changed) revision++;
     }
 }

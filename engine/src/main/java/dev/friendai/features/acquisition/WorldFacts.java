@@ -24,7 +24,8 @@ public record WorldFacts(
         Map<String, Integer> fuelBurnTicks,
         Map<String, Integer> shearableNearby,
         Map<String, Integer> groundItems,
-        Map<String, Double> nearestBlockDistance) {
+        Map<String, Double> nearestBlockDistance,
+        Set<String> hintedSources) {
     public WorldFacts(
             Map<String, Integer> blocksNearby,
             Map<String, Integer> mobsNearby,
@@ -53,7 +54,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                Set.of());
     }
 
     public WorldFacts(
@@ -80,7 +82,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                Set.of());
     }
 
     public WorldFacts(
@@ -108,7 +111,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                Set.of());
     }
 
     public WorldFacts(
@@ -138,7 +142,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                Set.of());
     }
 
     public WorldFacts {
@@ -157,6 +162,7 @@ public record WorldFacts(
         shearableNearby = copy(shearableNearby);
         groundItems = copy(groundItems);
         nearestBlockDistance = distances(nearestBlockDistance);
+        hintedSources = hintedSources == null ? Set.of() : Set.copyOf(hintedSources);
     }
 
     public static WorldFacts empty() {
@@ -187,6 +193,7 @@ public record WorldFacts(
                 && shearableNearby.equals(other.shearableNearby)
                 && groundItems.equals(other.groundItems)
                 && nearestBlockDistance.equals(other.nearestBlockDistance)
+                && hintedSources.equals(other.hintedSources)
                 && sameCandidates(resourceCandidates, other.resourceCandidates);
     }
 
@@ -236,7 +243,8 @@ public record WorldFacts(
                 fuelBurnTicks,
                 shearableNearby,
                 groundItems,
-                nearestBlockDistance);
+                nearestBlockDistance,
+                hintedSources);
     }
 
     /**
@@ -260,7 +268,8 @@ public record WorldFacts(
                 fuelBurnTicks,
                 shearableNearby,
                 groundItems,
-                nearestBlockDistance);
+                nearestBlockDistance,
+                hintedSources);
     }
 
     /**
@@ -284,7 +293,8 @@ public record WorldFacts(
                 ticks,
                 shearableNearby,
                 groundItems,
-                nearestBlockDistance);
+                nearestBlockDistance,
+                hintedSources);
     }
 
     /** The same scan facts with the shearable animals seen, keyed by {@code entity type|variant}. */
@@ -305,7 +315,8 @@ public record WorldFacts(
                 fuelBurnTicks,
                 sheep,
                 groundItems,
-                nearestBlockDistance);
+                nearestBlockDistance,
+                hintedSources);
     }
 
     /**
@@ -329,7 +340,8 @@ public record WorldFacts(
                 fuelBurnTicks,
                 shearableNearby,
                 groundItems,
-                distances);
+                distances,
+                hintedSources);
     }
 
     /** The same scan facts with the items seen lying on the ground nearby, keyed by item id. */
@@ -350,7 +362,33 @@ public record WorldFacts(
                 fuelBurnTicks,
                 shearableNearby,
                 items,
-                nearestBlockDistance);
+                nearestBlockDistance,
+                hintedSources);
+    }
+
+    /**
+     * The same scan facts with source blocks the order knows exist in this dimension even before they are seen, so
+     * the planner searches for the real destination block instead of giving up on an empty local scan.
+     */
+    public WorldFacts withHintedSources(Set<String> sources) {
+        return new WorldFacts(
+                blocksNearby,
+                mobsNearby,
+                containerItems,
+                matureCrops,
+                stationsNearby,
+                exploreAllowed,
+                dimensionHasOre,
+                resourceCandidates,
+                verifiedSiteIds,
+                excludedSiteIds,
+                attemptedSources,
+                toolBlocks,
+                fuelBurnTicks,
+                shearableNearby,
+                groundItems,
+                nearestBlockDistance,
+                sources);
     }
 
     private static Map<String, Double> distances(Map<String, Double> source) {

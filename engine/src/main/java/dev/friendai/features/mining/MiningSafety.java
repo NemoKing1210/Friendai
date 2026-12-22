@@ -262,7 +262,7 @@ public final class MiningSafety {
 
     private static boolean allowedMove(Move move, int dy) {
         return switch (move) {
-            case WALK -> dy == 0;
+            case WALK, CRAWL -> dy == 0;
             case DIG -> dy == 0;
             case ASCEND, DIG_ASCEND -> dy == 1;
             case DESCEND, DIG_DESCEND -> dy == -1;
