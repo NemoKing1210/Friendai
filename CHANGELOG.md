@@ -106,6 +106,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A spoken name that could be two companions' names is now clarified instead of being sent to whoever happens to be nearest.
 
+
+### Fixed
+- A hungry companion no longer goes without a meal because the one food it picked was set aside for queued work: it eats another safe food it carries, and a companion in danger can still use a golden apple while ordinary food is in its bag.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

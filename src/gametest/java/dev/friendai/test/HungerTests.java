@@ -276,6 +276,41 @@ public class HungerTests {
                         + c.combatController().state()));
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aReservedLoafDoesNotStopItEatingOtherCarriedFood(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.hunger().load(10, 0.0f, 0.0f);
+        // The beef is the better food but belongs to a queued job, so the carrot is what may be eaten: choosing only
+        // the single best item would leave the companion hungry beside free food.
+        c.inventory().addItem(new ItemStack(Items.COOKED_BEEF));
+        c.setMaterialReserve(
+                dev.friendai.foundation.spatial.MaterialReserve.of(java.util.Map.of("minecraft:cooked_beef", 1)));
+        c.inventory().addItem(new ItemStack(Items.CARROT, 4));
+        c.setOwner(java.util.UUID.randomUUID());
+        h.succeedWhen(() -> h.assertTrue(
+                c.inventory().countItem(Items.CARROT) < 4,
+                "the companion ate the unreserved carrot instead of starving beside reserved beef: beef="
+                        + c.inventory().countItem(Items.COOKED_BEEF) + " food="
+                        + c.hunger().food()));
+        h.assertValueEqual(c.inventory().countItem(Items.COOKED_BEEF), 1, "the reserved beef is untouched");
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aCriticalCompanionUsesItsGoldenAppleEvenWithBreadInTheBag(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.hunger().load(10, 0.0f, 0.0f);
+        c.inventory().addItem(new ItemStack(Items.BREAD));
+        c.inventory().addItem(new ItemStack(Items.GOLDEN_APPLE));
+        c.setHealth(1.0f);
+        h.succeedWhen(() -> h.assertTrue(
+                c.inventory().countItem(Items.GOLDEN_APPLE) == 0,
+                "a critical companion used its golden apple despite carrying bread: food="
+                        + c.hunger().food()));
+        h.assertValueEqual(c.inventory().countItem(Items.BREAD), 1, "the ordinary bread is still there");
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 150)
     public void doesNotEatWhenFull(GameTestHelper h) {
         GameTestSupport.platform(h, 10);

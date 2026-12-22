@@ -65,10 +65,15 @@ public final class AutoMealReflex {
         List<LivingEntity> threats = Threats.dangersNear(level, companion.position(), CLOSE_RADIUS, companion);
         boolean dangerWait = !threats.isEmpty();
         boolean inCombat = dangerWait || companion.getTarget() != null;
-        int safeSlot = Food.choose(companion, false).orElse(-1);
+        // The best food this companion may eat now, skipping stock a queued job reserved: a loaf set aside for a
+        // delivery must not block eating the beef it also carries.
+        int safeSlot = chooseUnreserved();
         String safeId = safeSlot < 0 ? "" : idOf(companion.inventory().getItem(safeSlot));
-        boolean safeReserved = safeSlot >= 0 && companion.materialReserve().reserved(safeId) > 0;
-        int goldenSlot = safeSlot >= 0 ? -1 : goldenSlot();
+        boolean safeReserved = false;
+        // The golden apple is a separate choice. Deciding it only when no safe food exists would hide the emergency
+        // branch whenever any bread is in the bag, which is exactly when a player would still use it.
+        int goldenSlot = goldenSlot();
+        if (goldenSlot == safeSlot) goldenSlot = -1;
         String goldenId = goldenSlot < 0 ? "" : idOf(companion.inventory().getItem(goldenSlot));
         boolean goldenReserved = goldenSlot >= 0 && companion.materialReserve().reserved(goldenId) > 0;
         boolean reserved = safeSlot >= 0 ? safeReserved : goldenReserved;
@@ -108,6 +113,27 @@ public final class AutoMealReflex {
         if (controller.eatFromSlot(goldenSlot)) {
             lastMealTick = companion.tickCount;
         }
+    }
+
+    /** The best carried safe food whose whole stack is not reserved for planned work; -1 when there is none. */
+    private int chooseUnreserved() {
+        int best = -1;
+        int room = HungerModel.MAX_FOOD - companion.hunger().food();
+        int bestScore = Integer.MIN_VALUE;
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (!Food.isSafe(companion, stack, false)) continue;
+            if (companion.materialReserve().reserved(idOf(stack)) > 0) continue;
+            var food = stack.get(net.minecraft.core.component.DataComponents.FOOD);
+            if (food == null) continue;
+            // Prefer a food that fits the empty hunger bar, then the one that restores the most.
+            int score = (food.nutrition() <= room ? 10_000 : 0) + food.nutrition() * 10 + (int) food.saturation();
+            if (score > bestScore) {
+                bestScore = score;
+                best = slot;
+            }
+        }
+        return best;
     }
 
     private int goldenSlot() {
