@@ -126,12 +126,17 @@ public final class SavedExecutionCodec {
             if (rows == null || rows.size() > SavedExecution.MAX_ACTIVATIONS) return null;
             List<SavedExecution.Activation> activations = new ArrayList<>();
             for (var element : rows) {
-                JsonObject row = element.getAsJsonObject();
+                // One unreadable activation row is skipped, not turned into a whole-document loss: the other rows are
+                // independent work and their recovery must not depend on a corrupt sibling.
+                if (!(element instanceof JsonObject row)) continue;
                 TaskState state = readState(row);
-                if (state == null) return null;
+                if (state == null) continue;
+
                 long jobId = row.has("job") ? Math.max(0, row.get("job").getAsLong()) : 0;
                 Integer elapsed = readElapsed(row);
                 Integer timeout = readTimeout(row);
+                // A blank or unreadable state is one broken row and is skipped; an out-of-range budget is a hostile or
+                // corrupt document, and the whole save is refused rather than partially trusted.
                 if (elapsed == null || timeout == null) return null;
                 activations.add(new SavedExecution.Activation(jobId, state, elapsed, timeout));
             }

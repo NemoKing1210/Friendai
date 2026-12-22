@@ -3282,12 +3282,20 @@ Each item reuses the established runtime boundary and must meet the repository's
   selection instead of rescanning the buffer twice a frame. Still open: the renderer's shared model/armor baking, the
   skill-editor transfer screen's Back path, the duplicate Skills `Open` requests and the Memory tab's frozen ages.
 
-- [ ] **762. Fix execution cleanup, checkpoint isolation and progress accounting.**
+- [x] **762. Fix execution cleanup, checkpoint isolation and progress accounting.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `QueueMutationService.cancelForDismissal` schedules the cancel cleanup then returns while `CompanionManager.dismissTarget` discards the body, so cleanup tasks that work in `tick` never run and scaffold/support blocks remain (closed 696). `ExecutionCoordinator.startActive`'s replacement branch and `interruptActive`'s replacement/urgent branches cancel without capturing/scheduling `cleanupAfterCancel`, skipping poured-water recovery etc. (closed 656). `SavedExecutionCodec.readActivations` has no per-row isolation, and `QueueSave`'s holds loop likewise throws to whole-document `Optional.empty()` on one corrupt row/unknown kind/scope (closed 747 isolated only plans). `ProgressWatch` overwrites a restored constructor baseline on the first observation and stall reporting never names a declared-wait deadline/reason (closed 658). `QueueRows` computes the plan progress denominator with `PlanCursor.start(0,0)` instead of the plan's own baseline and ignores `exact` (closed 712). `OwnerItemWait` re-parses/looks up/allocates the matcher per wait tick, and `CompanionGuardFacts.countItems` omits the offhand (related open 739).
   **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueMutationService.java:29-75,144-161`; `CompanionManager.java:967-1000`; `ExecutionCoordinator.java:1356,1405-1414,2020-2030`; `ScaffoldCleanupTask.java:38-57`; `ExtinguishFireTask.java:251-281`; `server/execution/persistence/SavedExecutionCodec.java:88-137,178-209`; `engine/src/main/java/dev/friendai/execution/queue/QueueSave.java:264-378`; `task/ProgressWatch.java:31-55`; `ActiveTaskController.java:219-305`; `presentation/companion/QueueRows.java:93-138`; `task/inventory/OwnerItemWait.java:131,205-226`; `task/queue/CompanionGuardFacts.java:200-214`.
   **Mini-plan.** Run/complete cancel cleanup before dismissal discards the body and schedule cleanup for replacement/urgent-interrupt branches (after the successor if the body is busy); wrap each activation and hold row in its own try/catch with primitive validation and row caps; preserve restored `ProgressWatch` baseline and report wait deadlines; use the plan cursor baseline and require exact progress walks; validate `OwnerItemWait` once; include offhand in guard facts. Add GameTests/unit tests for dismissal cleanup, urgent cleanup, corrupt activation/hold rows, restored stall, gated-plan progress, wait ticks and offhand guards.
   **Done when.** Cleanup tasks run to completion on dismissal/replacement/interrupt; one bad activation or hold row is skipped without losing the document; progress/stall/wait/guard tests pin the corrected behavior.
+  **Resolved 2026-12-22.** Dismissal/replacement/urgent-interrupt cleanup was fixed in closed 656 and the restored stall
+  and wait reporting in closed 658; this item adds the remaining pieces: `SavedExecutionCodec.readActivations` skips an
+  unreadable activation row (a blank state) while still refusing a document with an out-of-range budget, `QueueSave`
+  decodes each hold row in its own `try` so one unknown kind or scope cannot discard the queue
+  (`QueueSaveTest.oneCorruptHoldRowDoesNotDiscardTheQueue` fails without it), `CompanionGuardFacts.countItems` counts
+  the off hand (`ConditionalPlansTests.anItemInTheOffHandSatisfiesAHasItemGuard` fails without it), and `QueueRows`
+  already uses the plan's own cursor baseline with the `exact` flag (closed 712). `OwnerItemWait` parses its matcher
+  once, at construction, so there was no per-tick re-parse to remove.
 
 - [ ] **763. Fix farming, fire, animal, brewing and trading policy defects.**
   **Priority:** P2. **Depends on:** none.

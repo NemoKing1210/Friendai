@@ -106,6 +106,38 @@ public final class ConditionalPlansTests {
         h.succeed();
     }
 
+    /** An item in the off hand satisfies a guard exactly as one in the main hand or the bag does. */
+    @GameTest(maxTicks = 400)
+    public void anItemInTheOffHandSatisfiesAHasItemGuard(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        coordinator.enqueue(
+                new QueuedStep(
+                        "stay",
+                        new JsonObject(),
+                        null,
+                        List.of(new Guard.HasItem("minecraft:diamond", 1)),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false),
+                context -> new dev.friendai.features.navigation.minecraft.task.StayTask(2));
+
+        companion.setItemSlot(net.minecraft.world.entity.EquipmentSlot.OFFHAND, new ItemStack(Items.DIAMOND, 1));
+        for (int i = 0; i < 80; i++) {
+            coordinator.tick();
+        }
+
+        h.assertValueEqual(coordinator.queue().jobCount(), 0, "the guard sees the off-hand diamond and the job runs");
+        h.succeed();
+    }
+
     @GameTest
     public void holdPausesAnActiveStructuredAction(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

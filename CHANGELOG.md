@@ -130,6 +130,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A deposit only fills a real, unlocked storage block it is in reach of, and a melee blow is checked against normal player reach on the tick it lands, so a target that stepped back is not hit from too far.
 
+
+### Fixed
+- One damaged hold or saved task no longer throws away the rest of a saved queue, and an item carried in the off hand now satisfies a "have item" condition like any other stock.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

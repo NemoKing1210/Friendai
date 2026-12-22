@@ -538,6 +538,27 @@ class QueueSaveTest {
     }
 
     @Test
+    void oneCorruptHoldRowDoesNotDiscardTheQueue() {
+        // Build the document through the real encoder so the job row is exactly what the queue writes, then break
+        // only one hold row: the readable hold and the queue itself must survive.
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long id = queue.addDirect(waitStep()).id();
+        queue.setHold(HoldKey.job(id), QueueHold.pause("owner asked"));
+        JsonObject saved = QueueSave.encode(queue, 0);
+        JsonArray holds = saved.getAsJsonArray("holds");
+        JsonObject corrupt = new JsonObject();
+        corrupt.addProperty("id", id);
+        corrupt.addProperty("kind", "NOT_A_KIND");
+        holds.add(corrupt);
+
+        JobQueue loaded =
+                QueueSave.decode(saved, QueueLimits.DEFAULTS).orElseThrow().queue();
+
+        assertEquals(1, loaded.holds().size(), "the readable hold survives a corrupt sibling row");
+        assertEquals(1, loaded.jobCount(), "the queue itself is not discarded with the bad row");
+    }
+
+    @Test
     void aLegacyHoldOnAMissingTargetIsDropped() {
         JsonObject saved = new JsonObject();
         saved.addProperty("clock", 0);

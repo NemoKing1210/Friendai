@@ -202,9 +202,16 @@ public final class CompanionGuardFacts implements GuardFacts {
         if (itemCounts.containsKey(id)) return itemCounts.get(id);
         var matcher = ItemMatcher.parse(id).orElse(null);
         if (matcher == null) return 0;
+        // Both hands count: a player holding the item in the off hand has it just the same, and a guard that could
+        // not see it would keep the companion waiting on stock it already carries.
         int count = matcher.test(companion.getMainHandItem())
                 ? companion.getMainHandItem().getCount()
                 : 0;
+        if (!companion.getOffhandItem().isEmpty()
+                && matcher.test(companion.getOffhandItem())
+                && !ItemStack.isSameItemSameComponents(companion.getMainHandItem(), companion.getOffhandItem())) {
+            count += companion.getOffhandItem().getCount();
+        }
         for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
             ItemStack stack = companion.inventory().getItem(i);
             if (matcher.test(stack)) count += stack.getCount();

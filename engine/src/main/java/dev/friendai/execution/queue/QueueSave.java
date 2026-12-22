@@ -276,34 +276,42 @@ public final class QueueSave {
             List<String> holdNotices = new ArrayList<>();
             if (root.has("holds")) {
                 for (var e : root.getAsJsonArray("holds")) {
-                    JsonObject h = e.getAsJsonObject();
-                    long id = h.get("id").getAsLong();
-                    long remaining = Math.max(0, h.get("remaining").getAsLong());
-                    Guard until = h.has("until")
-                            ? Guard.parse(h.getAsJsonObject("until")).orElseThrow()
-                            : null;
-                    QueueHold hold = new QueueHold(
-                            QueueHold.Kind.valueOf(h.get("kind").getAsString()),
-                            field(h, "reason"),
-                            clock + Math.min(remaining, QueueHold.MAX_DELAY_TICKS),
-                            until);
-                    if (h.has("scope")) {
-                        HoldKey key =
-                                new HoldKey(HoldKey.Scope.valueOf(h.get("scope").getAsString()), id);
-                        if (key.isPlan() ? planIds.contains(id) : jobIds.contains(id)) holds.put(key, hold);
-                        continue;
+                    // Holds are independent rows too: a corrupt one is skipped instead of discarding the document.
+                    if (!(e instanceof JsonObject)) continue;
+                    try {
+                        JsonObject h = e.getAsJsonObject();
+                        long id = h.get("id").getAsLong();
+                        long remaining = Math.max(0, h.get("remaining").getAsLong());
+                        Guard until = h.has("until")
+                                ? Guard.parse(h.getAsJsonObject("until")).orElseThrow()
+                                : null;
+                        QueueHold hold = new QueueHold(
+                                QueueHold.Kind.valueOf(h.get("kind").getAsString()),
+                                field(h, "reason"),
+                                clock + Math.min(remaining, QueueHold.MAX_DELAY_TICKS),
+                                until);
+                        if (h.has("scope")) {
+                            HoldKey key = new HoldKey(
+                                    HoldKey.Scope.valueOf(h.get("scope").getAsString()), id);
+                            if (key.isPlan() ? planIds.contains(id) : jobIds.contains(id)) holds.put(key, hold);
+                            continue;
+                        }
+                        // A hold saved before holds carried a scope names a bare number. Attribute it to the one target
+                        // that number can mean; when both a plan and a job carry it, keep both held and say so, because
+                        // guessing would either resume paused work or stall unrelated work.
+                        boolean plan = planIds.contains(id);
+                        boolean job = jobIds.contains(id);
+                        if (plan) holds.put(HoldKey.plan(id), hold);
+                        if (job) holds.put(HoldKey.job(id), hold);
+                        if (plan && job)
+                            holdNotices.add(
+                                    "saved hold on #" + id + " could not be attributed after reload; plan #" + id
+                                            + " and job #" + id
+                                            + " both carry it, so resume the one you meant");
+                    } catch (RuntimeException corruptHold) {
+                        // A hold naming an unknown kind, scope or an unparsable guard is dropped; the queue itself and
+                        // every other hold still load.
                     }
-                    // A hold saved before holds carried a scope names a bare number. Attribute it to the one target
-                    // that number can mean; when both a plan and a job carry it, keep both held and say so, because
-                    // guessing would either resume paused work or stall unrelated work.
-                    boolean plan = planIds.contains(id);
-                    boolean job = jobIds.contains(id);
-                    if (plan) holds.put(HoldKey.plan(id), hold);
-                    if (job) holds.put(HoldKey.job(id), hold);
-                    if (plan && job)
-                        holdNotices.add("saved hold on #" + id + " could not be attributed after reload; plan #" + id
-                                + " and job #" + id
-                                + " both carry it, so resume the one you meant");
                 }
             }
             // Archives a live guard or plan still asks about may outlive the history bound, exactly as the queue keeps
