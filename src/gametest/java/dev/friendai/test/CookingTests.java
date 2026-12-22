@@ -285,6 +285,11 @@ public class CookingTests {
         h.assertFalse(
                 FurnaceSlots.isFreeFor(furnace, Items.RAW_COPPER, Items.COPPER_INGOT),
                 "someone else's output makes the furnace busy");
+
+        furnace.setItem(2, new ItemStack(Items.COPPER_INGOT, 64));
+        h.assertFalse(
+                FurnaceSlots.isFreeFor(furnace, Items.RAW_COPPER, Items.COPPER_INGOT),
+                "a full result slot has nowhere to put this batch's output");
         h.succeed();
     }
 
@@ -1164,9 +1169,13 @@ public class CookingTests {
         String[] saved = {null};
         ExecutionCoordinator[] restored = {null};
         Result second = new Result();
+        int[] ticks = {0};
         h.succeedWhen(() -> {
+            ticks[0]++;
             if (saved[0] == null) {
                 loading.tick();
+                h.assertTrue(
+                        ticks[0] <= 1200, "the campfire never took the batch: " + first.status + " " + first.summary);
                 var furnace = h.getLevel().getBlockEntity(pos)
                                 instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity loaded
                         ? loaded
@@ -1226,6 +1235,79 @@ public class CookingTests {
     }
 
     /** A campfire counts only its own cooked output: unrelated drops at the companion's feet stay on the ground. */
+    /** A waiting campfire batch is a real checkpoint: it must restore after a reload, like a furnace wait. */
+    @GameTest(maxTicks = 1400)
+    public void aWaitingCampfireBatchRestoresAfterAReload(GameTestHelper h) {
+        deck(h, 16, WAIT_DECK);
+        h.setBlock(4, WAIT_DECK + 1, 2, Blocks.CAMPFIRE);
+        BlockPos pos = pos(h, 4, WAIT_DECK + 1, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, WAIT_DECK + 1, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, pos), "campfire should be visible");
+        c.inventory().addItem(new ItemStack(Items.MUTTON, 2));
+        Result first = new Result();
+        ExecutionCoordinator loading = smelt(c, first, "minecraft:mutton", 2, Station.CAMPFIRE, null, false, 60 * 20);
+        String[] saved = {null};
+        ExecutionCoordinator[] restored = {null};
+        Result second = new Result();
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            // succeedWhen treats a plain return as success, so every waiting step asserts and only the final branch
+            // can pass; otherwise the test would be green on the tick the checkpoint was first written.
+            ticks[0]++;
+            if (saved[0] == null) {
+                loading.tick();
+                boolean cooking = false;
+                if (h.getLevel().getBlockEntity(pos)
+                        instanceof net.minecraft.world.level.block.entity.CampfireBlockEntity campfire) {
+                    for (ItemStack stack : campfire.getItems()) {
+                        if (!stack.isEmpty()) cooking = true;
+                    }
+                }
+                h.assertTrue(
+                        cooking,
+                        "the campfire batch never reached a waiting checkpoint: status=" + first.status + " summary="
+                                + first.summary + " ticks=" + ticks[0]);
+                saved[0] = loading.persistenceTask().saveData();
+                h.assertTrue(saved[0] != null, "a waiting campfire batch must expose a checkpoint");
+                h.assertTrue(saved[0].contains("CAMPFIRE"), "the checkpoint names the campfire: " + saved[0]);
+                loading.stop("reload");
+            }
+            if (restored[0] == null) {
+                restored[0] = new ExecutionCoordinator(c, () -> 600, () -> false);
+                restored[0].setEventSink(second);
+                var task = dev.friendai.features.cooking.minecraft.task.CookingCheckpoints.smelt(
+                                new dev.friendai.task.TaskState("smelt_items", saved[0]),
+                                new TaskContext(c, (net.minecraft.server.level.ServerLevel) c.level()))
+                        .orElseThrow(() -> new AssertionError("a campfire batch must decode after a reload"));
+                restored[0].start(task, "smelt_items");
+            }
+            restored[0].tick();
+            h.assertTrue(
+                    second.status == TaskStatus.SUCCESS,
+                    "the restored campfire batch must finish: " + second.status + " " + second.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COOKED_MUTTON), 2, "both pieces collected");
+        });
+    }
+
+    /** A checkpoint written before the saved cooking time still restores, so a save made by an older build resumes. */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void aLegacyCookingCheckpointWithoutTheSavedTimeStillDecodes(GameTestHelper h) {
+        GameTestSupport.platform(h, 10);
+        h.setBlock(4, 2, 2, Blocks.FURNACE);
+        BlockPos station = pos(h, 4, 2, 2);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.assertTrue(GameTestSupport.observeVisible(h, c, station), "furnace should be visible");
+        // The v1 shape: the same twenty fields, without the saved cooking time the newer build appends.
+        String legacy = "v1|minecraft:raw_copper|2|WAIT|2|1|1|0|0|0|FURNACE|AUTO|1200||||minecraft:copper_ingot|||"
+                + station.asLong() + ",false";
+        var task = dev.friendai.features.cooking.minecraft.task.CookingCheckpoints.smelt(
+                        new dev.friendai.task.TaskState("smelt_items", legacy),
+                        new TaskContext(c, (net.minecraft.server.level.ServerLevel) c.level()))
+                .orElseThrow(() -> new AssertionError("a v1 checkpoint must still decode: " + legacy));
+        h.assertTrue(task.type().equals("smelt_items"), "restored as a smelt: " + task.type());
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 1200)
     public void campfireIgnoresUnrelatedDrops(GameTestHelper h) {
         deck(h, 16, WAIT_DECK);

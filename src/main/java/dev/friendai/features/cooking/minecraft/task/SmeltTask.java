@@ -396,7 +396,7 @@ public final class SmeltTask implements Task {
     @Override
     public String saveData() {
         if (!waitMode || phase != Phase.WAIT || targets.isEmpty() || kind == null) return null;
-        StringBuilder text = new StringBuilder("v1");
+        StringBuilder text = new StringBuilder("v2");
         appendField(text, inputIds());
         appendField(text, String.valueOf(count));
         appendField(text, String.valueOf(waitRequest.name()));
@@ -409,6 +409,7 @@ public final class SmeltTask implements Task {
         appendField(text, kind == null ? "" : kind.name());
         appendField(text, policy.name());
         appendField(text, String.valueOf(waitLimitTicks));
+        appendField(text, String.valueOf(cookTicks));
         appendField(text, fuel == null ? "" : fuel.label());
         appendField(text, sanitize(unstartedReason));
         appendField(text, sanitize(fuelNote));
@@ -477,13 +478,17 @@ public final class SmeltTask implements Task {
             @Nullable String outputId,
             List<String> expectedOutputs,
             List<ItemStack> waitingInputs,
-            List<Target> targets) {
+            List<Target> targets,
+            int cookTicks) {
         SmeltTask task =
                 new SmeltTask(input, count, null, fuel, CookingWait.WAIT, policy, waitLimitTicks, craftingTaskFactory);
         task.restored = true;
         task.phase = Phase.WAIT;
         task.waitMode = true;
         task.kind = kind;
+        // The wait deadline is estimated from the recipe's own cooking time; a restored batch never re-planned, so
+        // without the saved value it would wait against cookTicks == 0 and give up after the fixed grace alone.
+        task.cookTicks = cookTicks;
         task.requested = requested;
         task.loadedCount = loadedCount;
         task.stationsLoaded = stationsLoaded;
@@ -941,6 +946,13 @@ public final class SmeltTask implements Task {
             if (share.isEmpty()) {
                 break;
             }
+            if (!inReach(c, target.pos())) {
+                // Loading a station from across the room is not something a player can do; the share waits for the
+                // next round instead.
+                remainingInputs.addAll(0, share);
+                if (reason == null) reason = "out of reach of the " + kind.noun();
+                continue;
+            }
             if (kind == Station.CAMPFIRE) {
                 int loaded = placeOnCampfire(c, target, share);
                 if (loaded <= 0) {
@@ -1195,7 +1207,15 @@ public final class SmeltTask implements Task {
             return TaskStatus.FAILED;
         }
 
+        // Walk to the station that needs attention: the first target out of reach, so a far campfire's food is
+        // collected where it falls instead of being left behind while the row reports success.
         BlockPos first = targets.get(0).pos();
+        for (Target target : targets) {
+            if (!inReach(c, target.pos())) {
+                first = target.pos();
+                break;
+            }
+        }
         Vec3 center = Vec3.atCenterOf(first);
         if (c.companion().getEyePosition().distanceTo(center) > Approach.REACH) {
             if (waitApproach == null) {
@@ -1232,8 +1252,12 @@ public final class SmeltTask implements Task {
                     return TaskStatus.FAILED;
                 }
                 // A campfire throws its results out with the vanilla pickup delay; WAIT_INTERVAL is longer than it.
-                // Only this job's own cooked items count: an unrelated drop at our feet is not cooking progress.
-                collected += c.companion().collectNearbyItems(3.0, e -> !e.hasPickUpDelay() && isExpectedOutput(e));
+                // Only this job's own cooked items count, and only beside that campfire: a second station's drops must
+                // not be credited to this one or missed while the companion stands at the first.
+                if (inReach(c, target.pos())) {
+                    collected += c.companion()
+                            .collectNearbyItems(Approach.REACH, e -> !e.hasPickUpDelay() && isExpectedOutput(e));
+                }
                 if (campfireCooking(c.level(), target.pos())) {
                     allDone = false;
                 }
@@ -1582,6 +1606,12 @@ public final class SmeltTask implements Task {
      * Access is re-read on every collection cycle, not just once on approach: a protection change or a locked
      * container that closed the station mid-batch stops the job instead of touching it.
      */
+    /** Whether the companion may act on the station from where it stands: close enough and allowed. */
+    private static boolean inReach(TaskContext c, BlockPos pos) {
+        return c.companion().getEyePosition().distanceTo(Vec3.atCenterOf(pos)) <= Approach.REACH
+                && mayUse(c, new Target(pos, null, false));
+    }
+
     private static boolean mayUse(TaskContext c, Target target) {
         return c.companion().hands().canInteract(target.pos());
     }

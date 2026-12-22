@@ -32,7 +32,9 @@ public final class FurnaceSlots {
             return false;
         }
         ItemStack resultSlot = furnace.getItem(2);
-        return resultSlot.isEmpty() || resultSlot.is(expectedResult);
+        // A result slot already holding this output can still be someone else's finished batch, and a full one has
+        // nowhere to put ours: either way this furnace cannot take the job, so no zero-loaded target is created.
+        return resultRoom(furnace) > 0 && (resultSlot.isEmpty() || resultSlot.is(expectedResult));
     }
 
     /**

@@ -114,6 +114,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A queued task's row now shows its translated wait reason together with the English follow-up the row already had, so a missed attempt or a plan's progress is no longer hidden, and a paused plan keeps its "plan" wording.
 
+
+### Fixed
+- Cooking at several stations now walks to each one before loading or collecting, so food left by a far campfire is picked up instead of being missed, a full furnace result slot is no longer chosen, and a waiting campfire batch continues after a restart.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

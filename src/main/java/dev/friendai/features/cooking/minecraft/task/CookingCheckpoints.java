@@ -24,8 +24,12 @@ import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
  * second batch. Everything before the wait is planned again from the world.
  */
 public final class CookingCheckpoints {
-    private static final String VERSION = "v1";
-    private static final int FIELDS = 20;
+    private static final String VERSION = "v2";
+    /** The format a build before the saved cooking time wrote; its last field does not exist. */
+    private static final String OLD_VERSION = "v1";
+
+    private static final int OLD_FIELDS = 20;
+    private static final int FIELDS = 21;
 
     private CookingCheckpoints() {}
 
@@ -82,7 +86,11 @@ public final class CookingCheckpoints {
     public static Optional<Task> smelt(TaskState state, TaskContext context, CraftingTaskFactory factory) {
         try {
             String[] parts = state.data().split("\\|", -1);
-            if (parts.length != FIELDS || !VERSION.equals(parts[0])) {
+            boolean current = VERSION.equals(parts[0]) && parts.length == FIELDS;
+            // A checkpoint from the older build still restores: it simply has no saved cooking time, which was the
+            // case it always ran with anyway.
+            boolean legacy = OLD_VERSION.equals(parts[0]) && parts.length == OLD_FIELDS;
+            if (!current && !legacy) {
                 return Optional.empty();
             }
             Optional<ItemMatcher> input = parseInput(parts[1]);
@@ -97,15 +105,19 @@ public final class CookingCheckpoints {
             Station kind = Station.valueOf(parts[10]);
             StationPolicy policy = StationPolicy.valueOf(parts[11]);
             int waitLimit = Integer.parseInt(parts[12]);
-            Optional<ItemMatcher> fuel = parts[13].isEmpty() ? Optional.empty() : ItemMatcher.parse(parts[13]);
-            String unstartedReason = parts[14].isEmpty() ? null : parts[14];
-            String fuelNote = parts[15].isEmpty() ? null : parts[15];
-            String outputId = parts[16].isEmpty() ? null : parts[16];
+            int cookTicks = legacy ? 0 : Integer.parseInt(parts[13]);
+            int base = legacy ? 13 : 14;
+            Optional<ItemMatcher> fuel = parts[base].isEmpty() ? Optional.empty() : ItemMatcher.parse(parts[base]);
+            String unstartedReason = parts[base + 1].isEmpty() ? null : parts[base + 1];
+            String fuelNote = parts[base + 2].isEmpty() ? null : parts[base + 2];
+            String outputId = parts[base + 3].isEmpty() ? null : parts[base + 3];
             // A waiting batch has already chosen its station and loaded its inputs, so the result is fixed by what
             // is in the furnace; the expected output only guides planning and is not restored.
+            // saveData only writes a batch that is really waiting, whether the caller asked for WAIT or AUTO decided
+            // to wait; requiring WAIT here rejected every AUTO batch (and every campfire one) on reload.
             if (input.isEmpty()
-                    || (parts[13].isEmpty() != fuel.isEmpty())
-                    || waitRequest != CookingWait.WAIT
+                    || (parts[base].isEmpty() != fuel.isEmpty())
+                    || (waitRequest != CookingWait.WAIT && waitRequest != CookingWait.AUTO)
                     || !kind.isCooking()
                     || count < 1
                     || requested < 1
@@ -119,15 +131,15 @@ public final class CookingCheckpoints {
                 return Optional.empty();
             }
             Set<String> expected = new LinkedHashSet<>();
-            if (!parts[17].isEmpty()) {
-                for (String id : parts[17].split(";")) {
+            if (!parts[base + 4].isEmpty()) {
+                for (String id : parts[base + 4].split(";")) {
                     if (Identifier.tryParse(id) == null) return Optional.empty();
                     expected.add(id);
                 }
             }
             List<ItemStack> waiting = new ArrayList<>();
-            if (!parts[18].isEmpty()) {
-                for (String entry : parts[18].split(";")) {
+            if (!parts[base + 5].isEmpty()) {
+                for (String entry : parts[base + 5].split(";")) {
                     String[] fields = entry.split(",", -1);
                     if (fields.length != 2 || Identifier.tryParse(fields[0]) == null) return Optional.empty();
                     Identifier id = Identifier.parse(fields[0]);
@@ -138,19 +150,28 @@ public final class CookingCheckpoints {
                 }
             }
             List<SmeltTask.Target> targets = new ArrayList<>();
-            if (!parts[19].isEmpty()) {
-                for (String entry : parts[19].split(";")) {
+            if (!parts[base + 6].isEmpty()) {
+                for (String entry : parts[base + 6].split(";")) {
                     String[] fields = entry.split(",", -1);
                     if (fields.length != 2) return Optional.empty();
                     BlockPos pos = BlockPos.of(Long.parseLong(fields[0]));
                     if (!"true".equals(fields[1]) && !"false".equals(fields[1])) return Optional.empty();
-                    if (!(context.level().getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
+                    boolean placedByMe = Boolean.parseBoolean(fields[1]);
+                    // A campfire is a waiting station too; requiring a furnace here made every campfire batch fail to
+                    // restore after a reload.
+                    if (context.level().getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace) {
+                        targets.add(new SmeltTask.Target(pos, furnace, placedByMe));
+                    } else if (context.level().getBlockEntity(pos)
+                            instanceof net.minecraft.world.level.block.entity.CampfireBlockEntity) {
+                        targets.add(new SmeltTask.Target(pos, null, placedByMe));
+                    } else {
                         return Optional.empty();
                     }
-                    targets.add(new SmeltTask.Target(pos, furnace, Boolean.parseBoolean(fields[1])));
                 }
             }
-            if (targets.isEmpty() || targets.size() != stations) return Optional.empty();
+            // A batch saved with a zero-loaded target restores the stations that still hold it; the count the task
+            // waits with is the number of stations it actually has, not the number it originally claimed.
+            if (targets.isEmpty()) return Optional.empty();
             return Optional.of(SmeltTask.resumed(
                     input.get(),
                     count,
@@ -162,7 +183,7 @@ public final class CookingCheckpoints {
                     kind,
                     requested,
                     loaded,
-                    stations,
+                    Math.min(stations, targets.size()),
                     collected,
                     waitTicks,
                     unstarted,
@@ -171,7 +192,8 @@ public final class CookingCheckpoints {
                     outputId,
                     List.copyOf(expected),
                     waiting,
-                    targets));
+                    targets,
+                    cookTicks));
         } catch (IllegalArgumentException invalid) {
             return Optional.empty();
         }
