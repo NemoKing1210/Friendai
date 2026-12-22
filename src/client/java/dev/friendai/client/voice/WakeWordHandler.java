@@ -45,6 +45,8 @@ public final class WakeWordHandler {
 
     /** How long a microphone that refused to open or a detector that cannot run is left alone before retry. */
     static final long MIC_RETRY_MILLIS = 10_000;
+    /** How long an error notice owns the HUD before a still-listening wake session shows listening again. */
+    static final long ERROR_RESTORE_MILLIS = 3_000;
 
     /** A local detector. It must never upload audio; production uses the native keyword spotter. */
     public interface Detector extends AutoCloseable {
@@ -223,6 +225,14 @@ public final class WakeWordHandler {
             suspend();
             return;
         }
+        // An error notice owns the HUD for its display window; once it faded, hands-free listening says so again
+        // instead of leaving the indicator blank while the microphone is still armed. Checked before the listening
+        // early-return, because a still-armed session has nothing else to do this tick.
+        if (listening()
+                && VoiceState.current().kind() == VoiceState.Kind.ERROR
+                && System.currentTimeMillis() - VoiceState.current().sinceMillis() >= ERROR_RESTORE_MILLIS) {
+            restoreIndicator();
+        }
         if (!listening()) {
             if (!ensureListening(voice)) {
                 return;
@@ -345,6 +355,17 @@ public final class WakeWordHandler {
         }
         active.prepare();
         UserMessage problem = active.problem();
+        // A detector that failed to load is dead for good. Drop it before the retry check, so even a problem first
+        // reported on this tick is never reused.
+        Detector failed = null;
+        synchronized (this) {
+            if (detector != null && detector.problem() != null) {
+                failed = detector;
+                detector = null;
+                detectorPhrase = null;
+            }
+        }
+        if (failed != null) failed.close();
         if (problem != null) {
             micRetryAt = now + MIC_RETRY_MILLIS;
             reportOnce(problem);

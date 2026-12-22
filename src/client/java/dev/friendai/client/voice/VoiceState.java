@@ -27,7 +27,12 @@ public final class VoiceState {
     private VoiceState() {}
 
     public static void set(Kind kind, UserMessage message) {
-        current = new Snapshot(kind, message, System.currentTimeMillis(), null);
+        set(kind, message, System.currentTimeMillis());
+    }
+
+    /** Sets the state with an explicit timestamp, for a caller or a test that already measured when it happened. */
+    public static void set(Kind kind, UserMessage message, long sinceMillis) {
+        current = new Snapshot(kind, message, sinceMillis, null);
     }
 
     /**

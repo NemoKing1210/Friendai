@@ -3,6 +3,7 @@ package dev.friendai.client.voice;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -63,7 +64,12 @@ class WakeWordHandlerTest {
                 () -> stt,
                 () -> session,
                 (id, origin) -> text -> transcripts.add(text),
-                () -> detector,
+                () -> {
+                    // The fixture's detector is the one the test configures; once it has been closed as a failed
+                    // detector, the retry must receive a fresh object the way the production supplier does.
+                    if (detector == null || detector.closed) detector = new FakeDetector();
+                    return detector;
+                },
                 policy);
     }
 
@@ -209,13 +215,53 @@ class WakeWordHandlerTest {
 
         for (int i = 0; i < 5; i++) handler.tick();
         assertEquals(attempts, capture.attempts, "the detector is not retried every tick");
-        assertSame(shown, VoiceState.current(), "the same error stays published until the retry");
+        assertEquals(shown.kind(), VoiceState.current().kind(), "the error stays published until the retry");
+        assertEquals(shown.message().key(), VoiceState.current().message().key(), "the same problem is reported");
+        assertTrue(detector.closed, "the failed detector was released");
 
         detector.problem = null;
         host.now += WakeWordHandler.MIC_RETRY_MILLIS + 1;
         handler.tick();
         assertEquals(attempts + 1, capture.attempts, "the retry opens the microphone after the cooldown");
         assertTrue(capture.open);
+    }
+
+    @Test
+    void aDetectorThatFailsAtCreationIsReplacedOnRetry() {
+        detector.problem = UserMessage.of("friendai.voice.error.no_model");
+        handler.tick();
+        FakeDetector failed = detector;
+        assertTrue(failed.closed, "the detector that could not run is released");
+
+        detector.problem = null;
+        host.now += WakeWordHandler.MIC_RETRY_MILLIS + 1;
+        handler.tick();
+
+        assertNotSame(failed, detector, "the retry opens a new detector instead of reusing the dead one");
+        assertTrue(capture.open, "the retry arms the microphone with the new detector");
+        assertEquals(VoiceState.Kind.LISTENING, VoiceState.current().kind());
+    }
+
+    @Test
+    void anErrorNoticeGivesTheHudBackToListening() {
+        handler.tick();
+        // A failed utterance leaves the wake capture armed and puts an error on the HUD for its display window.
+        long shownAt = System.currentTimeMillis();
+        VoiceState.set(VoiceState.Kind.ERROR, UserMessage.of("friendai.voice.error.no_model"), shownAt);
+        assertTrue(capture.open);
+        handler.tick();
+        assertEquals(VoiceState.Kind.ERROR, VoiceState.current().kind(), "the notice keeps its window");
+
+        VoiceState.set(
+                VoiceState.Kind.ERROR,
+                UserMessage.of("friendai.voice.error.no_model"),
+                shownAt - WakeWordHandler.ERROR_RESTORE_MILLIS - 1);
+        handler.tick();
+
+        assertEquals(
+                VoiceState.Kind.LISTENING,
+                VoiceState.current().kind(),
+                "an armed session shows listening again instead of a blank indicator");
     }
 
     @Test
