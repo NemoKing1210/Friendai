@@ -1457,6 +1457,36 @@ public class InteractTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void brushingRefusesAProtectedTargetAndAMissingBrush(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos suspicious = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.SUSPICIOUS_SAND);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.hands().overrideProtection(suspicious::equals);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var protectedTask = new dev.friendai.features.interaction.minecraft.task.BrushBlockTask(suspicious);
+        protectedTask.start(context);
+        h.assertTrue(protectedTask.tick(context) == TaskStatus.FAILED, protectedTask.resultSummary());
+        h.assertTrue(protectedTask.resultSummary().contains("protected"), protectedTask.resultSummary());
+        h.assertTrue(
+                h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SUSPICIOUS_SAND),
+                "a protected suspicious block is untouched");
+        c.hands().overrideProtection(pos -> false);
+        var missing = new dev.friendai.features.interaction.minecraft.task.BrushBlockTask(suspicious);
+        missing.start(context);
+        h.runAfterDelay(
+                40,
+                () -> h.succeedWhen(() -> {
+                    TaskStatus status = missing.tick(context);
+                    if (status == TaskStatus.RUNNING) {
+                        h.assertTrue(false, "waiting for approach");
+                    }
+                    h.assertTrue(status == TaskStatus.FAILED, "status " + status);
+                    h.assertTrue(missing.resultSummary().contains("don't have"), missing.resultSummary());
+                }));
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void brushesASuspiciousSandBlock(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
