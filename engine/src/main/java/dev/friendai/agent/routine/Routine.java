@@ -364,7 +364,11 @@ public record Routine(
                 lastSummary,
                 nextDueDay,
                 report,
-                blocker);
+                blocker,
+                // A blocker is a status change, not a new routine: the occurrence worker and goal identity must
+                // survive it, or a companion-scoped routine falls back to the primary body after its first failure.
+                companion,
+                occurrenceGoal);
     }
 
     /**

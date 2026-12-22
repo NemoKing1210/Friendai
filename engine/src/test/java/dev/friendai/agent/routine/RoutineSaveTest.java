@@ -34,6 +34,37 @@ class RoutineSaveTest {
     }
 
     @Test
+    void aBlockerKeepsTheOccurrenceWorkerAndGoalIdentity() {
+        // A worker-scoped routine must not fall back to the primary body just because a run failed.
+        Routine scoped = new Routine(
+                "night watch",
+                new IntervalTrigger(5),
+                List.of(new Step("mine_block_at", new com.google.gson.JsonObject())),
+                0,
+                0,
+                true,
+                1_700L,
+                0L,
+                0L,
+                Routine.Outcome.NONE,
+                "",
+                0L,
+                false,
+                "",
+                dev.friendai.foundation.companion.CompanionId.create(),
+                "watch the north gate");
+
+        Routine blocked = scoped.withBlocker("failed # mine_block_at: blocked");
+        Routine cleared = blocked.withBlocker("");
+
+        assertEquals(scoped.companion(), blocked.companion(), "the worker identity survives a blocker");
+        assertEquals(scoped.occurrenceGoal(), blocked.occurrenceGoal(), "the occurrence goal survives a blocker");
+        assertEquals(scoped.companion(), cleared.companion(), "clearing the blocker keeps the worker");
+        assertEquals("failed # mine_block_at: blocked", blocked.lastBlocker());
+        assertEquals("", cleared.lastBlocker());
+    }
+
+    @Test
     void anOlderRecordReadsQuietAndWithoutABlocker() {
         String older = "{\"name\":\"morning\",\"trigger\":{\"kind\":\"interval\",\"minutes\":5},"
                 + "\"steps\":[{\"tool\":\"mine_block_at\",\"args\":{}}],\"maxRuns\":0,\"runs\":0,"

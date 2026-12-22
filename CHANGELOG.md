@@ -154,6 +154,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A ride with no particular vehicle now continues after a restart, and the companion can no longer pick a handed-over item back up as it lands.
 
+
+### Fixed
+- A recurring routine assigned to one companion now keeps that companion after a failed run instead of moving to the primary.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
