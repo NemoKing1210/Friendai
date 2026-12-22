@@ -281,6 +281,7 @@
   "friendai.voice.error.not_sent": "Non envoyé : pas de connexion au serveur. Les ordres vocaux atteignent le compagnon sur le serveur.",
   "friendai.voice.error.rate_limited": "Le compagnon n'a pas pu accepter l'ordre aussi vite. Réessayez dans un instant.",
   "friendai.voice.error.queue_full": "Trop de commandes vocales à la suite — la dernière n’a pas été envoyée.",
+  "friendai.voice.error.refused": "L’équipe n’a pas accepté cet ordre. Vérifiez qu’un compagnon est assez proche et que l’ordre peut être partagé.",
   "friendai.voice.error.failed": "La reconnaissance vocale a échoué",
   "friendai.voice.error.auth": "Le service vocal a rejeté la clé API.",
   "friendai.voice.error.quota": "Le service vocal est occupé ou le quota est épuisé. Réessayez plus tard.",

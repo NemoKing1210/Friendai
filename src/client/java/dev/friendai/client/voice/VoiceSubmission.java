@@ -250,6 +250,7 @@ public final class VoiceSubmission {
             case NO_COMPANION -> showError("friendai.voice.need_companion");
             case TOO_FAR -> showError("friendai.companion.too_far");
             case AMBIGUOUS -> showError("friendai.companion.ambiguous");
+            case REFUSED -> showError("friendai.voice.error.refused");
         }
     }
 

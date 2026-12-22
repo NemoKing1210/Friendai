@@ -62,8 +62,13 @@ public final class VoiceTranscriptHandler {
             return;
         }
         // A spoken line may address the whole crew; an explicit companion name inside it still wins.
-        if (TeamOrdersHandler.intercept(runtime, player, clean, BrainEvent.Source.VOICE)) {
-            acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
+        TeamOrdersHandler.Intercept crew = TeamOrdersHandler.intercept(runtime, player, clean, BrainEvent.Source.VOICE);
+        if (crew != TeamOrdersHandler.Intercept.NOT_HANDLED) {
+            acknowledge(
+                    context,
+                    crew == TeamOrdersHandler.Intercept.ACCEPTED
+                            ? SpeechAcknowledgement.Outcome.ACCEPTED
+                            : SpeechAcknowledgement.Outcome.REFUSED);
             return;
         }
         // A spoken line may name one companion, exactly like a typed one: the name is stripped before the order is
@@ -148,13 +153,24 @@ public final class VoiceTranscriptHandler {
         return names;
     }
 
-    /** Every registered item id, read once from the world registry for the spoken-name resolver. */
+    /** Every registered item id, built once and reused by every spoken line's item resolver. */
+    private static volatile java.util.Set<String> itemIds;
+
     private static java.util.Set<String> itemRegistryIds() {
-        java.util.Set<String> ids = new java.util.HashSet<>();
-        for (var key : net.minecraft.core.registries.BuiltInRegistries.ITEM.keySet()) {
-            ids.add(key.toString());
+        java.util.Set<String> cached = itemIds;
+        if (cached != null) {
+            return cached;
         }
-        return ids;
+        synchronized (VoiceTranscriptHandler.class) {
+            if (itemIds == null) {
+                java.util.Set<String> ids = new java.util.HashSet<>();
+                for (var key : net.minecraft.core.registries.BuiltInRegistries.ITEM.keySet()) {
+                    ids.add(key.toString());
+                }
+                itemIds = java.util.Set.copyOf(ids);
+            }
+            return itemIds;
+        }
     }
 
     private static void acknowledge(AuthenticatedRequestContext context, SpeechAcknowledgement.Outcome outcome) {

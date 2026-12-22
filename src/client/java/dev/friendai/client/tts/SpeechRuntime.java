@@ -156,7 +156,12 @@ public final class SpeechRuntime {
             UUID companionId,
             int range,
             int voiceSlot,
-            ResolvedTts fallback) {}
+            ResolvedTts fallback,
+            SpatialAudio.Mix initialMix) {
+        Plan withInitialMix(SpatialAudio.Mix mix) {
+            return new Plan(settings, volume, device, backend, spatial, companionId, range, voiceSlot, fallback, mix);
+        }
+    }
 
     /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
     private record Chunk(String text, Plan plan, ClientSessionId sessionId, long queuedNanos) {}
@@ -538,12 +543,10 @@ public final class SpeechRuntime {
             return;
         }
         int range = Math.max(1, Math.min(128, audibleRange));
-        if (source != null) {
-            mix = mixFor(minecraft.player, source, range);
-        } else {
-            mix = SpatialAudio.CENTER;
-        }
-        Plan plan = resolve(cfg, source != null, companionId, range, voiceSlot);
+        SpatialAudio.Mix clipMix = source != null ? mixFor(minecraft.player, source, range) : SpatialAudio.CENTER;
+        // The mix travels with this reply's plan: queuing a later spatial reply must not repoint the clip already
+        // playing toward a different companion.
+        Plan plan = resolve(cfg, source != null, companionId, range, voiceSlot).withInitialMix(clipMix);
         enqueue(chunks, plan, expectedSession);
         FriendaiClient.logSpeech(
                 LogLevel.INFO,
@@ -845,6 +848,7 @@ public final class SpeechRuntime {
                 }
             }
             markSpeaking(plan.companionId());
+            mix = plan.initialMix();
             playingPlan = plan;
             try {
                 TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
@@ -1156,6 +1160,7 @@ public final class SpeechRuntime {
                 companionId,
                 range,
                 variation.slot(),
-                fallback);
+                fallback,
+                SpatialAudio.CENTER);
     }
 }

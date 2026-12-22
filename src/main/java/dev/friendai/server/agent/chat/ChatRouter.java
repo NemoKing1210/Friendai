@@ -50,7 +50,9 @@ public final class ChatRouter {
         AddressDetector detector = new AddressDetector(cfg.chat.prefix, cfg.chat.prefix, false, false);
         Optional<String> prefixed = detector.match(text);
         // A line addressed to the whole crew takes its own path; an explicit companion name inside it still wins.
-        if (prefixed.isEmpty() && TeamOrdersHandler.intercept(runtime, player, text, BrainEvent.Source.CHAT)) {
+        if (prefixed.isEmpty()
+                && TeamOrdersHandler.intercept(runtime, player, text, BrainEvent.Source.CHAT)
+                        != TeamOrdersHandler.Intercept.NOT_HANDLED) {
             return;
         }
         String named = prefixed.isPresent() ? "" : CompanionRouting.leadingName(runtime, player, text, true);

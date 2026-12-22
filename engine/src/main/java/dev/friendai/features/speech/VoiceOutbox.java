@@ -175,17 +175,26 @@ public final class VoiceOutbox {
      * it again after a {@link Step.Abandoned}.
      */
     public Step step(long nowMillis) {
-        List<Abandoned> expired = new ArrayList<>();
-        for (Entry entry : List.copyOf(entries)) {
+        List<Abandoned> expired = null;
+        for (int index = 0; index < entries.size(); ) {
+            Entry entry = entries.get(index);
+            Abandon abandon = null;
             if (entry.status == Status.RECOGNIZING && nowMillis - entry.reservedAt >= RECOGNITION_TIMEOUT_MILLIS) {
-                release(entry);
-                expired.add(new Abandoned(entry, Abandon.RECOGNITION_TIMEOUT));
+                abandon = Abandon.RECOGNITION_TIMEOUT;
             } else if (entry == sending && nowMillis >= entry.admissionDeadline) {
-                release(entry);
-                expired.add(new Abandoned(entry, Abandon.ADMISSION_TIMEOUT));
+                abandon = Abandon.ADMISSION_TIMEOUT;
             }
+            if (abandon == null) {
+                index++;
+                continue;
+            }
+            release(entry);
+            if (expired == null) {
+                expired = new ArrayList<>(2);
+            }
+            expired.add(new Abandoned(entry, abandon));
         }
-        if (!expired.isEmpty()) {
+        if (expired != null && !expired.isEmpty()) {
             return new Step.Abandoned(List.copyOf(expired));
         }
         if (sending != null) {

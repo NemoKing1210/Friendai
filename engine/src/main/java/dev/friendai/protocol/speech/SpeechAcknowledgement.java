@@ -20,7 +20,9 @@ public record SpeechAcknowledgement(Outcome outcome) {
         /** The speaker's companion exists but is out of hearing range. */
         TOO_FAR(5),
         /** More than one reachable companion shares the name the line used, so the speaker must say which one. */
-        AMBIGUOUS(6);
+        AMBIGUOUS(6),
+        /** The crew order was heard but refused (no companion in range, or the work cannot be divided). */
+        REFUSED(7);
 
         private final int id;
 

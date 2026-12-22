@@ -117,6 +117,9 @@ public final class WakeWordHandler {
     private final Host host;
     private final Supplier<ClientConfig> config;
     private final Supplier<SpeechToText> stt;
+    /** Recognition readiness from the runtime (provider key/folder/language), so a wake utterance is not sent blind. */
+    private Supplier<VoiceRuntime.SttStatus> readiness = () -> new VoiceRuntime.SttStatus(true, null);
+
     private final Supplier<ClientSessionId> session;
     private final VoiceSubmission.Sink onTranscript;
     private final Supplier<Detector> detectors;
@@ -159,6 +162,13 @@ public final class WakeWordHandler {
                         WakeWordPolicy.Config.DEFAULTS.cooldownTicks(),
                         WakeWordPolicy.Config.DEFAULTS.maxUtteranceTicks(),
                         WakeWordPolicy.Config.DEFAULTS.silenceTicks()));
+        this.readiness = VoiceRuntime::sttStatus;
+    }
+
+    /** Test seam: the readiness check the wake path consults before opening the microphone. */
+    WakeWordHandler withReadiness(Supplier<VoiceRuntime.SttStatus> readiness) {
+        this.readiness = java.util.Objects.requireNonNull(readiness);
+        return this;
     }
 
     /** Test seam: a scripted microphone and policy so a whole utterance can be driven without a device. */
@@ -332,6 +342,14 @@ public final class WakeWordHandler {
         }
         ClientSessionId sessionId = session.get();
         if (sessionId == null) {
+            return false;
+        }
+        VoiceRuntime.SttStatus status = readiness.get();
+        if (!status.ready()) {
+            // A missing key, model folder or unsupported language is a setup problem, not a microphone one: report
+            // what is missing instead of recording utterances the recognizer could never transcribe.
+            micRetryAt = now + MIC_RETRY_MILLIS;
+            reportOnce(status.problem() != null ? status.problem() : UserMessage.of("friendai.voice.error.no_model"));
             return false;
         }
         String phrase = WakeModelCatalog.normalize(voice.wake.phrase);

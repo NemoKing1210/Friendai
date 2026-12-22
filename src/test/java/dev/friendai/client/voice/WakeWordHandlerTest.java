@@ -171,6 +171,18 @@ class WakeWordHandlerTest {
     }
 
     @Test
+    void anUnreadyRecognizerIsReportedInsteadOfOpeningTheMicrophone() {
+        handler.withReadiness(() -> new VoiceRuntime.SttStatus(false, UserMessage.of("friendai.voice.error.no_key")));
+
+        handler.tick();
+
+        assertEquals(0, capture.starts, "the wake microphone stays closed when recognition cannot run");
+        assertEquals(VoiceState.Kind.ERROR, VoiceState.current().kind());
+        assertEquals(
+                "friendai.voice.error.no_key", VoiceState.current().message().key());
+    }
+
+    @Test
     void noSessionNeverOpensTheMicrophone() {
         host.canListen = false;
         handler.tick();

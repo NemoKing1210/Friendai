@@ -28,26 +28,37 @@ import net.minecraft.server.level.ServerPlayer;
  */
 public final class TeamOrdersHandler {
 
+    /** What {@link #intercept} did with one line, so voice can acknowledge a refusal honestly. */
+    public enum Intercept {
+        /** The line did not address the crew; ordinary routing continues. */
+        NOT_HANDLED,
+        /** The line was taken by the crew (delivered to one body, handed off, or a crew order started). */
+        ACCEPTED,
+        /** The line addressed the crew but was refused and reported on screen. */
+        REFUSED
+    }
+
     private TeamOrdersHandler() {}
 
     /**
      * Handles one line before ordinary routing.
      *
-     * @return true when the line addressed the crew and this method consumed it
+     * @return whether the line addressed the crew and this method consumed it, and whether it was accepted
      */
-    public static boolean intercept(ServerRuntime runtime, ServerPlayer sender, String text, BrainEvent.Source source) {
+    public static Intercept intercept(
+            ServerRuntime runtime, ServerPlayer sender, String text, BrainEvent.Source source) {
         if (text == null || !TeamOrders.isTeamAddress(text)) {
-            return false;
+            return Intercept.NOT_HANDLED;
         }
         String order = TeamOrders.parse(text).orElse(null);
         if (order == null) {
             // "everyone!" names the crew but asks for nothing; let an ordinary picker read it as a sentence.
-            return false;
+            return Intercept.NOT_HANDLED;
         }
         if (!CompanionRouting.leadingName(runtime, sender, order, true).isEmpty()) {
             // A member address anywhere in the parsed order ("Everyone, Ada, come here") wins over the crew form; the
             // crew words are stripped first, so the name check must read the order that will actually be delivered.
-            return false;
+            return Intercept.NOT_HANDLED;
         }
         List<CompanionRouting.Candidate> crew = CompanionRouting.ownCrewInHearing(runtime, sender);
         if (crew.isEmpty()) {
@@ -55,7 +66,7 @@ public final class TeamOrdersHandler {
                     .anyMatch(candidate -> candidate.owner().equals(sender.getUUID()));
             sender.sendSystemMessage(
                     Component.translatable(owns ? "friendai.companion.too_far" : "friendai.voice.need_companion"));
-            return true;
+            return Intercept.REFUSED;
         }
         if (crew.size() == 1) {
             // One body hearing the crew address is simply that body's order.
@@ -67,7 +78,7 @@ public final class TeamOrdersHandler {
                     order,
                     source,
                     AudienceOrigin.of(source == BrainEvent.Source.VOICE));
-            return true;
+            return Intercept.ACCEPTED;
         }
         TeamWorkload.Parsed parsed = TeamWorkload.parse(order);
         if (parsed.workload() == TeamAssignment.Workload.UNSUPPORTED) {
@@ -75,7 +86,7 @@ public final class TeamOrdersHandler {
                 // A gathering verb with no supported target is an incomplete divisible order, not a general task.
                 sender.sendSystemMessage(
                         Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
-                return true;
+                return Intercept.REFUSED;
             }
             boolean forwarded = runtime.coordination()
                     .forwardOwnerOrder(
@@ -88,16 +99,16 @@ public final class TeamOrdersHandler {
             if (!forwarded) {
                 sender.sendSystemMessage(
                         Components.of(UserMessage.of("friendai.team.unsupported", Integer.toString(crew.size()))));
-                return true;
+                return Intercept.REFUSED;
             }
             sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.handed_off")));
-            return true;
+            return Intercept.ACCEPTED;
         }
         runtime.coordination()
                 .startCrewOrder(
                         sender,
                         crew.stream().map(CompanionRouting.Candidate::companion).toList(),
                         parsed);
-        return true;
+        return Intercept.ACCEPTED;
     }
 }

@@ -84,14 +84,18 @@ public final class CampfireMusicPlayer {
 
     private static Path localTrack(String path) {
         if (path == null || path.isBlank() || path.contains("..") || path.startsWith("/")) return null;
-        Path folder = FabricLoader.getInstance()
-                .getConfigDir()
-                .resolve("friendai")
-                .resolve("music")
-                .normalize();
-        Path candidate = folder.resolve(path.replace('\\', '/')).normalize();
-        if (!candidate.startsWith(folder) || !Files.isRegularFile(candidate)) return null;
-        return candidate;
+        try {
+            Path folder = FabricLoader.getInstance()
+                    .getConfigDir()
+                    .resolve("friendai")
+                    .resolve("music")
+                    .normalize();
+            Path candidate = folder.resolve(path.replace('\\', '/')).normalize();
+            if (!candidate.startsWith(folder) || !Files.isRegularFile(candidate)) return null;
+            return candidate;
+        } catch (java.nio.file.InvalidPathException invalid) {
+            return null;
+        }
     }
 
     private static final class CustomTrackSoundInstance extends AbstractTickableSoundInstance {
