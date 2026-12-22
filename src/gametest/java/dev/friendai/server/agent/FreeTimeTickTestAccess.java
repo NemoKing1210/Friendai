@@ -33,6 +33,16 @@ public final class FreeTimeTickTestAccess {
         return driver.planningInFlight(owner);
     }
 
+    /** Runs the free-time plan gate on a deterministic template and returns the refusal code or an empty string. */
+    public static String reviewTemplate(
+            dev.friendai.infrastructure.config.ServerConfig config,
+            CompanionEntity companion,
+            NeedKind need,
+            List<ReflexStep> steps) {
+        FreeTimePlanGate.Outcome outcome = FreeTimePlanGate.reviewSteps(config, companion, need, steps);
+        return outcome.allowed() ? "" : outcome.code();
+    }
+
     /** Queues one deterministic template directly, as a reflex or spent-budget fallback decision would. */
     public static boolean queueTemplate(
             FreeTimeDriver driver, CompanionEntity companion, List<ReflexStep> steps, long now) {

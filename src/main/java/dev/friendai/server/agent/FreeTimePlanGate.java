@@ -44,6 +44,26 @@ final class FreeTimePlanGate {
 
     private static final java.util.Set<String> OBTAIN_TOOLS = java.util.Set.of("obtain_item", "obtain_items");
 
+    private static final String NIGHT_SEARCH_REASON =
+            "it is night and there is no shelter: shelter or wait for daylight before searching";
+
+    /** Whether a plan tree carries any explicit scout/search step, including inside nested branches. */
+    static boolean hasSearchAction(JsonArray nodes) {
+        List<JsonObject> actions = new ArrayList<>();
+        collectActions(nodes, actions);
+        return actions.stream().anyMatch(FreeTimePlanGate::isSearchNode);
+    }
+
+    private static boolean isSearchNode(JsonObject node) {
+        String tool = toolOf(node);
+        return tool != null && SCOUT_TOOLS.contains(tool);
+    }
+
+    /** Whether a planned acquisition would have to explore to find its source. */
+    static boolean planSearches(ObtainPlan plan) {
+        return plan != null && plan.steps().stream().anyMatch(step -> step instanceof ObtainStep.Explore);
+    }
+
     /** Actions that can change world evidence before a later acquisition is evaluated at run time. */
     private static final java.util.Set<String> SCOUT_TOOLS = java.util.Set.of(
             "search_resource",
@@ -144,6 +164,10 @@ final class FreeTimePlanGate {
         if (!(companion.level() instanceof ServerLevel level)) return Outcome.allow(normalized);
         List<JsonObject> actions = new ArrayList<>();
         collectActions(normalized, actions);
+        boolean nightUnsheltered = level.isDarkOutside() && level.canSeeSky(companion.blockPosition());
+        if (nightUnsheltered && actions.stream().anyMatch(FreeTimePlanGate::isSearchNode)) {
+            return Outcome.refuse("night-unsheltered", NIGHT_SEARCH_REASON);
+        }
         boolean scouted = false;
         List<JsonObject> foodActions = new ArrayList<>();
         JsonObject action = null;
@@ -166,6 +190,9 @@ final class FreeTimePlanGate {
         if (!foodActions.isEmpty()) {
             TaskContext context = new TaskContext(companion, level);
             if (!GetFoodTask.localSourceAvailable(context)) {
+                if (nightUnsheltered) {
+                    return Outcome.refuse("night-unsheltered", NIGHT_SEARCH_REASON);
+                }
                 for (JsonObject food : foodActions) {
                     if (!rewriteGetFoodToSearch(companion, level, food)) {
                         return Outcome.refuse(
@@ -196,6 +223,9 @@ final class FreeTimePlanGate {
         for (Target target : targets) {
             ObtainPlan plan =
                     ObtainPlanner.plan(target.item, target.count, inventory, book, drops, facts, null, allowance);
+            if (nightUnsheltered && planSearches(plan)) {
+                return Outcome.refuse("night-unsheltered", NIGHT_SEARCH_REASON);
+            }
             if (feasible(plan)) continue;
             if (fallBackToFood(companion, need, action, args, target, inventory, book, drops, facts, allowance)) {
                 return Outcome.allow(normalized);

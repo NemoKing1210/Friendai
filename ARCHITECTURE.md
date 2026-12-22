@@ -1674,7 +1674,10 @@ menus and server adapters. Feature services live with their feature; server-faci
   `ShiftReporter.notice`, while `RoutineDriver` posts routine `AutonomyNotice` reports keeping blocker deduplication;
   when the owner is offline a structured away fact is stored and with no model answer the companion stays silent;
   the queue's duplicate guard reads `PlanDefinition.executableActions`, so a
-  walk or a build hidden in a conditional arm or a repeat body is refused like a top-level one), its report lines, and
+  walk or a build hidden in a conditional arm or a repeat body is refused like a top-level one; the admission gate
+  also refuses a plan carrying a scout/search step or an exploration-needing obtain step while the companion is
+  unsheltered at night, with code `night-unsheltered`, so free time shelters or waits for daylight instead of starting
+  a search the night rule would abort), its report lines, and
   its reflex templates; a shift that is the owner's own wish may only be answered by a model-drafted plan for those
   words — `Fallbacks.forWish` offers no deterministic template, and the shift ends with the one line `WishPlans.refusal`
   renders when none exists, while a director-chosen shift keeps its need's template; a late answer is admitted only if the epoch,

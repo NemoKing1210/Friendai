@@ -2628,6 +2628,28 @@ public class FreeTimeTests {
         });
     }
 
+    @GameTest(environment = "friendai-gametest:free_time_night", maxTicks = 100)
+    public void freeTimeRefusesSearchPlansWhileExposedAtNight(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = onlineCompanion(h);
+        h.assertTrue(h.getLevel().isDarkOutside(), "fixture must start at night");
+        h.assertTrue(h.getLevel().canSeeSky(companion.blockPosition()), "fixture must be exposed");
+        var config = GameTestSupport.runtime(h.getLevel().getServer()).config();
+        List<dev.friendai.agent.autonomy.ReflexStep> search =
+                List.of(new dev.friendai.agent.autonomy.ReflexStep("find_target", new com.google.gson.JsonObject()));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, companion, NeedKind.GEAR, search),
+                "night-unsheltered",
+                "a night search plan is refused, not started");
+        List<dev.friendai.agent.autonomy.ReflexStep> local =
+                List.of(new dev.friendai.agent.autonomy.ReflexStep("wait", new com.google.gson.JsonObject()));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, companion, NeedKind.GEAR, local),
+                "",
+                "a plan without searching is still allowed");
+        h.succeed();
+    }
+
     @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 200)
     public void directorTurnRefusesOtherTools(GameTestHelper h) {
         GameTestSupport.platform(h, 8);

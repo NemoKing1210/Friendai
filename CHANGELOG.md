@@ -46,6 +46,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [0.387.0] - 2026-12-22
 
 ### Fixed
+- Free-time plans no longer start or retry a search when the companion is unsheltered at night; it shelters or waits for daylight first.
 - Failed free-time shifts now report the real blocker for nightfall without shelter, drops left on the ground by a pickup round, a blocking entity at a placement cell, a step that ran past its time limit and a missing local food source instead of an unclear cause or a failed search.
 - Pickup tasks now keep walking for drops across a wider search area, keep their time budget through brief pauses caused by nearby hostile mobs and no longer restart their route when drops shift slightly, so items on the ground are collected instead of being left behind.
 - Cancelling a build from its site board now also cancels a queued build order for the same site instead of letting it start later.
