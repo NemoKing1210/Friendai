@@ -83,6 +83,26 @@ class TradeBookTest {
     }
 
     @Test
+    void aPresenceLookDoesNotDowngradeAVerifiedTrader() {
+        var book = book();
+        var offer = offer("minecraft:book", 2, 0, 0);
+        book.observe(trader(1, 100, TraderRecord.Status.VERIFIED, List.of(offer)));
+        long verifiedRevision = book.snapshot().traders().getFirst().revision();
+
+        // A later look that only saw the trader walk by must not turn a fresh inspection stale.
+        book.observe(trader(1, 110, TraderRecord.Status.SEEN, List.of()));
+
+        var row = book.snapshot().traders().getFirst();
+        assertEquals(TraderRecord.Status.VERIFIED, row.status(), "the verified status survives a presence look");
+        assertEquals(1, row.offers().size(), "the inspected offers survive a presence look");
+        assertEquals(verifiedRevision, row.revision(), "the offers were not re-observed, so their revision holds");
+        assertFalse(
+                book.query(new TradeQuery(TradeQuery.Direction.BUY, "minecraft:book", "", 8), 120)
+                        .isEmpty(),
+                "a trade asked for just after the look still finds its verified quote");
+    }
+
+    @Test
     void onlyVerifiedCompleteInspectionReplacesOffersAndOldRefCannotRedirectAfterReorder() {
         var book = book();
         var bookOffer = offer("minecraft:book", 2, 0, 0);

@@ -122,6 +122,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Picking a skin and cancelling the file dialog no longer leaves the appearance tab stuck on "working", and a picker that never answers now times out instead of holding the background thread.
 
+
+### Fixed
+- A trader the companion has just inspected is no longer treated as out of date after it only sees the villager again, so a trade asked for straight after a look still uses the prices it verified.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

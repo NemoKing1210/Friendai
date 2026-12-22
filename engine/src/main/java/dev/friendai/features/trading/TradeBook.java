@@ -62,8 +62,15 @@ public final class TradeBook {
             throw new IllegalArgumentException("backward trader observation");
         }
         boolean complete = observation.status() == TraderRecord.Status.VERIFIED && observation.offersSeen() >= 0;
-        List<TradeOffer> offers = complete ? observation.offers() : old == null ? List.of() : old.offers();
-        long offersSeen = complete ? observation.offersSeen() : old == null ? -1 : old.offersSeen();
+        // A presence-only look (SEEN/BUSY) must not downgrade what a real inspection verified: the offers and the
+        // verified status stay, so a trade asked for right after a refresh still finds the quotes it just confirmed.
+        boolean keepsVerification = old != null && old.status() == TraderRecord.Status.VERIFIED && !complete;
+        List<TradeOffer> offers = complete || keepsVerification
+                ? (complete ? observation.offers() : old.offers())
+                : old == null ? List.of() : old.offers();
+        long offersSeen = complete || keepsVerification
+                ? (complete ? observation.offersSeen() : old.offersSeen())
+                : old == null ? -1 : old.offersSeen();
         validateFingerprints(old, offers);
         long firstSeen = old == null ? observation.firstSeen() : Math.min(old.firstSeen(), observation.firstSeen());
         var next = stableOffers(new TraderRecord(
@@ -79,8 +86,9 @@ public final class TradeBook {
                 firstSeen,
                 observation.lastSeen(),
                 offersSeen,
-                Math.incrementExact(old == null ? 0 : old.revision()),
-                observation.status(),
+                // A presence look that keeps the verified offers is not a new revision of them.
+                keepsVerification ? old.revision() : Math.incrementExact(old == null ? 0 : old.revision()),
+                keepsVerification ? TraderRecord.Status.VERIFIED : observation.status(),
                 offers));
         int totalOffers =
                 traders.values().stream().mapToInt(t -> t.offers().size()).sum()
