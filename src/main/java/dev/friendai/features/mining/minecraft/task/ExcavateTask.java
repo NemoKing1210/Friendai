@@ -662,7 +662,7 @@ public final class ExcavateTask implements Task {
 
     @Override
     public Task cleanupAfterCancel(TaskContext c) {
-        return placements.isEmpty() ? null : new ScaffoldCleanupTask(placements.positions());
+        return placements.isEmpty() ? null : new ScaffoldCleanupTask(placements.blocks());
     }
 
     @Override

@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -61,6 +62,10 @@ public final class Scaffold {
     private final List<BlockPos> placed = new ArrayList<>();
     /** Every position ever placed, so {@link #used()} reports the cost even after the scaffold is removed. */
     private int placedTotal;
+    /** The block an adopted route position is expected to hold; empty for a scaffold's own dirt or cobblestone. */
+    private Map<BlockPos, Block> adoptedBlocks = Map.of();
+    /** How many positions this scaffold actually broke, so a cleanup report counts real removals only. */
+    private int removedTotal;
 
     private Map<Item, Integer> reserved = Map.of();
     private String failure = "";
@@ -143,9 +148,25 @@ public final class Scaffold {
         }
     }
 
+    /**
+     * Takes over route placements, remembering the block each position was recorded with: a bridge of planks, stone
+     * or andesite is as temporary as dirt, and a position that no longer holds that block is left alone.
+     */
+    public void adopt(Map<BlockPos, Block> positions) {
+        adoptedBlocks = Map.copyOf(positions);
+        for (BlockPos pos : positions.keySet()) {
+            remember(pos);
+        }
+    }
+
     /** How many blocks the scaffold placed in total, including ones already removed again. */
     public int used() {
         return placedTotal;
+    }
+
+    /** How many positions this scaffold actually broke, whether placed by it or adopted from a route. */
+    public int removed() {
+        return removedTotal;
     }
 
     /** Why the last {@link #support} or {@link #pillarTo} failed. */
@@ -462,7 +483,13 @@ public final class Scaffold {
     }
 
     private boolean stillScaffold(ServerLevel level, BlockPos pos) {
-        return placed.contains(pos) && level.hasChunkAt(pos) && isScaffold(level.getBlockState(pos));
+        return placed.contains(pos) && level.hasChunkAt(pos) && owns(pos, level.getBlockState(pos));
+    }
+
+    /** Whether {@code state} at an owned position is still the block this scaffold placed or adopted there. */
+    private boolean owns(BlockPos pos, BlockState state) {
+        Block expected = adoptedBlocks.get(pos);
+        return expected != null ? state.is(expected) : isScaffold(state);
     }
 
     /** Whether the companion currently stands on a scaffold block this scaffold placed and still owns. */
@@ -500,7 +527,13 @@ public final class Scaffold {
                     case WORKING -> {
                         return State.CLIMBING;
                     }
-                    case BROKEN, GONE -> {
+                    case BROKEN -> {
+                        removedTotal++;
+                        forget(removal.get(removalIndex));
+                        breaker = null;
+                        removalIndex++;
+                    }
+                    case GONE -> {
                         forget(removal.get(removalIndex));
                         breaker = null;
                         removalIndex++;
@@ -524,14 +557,14 @@ public final class Scaffold {
                 continue;
             }
             BlockPos pos = removal.get(removalIndex);
-            if (!isScaffold(level.getBlockState(pos))) {
+            if (!owns(pos, level.getBlockState(pos))) {
                 forget(pos);
                 removalIndex++;
                 continue;
             }
             // Taking down its own scaffold: the structure it helped build may hide the block, and leaving it behind
             // is worse, so this breaker does not require line of sight.
-            breaker = new BlockBreaker(pos, Scaffold::isScaffold, false, true);
+            breaker = new BlockBreaker(pos, state -> owns(pos, state), false, true);
         }
         return failure.isEmpty() ? State.READY : State.FAILED;
     }
@@ -561,12 +594,12 @@ public final class Scaffold {
         companion.hands().forgetPlacement(pos);
     }
 
-    /** How many of the placed blocks still hold the scaffold material. */
+    /** How many of the placed blocks still hold the block this scaffold placed or adopted there. */
     public int left() {
         ServerLevel level = level();
         int left = 0;
         for (BlockPos pos : placed) {
-            if (isScaffold(level.getBlockState(pos))) {
+            if (owns(pos, level.getBlockState(pos))) {
                 left++;
             }
         }

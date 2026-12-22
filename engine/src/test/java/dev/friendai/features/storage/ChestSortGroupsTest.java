@@ -38,7 +38,7 @@ class ChestSortGroupsTest {
         assertTrue(plan.moves().stream()
                 .noneMatch(m -> m.fromContainer().equals("a-protected")
                         || m.toContainer().equals("a-protected")));
-        assertEquals(List.of("minecraft:cobblestone"), plan.layout().get(ChestSortGroups.Group.STONE_EARTH));
+        assertEquals(List.of("b-chest"), plan.layout().get(ChestSortGroups.Group.STONE_EARTH));
         assertTrue(
                 ChestSortGroups.plan(List.of(protectedChest, chestB), List.of()).converged(),
                 "only sortable sorted chests remain a no-op");
@@ -189,6 +189,55 @@ class ChestSortGroupsTest {
         assertEquals(10, move.count());
         assertEquals("b", move.fromContainer());
         assertEquals("a", move.toContainer());
+    }
+
+    @Test
+    void spareContainersGiveEachGroupItsOwnChestAndMovesFollowTheLayout() {
+        var a = new ChestSortGroups.Container(
+                "a",
+                27,
+                true,
+                List.of(
+                        new ChestSortGroups.Stack("minecraft:oak_log", 8, 64),
+                        new ChestSortGroups.Stack("minecraft:bread", 4, 64)));
+        var b = new ChestSortGroups.Container("b", 27, true, List.of());
+        var c = new ChestSortGroups.Container(
+                "c", 27, true, List.of(new ChestSortGroups.Stack("minecraft:cobblestone", 16, 64)));
+
+        var plan = ChestSortGroups.plan(List.of(c, b, a), List.of());
+
+        assertEquals(List.of("a"), plan.layout().get(ChestSortGroups.Group.STONE_EARTH));
+        assertEquals(List.of("b"), plan.layout().get(ChestSortGroups.Group.WOOD));
+        assertEquals(List.of("c"), plan.layout().get(ChestSortGroups.Group.FOOD));
+        assertTrue(
+                plan.moves().stream()
+                        .allMatch(move -> plan.layout()
+                                .getOrDefault(move.group(), List.of())
+                                .contains(move.toContainer())),
+                "every move lands in a container the layout assigns to its group: " + plan.moves());
+        var state = new java.util.LinkedHashMap<String, java.util.List<ChestSortGroups.Stack>>();
+        for (var container : List.of(a, b, c)) {
+            state.put(container.id(), new java.util.ArrayList<>(container.contents()));
+        }
+        for (var move : plan.moves()) {
+            removeFrom(state.get(move.fromContainer()), move.itemId(), move.count());
+            addTo(state.get(move.toContainer()), move.itemId(), move.count());
+        }
+        for (var container : List.of(a, b, c)) {
+            var groups = state.get(container.id()).stream()
+                    .map(stack -> ChestSortGroups.classify(stack.itemId()))
+                    .distinct()
+                    .toList();
+            assertTrue(groups.size() <= 1, container.id() + " holds one group: " + groups);
+        }
+        var after = new java.util.ArrayList<ChestSortGroups.Container>();
+        for (var container : List.of(a, b, c)) {
+            after.add(
+                    new ChestSortGroups.Container(container.id(), container.slots(), true, state.get(container.id())));
+        }
+        assertTrue(
+                ChestSortGroups.plan(after, List.of()).converged(),
+                "a second pass over the sorted chests moves nothing");
     }
 
     @Test

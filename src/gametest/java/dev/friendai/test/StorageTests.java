@@ -2681,9 +2681,9 @@ public class StorageTests {
                         "one protected chest expected skipped: " + result.summary);
                 h.assertValueEqual(first.countItem(Items.COBBLESTONE), 20, "partial stacks merged in the first chest");
                 h.assertValueEqual(first.countItem(Items.BREAD), 4, "bread stays in the first chest");
-                h.assertValueEqual(first.countItem(Items.OAK_LOG), 8, "log moved into the first chest");
+                h.assertValueEqual(first.countItem(Items.OAK_LOG), 0, "wood keeps the other chest to itself");
                 h.assertValueEqual(second.countItem(Items.COBBLESTONE), 0, "the second chest gave up its stock");
-                h.assertValueEqual(second.countItem(Items.OAK_LOG), 0, "the second chest gave up its log");
+                h.assertValueEqual(second.countItem(Items.OAK_LOG), 8, "the second chest keeps its wood");
                 h.assertValueEqual(protectedChest.countItem(Items.DIAMOND), 1, "the protected chest was untouched");
                 h.assertTrue(
                         result.summary.contains("skipped"), "the summary names skipped containers: " + result.summary);

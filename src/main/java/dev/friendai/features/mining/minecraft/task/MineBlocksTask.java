@@ -1222,7 +1222,7 @@ public final class MineBlocksTask implements Task {
     /** A cancelled job takes its catch blocks and route pillars down like a cancelled build takes its scaffold. */
     @Override
     public Task cleanupAfterCancel(TaskContext c) {
-        return placements.isEmpty() ? null : new ScaffoldCleanupTask(placements.positions());
+        return placements.isEmpty() ? null : new ScaffoldCleanupTask(placements.blocks());
     }
 
     @Override

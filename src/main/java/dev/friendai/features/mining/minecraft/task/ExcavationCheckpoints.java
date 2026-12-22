@@ -11,6 +11,7 @@ import dev.friendai.task.TaskState;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Versioned checkpoint for {@link ExcavateTask}; the deterministic order is rebuilt from the spec. The trailing
@@ -23,6 +24,11 @@ public final class ExcavationCheckpoints {
     private static final int BASE_FIELDS = 27;
     /** Current payload: the base fields plus the trailing fallback-descent counter. */
     private static final int FIELDS = 28;
+
+    private static final int MAX_HORIZONTAL = 30_000_000;
+    private static final int MAX_VERTICAL = 2048;
+    private static final int MAX_TAKEN_ENTRIES = 64;
+    private static final int MAX_ITEM_ID_LENGTH = 128;
 
     private ExcavationCheckpoints() {}
 
@@ -87,21 +93,10 @@ public final class ExcavationCheckpoints {
             if (!"-".equals(p[2]) && direction == null) {
                 return Optional.empty();
             }
-            ExcavationGeometry geometry = new ExcavationGeometry(
-                    shape,
-                    intValue(p[3]),
-                    intValue(p[4]),
-                    intValue(p[5]),
-                    intValue(p[6]),
-                    intValue(p[7]),
-                    intValue(p[8]),
-                    direction,
-                    intValue(p[9]),
-                    intValue(p[10]),
-                    intValue(p[11]),
-                    intValue(p[12]),
-                    intValue(p[13]),
-                    intValue(p[14]));
+            ExcavationGeometry geometry = geometry(shape, direction, p);
+            if (geometry == null) {
+                return Optional.empty();
+            }
             String untilItem = "-".equals(p[16]) ? null : p[16];
             ExcavationSpec spec = ExcavationSpec.of(
                             geometry,
@@ -126,6 +121,50 @@ public final class ExcavationCheckpoints {
         }
     }
 
+    /**
+     * Rebuilds the geometry through its validating factory: a payload can name any numbers, and only a shape the
+     * spec factories would accept may become a live excavation region.
+     */
+    private static @Nullable ExcavationGeometry geometry(
+            ExcavationShape shape, ExcavationDirection direction, String[] p) {
+        int x = horizontal(p[3]);
+        int y = vertical(p[4]);
+        int z = horizontal(p[5]);
+        int x2 = horizontal(p[6]);
+        int y2 = vertical(p[7]);
+        int z2 = horizontal(p[8]);
+        int length = intValue(p[9]);
+        int width = intValue(p[10]);
+        int height = intValue(p[11]);
+        int branches = intValue(p[12]);
+        int spacing = intValue(p[13]);
+        int branchLength = intValue(p[14]);
+        return switch (shape) {
+            case BOX -> ExcavationGeometry.box(x, y, z, x2, y2, z2).orElse(null);
+            case TUNNEL ->
+                direction == null
+                        ? null
+                        : ExcavationGeometry.tunnel(direction, x, y, z, length, width, height)
+                                .orElse(null);
+            case STAIR ->
+                direction == null
+                        ? null
+                        : ExcavationGeometry.stair(direction, x, y, z, length, width, height)
+                                .orElse(null);
+            case SHAFT ->
+                direction == null
+                        ? null
+                        : ExcavationGeometry.shaft(direction, x, y, z, length, width, height)
+                                .orElse(null);
+            case STRIP ->
+                direction == null
+                        ? null
+                        : ExcavationGeometry.strip(
+                                        direction, x, y, z, length, width, height, branches, spacing, branchLength)
+                                .orElse(null);
+        };
+    }
+
     private static Map<String, Integer> taken(String text) {
         Map<String, Integer> taken = new LinkedHashMap<>();
         if (text.isBlank()) {
@@ -133,12 +172,35 @@ public final class ExcavationCheckpoints {
         }
         for (String part : text.split(",")) {
             int equals = part.lastIndexOf('=');
-            if (equals <= 0 || equals == part.length() - 1) {
+            if (equals <= 0 || equals == part.length() - 1 || equals > MAX_ITEM_ID_LENGTH) {
                 throw new IllegalArgumentException("bad taken entry");
             }
-            taken.put(part.substring(0, equals), Integer.parseInt(part.substring(equals + 1)));
+            if (taken.size() >= MAX_TAKEN_ENTRIES) {
+                throw new IllegalArgumentException("too many taken entries");
+            }
+            int count = intValue(part.substring(equals + 1));
+            if (count <= 0) {
+                throw new IllegalArgumentException("bad taken count");
+            }
+            taken.put(part.substring(0, equals), count);
         }
         return taken;
+    }
+
+    private static int horizontal(String value) {
+        int parsed = intValue(value);
+        if (parsed < -MAX_HORIZONTAL || parsed > MAX_HORIZONTAL) {
+            throw new IllegalArgumentException("coordinate out of range");
+        }
+        return parsed;
+    }
+
+    private static int vertical(String value) {
+        int parsed = intValue(value);
+        if (parsed < -MAX_VERTICAL || parsed > MAX_VERTICAL) {
+            throw new IllegalArgumentException("coordinate out of range");
+        }
+        return parsed;
     }
 
     private static int intValue(String value) {

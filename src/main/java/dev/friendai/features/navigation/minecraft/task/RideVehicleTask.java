@@ -12,8 +12,10 @@ import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.MoveHelper;
 import dev.friendai.world.movement.Reach;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -22,6 +24,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.item.ItemStack;
@@ -77,7 +80,7 @@ public final class RideVehicleTask implements Task {
     private static final int MAX_TICKS = 2_400;
     private static final int LAUNCH_RADIUS = 4;
     private static final int WAIT_SPAWN_TICKS = 10;
-    private static final int RETRIEVE_TICKS = 90;
+    private static final int RETRIEVE_TICKS = 200;
     private static final float MAX_TURN_DEGREES = 10.0F;
     private static final double FORWARD_ACCELERATION = 0.04;
     private static final double TURN_ACCELERATION = 0.005;
@@ -121,7 +124,9 @@ public final class RideVehicleTask implements Task {
     private boolean launchPending;
     private @Nullable BlockPos launchSpot;
     private int retrieveTicks;
-    private int retrieveBaseline;
+    private @Nullable DropCollector retrieveCollector;
+    private @Nullable Vec3 retrieveOrigin;
+    private Set<UUID> retrieveBaselineIds = Set.of();
     private int dockTicksWaited;
     private TaskStatus terminal;
     private int stalled;
@@ -261,7 +266,9 @@ public final class RideVehicleTask implements Task {
         if (ownBoat && !retrieved) {
             retrieving = true;
             retrieveTicks = 0;
-            retrieveBaseline = countBoatItems(companion);
+            retrieveCollector = null;
+            retrieveOrigin = boat.position();
+            retrieveBaselineIds = nearbyBoatItems(c.level(), boat.position());
             return TaskStatus.RUNNING;
         }
         return arrive();
@@ -275,19 +282,54 @@ public final class RideVehicleTask implements Task {
             if (companion.getEyePosition().distanceTo(boat.getBoundingBox().getCenter()) > 4.4) {
                 return fail("my boat drifted out of reach before I could pick it up");
             }
+            retrieveOrigin = boat.position();
             companion.hands().attack(boat);
             return TaskStatus.RUNNING;
         }
-        DropCollector.pickupAtFeet(c, 6.0, BOAT_ITEM);
-        if (countBoatItems(companion) > retrieveBaseline) {
-            retrieved = true;
-            retrieving = false;
-            summary = "arrived by boat at " + Math.round(destination.x) + " " + Math.round(destination.y) + " "
-                    + Math.round(destination.z) + " and retrieved the boat";
-            terminal = TaskStatus.SUCCESS;
-            return terminal;
+        if (retrieveCollector == null) {
+            // Only the drop the broken boat just made is ours: a boat item that was already lying nearby is not
+            // picked up, and the drop is walked to through the real pickup path.
+            Vec3 origin = retrieveOrigin != null ? retrieveOrigin : companion.position();
+            Set<UUID> dropped = new HashSet<>();
+            for (ItemEntity item : c.level()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            new AABB(origin, origin).inflate(3.0),
+                            e -> e.isAlive()
+                                    && !e.isRemoved()
+                                    && BOAT_ITEM.test(e.getItem())
+                                    && !retrieveBaselineIds.contains(e.getUUID()))) {
+                dropped.add(item.getUUID());
+            }
+            if (dropped.isEmpty()) {
+                return TaskStatus.RUNNING;
+            }
+            retrieveCollector = new DropCollector(origin, 6, BOAT_ITEM, dropped);
         }
-        return TaskStatus.RUNNING;
+        if (retrieveCollector.tick(c) == DropCollector.State.COLLECTING) {
+            return TaskStatus.RUNNING;
+        }
+        if (retrieveCollector.collected() <= 0) {
+            return fail("I couldn't pick up my boat after landing");
+        }
+        retrieveCollector = null;
+        retrieved = true;
+        retrieving = false;
+        summary = "arrived by boat at " + Math.round(destination.x) + " " + Math.round(destination.y) + " "
+                + Math.round(destination.z) + " and retrieved the boat";
+        terminal = TaskStatus.SUCCESS;
+        return terminal;
+    }
+
+    private static Set<UUID> nearbyBoatItems(ServerLevel level, Vec3 around) {
+        Set<UUID> ids = new HashSet<>();
+        for (ItemEntity item : level.getEntitiesOfClass(
+                ItemEntity.class,
+                new AABB(around, around).inflate(12.0),
+                e -> e.isAlive() && !e.isRemoved() && BOAT_ITEM.test(e.getItem()))) {
+            ids.add(item.getUUID());
+        }
+        return ids;
     }
 
     private TaskStatus arrive() {
@@ -303,10 +345,6 @@ public final class RideVehicleTask implements Task {
 
     private String containerLabel() {
         return vehicle == null ? kindName() : label(vehicle);
-    }
-
-    private int countBoatItems(CompanionEntity companion) {
-        return InventoryOps.count(companion.inventory(), BOAT_ITEM);
     }
 
     private TaskStatus tickPassenger(TaskContext c, CompanionEntity companion) {
@@ -887,6 +925,10 @@ public final class RideVehicleTask implements Task {
             standMover.stop(c);
             standMover = null;
             standTarget = null;
+        }
+        if (retrieveCollector != null) {
+            retrieveCollector.stop(c);
+            retrieveCollector = null;
         }
         retrieving = false;
         docking = false;

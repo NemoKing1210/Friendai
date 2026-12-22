@@ -29,6 +29,11 @@ public final class PlacementLedger {
         return List.copyOf(placed.keySet());
     }
 
+    /** Every remembered position with the block placed there, in placement order. */
+    public Map<BlockPos, Block> blocks() {
+        return java.util.Collections.unmodifiableMap(new LinkedHashMap<>(placed));
+    }
+
     /** True while the position still holds the block this ledger placed there. */
     public boolean stillPlaced(ServerLevel level, BlockPos pos) {
         Block expected = placed.get(pos);

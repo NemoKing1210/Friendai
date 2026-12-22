@@ -63,6 +63,9 @@ public final class DepositTask implements Task {
     private int index;
     private Approach approach;
     private int moved;
+    private boolean depositableCached;
+    private long depositableKey;
+    private Map<Integer, Integer> depositableCache = Map.of();
     private String summary = "";
 
     public DepositTask(String placeName, List<String> keepItems) {
@@ -80,7 +83,10 @@ public final class DepositTask implements Task {
     }
 
     @Override
-    public void start(TaskContext c) {}
+    public void start(TaskContext c) {
+        depositableCached = false;
+        depositableCache = Map.of();
+    }
 
     @Override
     public TaskStatus tick(TaskContext c) {
@@ -268,6 +274,39 @@ public final class DepositTask implements Task {
 
     /** Bag slot to how many of its items go into storage. */
     private Map<Integer, Integer> depositable(TaskContext c) {
+        long key = depositableKey(c);
+        if (depositableCached && key == depositableKey) {
+            return depositableCache;
+        }
+        Map<Integer, Integer> computed = computeDepositable(c);
+        depositableCached = true;
+        depositableKey = key;
+        depositableCache = computed;
+        return computed;
+    }
+
+    /**
+     * A cheap stamp of everything the deposit plan reads: the bag, the plan's material reserve and the configured
+     * keep and block lists. While it is unchanged the computed plan cannot change, so an approach tick skips it.
+     */
+    private long depositableKey(TaskContext c) {
+        SimpleContainer bag = c.companion().inventory();
+        long hash = 17;
+        for (int i = 0; i < bag.getContainerSize(); i++) {
+            ItemStack stack = bag.getItem(i);
+            hash = hash * 31 + ItemStack.hashItemAndComponents(stack);
+            hash = hash * 31 + stack.getCount();
+        }
+        List<String> configuredKeepItems = keepItems == null ? c.keepItems() : keepItems;
+        hash = hash * 31 + configuredKeepItems.hashCode();
+        hash = hash * 31 + c.materialReserve().asMap().hashCode();
+        hash = hash * 31 + c.pathingConfig().hashCode();
+        hash = hash * 31 + c.breakList().hashCode();
+        hash = hash * 31 + c.placeList().hashCode();
+        return hash;
+    }
+
+    private Map<Integer, Integer> computeDepositable(TaskContext c) {
         SimpleContainer bag = c.companion().inventory();
         List<KeepPolicy.Slot> slots = new ArrayList<>();
         DropIndex tools = DropIndex.of(c.level());

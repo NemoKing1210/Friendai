@@ -66,6 +66,7 @@ public final class SortChestsTask implements Task {
     private int candidateIndex;
     private ContainerSession session;
     private List<ChestSortGroups.Move> moves = List.of();
+    private Map<ChestSortGroups.Group, List<String>> layout = Map.of();
     private int moveIndex;
     private int processedThisPass;
     private int movedThisPass;
@@ -110,6 +111,7 @@ public final class SortChestsTask implements Task {
         candidateIndex = 0;
         session = null;
         moves = List.of();
+        layout = Map.of();
         moveIndex = 0;
         processedThisPass = 0;
         movedThisPass = 0;
@@ -275,7 +277,13 @@ public final class SortChestsTask implements Task {
         for (Snapshot snap : snapshots.values()) {
             containers.add(new ChestSortGroups.Container(snap.id(), snap.slots(), true, snap.contents()));
         }
-        return ChestSortGroups.plan(containers, carriedStacks(c.companion())).moves();
+        ChestSortGroups.Plan plan = ChestSortGroups.plan(containers, carriedStacks(c.companion()));
+        layout = plan.layout();
+        // Only a destination the plan assigned to the move's group is executed. This keeps kinds out of each
+        // other's containers even if a caller changes the planner's moves later.
+        return plan.moves().stream()
+                .filter(move -> layout.getOrDefault(move.group(), List.of()).contains(move.toContainer()))
+                .toList();
     }
 
     private TaskStatus tickTake(TaskContext c) {

@@ -3,6 +3,7 @@ package dev.friendai.test;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.interaction.minecraft.task.ApproachTask;
+import dev.friendai.features.interaction.minecraft.task.StripLogTask;
 import dev.friendai.features.navigation.minecraft.task.ApproachEntityTask;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -20,6 +21,76 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 public class InteractTests {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stripLogRollbackLeavesAProtectedLogInPlace(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.OAK_LOG));
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        BlockPos cell = h.absolutePos(new BlockPos(4, 2, 5));
+        StripLogTask task = new StripLogTask(cell);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        task.start(context);
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            if (!stopped[0]) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(
+                        status == TaskStatus.RUNNING, "strip task ended early: " + status + " " + task.resultSummary());
+                h.assertTrue(
+                        h.getLevel().getBlockState(cell).is(Blocks.OAK_LOG),
+                        "waiting for the log to be placed at " + cell);
+                stopped[0] = true;
+                c.hands().overrideProtection(cell::equals);
+                task.stop(context);
+                h.assertTrue(
+                        h.getLevel().getBlockState(cell).is(Blocks.OAK_LOG),
+                        "rollback must leave a protected placed log in the world");
+                h.assertValueEqual(
+                        c.inventory().countItem(Items.OAK_LOG), 0, "the protected log is not added to the bag again");
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stripLogRollbackDropsTheLogWhenTheBagIsFull(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.OAK_LOG));
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        BlockPos cell = h.absolutePos(new BlockPos(4, 2, 5));
+        StripLogTask task = new StripLogTask(cell);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        task.start(context);
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            if (!stopped[0]) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(
+                        status == TaskStatus.RUNNING, "strip task ended early: " + status + " " + task.resultSummary());
+                h.assertTrue(
+                        h.getLevel().getBlockState(cell).is(Blocks.OAK_LOG),
+                        "waiting for the log to be placed at " + cell);
+                stopped[0] = true;
+                for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                    c.inventory().setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+                }
+                task.stop(context);
+                h.assertTrue(h.getLevel().getBlockState(cell).isAir(), "rollback must remove the placed log");
+                int dropped = h
+                        .getLevel()
+                        .getEntitiesOfClass(
+                                net.minecraft.world.entity.item.ItemEntity.class,
+                                new net.minecraft.world.phys.AABB(c.blockPosition()).inflate(3.0),
+                                e -> e.isAlive() && e.getItem().is(Items.OAK_LOG))
+                        .stream()
+                        .mapToInt(e -> e.getItem().getCount())
+                        .sum();
+                h.assertValueEqual(dropped, 1, "a full bag must drop the returned log at its feet");
+            }
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void interactionApproachUsesSharedEntityMovement(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

@@ -122,6 +122,29 @@ public class BoatTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void retrievesOnlyTheBrokenBoatsDropAndLeavesAnUnrelatedOne(GameTestHelper h) {
+        waterArena(h, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        // A boat item that was already lying on the landing bank: it is not the drop of the broken boat.
+        var unrelated = h.spawnItem(Items.OAK_BOAT, 12.5f, 4.0f, 7.5f);
+        Vec3 destination = new Vec3(10.5, 4.0, 6.5);
+        RideVehicleTask task = task(h, destination, RideVehicleTask.Role.HELM);
+        Outcome out = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 180, () -> false);
+        runner.setEventSink(out);
+        runner.start(task, "ride_to");
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(out.status != null, "still boating: " + task.resultSummary());
+            h.assertTrue(out.status == TaskStatus.SUCCESS, "boat trip failed: " + out.summary);
+            h.assertTrue(out.summary.contains("retrieved"), out.summary);
+            h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "the broken boat came back once");
+            h.assertTrue(unrelated.isAlive() && !unrelated.isRemoved(), "an unrelated boat item was picked up");
+            h.assertValueEqual(unrelated.getItem().getCount(), 1, "the unrelated drop stays on the ground");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
     public void resumesBoatJourneyFromCheckpoint(GameTestHelper h) {
         waterArena(h, true);
         CompanionEntity c = boatOwner(h, 1, 5);

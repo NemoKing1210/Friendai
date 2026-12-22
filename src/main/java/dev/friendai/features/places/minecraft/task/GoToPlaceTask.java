@@ -12,16 +12,23 @@ import net.minecraft.world.phys.Vec3;
 /** Walks to a remembered place and counts the visit when the companion gets there. */
 public final class GoToPlaceTask implements Task {
     private final String placeName;
+    private final BlockPos anchor;
     private final Vec3 target;
     private final double successRadius;
+    private final int below;
+    private final int above;
     private final Consumer<TaskContext> onVisit;
     private final MoveHelper mover = new MoveHelper(1.0, 1.5);
     private String summary = "";
 
-    public GoToPlaceTask(String placeName, BlockPos target, int radius, Consumer<TaskContext> onVisit) {
+    public GoToPlaceTask(
+            String placeName, BlockPos anchor, int radius, int below, int above, Consumer<TaskContext> onVisit) {
         this.placeName = placeName;
-        this.target = Vec3.atCenterOf(target);
+        this.anchor = anchor.immutable();
+        this.target = Vec3.atCenterOf(this.anchor);
         this.successRadius = Math.max(2, Math.min(radius, 8));
+        this.below = Math.max(0, below);
+        this.above = Math.max(0, above);
         this.onVisit = onVisit;
     }
 
@@ -41,7 +48,10 @@ public final class GoToPlaceTask implements Task {
         switch (mover.tick(context, target)) {
             case ARRIVED -> {
                 double horizontal = Math.hypot(companion.getX() - target.x, companion.getZ() - target.z);
-                if (horizontal > successRadius) {
+                int feetY = companion.blockPosition().getY();
+                // A place is a room, not a cube: the roof above or the rock below the anchor is outside it.
+                boolean inBand = feetY >= anchor.getY() - below && feetY <= anchor.getY() + above;
+                if (horizontal > successRadius || !inBand) {
                     summary = "can't get closer to " + placeName;
                     return TaskStatus.FAILED;
                 }

@@ -27,7 +27,9 @@ import dev.friendai.world.block.Scaffold;
 import dev.friendai.world.block.ScaffoldCleanupTask;
 import dev.friendai.world.movement.MaterialPicker;
 import dev.friendai.world.movement.PathExecutor;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
@@ -36,6 +38,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.Container;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 public class PlacedBlockTests {
@@ -369,6 +372,32 @@ public class PlacedBlockTests {
                             .anyMatch(entry -> entry.blockId().equals("minecraft:crafting_table")),
                     "the normal crafting-table entry must survive scaffold cleanup: "
                             + book(h, owner).all());
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void routeCleanupRemovesARecordedBridgeAndLeavesAReplacedBlock(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        BlockPos plank = h.absolutePos(new BlockPos(4, 2, 5));
+        BlockPos replaced = h.absolutePos(new BlockPos(4, 2, 6));
+        h.getLevel().setBlock(plank, Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        h.getLevel().setBlock(replaced, Blocks.STONE.defaultBlockState(), 3);
+        Map<BlockPos, Block> expected = new LinkedHashMap<>();
+        expected.put(plank, Blocks.OAK_PLANKS);
+        expected.put(replaced, Blocks.OAK_PLANKS);
+        ScaffoldCleanupTask cleanup = new ScaffoldCleanupTask(expected);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        cleanup.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = cleanup.tick(context);
+            h.assertTrue(
+                    status == TaskStatus.SUCCESS,
+                    "route cleanup did not finish: " + status + " " + cleanup.resultSummary());
+            h.assertTrue(h.getLevel().getBlockState(plank).isAir(), "the plank bridge was left behind");
+            h.assertTrue(h.getLevel().getBlockState(replaced).is(Blocks.STONE), "a replaced block was broken");
+            h.assertValueEqual(
+                    cleanup.resultSummary(), "removed 1 scaffold blocks", "only the real removal is reported");
         });
     }
 

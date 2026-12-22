@@ -181,7 +181,7 @@ public final class ResourceJourney {
 
     /** A cancellation cleanup for a support block placed by this return route. */
     public Task cleanupAfterCancel() {
-        return placements.isEmpty() ? null : new ScaffoldCleanupTask(placements.positions());
+        return placements.isEmpty() ? null : new ScaffoldCleanupTask(placements.blocks());
     }
 
     public SearchSession session() {
@@ -191,7 +191,7 @@ public final class ResourceJourney {
     private State beginCleanup(TaskContext context, State result) {
         if (placements.isEmpty()) return result;
         afterCleanup = result;
-        cleanup = new ScaffoldCleanupTask(placements.positions());
+        cleanup = new ScaffoldCleanupTask(placements.blocks());
         cleanup.start(context);
         if (navigator != null) navigator.stop(context);
         return State.WORKING;

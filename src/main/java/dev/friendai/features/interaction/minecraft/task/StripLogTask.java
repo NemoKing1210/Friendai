@@ -11,7 +11,6 @@ import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockBreaker;
 import dev.friendai.world.movement.Approach;
-import java.util.List;
 import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -22,6 +21,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -29,8 +29,9 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Places one carried log of its own on a safe free cell, strips it with a real carried axe through the vanilla
- * transform, then breaks and picks up the stripped log. On cancel an unbroken placed or stripped log is removed and
- * returned to the bag through {@link ChoreRules#rollbackStrip}.
+ * transform, then breaks and picks up the stripped log. On cancel an unbroken placed or stripped log that is still
+ * ours, reachable and unprotected is removed and returned to the bag, or dropped at the companion's feet when the bag
+ * is full.
  */
 public final class StripLogTask implements Task {
     private enum Phase {
@@ -55,6 +56,8 @@ public final class StripLogTask implements Task {
     private boolean done;
     private String placedItemId = "";
     private String strippedItemId = "";
+    private @Nullable Block placedBlock;
+    private @Nullable Block strippedBlock;
     private int strippedBefore;
     private String summary = "";
     private TaskStatus status = TaskStatus.RUNNING;
@@ -79,7 +82,8 @@ public final class StripLogTask implements Task {
         CompanionEntity companion = c.companion();
         ServerLevel level = c.level();
         if (cell == null) {
-            cell = findSpot(c, level);
+            // A requested cell is honoured as given; only an order without one scans for a safe spot.
+            cell = requested != null ? requested.immutable() : findSpot(c, level);
             if (cell == null) {
                 return finish(TaskStatus.FAILED, "there is no free safe spot to place a log near me");
             }
@@ -144,6 +148,7 @@ public final class StripLogTask implements Task {
             return finish(TaskStatus.FAILED, "the log could not be placed at " + coords(cell));
         }
         placed = true;
+        placedBlock = state.getBlock();
         phase = Phase.STRIP;
         return TaskStatus.RUNNING;
     }
@@ -169,6 +174,7 @@ public final class StripLogTask implements Task {
         }
         stripped = true;
         strippedItemId = afterId;
+        strippedBlock = after.getBlock();
         strippedBefore = countItemId(companion, strippedItemId);
         phase = Phase.BREAK;
         return TaskStatus.RUNNING;
@@ -181,7 +187,9 @@ public final class StripLogTask implements Task {
             return TaskStatus.RUNNING;
         }
         if (breaker == null) {
-            breaker = new BlockBreaker(cell, state -> !state.isAir(), false);
+            Block expected = strippedBlock;
+            // Break only the exact stripped log this task placed: a block someone else put in its cell is not ours.
+            breaker = new BlockBreaker(cell, state -> expected != null && state.is(expected), false);
         }
         switch (breaker.tick(c)) {
             case WORKING -> {
@@ -268,7 +276,10 @@ public final class StripLogTask implements Task {
         }
         ServerLevel level = c.level();
         BlockState state = level.getBlockState(cell);
-        if (!state.isAir() && state.is(BlockTags.LOGS)) {
+        Block expected = stripped && strippedBlock != null ? strippedBlock : placedBlock;
+        boolean ours = expected != null && state.is(expected);
+        // A protected spot or a cell out of reach is left as it is: rollback never overrides protection.
+        if (ours && c.companion().hands().canInteract(cell) && !PlaceGuard.protects(c, cell)) {
             level.removeBlock(cell, false);
             String itemId = stripped && !strippedItemId.isEmpty() ? strippedItemId : placedItemId;
             returnItem(c.companion(), itemId);
@@ -285,12 +296,8 @@ public final class StripLogTask implements Task {
             return;
         }
         Item item = BuiltInRegistries.ITEM.getValue(id);
-        ItemStack stack = new ItemStack(item);
-        boolean hasRoom = companion.inventory().canAddItem(stack);
-        List<String> bag = ChoreRules.rollbackStrip(List.of(), itemId, hasRoom);
-        if (!bag.isEmpty()) {
-            InventoryOps.insertOrDrop(companion, new ItemStack(item));
-        }
+        // A full bag drops the returned log at the companion's feet instead of losing it.
+        InventoryOps.insertOrDrop(companion, new ItemStack(item));
     }
 
     private static @Nullable BlockPos findSpot(TaskContext c, ServerLevel level) {

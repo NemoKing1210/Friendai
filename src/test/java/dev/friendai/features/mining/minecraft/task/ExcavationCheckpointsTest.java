@@ -100,6 +100,46 @@ class ExcavationCheckpointsTest {
                 .isEmpty());
     }
 
+    @Test
+    void rejectsGeometryAndTakenMapsOutsideTheSpecBounds() {
+        ExcavationSpec spec = ExcavationSpec.of(
+                        ExcavationGeometry.box(0, 0, 0, 2, 1, 1).orElseThrow(), 5, null, 0, true, false, false, true, 0)
+                .orElseThrow();
+        ExcavateTask task = new ExcavateTask(spec, 1, progress(1, 0, "minecraft:cobblestone", 2), 1);
+        String[] fields = task.saveData().split("\\|", -1);
+
+        String[] overlong = fields.clone();
+        overlong[6] = "5000";
+        assertTrue(
+                ExcavationCheckpoints.excavate(new TaskState("excavate", String.join("|", overlong)), null)
+                        .isEmpty(),
+                "a box outside the validation bound is refused");
+
+        String[] overlongY = fields.clone();
+        overlongY[4] = "999999";
+        assertTrue(
+                ExcavationCheckpoints.excavate(new TaskState("excavate", String.join("|", overlongY)), null)
+                        .isEmpty(),
+                "a coordinate outside the world bound is refused");
+
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 65; i++) {
+            if (i > 0) many.append(',');
+            many.append("minecraft:item").append(i).append("=1");
+        }
+        String[] tooManyTaken = fields.clone();
+        tooManyTaken[26] = many.toString();
+        assertTrue(
+                ExcavationCheckpoints.excavate(new TaskState("excavate", String.join("|", tooManyTaken)), null)
+                        .isEmpty(),
+                "a taken map over the bounded entry count is refused");
+
+        assertTrue(
+                ExcavationCheckpoints.excavate(new TaskState("excavate", task.saveData()), null)
+                        .isPresent(),
+                "the valid round trip still restores");
+    }
+
     private static ExcavationProgress progress(int broken, int skipped, String item, int count) {
         ExcavationProgress progress = new ExcavationProgress();
         for (int i = 0; i < broken; i++) {

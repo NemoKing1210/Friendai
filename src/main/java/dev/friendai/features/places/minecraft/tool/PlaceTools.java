@@ -268,6 +268,8 @@ public final class PlaceTools implements FeatureToolContributor {
                 place.name(),
                 target,
                 place.radius(),
+                place.below(),
+                place.above(),
                 context -> places.markVisit(
                         context.companion(), place.id(), context.level().getGameTime()));
     }

@@ -14,12 +14,14 @@ import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.places.PlaceCandidate;
 import dev.friendai.features.places.minecraft.PlaceService;
+import dev.friendai.features.places.minecraft.task.GoToPlaceTask;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.server.execution.TaskEventSink;
+import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import java.util.ArrayList;
 import java.util.List;
@@ -208,6 +210,41 @@ public class PlaceTests {
                         companion, new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.TRUSTED));
         h.assertTrue(prompt.contains("4 blocks east, 3 blocks above"), prompt);
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void goToPlaceRefusesArrivalOutsideTheVerticalBand(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        // The place anchors high above the floor the companion stands on: horizontally it is right under it, but
+        // the place's band starts above the floor, so this is not a visit.
+        BlockPos anchor = h.absolutePos(new BlockPos(4, 9, 4));
+        boolean[] visited = {false};
+        GoToPlaceTask task = new GoToPlaceTask("home", anchor, 4, 1, 8, context -> visited[0] = true);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.FAILED, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(task.resultSummary().contains("can't get closer"), task.resultSummary());
+            h.assertTrue(!visited[0], "a visit outside the place's band must not be counted");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void goToPlaceCountsAVisitInsideTheVerticalBand(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        BlockPos anchor = h.absolutePos(new BlockPos(4, 2, 4));
+        boolean[] visited = {false};
+        GoToPlaceTask task = new GoToPlaceTask("home", anchor, 4, 1, 8, context -> visited[0] = true);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        task.start(context);
+        h.succeedWhen(() -> {
+            TaskStatus status = task.tick(context);
+            h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+            h.assertTrue(visited[0], "a visit inside the band is counted");
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16)

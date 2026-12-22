@@ -156,10 +156,11 @@ public final class ChestSortGroups {
     private record Portion(Stack stack, String origin, Group group, int order) {}
 
     /**
-     * Plans deterministic moves placing every stack in a stable group order into the ascending container order; only
-     * sortable containers participate and anything that does not fit stays in its source or in the carried leftovers
-     * (returned on stop). The layout is simulated from empty containers, so a second pass over the resulting layout
-     * produces no moves.
+     * Plans deterministic moves placing every stack in the declared group order; only sortable containers
+     * participate and anything that does not fit stays in its source or in the carried leftovers (returned on stop).
+     * Containers are assigned to groups in the declared order, so kinds stay in their own container while spare
+     * containers remain, and a second pass over the resulting layout produces no moves. The layout names the
+     * containers that hold each group.
      */
     public static Plan plan(List<Container> containers, List<Stack> carried) {
         List<Container> sortable = new ArrayList<>();
@@ -182,13 +183,9 @@ public final class ChestSortGroups {
                 if (stack.count() <= 0) continue;
                 Group group = classify(stack.itemId());
                 portions.add(new Portion(stack, container.id(), group, order++));
-                List<String> ids = layout.get(group);
-                if (!ids.contains(stack.itemId())) ids.add(stack.itemId());
             }
         }
-        for (List<String> ids : layout.values()) java.util.Collections.sort(ids);
-        // A stable order: the declared group order (STONE_EARTH first), ties by item id and source container. The
-        // minus sign here sorted the groups backwards, so a chest began with the miscellaneous pile.
+        // A stable order: the declared group order (STONE_EARTH first), ties by item id and source container.
         portions.sort(java.util.Comparator.<Portion, Integer>comparing(
                         portion -> portion.group().ordinal())
                 .thenComparing(portion -> portion.stack().itemId())
@@ -197,6 +194,7 @@ public final class ChestSortGroups {
 
         Map<String, List<BucketStack>> placed = new LinkedHashMap<>();
         for (Container container : sortable) placed.put(container.id(), new ArrayList<>());
+        Map<String, Group> assigned = new LinkedHashMap<>();
         for (Portion portion : portions) {
             String itemId = portion.stack().itemId();
             int maxStack = portion.stack().maxStack();
@@ -204,11 +202,12 @@ public final class ChestSortGroups {
             String from = portion.origin();
             Group group = portion.group();
             while (left > 0) {
-                String target = pickTarget(sortable, placed, itemId);
+                String target = pickTarget(sortable, placed, assigned, group, itemId);
                 if (target == null) {
                     leftovers.add(new Stack(itemId, left, maxStack));
                     break;
                 }
+                assigned.putIfAbsent(target, group);
                 List<BucketStack> bucket = placed.get(target);
                 int before = left;
                 for (BucketStack existing : bucket) {
@@ -249,7 +248,15 @@ public final class ChestSortGroups {
                             first.group()));
         }
         List<Move> deduped = List.copyOf(unique.values());
-        return new Plan(deduped, layout, leftovers, deduped.isEmpty());
+        Map<Group, List<String>> containersByGroup = new LinkedHashMap<>();
+        for (Group group : Group.values()) containersByGroup.put(group, new ArrayList<>());
+        for (Container container : sortable) {
+            for (BucketStack stack : placed.get(container.id())) {
+                List<String> ids = containersByGroup.get(classify(stack.itemId));
+                if (!ids.contains(container.id())) ids.add(container.id());
+            }
+        }
+        return new Plan(deduped, containersByGroup, leftovers, deduped.isEmpty());
     }
 
     private static int freeSlots(List<Container> containers, String targetId, Map<String, List<BucketStack>> placed) {
@@ -262,13 +269,34 @@ public final class ChestSortGroups {
         return Math.max(0, container.slots() - used);
     }
 
-    private static String pickTarget(List<Container> containers, Map<String, List<BucketStack>> placed, String itemId) {
+    /**
+     * Destination for one portion: a container already holding a stack of this item that still has room, then the
+     * container assigned to this group while it has room, then an unassigned container while spare containers remain,
+     * and only once every container belongs to a group does a full group spill into another container's free slots.
+     */
+    private static String pickTarget(
+            List<Container> containers,
+            Map<String, List<BucketStack>> placed,
+            Map<String, Group> assigned,
+            Group group,
+            String itemId) {
         for (Container container : containers) {
-            List<BucketStack> bucket = placed.get(container.id());
-            if (freeSlots(containers, container.id(), placed) > 0) return container.id();
-            for (BucketStack s : bucket) {
-                if (s.itemId.equals(itemId) && s.count < s.maxStack) return container.id();
+            for (BucketStack stack : placed.get(container.id())) {
+                if (stack.itemId.equals(itemId) && stack.count < stack.maxStack) return container.id();
             }
+        }
+        for (Container container : containers) {
+            if (group.equals(assigned.get(container.id())) && freeSlots(containers, container.id(), placed) > 0) {
+                return container.id();
+            }
+        }
+        for (Container container : containers) {
+            if (!assigned.containsKey(container.id()) && freeSlots(containers, container.id(), placed) > 0) {
+                return container.id();
+            }
+        }
+        for (Container container : containers) {
+            if (freeSlots(containers, container.id(), placed) > 0) return container.id();
         }
         return null;
     }
