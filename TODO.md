@@ -2692,7 +2692,7 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** With two companions, a stop/follow order to one companion and a successful/refused named dismiss leave sibling free-time shifts and pending planning untouched; the addressed companion's own shift ends as before and existing command/free-time tests stay green.
 
-- [ ] **696. Run cancel cleanup before dismissing a companion with active work.**
+- [x] **696. Run cancel cleanup before dismissing a companion with active work.**
 
   **Priority:** P2. **Depends on:** none.
 

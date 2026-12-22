@@ -8,6 +8,7 @@ import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.queue.QueueText;
 import dev.friendai.server.execution.ActiveTaskController.ActiveTask;
 import dev.friendai.task.Task;
+import dev.friendai.task.TaskStatus;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -156,9 +157,31 @@ final class QueueMutationService {
             coordinator.queueDriver().clear();
             coordinator.queueDriver().clearFactories();
             coordinator.queueDriver().clearAwaitingDecisions();
-            if (cleanup != null) coordinator.begin(cleanup, "scaffold_cleanup", false, false);
+            if (cleanup != null) {
+                // The body is discarded straight after this call and can never tick the cleanup task, so the cleanup
+                // runs here to its terminal state while the companion is still alive. A bounded step count keeps a
+                // stubborn cleanup from holding the dismissal forever.
+                cleanup.start(coordinator.context());
+                for (int step = 0; step < DISMISSAL_CLEANUP_STEPS; step++) {
+                    TaskStatus status;
+                    try {
+                        status = cleanup.tick(coordinator.context());
+                    } catch (RuntimeException failure) {
+                        break;
+                    }
+                    if (status != TaskStatus.RUNNING) break;
+                }
+                try {
+                    cleanup.stop(coordinator.context());
+                } catch (RuntimeException ignored) {
+                    // Cleanup has already done what it could; never fail the dismissal over it.
+                }
+            }
         });
     }
+
+    /** Bounded ticks one dismissal spends running the active task's cleanup before the body goes away. */
+    private static final int DISMISSAL_CLEANUP_STEPS = 200;
 
     /** Cancels stale work during a capability transition without reporting task failures to the brain. */
     void cancelForCapabilityChange() {

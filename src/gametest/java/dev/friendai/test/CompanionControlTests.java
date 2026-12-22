@@ -767,6 +767,104 @@ public class CompanionControlTests {
         h.succeed();
     }
 
+    /**
+     * A dismissed body can never tick again, so its cancel cleanup has to run before the body goes away: the test
+     * cleanup writes a marker block, and the dismissal must have placed it.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aDismissalRunsTheActiveTasksCleanupBeforeTheBodyIsGone(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity body = manager.summon(owner);
+        CompanionId id = body.companionId().orElseThrow();
+        BlockPos marker = h.absolutePos(new BlockPos(5, 2, 5));
+        h.getLevel().getChunk(marker);
+        Task cleanup = new Task() {
+            @Override
+            public String type() {
+                return "dismissal_cleanup";
+            }
+
+            @Override
+            public void start(TaskContext c) {}
+
+            @Override
+            public TaskStatus tick(TaskContext c) {
+                c.level().setBlockAndUpdate(marker, Blocks.GOLD_BLOCK.defaultBlockState());
+                return TaskStatus.SUCCESS;
+            }
+
+            @Override
+            public void stop(TaskContext c) {}
+
+            @Override
+            public String describe() {
+                return "cleaning up";
+            }
+
+            @Override
+            public String resultSummary() {
+                return "";
+            }
+        };
+        body.executionCoordinator()
+                .start(
+                        new Task() {
+                            @Override
+                            public String type() {
+                                return "active_work";
+                            }
+
+                            @Override
+                            public void start(TaskContext c) {}
+
+                            @Override
+                            public TaskStatus tick(TaskContext c) {
+                                return TaskStatus.RUNNING;
+                            }
+
+                            @Override
+                            public void stop(TaskContext c) {}
+
+                            @Override
+                            public String describe() {
+                                return "working";
+                            }
+
+                            @Override
+                            public String resultSummary() {
+                                return "";
+                            }
+
+                            @Override
+                            public Task cleanupAfterCancel(TaskContext c) {
+                                return cleanup;
+                            }
+                        },
+                        "active_work");
+
+        h.assertTrue(
+                body.executionCoordinator()
+                        .current()
+                        .map(Task::type)
+                        .orElse("none")
+                        .equals("active_work"),
+                "the fixture task must be the active one: "
+                        + body.executionCoordinator().current().map(Task::type).orElse("none")
+                        + " paused=" + body.executionCoordinator().paused()
+                        + " suspended=" + body.executionCoordinator().suspended());
+        var result = manager.dismissTarget(owner.getUUID(), id);
+        h.assertTrue(result instanceof CompanionControlResult.Ok, "dismiss should succeed: " + result);
+        h.assertTrue(body.isRemoved(), "the body is gone");
+        // The marker is an absolute position, so the read goes through the level, not the helper's relative view.
+        h.assertTrue(
+                h.getLevel().getBlockState(marker).is(Blocks.GOLD_BLOCK),
+                "the cleanup never ran before the body was discarded: "
+                        + h.getLevel().getBlockState(marker));
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aTargetedDismissRemovesOnlyTheNamedCompanion(GameTestHelper h) {
         int floor = 10;

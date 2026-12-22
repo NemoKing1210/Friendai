@@ -56,6 +56,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A wither build now checks for the third skull that wakes it, not just the two in its body, so the order no longer starts and fails after placing the body.
 - A tossed gift whose stack changes no longer starts an errand while the bag is full, and a plan's progress bar counts time-gated steps from the plan's own start and hides its fraction when a condition cannot be settled.
 
+
+### Fixed
+- Dismissing a companion in the middle of a build or climb now takes its temporary scaffold blocks down before the body disappears, instead of leaving them in the world.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
