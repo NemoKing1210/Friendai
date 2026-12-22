@@ -1279,6 +1279,27 @@ public class InteractTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aGlassBottleFillsFromAWaterCauldron(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos cauldron = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.WATER_CAULDRON);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.GLASS_BOTTLE, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task =
+                new dev.friendai.features.interaction.minecraft.task.CauldronTask(cauldron, "minecraft:glass_bottle");
+        h.runAfterDelay(40, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertValueEqual(c.inventory().countItem(Items.GLASS_BOTTLE), 0, "the bottle was filled");
+                h.assertValueEqual(c.inventory().countItem(Items.POTION), 1, "a water bottle came back");
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void aMissingCauldronItemFailsCleanly(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         BlockPos cauldron = h.absolutePos(new BlockPos(8, 2, 8));
