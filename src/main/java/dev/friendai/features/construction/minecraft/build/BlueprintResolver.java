@@ -55,7 +55,20 @@ public final class BlueprintResolver {
             if (!spec.isJsonObject()) {
                 return ParseResult.failed(List.of("generator must be a JSON object"));
             }
-            return Generators.generate(spec.getAsJsonObject(), knownState());
+            // A generator left on its auto palette takes the wood, floor and windows from the biome and the loaded
+            // ground around the site, instead of resolving to oak wherever it is built.
+            JsonObject generatorSpec = spec.getAsJsonObject();
+            if (companion != null && anchor != null) {
+                LocalPalette.Prepared prepared = LocalPalette.prepare(generatorSpec, level, companion, anchor);
+                ParseResult generated = Generators.generate(prepared.spec(), knownState());
+                if (generated.blueprint().isEmpty() || prepared.notes().isEmpty()) {
+                    return generated;
+                }
+                List<String> notes = new java.util.ArrayList<>(prepared.notes());
+                notes.addAll(generated.notes());
+                return ParseResult.ok(generated.blueprint().get(), notes);
+            }
+            return Generators.generate(generatorSpec, knownState());
         }
         String name = args.get("saved").getAsString();
         return BlueprintStore.forLevel(level)

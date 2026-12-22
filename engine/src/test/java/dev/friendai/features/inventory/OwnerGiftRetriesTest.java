@@ -48,6 +48,20 @@ class OwnerGiftRetriesTest {
     }
 
     @Test
+    void aChangedStackStillWaitsForRoomInTheBag() {
+        OwnerGiftRetries retries = new OwnerGiftRetries();
+        UUID drop = UUID.randomUUID();
+        retries.failed(drop, APPLE_64, 100);
+
+        assertFalse(
+                retries.mayAttempt(drop, APPLE_63, 101, false),
+                "a changed stack with no room must not start a doomed errand");
+        assertTrue(
+                retries.mayAttempt(drop, APPLE_63, 101, true),
+                "the stale record was cleared, so room allows the retry");
+    }
+
+    @Test
     void anUnchangedDropStopsAfterTheBoundedAttempts() {
         OwnerGiftRetries retries = new OwnerGiftRetries(10, 2);
         UUID drop = UUID.randomUUID();

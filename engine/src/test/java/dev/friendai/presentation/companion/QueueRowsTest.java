@@ -1,6 +1,7 @@
 package dev.friendai.presentation.companion;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -290,6 +291,53 @@ class QueueRowsTest {
         assertTrue(
                 rows.stream().anyMatch(row -> row.planId() == planId && "Conditional plan".equals(row.tool())),
                 "a live plan keeps its progress header while its job rows render below: " + rows);
+    }
+
+    @Test
+    void anInexactPathShowsNoConfidentRatio() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        // An UNKNOWN guard means the interpreter cannot settle the arm: showing a fraction would claim knowledge.
+        PlanDefinition plan = new PlanDefinition(java.util.List.of(new PlanNode.Conditional(
+                new Guard.OwnerOnline(),
+                java.util.List.of(new PlanNode.Action(step("a", java.util.List.of(), java.util.List.of()))),
+                java.util.List.of())));
+        long planId = q.addStructuredPlan(plan, PlanOptions.DEFAULT);
+        GuardFacts unknownItems = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return 4;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 10;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+        };
+        List<QueueRow> rows = QueueRows.build(q, unknownItems, null);
+        QueueRow row =
+                rows.stream().filter(r -> r.planId() == planId).findFirst().orElseThrow();
+
+        assertFalse(row.hasProgress(), "an exact ratio needs an exact path: " + row);
     }
 
     @Test

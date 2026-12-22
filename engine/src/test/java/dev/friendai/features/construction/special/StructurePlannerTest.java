@@ -34,6 +34,21 @@ class StructurePlannerTest {
     }
 
     @Test
+    void aWitherNeedsThreeSkullsNotJustItsBodyCount() {
+        // Two skulls sit in the body; the third wakes it. Two skulls are the body's share only, so the build
+        // cannot be woken and must not pass the preflight.
+        StructureSnapshot twoSkulls =
+                with(fresh(), null, null, null, null, null, null, null, Map.of("minecraft:wither_skeleton_skull", 2));
+        StructurePlan short_ = StructurePlanner.plan(s("wither"), twoSkulls);
+        assertEquals(StructurePlan.Reason.MISSING_ITEM, blockedReason(short_));
+        assertTrue(short_.describe().contains("minecraft:wither_skeleton_skull"), short_.describe());
+
+        StructureSnapshot threeSkulls =
+                with(fresh(), null, null, null, null, null, null, null, Map.of("minecraft:wither_skeleton_skull", 3));
+        assertInstanceOf(StructurePlan.Ready.class, StructurePlanner.plan(s("wither"), threeSkulls));
+    }
+
+    @Test
     void aGolemNeedsItsPumpkinBeforeTheBodyIsBuilt() {
         StructureSnapshot emptyBag = with(fresh(), null, null, null, null, null, null, null, Map.of());
         StructurePlan plan = StructurePlanner.plan(s("snow_golem"), emptyBag);

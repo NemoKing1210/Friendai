@@ -51,6 +51,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A busy companion no longer scans its queue every tick for a notice it could not post, a stale conversation transcript is swept once a second instead of every tick, and terrain mapping stays inside its per-tick cell budget even where chunks are unloaded.
 - The Tasks tab, a distant build ghost and the companion outline do their per-frame work only when the snapshot, the view or the player position actually changes, so a busy menu and a far preview cost far less each frame.
 
+### Fixed
+- A generator left on its auto palette now takes the wood, floor and windows from the biome and the ground around the site instead of always building in oak.
+- A wither build now checks for the third skull that wakes it, not just the two in its body, so the order no longer starts and fails after placing the body.
+- A tossed gift whose stack changes no longer starts an errand while the bag is full, and a plan's progress bar counts time-gated steps from the plan's own start and hides its fraction when a condition cannot be settled.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -2888,7 +2888,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Add `cancel(UUID)`/release and call it on pending timeout and run stop; treat a head that was not re-asked on a new tick as withdrawn; add a test with A waiting then timing out/stopping and B admitted.
   **Done when.** A timed-out/stopped owner is removed from the rotation and the next owner is admitted on the next tick; an actively waiting owner keeps its place.
 
-- [ ] **712. Compute structured-plan progress from the path-aware interpreter and retain action-step guard references.** (follow-up to item 626)
+- [x] **712. Compute structured-plan progress from the path-aware interpreter and retain action-step guard references.** (follow-up to item 626)
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Live structured plans with any emitted job lose their synthetic progress row, so headers count materialized jobs; totals count both conditional arms and repeat body; UNKNOWN lower bounds inflate completed counts. Guards on `PlanNode.Action` are invisible to plan/goal retention and self-reference validation.
   **Evidence and entry points.** `QueueRows.java:92-120`; `PlanInterpreter.java:61-150`; `PlanNode.java:19-24`; `PlanDefinition.java:14-26`; `JobQueue.java:1382-1421`; `TerminalPrerequisiteTest.java:78-108`.
@@ -2942,7 +2942,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Use `automaticWorkBlocked()` at every automatic worker/reflex site (or make `paused()` include manualPause/suspended consistently), keep `stoppedByOrder()` semantics, and add pause/suspend tests for each cited site.
   **Done when.** With menu pause or logout suspension active, none of those systems starts a task or mutates the task slot; resuming allows normal automatic work again.
 
-- [ ] **719. Fix acquisition, storage and construction planner/policy defects.**
+- [x] **719. Fix acquisition, storage and construction planner/policy defects.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Tool replacement is oversized after using carried charges; trade simulation keeps phantom offer output; identical sort moves are dropped; strip-mining width>1 duplicates cells; special structures skip trigger-item preflight; bamboo/quartz/purpur roof ridges and generator auto-wood are wrong; malformed generator/blueprint JSON throws.
   **Evidence and entry points.** `ObtainPlanner.java:684-690,786-794`; `ChestSortGroups.java:237-242`; `ExcavationGeometry.java:166-175`; `StructurePlanner.java:35-39` + `StructureBook.java:54,74`; `BlueprintParser.java:756-763`; `Generators.java:65-75,115-117,145-148`; `BlueprintResolver.java:34-59`; `BlueprintJson.java:73`; `WorkAllowance.java:68`; `OwnerGiftRetries.java:49`.
@@ -2950,7 +2950,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Done when.** Each cited planner/policy test proves the expected quantity, cells, block id, preflight refusal or parse failure; existing acquisition/construction/storage tests stay green.
   **Reopened (2026-12-22 audit 2).** Generator `wood:"auto"` still resolves to oak because `BlueprintResolver.resolve` never calls `LocalPalette.prepare` (zero callers); the Wither trigger skull is also a body block and is not reserved beyond body demand, so preflight can pass and `SpecialStructureTask.finish` fail after placing the body. Wire LocalPalette into generator resolution, reserve the extra trigger quantity, and add biome/local-wood and one/two-skull tests.
 
-- [ ] **720. Fix interaction, animal, navigation and retrieval policy contract defects.**
+- [x] **720. Fix interaction, animal, navigation and retrieval policy contract defects.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Outside companion with an inside threat never enters; `replant_sapling` without `wood` cannot find carried saplings; bait matching accepts bone meal/cooked fish; bridge plan has an extra cell; `logs` does not fold to `log`; taste weight can break all-or-nothing social save decode; first gift ignores bag room; long astral trade line drops the summary; failed site growth loses the old sighting.
   **Evidence and entry points.** `RoomPolicy.java:116-117`; `ChoreRules.java:78-95` + `ReplantSaplingTask.java:188-194`; `PetBonds.java:108-119`; `LavaBridgePolicy.java:77`; `TokenNorm.java:28-36`; `TopicTaste.java:29` + `SocialMemorySave.java:145-147`; `OwnerGiftRetries.java:49`; `TradePromptSummary.java:262`; `ResourceKnowledge.java:168-174`.

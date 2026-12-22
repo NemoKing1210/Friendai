@@ -32,24 +32,28 @@ public final class StructurePlanner {
             String who = snap.blockers().isBlank() ? "someone" : snap.blockers();
             return blocked(StructurePlan.Reason.ENTITY_IN_WAY, who + " stands where " + id + " goes");
         }
-        // The finishing action needs its own item too: a golem needs the pumpkin, a portal the lighter. Checking only
-        // the body's required items let a build start with no way to trigger it.
-        List<String> neededItems = new ArrayList<>(structure.requiredItems());
-        String triggerItem = switch (structure.trigger()) {
-            case Trigger.LastBlock last -> {
-                String state = last.state();
-                int bracket = state.indexOf('[');
-                yield bracket < 0 ? state : state.substring(0, bracket);
-            }
-            case Trigger.Ignite ignite -> ignite.item();
-        };
-        if (triggerItem != null && !triggerItem.isBlank() && !neededItems.contains(triggerItem)) {
-            neededItems.add(triggerItem);
+        // The finishing action needs its own item too: a golem needs the pumpkin, a portal the lighter. A checked
+        // trigger that is also a body block needs one more than the body counts, because the last one is placed by
+        // the finishing step: a wither needs three skulls, two in the body and the one that wakes it.
+        List<String> required = new ArrayList<>(structure.requiredItems());
+        String triggerItem = triggerItem(structure.trigger());
+        long triggerCount = 0;
+        if (triggerItem != null && !triggerItem.isBlank()) {
+            long inBody = structure.body().blocks().stream()
+                    .filter(block -> baseId(block.state()).equals(triggerItem))
+                    .count();
+            // A trigger that is not a body block needs the item itself; one that is a body block needs its body
+            // share plus the finishing block.
+            triggerCount = inBody == 0 ? 1 : inBody + 1;
+            if (inBody == 0) required.add(triggerItem);
         }
-        for (String item : neededItems) {
+        for (String item : required) {
             if (snap.bag().getOrDefault(item, 0) < 1) {
                 return blocked(StructurePlan.Reason.MISSING_ITEM, "need " + item);
             }
+        }
+        if (triggerCount > 0 && snap.bag().getOrDefault(triggerItem, 0) < triggerCount) {
+            return blocked(StructurePlan.Reason.MISSING_ITEM, "need " + triggerCount + " " + triggerItem);
         }
         if (!snap.footprintFree()) {
             return blocked(StructurePlan.Reason.NO_ROOM, "no room for " + id);
@@ -70,6 +74,20 @@ public final class StructurePlanner {
         steps.add(new StructureStep.Finish(structure.trigger()));
         steps.add(new StructureStep.Verify(structure.outcome()));
         return new StructurePlan.Ready(id, steps);
+    }
+
+    /** The item a finishing trigger places or uses, or null when it needs none. */
+    private static String triggerItem(Trigger trigger) {
+        return switch (trigger) {
+            case Trigger.LastBlock last -> baseId(last.state());
+            case Trigger.Ignite ignite -> ignite.item();
+        };
+    }
+
+    /** A block state without its properties, which is how an item id names it. */
+    private static String baseId(String state) {
+        int bracket = state.indexOf('[');
+        return bracket < 0 ? state : state.substring(0, bracket);
     }
 
     private static StructurePlan blocked(StructurePlan.Reason reason, String detail) {

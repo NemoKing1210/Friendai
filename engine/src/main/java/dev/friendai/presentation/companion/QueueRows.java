@@ -107,12 +107,24 @@ public final class QueueRows {
                                 .orElse(""));
             }
             String progress = QueueText.planProgress(plan);
-            // Both numbers come from the interpreter's selected path: the whole path from the start and what is still
-            // owed from the live cursor. Counting every conditional arm or each repeat body once inflated the total.
-            int total = PlanInterpreter.remaining(plan.definition(), PlanCursor.start(0, 0), facts)
-                    .actions();
+            // Both numbers come from the interpreter's selected path, measured from the plan's own progress baseline
+            // (the cursor's start tick and distance), so time- or distance-gated arms are counted the way they will
+            // run. A ratio is shown only when both walks were exact: an UNKNOWN guard or a lower bound must not turn
+            // into a confidently wrong fraction.
+            PlanCursor live = plan.cursor();
+            PlanCursor baseline = new PlanCursor(
+                    List.of(new PlanCursor.Frame(List.of(), 0, "", "", false)),
+                    Map.of(),
+                    Map.of(),
+                    live.startTick(),
+                    live.startDistance(),
+                    "",
+                    null);
+            PlanInterpreter.Remaining wholePath = PlanInterpreter.remaining(plan.definition(), baseline, facts);
             PlanInterpreter.Remaining remaining = PlanInterpreter.remaining(plan, 0, facts);
-            int done = Math.max(0, Math.min(total, total - remaining.actions()));
+            boolean exact = wholePath.exact() && remaining.exact();
+            int total = exact ? wholePath.actions() : 0;
+            int done = exact ? Math.max(0, Math.min(total, total - remaining.actions())) : 0;
             QueueNote planNote = planHold == null
                     ? QueueNote.EMPTY
                     : QueueNote.of(

@@ -51,8 +51,10 @@ public final class OwnerGiftRetries {
             return hasRoom;
         }
         if (!attempt.signature().equals(signature)) {
+            // A changed stack starts over, but a full bag still makes the errand pointless: the same rule as a
+            // drop seen for the first time.
             attempts.remove(dropId);
-            return true;
+            return hasRoom;
         }
         if (attempt.failures() >= maxAttempts) {
             return false;
