@@ -107,6 +107,12 @@ public final class FriendaiConfigScreen {
     /** Import/export target; relative paths resolve against the config directory. Kept across openings. */
     private static String transferPath = DEFAULT_TRANSFER_FILE;
 
+    /**
+     * Key bindings an imported settings file asked for, applied only when the user saves the screen so cancelling
+     * an import never moves the live controls.
+     */
+    private static final Map<String, String> pendingKeybinds = new LinkedHashMap<>();
+
     private FriendaiConfigScreen() {}
 
     public static Screen create(Screen parent) {
@@ -299,6 +305,13 @@ public final class FriendaiConfigScreen {
                 } else {
                     onClose();
                 }
+                applyPendingKeybinds();
+            }
+
+            @Override
+            public void onClose() {
+                pendingKeybinds.clear();
+                super.onClose();
             }
 
             @Override
@@ -711,7 +724,9 @@ public final class FriendaiConfigScreen {
         if (root.has("keybinds")) {
             transfer.put("keybinds", GSON.fromJson(root.get("keybinds"), Object.class));
         }
-        KeybindTransfer.Result keybinds = KeybindTransfer.importInto(transfer, keybindControls());
+        Map<String, String> importedKeybinds = new LinkedHashMap<>();
+        KeybindTransfer.Result keybinds =
+                KeybindTransfer.importInto(transfer, deferredKeybindControls(importedKeybinds));
         if (!keybinds.applied()) {
             toast(Component.translatable("friendai.config.nav.transfer_failed", keybinds.error()));
             return;
@@ -721,7 +736,8 @@ public final class FriendaiConfigScreen {
             org.slf4j.LoggerFactory.getLogger("friendai/config")
                     .info("Ignored unknown keybind controls from settings import: {}", keybinds.skipped());
         }
-        Minecraft.getInstance().options.save();
+        pendingKeybinds.clear();
+        pendingKeybinds.putAll(importedKeybinds);
         restoreCloudKeys(importedClient, client);
         client.voice = importedClient.voice;
         if (importedClient.social != null) client.social = importedClient.social;
@@ -736,6 +752,56 @@ public final class FriendaiConfigScreen {
         draft.lastSaveProblem(problems.isEmpty() ? null : problems.getFirst());
         toast(Component.translatable("friendai.config.nav.imported", file.toString()));
         reopen.run();
+    }
+
+    /** Applies imported key bindings to the live options when the user saves, never during the import itself. */
+    private static void applyPendingKeybinds() {
+        if (pendingKeybinds.isEmpty()) return;
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.options == null || minecraft.options.keyMappings == null) {
+            pendingKeybinds.clear();
+            return;
+        }
+        for (KeyMapping mapping : minecraft.options.keyMappings) {
+            String key = pendingKeybinds.get(mapping.getName());
+            if (key == null) continue;
+            try {
+                mapping.setKey(InputConstants.getKey(key));
+            } catch (RuntimeException ignored) {
+                // A key that no longer parses is left at its current binding.
+            }
+        }
+        pendingKeybinds.clear();
+        minecraft.options.save();
+    }
+
+    /** Key controls whose accepted import values are recorded for the screen save instead of applied now. */
+    private static List<KeybindTransfer.Control> deferredKeybindControls(Map<String, String> imported) {
+        List<KeybindTransfer.Control> controls = new ArrayList<>();
+        for (KeybindTransfer.Control control : keybindControls()) {
+            controls.add(new KeybindTransfer.Control() {
+                @Override
+                public String name() {
+                    return control.name();
+                }
+
+                @Override
+                public String key() {
+                    return control.key();
+                }
+
+                @Override
+                public boolean accepts(String key) {
+                    return control.accepts(key);
+                }
+
+                @Override
+                public void setKey(String key) {
+                    imported.put(control.name(), key);
+                }
+            });
+        }
+        return controls;
     }
 
     /** The mod's registered key controls, used by both export and import so they always agree on the list. */

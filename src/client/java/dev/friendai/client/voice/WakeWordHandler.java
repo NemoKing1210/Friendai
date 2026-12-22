@@ -14,7 +14,6 @@ import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.infrastructure.config.ClientConfig;
 import java.util.Arrays;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
@@ -124,6 +123,9 @@ public final class WakeWordHandler {
     private final WakeWordPolicy.Config policyTemplate;
 
     private WakeCaptureSession wake;
+    /** Identifies the current arm; a late microphone-open failure only counts when its token is still current. */
+    private Object armToken = new Object();
+
     private Detector detector;
     private String detectorPhrase;
     private ClientSessionId listeningSession;
@@ -378,22 +380,28 @@ public final class WakeWordHandler {
             microphoneUnavailable(now);
             return false;
         }
+        Object token = new Object();
         synchronized (this) {
             WakeCaptureSession created =
                     new WakeCaptureSession(armedPolicy(policyTemplate), this::detect, SESSION_PRE_ROLL_BYTES);
             created.arm();
             wake = created;
             listeningSession = sessionId;
+            armToken = token;
             reportedProblem = false;
         }
         VoiceState.set(VoiceState.Kind.LISTENING, null);
-        // The device opens off this tick; a refusal stands this session down once, without blocking the game. A late
-        // failure from an earlier session must not suspend the one that replaced it.
-        ClientSessionId openedFor = sessionId;
+        // The device opens off this tick; a refusal stands this arm down once, without blocking the game. A late
+        // failure from an earlier arm must not suspend the one that replaced it, even on the same connection.
+        Object openedFor = token;
         starting.whenComplete((opened, error) -> {
             if (error != null) {
                 host.execute(() -> {
-                    if (Objects.equals(listeningSession, openedFor)) {
+                    boolean currentArm;
+                    synchronized (this) {
+                        currentArm = armToken == openedFor;
+                    }
+                    if (currentArm) {
                         microphoneUnavailable(host.nowMillis());
                     }
                 });
@@ -551,6 +559,7 @@ public final class WakeWordHandler {
             wasListening = closing != null;
             wake = null;
             listeningSession = null;
+            armToken = new Object();
         }
         if (closing != null) {
             synchronized (closing) {

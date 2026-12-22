@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Cancelling an imported settings file no longer changes your key bindings (they apply only when you save), and a late microphone-open failure from an earlier wake-word attempt no longer stops the new one.
 - A look-ahead plan that has not started yet is now continued only when its own planned steps belong to a caller who still has access, instead of silently running as you.
 - A multi-step acquisition now checks each step against what that step really produces (a pickup, a harvest, a shear or a trade), keeps trade payment items out of any chest used to free space, and counts an item or tool held only in the off hand.
 - Facts the companion inferred from conversation now read as inferred and are the ones cleared by automatic memory compaction, while facts you stated directly stay; the memory overview no longer counts or lists retired facts.

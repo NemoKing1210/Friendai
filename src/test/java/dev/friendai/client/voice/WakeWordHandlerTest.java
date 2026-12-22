@@ -199,6 +199,26 @@ class WakeWordHandlerTest {
     }
 
     @Test
+    void aLateOpenFailureFromAnEarlierArmDoesNotSuspendTheSameSessionsNewArm() {
+        CompletableFuture<Void> first = new CompletableFuture<>();
+        capture.deferredOpen = first;
+        handler.tick();
+        assertEquals(1, capture.attempts, "the first arm starts opening the device");
+        handler.rearm();
+        handler.tick();
+        assertEquals(2, capture.attempts, "the same connection re-arms with a new capture");
+        assertEquals(VoiceState.Kind.LISTENING, VoiceState.current().kind());
+
+        first.completeExceptionally(new LineUnavailableException("stale open failure"));
+
+        assertTrue(capture.open, "the new arm keeps its microphone");
+        assertEquals(
+                VoiceState.Kind.LISTENING,
+                VoiceState.current().kind(),
+                "a late failure from the previous arm must not suspend this one");
+    }
+
+    @Test
     void aDetectorThatFailsAfterOpeningBacksOffBeforeRetrying() {
         handler.tick();
         assertEquals(1, capture.starts);
@@ -435,6 +455,7 @@ class WakeWordHandlerTest {
         private int attempts;
         private int preRollSeconds;
         private Exception failure;
+        private CompletableFuture<Void> deferredOpen;
 
         @Override
         public java.util.concurrent.CompletableFuture<Void> startMonitoring(
@@ -442,6 +463,11 @@ class WakeWordHandlerTest {
             attempts++;
             if (failure != null) {
                 return java.util.concurrent.CompletableFuture.failedFuture(failure);
+            }
+            CompletableFuture<Void> deferred = deferredOpen;
+            if (deferred != null) {
+                deferredOpen = null;
+                return deferred;
             }
             this.preRollSeconds = preRollSeconds;
             this.sink = chunks;
