@@ -56,13 +56,13 @@ public final class TameTask implements Task {
             case "wolf" -> List.of(Items.BONE);
             case "cat" -> List.of(Items.COD, Items.SALMON);
             case "parrot" -> List.of(Items.WHEAT_SEEDS, Items.MELON_SEEDS, Items.PUMPKIN_SEEDS, Items.BEETROOT_SEEDS);
-            case "horse" -> List.of();
+            case "horse", "donkey", "mule", "llama" -> List.of();
             default -> throw new IllegalArgumentException("unknown tame target: " + target);
         };
         this.foodPhrase = switch (target) {
             case "wolf" -> "bone";
             case "cat" -> "raw cod or salmon";
-            case "horse" -> "";
+            case "horse", "donkey", "mule", "llama" -> "";
             default -> "wheat, melon, pumpkin or beetroot seeds";
         };
         EntityType<?> type = switch (target) {
@@ -70,6 +70,9 @@ public final class TameTask implements Task {
             case "cat" -> EntityTypes.CAT;
             case "parrot" -> EntityTypes.PARROT;
             case "horse" -> EntityTypes.HORSE;
+            case "donkey" -> EntityTypes.DONKEY;
+            case "mule" -> EntityTypes.MULE;
+            case "llama" -> EntityTypes.LLAMA;
             default -> throw new IllegalArgumentException("unknown tame target: " + target);
         };
         this.id = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
@@ -219,6 +222,7 @@ public final class TameTask implements Task {
         if (isHorse()) {
             return companion.inventory().countItem(Items.SADDLE) == 0 ? "minecraft:saddle" : null;
         }
+        if (isEquine()) return null;
         if (findFood(companion) != null) return null;
         return missingFoodItem();
     }
@@ -290,6 +294,9 @@ public final class TameTask implements Task {
             case "wolf" -> EntityTypes.WOLF;
             case "cat" -> EntityTypes.CAT;
             case "horse" -> EntityTypes.HORSE;
+            case "donkey" -> EntityTypes.DONKEY;
+            case "mule" -> EntityTypes.MULE;
+            case "llama" -> EntityTypes.LLAMA;
             default -> EntityTypes.PARROT;
         };
     }
@@ -303,6 +310,10 @@ public final class TameTask implements Task {
 
     private boolean isHorse() {
         return "horse".equals(target);
+    }
+
+    private boolean isEquine() {
+        return "horse".equals(target) || "donkey".equals(target) || "mule".equals(target) || "llama".equals(target);
     }
 
     /** Equips one carried saddle through the vanilla interact path; the saddle is consumed only if it takes. */

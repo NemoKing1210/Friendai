@@ -73,7 +73,16 @@ public final class AnimalTools implements FeatureToolContributor {
                 "tame_animal",
                 "Tame a wolf, cat, parrot or horse, or manage the pet or horse you keep. Tame a wolf, cat or parrot with carried food; keep:true adopts it as your own pet that follows you, otherwise it is tamed for the owner. A horse is tamed by riding it, a carried saddle is equipped and one horse is remembered. Use action sit, stay, home, call, follow, forget, status or location on a pet, and follow, status or location on your horse; follow on your horse rides after the owner.",
                 SchemaBuilder.object()
-                        .enumeration("target", "Which animal to tame or manage", "wolf", "cat", "parrot", "horse")
+                        .enumeration(
+                                "target",
+                                "Which animal to tame or manage",
+                                "wolf",
+                                "cat",
+                                "parrot",
+                                "horse",
+                                "donkey",
+                                "mule",
+                                "llama")
                         .integer("count", "How many to tame with action tame", 1, 4)
                         .bool("keep", "Keep this cat, wolf or parrot as your own pet instead of the owner's")
                         .enumeration(
@@ -162,6 +171,10 @@ public final class AnimalTools implements FeatureToolContributor {
                 case "status", "location" -> new HorseStatusTask();
                 default -> throw new IllegalArgumentException("a horse supports tame, follow, status or location");
             };
+        }
+        if (target.equals("donkey") || target.equals("mule") || target.equals("llama")) {
+            if (action.equals("tame")) return new TameTask(target, count);
+            throw new IllegalArgumentException("a " + target + " supports only tame");
         }
         PetBonds.Kind kind = switch (target) {
             case "cat" -> PetBonds.Kind.CAT;

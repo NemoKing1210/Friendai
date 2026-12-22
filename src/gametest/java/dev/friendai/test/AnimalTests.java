@@ -370,6 +370,26 @@ public class AnimalTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void tamesALlamaWithoutASaddle(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "llama-owner", 2, 2, 2, true);
+        net.minecraft.server.level.ServerPlayer owner = ownerOnline.player();
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 3, 2, 2);
+        c.setOwner(owner.getUUID());
+        net.minecraft.world.entity.animal.equine.Llama llama = h.spawn(EntityTypes.LLAMA, 5, 2, 4);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TameTask("llama", 1), "tame_animal");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("minecraft:llama"), "summary was " + result.summary);
+            h.assertTrue(llama.isTamed(), "llama not tamed");
+            h.assertTrue(llama.getPassengers().isEmpty(), "the fake rider dismounts after taming");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
     public void tameHorseSkipsOccupiedAndOthersHorses(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
