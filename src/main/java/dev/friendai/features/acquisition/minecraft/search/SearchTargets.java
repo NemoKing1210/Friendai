@@ -166,6 +166,15 @@ public final class SearchTargets {
                     Set.of(),
                     locations));
         }
+        if (kind instanceof TargetKind.BlockFamily family) {
+            // The common family check reads confirmed sightings directly instead of copying them into a set and map
+            // every search tick; the pure matcher only asks whether any confirmed block id is in the family.
+            for (dev.friendai.features.knowledge.ResourceObservation observation :
+                    resources.confirmedRecent(companion, radius)) {
+                if (family.blockIds().contains(observation.blockId())) return true;
+            }
+            return false;
+        }
         TargetKind.CandidateFacts facts = switch (kind) {
             case TargetKind.BlockFamily ignored ->
                 new TargetKind.CandidateFacts(
