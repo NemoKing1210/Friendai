@@ -25,6 +25,9 @@ public final class LightAreaTask implements Task {
     public static final int MAX_TORCHES = 16;
     public static final int DARK_BELOW = 8;
     public static final int WAIT_TICKS = 5;
+    /** Cells one tick may inspect while looking for the next dark spot, so a wide area never stalls one tick. */
+    public static final int SCAN_CELLS_PER_TICK = 512;
+
     private final int radius;
     private final ItemMatcher torch = ItemMatcher.parse("minecraft:torch").orElseThrow();
     private final List<BlockPos> placed = new ArrayList<>();
@@ -34,6 +37,12 @@ public final class LightAreaTask implements Task {
     private Approach approach;
     private int waitTicks;
     private String summary = "";
+    private boolean scanning;
+    private int scanDx;
+    private int scanDz;
+    private int scanDy;
+    private BlockPos scanBest;
+    private double scanBestDistance;
 
     public LightAreaTask(int radius) {
         this.radius = Math.clamp(radius, 1, 16);
@@ -60,6 +69,9 @@ public final class LightAreaTask implements Task {
             return act(c);
         }
         Optional<BlockPos> next = findDarkSpot(c);
+        if (scanning) {
+            return TaskStatus.RUNNING;
+        }
         if (next.isEmpty()) {
             if (!skipped.isEmpty()) {
                 summary = placed.isEmpty()
@@ -148,29 +160,44 @@ public final class LightAreaTask implements Task {
         return TaskStatus.RUNNING;
     }
 
+    /**
+     * Finds the nearest dark torch site around the origin, inspecting at most {@link #SCAN_CELLS_PER_TICK} cells
+     * per tick. Returns null while the scan is still running (the caller keeps ticking), and the nearest spot or
+     * empty once the bounded scan has finished.
+     */
     private Optional<BlockPos> findDarkSpot(TaskContext c) {
         BlockPos from = c.companion().blockPosition();
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                for (int dy = -2; dy <= 2; dy++) {
-                    BlockPos pos = origin.offset(dx, dy, dz);
-                    if (skipped.contains(pos) || pos.equals(from)) {
-                        continue;
-                    }
-                    if (!isDarkTorchSite(c.level(), pos)) {
-                        continue;
-                    }
-                    double distance = from.distSqr(pos);
-                    if (distance < bestDistance) {
-                        bestDistance = distance;
-                        best = pos;
+        if (!scanning) {
+            scanning = true;
+            scanDx = -radius;
+            scanDz = -radius;
+            scanDy = -2;
+            scanBest = null;
+            scanBestDistance = Double.MAX_VALUE;
+        }
+        for (int steps = 0; scanning && steps < SCAN_CELLS_PER_TICK; steps++) {
+            BlockPos pos = origin.offset(scanDx, scanDy, scanDz);
+            if (!skipped.contains(pos) && !pos.equals(from) && isDarkTorchSite(c.level(), pos)) {
+                double distance = from.distSqr(pos);
+                if (distance < scanBestDistance) {
+                    scanBestDistance = distance;
+                    scanBest = pos;
+                }
+            }
+            if (++scanDy > 2) {
+                scanDy = -2;
+                if (++scanDz > radius) {
+                    scanDz = -radius;
+                    if (++scanDx > radius) {
+                        scanning = false;
                     }
                 }
             }
         }
-        return Optional.ofNullable(best);
+        if (scanning) return Optional.empty();
+        BlockPos found = scanBest;
+        scanBest = null;
+        return Optional.ofNullable(found);
     }
 
     public static boolean isDarkTorchSite(ServerLevel level, BlockPos pos) {
