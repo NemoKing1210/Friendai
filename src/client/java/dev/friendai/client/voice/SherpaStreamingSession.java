@@ -74,9 +74,12 @@ final class SherpaStreamingSession implements StreamingSpeechToText.StreamingSes
 
     @Override
     public void cancel() {
-        cancelled.set(true);
-        chunks.clear();
-        result.complete("");
+        // A cancelled session completes as empty, and the caller that asked for it is the new press, not the previous
+        // one; keeping the previous session alive until its finish resolves is handled by SherpaStt.startStreaming.
+        if (cancelled.compareAndSet(false, true)) {
+            chunks.clear();
+            result.complete("");
+        }
     }
 
     boolean isDone() {
