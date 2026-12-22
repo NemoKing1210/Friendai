@@ -148,6 +148,32 @@ class QueueToolsTest {
      * The rule a preview applies before the owner approves and the queue applies when they do: an incomplete proposal
      * is refused by name, and a complete one passes. Neither verdict depends on the queue.
      */
+    /**
+     * A repaired tree comes from the parser with every action unbound; the admission must give each step the
+     * consulting principal, or a guest's repair would later run as the owner.
+     */
+    @Test
+    void aRepairedTreeCarriesTheConsultingPrincipalOnEveryAction() {
+        Caller truster = new Caller(UUID.randomUUID(), "Truster", AccessLevel.TRUSTED);
+        PlanDefinition unbound = new PlanDefinition(List.of(
+                new PlanNode.Action(step()),
+                new PlanNode.Conditional(
+                        new Guard.HasItem("minecraft:stone", 1),
+                        List.of(new PlanNode.Action(step("wait", "{}"))),
+                        List.of())));
+
+        PlanDefinition bound =
+                QueueTools.bindPlan(unbound, java.util.Map.of("wait", taskDefinition("wait", true)), truster);
+
+        assertTrue(
+                bound.executableActions().stream()
+                        .allMatch(action -> truster.uuid().equals(action.principal())),
+                "every repaired action must carry the consulting principal: " + bound.executableActions());
+        assertTrue(
+                unbound.executableActions().stream().allMatch(action -> action.principal() == null),
+                "the parser's unbound tree really has no principal, so this test proves the binding happened");
+    }
+
     @Test
     void theOrderAdmissionRefusesAnIncompleteProposalAndAcceptsACompleteOne() {
         OrderIntent order = OrderIntent.parse("give me 2 bread and 4 oak logs");

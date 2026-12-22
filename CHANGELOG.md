@@ -186,6 +186,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A saved blueprint is checked against the build limits before it is loaded, and a shelter the companion raises on its own now takes its wood from the biome it stands in.
 
+
+### Fixed
+- A plan the companion repairs now runs under the authority that asked for it, so a guest's repair is not silently carried out with the owner's access.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

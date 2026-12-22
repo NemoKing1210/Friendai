@@ -969,8 +969,8 @@ public final class QueueTools implements FeatureToolContributor {
                 + "An action when array waits until every listed guard is satisfied. A missing has_item guard is eligible for one bounded obtain_item repair when the plan was added with auto_repair on; the blocked action keeps its place and resumes after the remedy. Plan one verified stage at a time and recheck the world before the next; after a partial outcome keep verified effects and plan only what remains; if the next step needs a capability or fact the inputs do not show, report a blocker instead of claiming a future result. Use plan_validate to check a tree and its declared prerequisites without queue changes.";
     }
 
-    private static PlanDefinition bindPlan(
-            PlanDefinition plan, Map<String, TaskToolDefinition> allowed, Caller caller) {
+    /** Binds every action to its caller and tool traits; the same admission a new plan and a repair tree go through. */
+    public static PlanDefinition bindPlan(PlanDefinition plan, Map<String, TaskToolDefinition> allowed, Caller caller) {
         return new PlanDefinition(bindNodes(plan.nodes(), allowed, caller));
     }
 

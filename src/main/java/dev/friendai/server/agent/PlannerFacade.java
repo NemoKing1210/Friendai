@@ -554,6 +554,12 @@ final class PlannerFacade {
                             proposal.plan(), actor, this::requiredAccess)) {
                         return ToolResult.error("access was revoked after the proposal");
                     }
+                    // The parser leaves every action unbound; the repaired tree goes through the same binding a new
+                    // plan gets, so its steps carry the consulting principal instead of a null that later reads as
+                    // the owner.
+                    java.util.Map<String, TaskToolDefinition> known = new java.util.HashMap<>(planTools);
+                    known.putAll(taskTools);
+                    var bound = dev.friendai.server.execution.tools.QueueTools.bindPlan(proposal.plan(), known, actor);
                     var patch = dev.friendai.execution.queue.PlanPatch.apply(
                             companion.executionCoordinator().queue(),
                             planId,
@@ -561,7 +567,7 @@ final class PlannerFacade {
                             List.of(),
                             0,
                             plan.definition().nodes().size(),
-                            proposal.plan().nodes());
+                            bound.nodes());
                     debugLog(
                             owner,
                             patch.ok() ? "planner disposition=tree patched" : "planner disposition=tree patch refused");

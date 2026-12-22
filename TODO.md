@@ -3163,6 +3163,14 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/PlannerFacade.java:293-309,439-446,538-660`; `engine/src/main/java/dev/friendai/execution/queue/QueueParser.java:300-320`; `QueueTools.java:540-575,760-835,972-1026,1589-1603`; `PlanAuthority.java:23-65`; `LookaheadDriver.java:434-445`; `CompanionBrain.java:2907-2948,3215-3273`; `QueueDriver.java:427-476`.
   **Mini-plan.** Pass repaired trees through the same admission/binding chain as `QueueTools.addPlan`/`patch` before applying; derive zero-job principal from definition action principals (refuse mixed principals), verify each action's stored principal live in `holdsTree`/`ownsPlan`/lookahead; carry turn/subject provenance so only a player-origin `request_plan` releases the owner stop (or reject it on non-player turns). Add GameTests for admitted/refused tree repair (revoked, creative, off-order), guest/revoked zero-job plan and an EVENT-turn request under an owner stop.
   **Done when.** Repaired plans carry bound principals and pass all admission checks, zero-job plans cannot run as the owner without matching stored principal access, and event turns cannot clear the owner stop.
+  **Partial 2026-12-22.** A repaired structured tree is now bound through `QueueTools.bindPlan` (made public for this)
+  with the consulting principal before `PlanPatch.apply`, so its actions carry that principal instead of the `null` the
+  parser leaves; a guest's repair can no longer later read as the owner's
+  (`QueueToolsTest.aRepairedTreeCarriesTheConsultingPrincipalOnEveryAction` fails without it). The free-time
+  owner-stop release is already gated on `FreeTime.Origin.COMMAND`, so an event turn cannot reach it. Still open: the
+  zero-job principal derivation from definition action principals (and refusing mixed principals in
+  `holdsTree`/`ownsPlan`/lookahead), plus the GameTests for a guest/revoked zero-job plan and an EVENT-turn
+  `request_plan` under an owner stop.
 
 - [x] **747. Isolate malformed plan rows and validate worst-case budgets and cursors.**
   **Priority:** P2. **Depends on:** none.
