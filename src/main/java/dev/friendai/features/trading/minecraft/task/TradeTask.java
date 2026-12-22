@@ -92,6 +92,7 @@ public final class TradeTask implements Task {
     }
 
     private TaskStatus tickActive(TaskContext context) {
+        if (!context.tradingEnabled()) return finish(context, TaskStatus.FAILED, "trading was disabled");
         if (authority == null)
             return finish(context, TaskStatus.FAILED, "trade order owner does not match the companion");
         if (++ticks > TraderTaskNavigation.MAX_TASK_TICKS) return shortResult(context, "trade task deadline expired");

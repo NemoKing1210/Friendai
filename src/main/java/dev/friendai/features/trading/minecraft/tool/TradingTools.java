@@ -104,6 +104,9 @@ public final class TradingTools implements FeatureToolContributor {
                 (c, caller, args) -> {
                     rejectExtra(args, Set.of("trader"), false);
                     requireOwner(c, caller);
+                    // The order is admitted at the factory, so a disabled setting refuses it here instead of starting
+                    // an inspection the task would then have to abort on its first tick.
+                    requireTrading(c);
                     return new InspectTraderTask(parseUuid(requiredString(args, "trader"), "trader"));
                 }));
         JsonObject uuidSchema = new JsonObject();
@@ -877,6 +880,14 @@ public final class TradingTools implements FeatureToolContributor {
                     "\nConditional: current price/stock must be rechecked live, and exact item component predicates must match.");
         out.append("\nA plan is informational; the live quote and owner budget are checked again before each payment.");
         return out.toString();
+    }
+
+    /** Refuses a trading task when the owner has turned trading off in the world settings. */
+    private static void requireTrading(CompanionEntity companion) {
+        if (!new dev.friendai.task.TaskContext(companion, (net.minecraft.server.level.ServerLevel) companion.level())
+                .tradingEnabled()) {
+            throw new IllegalArgumentException("trading is disabled in the settings");
+        }
     }
 
     private static UUID requireOwner(CompanionEntity companion, Caller caller) {

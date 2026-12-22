@@ -164,6 +164,37 @@ public final class TradingToolsTests {
         h.succeed();
     }
 
+    /** With trading switched off in the world, an inspection is refused at admission rather than started and aborted. */
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void anInspectionIsRefusedWhileTradingIsOff(GameTestHelper h) {
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var config = runtime.config();
+        boolean wasEnabled = config.tasks.trading.enabled;
+        config.tasks.trading.enabled = false;
+        runtime.applyConfig(config);
+        try {
+            ToolResult result = run(
+                    tools(companion),
+                    "inspect_trader",
+                    "{\"trader\":\"" + UUID.randomUUID() + "\"}",
+                    new Caller(owner, "owner", AccessLevel.OWNER));
+            h.assertTrue(result.error(), "trading off must refuse the inspection: " + result.content());
+            h.assertTrue(
+                    result.content().toLowerCase(java.util.Locale.ROOT).contains("disabled"),
+                    "the refusal names the setting: " + result.content());
+            h.assertTrue(
+                    companion.executionCoordinator().current().isEmpty(),
+                    "no inspection task may start while trading is off");
+        } finally {
+            config.tasks.trading.enabled = wasEnabled;
+            runtime.applyConfig(config);
+        }
+        h.succeed();
+    }
+
     @GameTest
     public void tradeItemRejectsForeignTraderReference(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

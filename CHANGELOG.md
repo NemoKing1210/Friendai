@@ -262,6 +262,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Switching to the skills tab no longer asks the server for the same list twice, and the memory tab no longer touches the skills stream it does not use.
 
+
+### Fixed
+- Turning trading off in the world settings now also stops an inspection or a trade the companion was about to start.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

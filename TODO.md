@@ -3347,7 +3347,11 @@ Each item reuses the established runtime boundary and must meet the repository's
   (`RecoveryTests.aPartialRecoveryKeepsTheDeathRecord` fails without it; the fixture fills the bag so the drop cannot be
   taken). `BrewTask` accepting leftover blaze powder is the same change recorded under item 763. Still open: trial and
   Wither completion evidence, `returnBatch` for finished potions, water-scan bounds, trading-enabled checks, the fish
-  double-credit while collecting, and the barter tracker on terminal paths. `BrewTask.returnBatch` no longer calls
+  double-credit while collecting, and the barter tracker on terminal paths. `TradeTask.tickActive` and the
+  `inspect_trader` factory now both refuse work while `tasks.trading.enabled` is off
+  (`TradingToolsTests.anInspectionIsRefusedWhileTradingIsOff` fails without the factory gate; `trading_tools_tests`
+  green). Note: `trading_menu_tests_merchant_close_preserves_xp_collected_while_open` and
+  `villager_trade_uses_real_result_slot` are red on the unmodified tree too. `BrewTask.returnBatch` no longer calls
   `removeItem` on an empty bottle slot (a stopped batch with fewer bottles than slots touched a slot that held
   nothing), while a batch that was never confirmed as brewed still leaves the stand untouched, which
   `BrewingTests.matchingPotionWithoutAConsumedFuelUseIsNotCollected` requires. The honey hive choice is fixed under item
