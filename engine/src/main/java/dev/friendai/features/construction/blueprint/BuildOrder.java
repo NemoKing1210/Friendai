@@ -147,7 +147,9 @@ public final class BuildOrder {
             Set<dev.friendai.foundation.spatial.Pos> avoid) {
         Map<Integer, List<BlockSpec>> layers = new TreeMap<>();
         for (BlockSpec spec : blueprint.blocks()) {
-            if (isUpperHalf(spec.state())) {
+            // A paired upper door half or bed head is placed by its lower/foot cell; a lone one with no base in the
+            // blueprint has to be ordered itself, or it would silently never be built.
+            if (isUpperHalf(spec.state()) && hasBase(blueprint, spec)) {
                 continue;
             }
             layers.computeIfAbsent(spec.y(), y -> new ArrayList<>()).add(spec);
@@ -211,6 +213,55 @@ public final class BuildOrder {
         boolean westFirst = firstRowFromWest;
         return Comparator.<BlockSpec>comparingInt(spec -> rowIndex.getOrDefault(spec.z(), 0))
                 .thenComparingInt(spec -> rowFromWest.getOrDefault(spec.z(), westFirst) ? spec.x() : -spec.x());
+    }
+
+    /** True when the blueprint holds the lower door half or bed foot that places {@code spec} as its partner. */
+    private static boolean hasBase(Blueprint blueprint, BlockSpec spec) {
+        String state = spec.state();
+        String block = blockId(state);
+        int baseX = spec.x();
+        int baseY = spec.y();
+        int baseZ = spec.z();
+        boolean upper = state.contains("half=upper");
+        if (upper) {
+            baseY -= 1;
+        } else {
+            String facing = property(state, "facing");
+            if (facing == null) return false;
+            switch (facing) {
+                case "north" -> baseZ -= 1;
+                case "south" -> baseZ += 1;
+                case "west" -> baseX -= 1;
+                case "east" -> baseX += 1;
+                default -> {
+                    return false;
+                }
+            }
+        }
+        for (BlockSpec other : blueprint.blocks()) {
+            if (other.x() != baseX || other.y() != baseY || other.z() != baseZ) continue;
+            if (!block.equals(blockId(other.state()))) continue;
+            return upper ? other.state().contains("half=lower") : other.state().contains("part=foot");
+        }
+        return false;
+    }
+
+    private static String blockId(String state) {
+        int bracket = state.indexOf('[');
+        return bracket < 0 ? state : state.substring(0, bracket);
+    }
+
+    private static String property(String state, String name) {
+        int bracket = state.indexOf('[');
+        int end = state.lastIndexOf(']');
+        if (bracket < 0 || end <= bracket) return null;
+        for (String pair : state.substring(bracket + 1, end).split(",")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).trim().equals(name)) {
+                return pair.substring(eq + 1).trim();
+            }
+        }
+        return null;
     }
 
     private static boolean isUpperHalf(String state) {

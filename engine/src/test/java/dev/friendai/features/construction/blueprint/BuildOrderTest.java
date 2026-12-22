@@ -155,4 +155,24 @@ class BuildOrderTest {
         assertEquals(1, ordered.size());
         assertFalse(ordered.get(0).state().contains("part=head"));
     }
+
+    @Test
+    void aLoneDoorUpperHalfIsOrderedInsteadOfDropped() {
+        Blueprint bp = blueprint(new BlockSpec(0, 2, 0, "minecraft:oak_door[facing=south,half=upper]"));
+
+        List<BlockSpec> ordered = BuildOrder.order(bp, INDEPENDENT, 0, 0);
+
+        assertEquals(1, ordered.size(), "a lone upper half is built because no lower half would place it");
+        assertEquals(2, ordered.getFirst().y());
+    }
+
+    @Test
+    void aLoneBedHeadIsOrderedInsteadOfDropped() {
+        Blueprint bp = blueprint(new BlockSpec(0, 1, 0, "minecraft:red_bed[facing=north,part=head]"));
+
+        List<BlockSpec> ordered = BuildOrder.order(bp, INDEPENDENT, 0, 0);
+
+        assertEquals(1, ordered.size(), "a lone bed head has no foot to place it, so it is ordered itself");
+        assertTrue(ordered.getFirst().state().contains("part=head"));
+    }
 }
