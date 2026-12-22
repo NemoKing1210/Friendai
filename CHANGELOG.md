@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- The companion can fill an empty glass bottle from a water source or a water cauldron.
 - The companion can mine and collect a submerged block without a dry stance or carried sealing blocks.
 - An underwater companion no longer has to carry sealing blocks to mine a block beside water.
 - A drowning companion can now place a carried block against a sturdy face as an air pocket when no dry bank or diggable pocket is near.

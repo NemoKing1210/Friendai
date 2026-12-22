@@ -10,6 +10,7 @@ import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
 import dev.friendai.features.interaction.minecraft.task.ComposterTask;
 import dev.friendai.features.interaction.minecraft.task.EmptyDecoratedPotTask;
+import dev.friendai.features.interaction.minecraft.task.FillBottleTask;
 import dev.friendai.features.interaction.minecraft.task.PlaceEndCrystalTask;
 import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
 import dev.friendai.features.interaction.minecraft.task.StripLogTask;
@@ -119,6 +120,16 @@ public final class ChoreTools implements FeatureToolContributor {
                         .integer("z", "Decorated pot Z coordinate")
                         .build(),
                 (c, a) -> new EmptyDecoratedPotTask(optionalPos(a))));
+        registry.registerTask(task(
+                "fill_bottle",
+                "Fill one carried glass bottle from the water source at x, y, z through the vanilla bottle use.",
+                SchemaBuilder.object()
+                        .integer("x", "Water source X coordinate")
+                        .integer("y", "Water source Y coordinate")
+                        .integer("z", "Water source Z coordinate")
+                        .required("x", "y", "z")
+                        .build(),
+                (c, a) -> new FillBottleTask(pos(a))));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",
