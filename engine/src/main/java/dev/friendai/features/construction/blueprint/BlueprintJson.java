@@ -50,25 +50,38 @@ public final class BlueprintJson {
             if (size.size() != 3) {
                 return Optional.empty();
             }
+            int width = size.get(0).getAsInt();
+            int height = size.get(1).getAsInt();
+            int depth = size.get(2).getAsInt();
+            // Persisted blueprints are read back from disk and from another player's file: an unbounded size or block
+            // list would allocate whatever the document asked for before anything validated it.
+            if (width < 1
+                    || height < 1
+                    || depth < 1
+                    || width > Blueprint.MAX_SIZE
+                    || height > Blueprint.MAX_SIZE
+                    || depth > Blueprint.MAX_SIZE) {
+                return Optional.empty();
+            }
             JsonArray blocks = root.getAsJsonArray("blocks");
+            if (blocks.size() > Blueprint.MAX_BLOCKS) {
+                return Optional.empty();
+            }
             List<BlockSpec> specs = new ArrayList<>(blocks.size());
             for (JsonElement block : blocks) {
                 JsonArray entry = block.getAsJsonArray();
                 if (entry.size() != 4) {
                     return Optional.empty();
                 }
-                specs.add(new BlockSpec(
-                        entry.get(0).getAsInt(),
-                        entry.get(1).getAsInt(),
-                        entry.get(2).getAsInt(),
-                        entry.get(3).getAsString()));
+                int x = entry.get(0).getAsInt();
+                int y = entry.get(1).getAsInt();
+                int z = entry.get(2).getAsInt();
+                if (x < 0 || y < 0 || z < 0 || x >= width || y >= height || z >= depth) {
+                    return Optional.empty();
+                }
+                specs.add(new BlockSpec(x, y, z, entry.get(3).getAsString()));
             }
-            return Optional.of(new Blueprint(
-                    root.get("name").getAsString(),
-                    size.get(0).getAsInt(),
-                    size.get(1).getAsInt(),
-                    size.get(2).getAsInt(),
-                    specs));
+            return Optional.of(new Blueprint(root.get("name").getAsString(), width, height, depth, specs));
         } catch (RuntimeException malformed) {
             return Optional.empty();
         }

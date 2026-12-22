@@ -182,6 +182,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Walking through a door or gate no longer opens one the companion is not allowed to touch, and a wide mob is still hit across the range the fight itself chose.
 
+
+### Fixed
+- A saved blueprint is checked against the build limits before it is loaded, and a shelter the companion raises on its own now takes its wood from the biome it stands in.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

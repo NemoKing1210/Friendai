@@ -160,7 +160,10 @@ final class ReflexQueue {
     private static Optional<List<ReflexStep>> localShelter(CompanionEntity companion, ReflexStep build) {
         ServerLevel level = (ServerLevel) companion.level();
         JsonObject buildArgs = build.args();
-        var blueprint = BlueprintResolver.resolve(buildArgs, level, companion.ownerUuid())
+        // The reflex builds beside the companion, so the auto palette must see that spot: without the anchor a
+        // generated shelter resolves to oak wherever it is built.
+        var blueprint = BlueprintResolver.resolve(
+                        buildArgs, level, companion.ownerUuid(), companion, companion.blockPosition())
                 .blueprint();
         if (blueprint.isEmpty()) return Optional.empty();
         BlockPos origin = BlueprintStore.forLevel(level)
