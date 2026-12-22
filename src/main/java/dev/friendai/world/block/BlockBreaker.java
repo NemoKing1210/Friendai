@@ -434,6 +434,12 @@ public final class BlockBreaker {
             clearSealer();
             return null;
         }
+        if (plan.fluid() == FluidSeal.Kind.WATER && c.companion().isInWater()) {
+            // The companion is already on the submerged side: plugging water beside the target would spend blocks to
+            // separate water from water, so an underwater body keeps mining without carrying seal material.
+            clearSealer();
+            return null;
+        }
         if (sealer == null || !target.equals(sealerTarget) || !plan.cells().equals(sealerCells)) {
             MaterialPicker materials =
                     new MaterialPicker(c.pathingConfig(), c.breakList(), c.placeList(), c.materialReserve());
