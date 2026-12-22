@@ -41,4 +41,51 @@ class SpeechQueueTest {
         assertEquals("first", queue.poll());
         assertEquals("second", queue.poll());
     }
+
+    @Test
+    void priorityEntriesAreServedFirstAndKeepTheirOwnOrder() {
+        SpeechQueue<String> queue = new SpeechQueue<>();
+        queue.offer("guest one", false);
+        queue.offer("guest two", false);
+        queue.offer("owner one", true);
+        queue.offer("owner two", true);
+        assertEquals("owner one", queue.poll());
+        assertEquals("owner two", queue.poll());
+        assertEquals("guest one", queue.poll());
+        assertEquals("guest two", queue.poll());
+    }
+
+    @Test
+    void offerReturnsTheEvictedEntryAndFullQueueDropsWaitingGuestFirst() {
+        SpeechQueue<String> queue = new SpeechQueue<>();
+        queue.offer("owner", true);
+        for (int i = 0; i < SpeechQueue.CAPACITY - 1; i++) {
+            assertNull(queue.offer("guest" + i, false));
+        }
+        assertEquals("guest0", queue.offer("guest-last", false), "oldest waiting guest line is evicted");
+        assertEquals(SpeechQueue.CAPACITY, queue.size());
+        assertEquals("owner", queue.poll(), "the urgent line survived guest eviction");
+        assertEquals("guest1", queue.poll());
+    }
+
+    @Test
+    void removeIfReturnsRemovedEntriesInQueueOrder() {
+        SpeechQueue<String> queue = new SpeechQueue<>();
+        queue.offer("owner:a", true);
+        queue.offer("guest:a", false);
+        queue.offer("owner:b", true);
+        assertEquals(java.util.List.of("owner:a", "owner:b"), queue.removeIf(item -> item.startsWith("owner:")));
+        assertEquals(1, queue.size());
+        assertEquals("guest:a", queue.poll());
+        assertNull(queue.poll());
+    }
+
+    @Test
+    void drainReturnsPriorityEntriesBeforeWaitingGuests() {
+        SpeechQueue<String> queue = new SpeechQueue<>();
+        queue.offer("guest", false);
+        queue.offer("owner", true);
+        assertEquals(java.util.List.of("owner", "guest"), queue.drain());
+        assertEquals(0, queue.size());
+    }
 }

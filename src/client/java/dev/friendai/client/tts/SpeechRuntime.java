@@ -74,6 +74,9 @@ import org.slf4j.LoggerFactory;
 public final class SpeechRuntime {
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/tts");
     private static final long ERROR_TOAST_INTERVAL_MS = 10_000;
+    /** A queued line older than this is stale: it is dropped and logged instead of being spoken long after its turn. */
+    private static final long MAX_QUEUE_AGE_NANOS = TimeUnit.SECONDS.toNanos(10);
+
     private static final String NO_SYSTEM_VOICE = "friendai.voice.tts.error.no_system_voice";
 
     private static final Object LOCK = new Object();
@@ -164,7 +167,7 @@ public final class SpeechRuntime {
     }
 
     /** One queued utterance; the plan travels with it so a newer reply cannot repoint older chunks. */
-    private record Chunk(String text, Plan plan, ClientSessionId sessionId, long queuedNanos) {}
+    private record Chunk(String text, Plan plan, ClientSessionId sessionId, long queuedNanos, long replyGroup) {}
 
     /** Where local voices are downloaded to and loaded from. */
     public static VoiceModelManager models() {
@@ -181,7 +184,7 @@ public final class SpeechRuntime {
         if (chunks.isEmpty()) {
             return;
         }
-        enqueue(chunks, resolve(cfg, false, null, 0, 0), currentSession());
+        enqueue(chunks, resolve(cfg, false, null, 0, 0), currentSession(), true, 0L);
     }
 
     /** Speaks the localized sample sentence, whether or not speech is enabled, and reports the outcome. */
@@ -208,8 +211,8 @@ public final class SpeechRuntime {
         }
         WORKER.execute(() -> {
             try {
-                SpeechJob job =
-                        new SpeechJob(new Chunk(sample, plan, expectedSession, System.nanoTime()), gen, permit, null);
+                SpeechJob job = new SpeechJob(
+                        new Chunk(sample, plan, expectedSession, System.nanoTime(), 0L), gen, permit, null);
                 TtsClip clip = job.await(job.synthesize());
                 job.play(clip);
                 if (isCurrent(gen, expectedSession)) {
@@ -367,7 +370,8 @@ public final class SpeechRuntime {
                 payload.companionId(),
                 payload.audibleRange(),
                 payload.voiceSlot(),
-                expectedSession);
+                expectedSession,
+                0L);
     }
 
     /**
@@ -389,7 +393,8 @@ public final class SpeechRuntime {
                 payload.companionId(),
                 payload.audibleRange(),
                 payload.voiceSlot(),
-                expectedSession);
+                expectedSession,
+                0L);
     }
 
     /**
@@ -472,7 +477,8 @@ public final class SpeechRuntime {
                             meta.companionId(),
                             meta.range(),
                             meta.voiceSlot(),
-                            expectedSession);
+                            expectedSession,
+                            streamId);
                 } else {
                     deferredReplies
                             .computeIfAbsent(streamId, id -> new PendingReply(meta))
@@ -493,7 +499,8 @@ public final class SpeechRuntime {
                             pending.meta.companionId(),
                             pending.meta.range(),
                             pending.meta.voiceSlot(),
-                            expectedSession);
+                            expectedSession,
+                            streamId);
                 }
             }
             logSpeech(
@@ -514,7 +521,8 @@ public final class SpeechRuntime {
             UUID companionId,
             int audibleRange,
             int voiceSlot,
-            ClientSessionId expectedSession) {
+            ClientSessionId expectedSession,
+            long replyGroup) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return;
@@ -523,11 +531,9 @@ public final class SpeechRuntime {
         if (cfg == null || !cfg.enabled) {
             return;
         }
+        UUID playerId = minecraft.player.getUUID();
         boolean shouldSpeak = SpeechGate.shouldSpeak(
-                addressee,
-                minecraft.player.getUUID(),
-                cfg.speakGuests,
-                VoiceRuntime.mic().isRecording());
+                addressee, playerId, cfg.speakGuests, VoiceRuntime.mic().isRecording());
         if (!shouldSpeak) {
             return;
         }
@@ -547,7 +553,7 @@ public final class SpeechRuntime {
         // The mix travels with this reply's plan: queuing a later spatial reply must not repoint the clip already
         // playing toward a different companion.
         Plan plan = resolve(cfg, source != null, companionId, range, voiceSlot).withInitialMix(clipMix);
-        enqueue(chunks, plan, expectedSession);
+        enqueue(chunks, plan, expectedSession, playerId.equals(addressee), replyGroup);
         FriendaiClient.logSpeech(
                 LogLevel.INFO,
                 LogEvents.SPEECH_PLAY,
@@ -600,19 +606,43 @@ public final class SpeechRuntime {
         SpeakingIndicator.switchTo(companionId);
     }
 
-    private static void enqueue(List<String> chunks, Plan plan, ClientSessionId expectedSession) {
+    private static void enqueue(
+            List<String> chunks, Plan plan, ClientSessionId expectedSession, boolean ownerDirected, long replyGroup) {
+        List<Chunk> superseded = List.of();
+        List<Chunk> evicted = new ArrayList<>();
+        boolean startWorker = false;
         synchronized (LOCK) {
             if (closed || expectedSession == null || !expectedSession.equals(sessionId)) return;
+            UUID companionId = plan.companionId();
+            if (companionId != null) {
+                // A newer reply from the same companion supersedes its older waiting chunks, except the earlier
+                // sentences of the same streamed reply, which belong to the line being spoken now.
+                superseded = QUEUE.removeIf(
+                        existing -> companionId.equals(existing.plan().companionId())
+                                && !(replyGroup != 0L && existing.replyGroup() == replyGroup));
+            }
             long queuedAt = System.nanoTime();
             for (String chunk : chunks) {
-                QUEUE.add(new Chunk(chunk, plan, expectedSession, queuedAt));
+                Chunk dropped =
+                        QUEUE.offer(new Chunk(chunk, plan, expectedSession, queuedAt, replyGroup), ownerDirected);
+                if (dropped != null) {
+                    evicted.add(dropped);
+                }
             }
-            if (draining) {
-                return;
+            if (!draining) {
+                draining = true;
+                startWorker = true;
             }
-            draining = true;
         }
-        WORKER.execute(SpeechRuntime::drain);
+        for (Chunk chunk : superseded) {
+            logDroppedChunk(chunk, "superseded", "queued");
+        }
+        for (Chunk chunk : evicted) {
+            logDroppedChunk(chunk, "queue_full", "queued");
+        }
+        if (startWorker) {
+            WORKER.execute(SpeechRuntime::drain);
+        }
     }
 
     private static void drain() {
@@ -677,8 +707,6 @@ public final class SpeechRuntime {
     private static SpeechLookahead.Job<TtsClip> nextJob(DrainContext context) {
         while (true) {
             Chunk chunk;
-            int gen;
-            PlaybackGate.Permit permit;
             synchronized (LOCK) {
                 chunk = QUEUE.poll();
                 if (chunk == null) {
@@ -687,11 +715,15 @@ public final class SpeechRuntime {
                 if (closed || !chunk.sessionId().equals(sessionId)) {
                     continue;
                 }
-                gen = generation;
+                if (System.nanoTime() - chunk.queuedNanos() > MAX_QUEUE_AGE_NANOS) {
+                    logDroppedChunk(chunk, "stale", "queued");
+                    continue;
+                }
+                int gen = generation;
                 // The permit is taken before synthesis; a stop invalidates it before the device opens.
-                permit = OUTPUT.permit();
+                PlaybackGate.Permit permit = OUTPUT.permit();
+                return new SpeechJob(chunk, gen, permit, context);
             }
-            return new SpeechJob(chunk, gen, permit, context);
         }
     }
 

@@ -1113,7 +1113,7 @@ reports. Labels and tooltips arrive as plain strings, so the package imports nei
 (legacy whisper.cpp files and pinned sherpa-onnx bundles with explicit transducer roles, verified revisions, sizes,
 SHA-256 values, licenses and memory guidance): `SttProtocol` with `OpenAiSttProtocol` (OpenAI and Groq) and
 `YandexSttProtocol`, `SttPresets`.
-- `features/speech/tts/` — speech output policies: `SpeechText` cleaning and splitting, `TtsClip`, `SpeechQueue`, `SpeechLookahead` (one-utterance synthesis
+- `features/speech/tts/` — speech output policies: `SpeechText` cleaning and splitting, `TtsClip`, `SpeechQueue` (a bounded queue with owner-directed priority entries, same-companion eviction and returned evictions), `SpeechLookahead` (one-utterance synthesis
   lookahead and back-to-back playback; a failed prefetch surfaces after the current clip and a playback failure
   cancels it), `VoiceVariation` (deterministic voice rotation kept inside one language for language-tagged
   voices; unlabelled voice lists rotate as before and a configured voice stays when no listed voice matches),
@@ -1910,7 +1910,10 @@ disconnects; `LocalSttBundleManager` verifies and streams responses on a small p
 its install limit, never the common pool.
 - `client/tts/` — `SpeechRuntime` (queues replies and drives session-bound synthesis and playback on an application
 worker through the one-utterance `SpeechLookahead`; a stopped or superseded reply cancels current and prefetched
-synthesis under the same generation and permit so the worker returns to the next one; the
+synthesis under the same generation and permit so the worker returns to the next one; owner-directed replies are
+served before guest lines, a newer reply from the same companion supersedes its older waiting chunks while keeping
+the earlier sentences of one streamed reply, a chunk queued over ten seconds is dropped as stale instead of played
+late, and every eviction or stale drop is logged as `speech.drop`; the
 companion of the clip that starts playing is marked in `client/render/SpeakingIndicator` for the microphone badge,
 shifting the mark away from any earlier speaker and fading it out when the queue drains, `PlaybackPresence` decides
 each tick that only a spatial reply depends on the companion body), `SpeechBackend` (the playback contract: a blocking `play` under a
