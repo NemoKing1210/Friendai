@@ -61,22 +61,25 @@ tasks.register('resetGameTestWorld', Delete) {
 	def runMarker = gameTestDir.file('.gameTest-run-id').asFile
 	// A verification run can leave a copied world beside the live one; the server only opens `world`, so any
 	// `world-*` sibling would otherwise die with the fresh run and could make a fixture's claim look reproducible.
-	// Resolve the real path of every candidate first: a symlinked sibling must never reach outside the profile.
+	// This runs in `doFirst`, not at configuration time: with the configuration cache enabled a cache hit skips the
+	// configuration block entirely and would leave a stale world created after the cache was written.
 	def profile = gameTestDir.asFile.toPath()
-	def staleWorlds = profile.toFile().listFiles()?.findAll { candidate ->
-		if (!candidate.isDirectory() || !candidate.name.startsWith('world-')) {
-			return false
-		}
-		def real = candidate.toPath().toRealPath()
-		real.parent == profile.toRealPath() && real.fileName.toString() != 'world'
-	} ?: []
-	staleWorlds.each { delete it }
-	doLast {
-		runMarker.parentFile.mkdirs()
-		runMarker.text = java.util.UUID.randomUUID().toString()
+	doFirst {
+		def staleWorlds = profile.toFile().listFiles()?.findAll { candidate ->
+			if (!candidate.isDirectory() || !candidate.name.startsWith('world-')) {
+				return false
+			}
+			def real = candidate.toPath().toRealPath()
+			real.parent == profile.toRealPath() && real.fileName.toString() != 'world'
+		} ?: []
+		staleWorlds.each { delete it }
 		if (!staleWorlds.isEmpty()) {
 			logger.lifecycle("Removed ${staleWorlds.size()} stale GameTest world(s) from ${gameTestDir}")
 		}
+	}
+	doLast {
+		runMarker.parentFile.mkdirs()
+		runMarker.text = java.util.UUID.randomUUID().toString()
 	}
 }
 

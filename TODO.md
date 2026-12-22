@@ -3369,7 +3369,10 @@ Each item reuses the established runtime boundary and must meet the repository's
   `ServerProtocolConnections.buildLimiterForTest()`/`controlLimiterForTest()` getters are what make that capture
   possible, and the same test already restored its control limiter and view sender in `finally`. `ProtocolAccessTests`
   is 8/8 green. Still open: the other four classes' limiter/sender swaps, a shared per-test reset helper, and moving
-  `resetGameTestWorld`'s stale-world work into `doFirst`.
+  `resetGameTestWorld`'s stale-world work into `doFirst` is done, and verified under a configuration-cache hit: a
+  `world-stale-probe` directory created after the cache was written is reported as `Removed 1 stale GameTest world(s)`
+  and the marker is still stamped (`task_tests` 17/17 after the change). The other four classes' limiter/sender swaps
+  remain open.
 
 - [x] **759. Fix recovery tab localization keys and stale mixin/build guide claims.**
   **Priority:** P2. **Depends on:** none.
