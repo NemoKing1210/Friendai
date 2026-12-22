@@ -1474,6 +1474,12 @@ public class InteractTests {
                 h.assertTrue(
                         h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SAND),
                         "brushed suspicious sand turns into ordinary sand");
+                boolean worn = c.inventory().countItem(Items.BRUSH) == 0;
+                for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+                    ItemStack brush = c.inventory().getItem(slot);
+                    worn |= brush.is(Items.BRUSH) && brush.getDamageValue() > 0;
+                }
+                h.assertTrue(worn, "the brush wore by one point");
             });
         });
     }

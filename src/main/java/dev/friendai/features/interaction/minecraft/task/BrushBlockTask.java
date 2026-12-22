@@ -111,9 +111,24 @@ public final class BrushBlockTask implements Task {
                 brushable.brush(level.getGameTime(), level, companion.hands().player(), face, brush);
         cooldown = BRUSH_INTERVAL;
         if (!completed) return TaskStatus.RUNNING;
+        wearBrush(companion);
         if (collector == null) collector = new DropCollector(Vec3.atCenterOf(target), 2);
         if (collector.tick(c) == DropCollector.State.COLLECTING) return TaskStatus.RUNNING;
         return finish(TaskStatus.SUCCESS, "brushed the block at " + coords(target));
+    }
+
+    /** One brush use wears the carried brush by one point, removing it when the durability is spent. */
+    private static void wearBrush(CompanionEntity companion) {
+        int slot = brushStackSlot(companion);
+        if (slot < 0) return;
+        ItemStack brush = companion.inventory().getItem(slot);
+        if (!brush.isDamageableItem()) return;
+        if (brush.getDamageValue() + 1 >= brush.getMaxDamage()) {
+            companion.inventory().removeItem(slot, 1);
+        } else {
+            brush.setDamageValue(brush.getDamageValue() + 1);
+            companion.inventory().setChanged();
+        }
     }
 
     private static int brushStackSlot(CompanionEntity companion) {
