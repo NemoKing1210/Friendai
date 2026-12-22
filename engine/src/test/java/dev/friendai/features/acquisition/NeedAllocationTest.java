@@ -185,9 +185,13 @@ class NeedAllocationTest {
 
     @Test
     void anExactItemRequestIsNotSpreadAcrossTheFamily() {
-        // The caller asks for one concrete item; a need with a single candidate can only ever allocate that item.
+        // One complete candidate supplies the whole need; a partial family member listed first is not used to split
+        // it when the exact item can cover it alone.
         List<NeedAllocation.Leg> legs = NeedAllocation.allocate(
-                6, List.of(new NeedAllocation.Candidate(COBBLED_DEEPSLATE, partial(COBBLED_DEEPSLATE, 6, 6), 0)));
+                6,
+                List.of(
+                        new NeedAllocation.Candidate(BLACKSTONE, partial(BLACKSTONE, 6, 3), 0),
+                        new NeedAllocation.Candidate(COBBLED_DEEPSLATE, complete(COBBLED_DEEPSLATE, 6), 1)));
 
         assertEquals(List.of(new NeedAllocation.Leg(COBBLED_DEEPSLATE, 6)), legs);
     }

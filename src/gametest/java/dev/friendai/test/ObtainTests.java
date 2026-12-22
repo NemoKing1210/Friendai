@@ -80,6 +80,7 @@ import net.minecraft.world.level.block.NetherWartBlock;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 public class ObtainTests {
     private static final List<String> STONE_TOOL_IDS = List.of(
@@ -1353,9 +1354,60 @@ public class ObtainTests {
         h.succeed();
     }
 
+    /** A cancelled acquisition stops its running child and moves nothing into the bag afterwards. */
+    @GameTest(maxTicks = 400, structure = GameTestArenas.ARENA_16)
+    public void aCancelledAcquisitionStopsItsChildAndTakesNothing(GameTestHelper h) {
+        GameTestSupport.platformAt(h, -60, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, -59, 2);
+        Result result = new Result();
+        ExecutionCoordinator runner = obtain(c, result, obtainTask("minecraft:oak_planks", 4, true, true));
+        boolean[] cancelled = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            // succeedWhen() treats a normal return as success, so every wait must fail an assertion instead.
+            h.assertTrue(runner.current().isPresent() || cancelled[0], "waiting for the order to start a child");
+            if (!cancelled[0]) {
+                runner.stop("test cancellation");
+                cancelled[0] = true;
+                h.assertTrue(false, "cancellation requested");
+            }
+            h.assertTrue(runner.current().isEmpty(), "a cancelled order keeps no child running");
+            // A direct stop reports a cancellation, not a finished order; nothing may reach the bag meanwhile.
+            h.assertValueEqual(c.inventory().countItem(Items.OAK_PLANKS), 0, "a cancelled order took nothing");
+            h.assertValueEqual(result.cancelledReason, "test cancellation", "the stop is reported as a cancellation");
+        });
+    }
+
+    /** A pile of the wanted item on the ground is picked up instead of mining or crafting it. */
+    @GameTest(maxTicks = 400, structure = GameTestArenas.ARENA_16)
+    public void aRealGroundDropIsPickedUpInsteadOfMined(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var drop = new ItemEntity(
+                h.getLevel(),
+                h.absoluteVec(new Vec3(5.5, 2.0, 2.5)).x,
+                h.absoluteVec(new Vec3(5.5, 2.0, 2.5)).y,
+                h.absoluteVec(new Vec3(5.5, 2.0, 2.5)).z,
+                new ItemStack(Items.OAK_PLANKS, 4));
+        drop.setDeltaMovement(Vec3.ZERO);
+        drop.setNoPickUpDelay();
+        h.getLevel().addFreshEntity(drop);
+        Result result = new Result();
+        ExecutionCoordinator runner = obtain(c, result, obtainTask("minecraft:oak_planks", 4, true, false));
+        h.succeedWhen(() -> {
+            runner.tick();
+            // succeedWhen() treats a normal return as success: a wait has to fail an assertion.
+            h.assertTrue(result.status != null, "waiting for the pickup order to settle");
+            h.assertValueEqual(result.status, TaskStatus.SUCCESS, "the order did not finish: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.OAK_PLANKS), 4, "the real drop was not collected");
+            h.assertTrue(drop.isRemoved(), "the drop should be gone once picked up");
+        });
+    }
+
     private static final class Result implements TaskEventSink {
         TaskStatus status;
         String summary;
+        String cancelledReason;
 
         @Override
         public void onFinished(int id, String toolName, TaskStatus status, String summary) {
@@ -1364,7 +1416,9 @@ public class ObtainTests {
         }
 
         @Override
-        public void onCancelled(int id, String toolName, String reason) {}
+        public void onCancelled(int id, String toolName, String reason) {
+            this.cancelledReason = reason;
+        }
     }
 
     private static ObtainTask obtainTask(String item, int count, boolean useContainers, boolean explore) {
@@ -2084,6 +2138,40 @@ public class ObtainTests {
             h.assertFalse(
                     result.summary.contains("work limit"),
                     "a finished search reports the material, not a planning limit: " + result.summary);
+        });
+    }
+
+    @GameTest(maxTicks = 4800, structure = GameTestArenas.ARENA_16)
+    public void aFailedLocalSweepWidensTheOrderToAnExpeditionWhenAllowed(GameTestHelper h) {
+        GameTestSupport.platformAt(h, -20, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, -19, 2);
+        var owner = GameTestSupport.mockPlayerAt(h, 3, -19, 3);
+        c.setOwner(owner.getUUID());
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:oak_planks",
+                1,
+                true,
+                true,
+                40,
+                24000,
+                16,
+                128,
+                6000,
+                "local",
+                new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER),
+                null,
+                new MinecraftObtainSubtaskFactory());
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 24000, () -> false);
+        runner.setEventSink(result);
+        runner.start(task, "obtain_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            // succeedWhen() succeeds as soon as the callback returns, so the wanted state is asserted every tick.
+            h.assertTrue(
+                    "expedition".equals(task.searchScope()),
+                    "a failed local sweep under an owner order did not widen the search; scope=" + task.searchScope()
+                            + " status=" + result.status + " " + result.summary);
         });
     }
 

@@ -500,7 +500,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Walk past an exposed resource without starting a brain turn: `known_resources` reports it only after sight; a sealed or occluded resource stays unknown.
 - [ ] Query a remembered site after it has been covered: the result is historical with age/uncertainty, not a promise of remaining supply; the query does not load a distant chunk.
 - [ ] Ask for a remembered resource: the companion visits its saved approach, verifies with fresh sight, then replans before mining.
-- [ ] Ask for `search_resource` on a surface resource: it checks bounded deterministic viewpoints and reports a find only after direct sight; repeat the same goal and verify its budget does not reset.
+- [ ] Ask for `search_resource` on a surface resource: it checks bounded deterministic viewpoints and reports a find only after direct sight; interrupt that search and repeat the same goal from the same spot within the reuse window, then verify it continues with the budget it already spent rather than a fresh one (a new order or a new start point correctly gets a fresh budget).
 - [ ] Ask for `strategy=cave` without a recently observed open descending entrance: it refuses departure and does not turn toward unseen ore.
 - [ ] Observe an open descending entrance with a visible interior wall, then request `strategy=cave`: the companion routes to that observed interior point, searches by direct sight, and returns without treating the entrance itself as a resource.
 - [ ] Seal the visible opening or wait for its evidence to expire: a cave search refuses departure until a qualifying entrance is observed again.
@@ -1077,8 +1077,8 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Ask for the same item twice, once with `explore` left out and once with `explore: true`, and save/quit the
       world while each is running: after the reload the companion searches exactly as far as it did before,
       whether the option was written out or not.
-- [ ] Save and quit while the companion is away on a resource search: after the reload the order is stopped with a
-      visible reason instead of starting the search again with a fresh budget.
+- [ ] Save and quit while the companion is away on a resource search: after the reload the order resumes from
+      its saved search checkpoint with the budget it already spent, instead of starting again with a fresh budget.
 - [ ] Do the same with a multi-item `obtain_items` order while it is gathering: it resumes from what is already in
       the inventory and keeps the later crafted targets.
 

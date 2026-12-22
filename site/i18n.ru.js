@@ -294,7 +294,7 @@ const RU = {
   "Travel to a verified structure instance.": "Дойти до проверенного экземпляра структуры.",
   "Obtain planner": "Планировщик добычи",
   "Local ingredient first": "Сначала то, что рядом",
-  "Depth up to 8, nine step kinds.": "Глубина до 8, девять видов шагов.",
+  "Depth up to 8, fourteen step kinds.": "Глубина до 8, четырнадцать видов шагов.",
   "Frontier search": "Поиск по границе",
   "Biome edges, water, hazards and trails.": "Границы биомов, вода, опасности и следы.",
   "Grounded search targets": "Цели поиска на земле",

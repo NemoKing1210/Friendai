@@ -1400,6 +1400,11 @@ public final class ObtainTask implements Task {
         seeded = new ReusablePlan(facts, Map.copyOf(inventory), excludedSiteIds.size(), plan);
     }
 
+    /** The scope this order currently searches under; escalation widens it after a failed local sweep. */
+    public String searchScope() {
+        return searchScope;
+    }
+
     @Override
     public String debugStatus() {
         String step = currentStep == null ? "planning" : ObtainText.stepText(currentStep);

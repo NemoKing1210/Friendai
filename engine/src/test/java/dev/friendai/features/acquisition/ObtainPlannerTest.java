@@ -1520,13 +1520,20 @@ class ObtainPlannerTest {
 
     @Test
     void aGoneDropIsNotPlanned() {
-        WorldFacts noDrop =
-                new WorldFacts(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), false, true).withGroundItems(Map.of());
+        // The pile the companion saw earlier is gone; a real nearby source still exists, so the planner has a
+        // choice to make and must not fall back to picking up a drop that is no longer there.
+        WorldFacts noDrop = new WorldFacts(Map.of(OAK_LOG, 4), Map.of(), Map.of(), Map.of(), Set.of(), false, true)
+                .withGroundItems(Map.of());
 
         ObtainPlan plan = plan("minecraft:oak_planks", 4, Map.of(), noDrop);
 
+        assertTrue(!plan.steps().isEmpty(), "a nearby log is a real source: " + plan.steps());
         assertTrue(
                 plan.steps().stream().noneMatch(ObtainStep.Pickup.class::isInstance),
                 "a pile that is gone is not planned: " + plan.steps());
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Mine || step instanceof ObtainStep.Explore),
+                "the nearby source is used instead: " + plan.steps());
     }
 }

@@ -156,21 +156,24 @@ public class AcquisitionPlanningBudgetTests {
         h.assertTrue(
                 dev.friendai.features.acquisition.minecraft.search.DropIndex.pendingProbes(h.getLevel()) > 0,
                 "the unfinished build remains resumable");
-        int slices = 1;
-        while (!dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 2_000_000L)
-                && slices < 4000) {
-            slices++;
-        }
-        h.assertTrue(
-                dev.friendai.features.acquisition.minecraft.search.DropIndex.isReady(h.getLevel()),
-                "repeated bounded slices finish the index");
-        h.assertTrue(slices > 1, "the cold build was spread across multiple server ticks, slices=" + slices);
-        var ready = dev.friendai.features.acquisition.minecraft.search.DropIndex.of(h.getLevel());
-        h.assertTrue(ready.sourcesOf("minecraft:cobblestone").size() > 0, "the finished index covers cobblestone");
-        h.assertTrue(
-                dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 50_000L),
-                "an already built index is a no-op");
-        h.succeed();
+        int[] slices = {1};
+        h.succeedWhen(() -> {
+            // One bounded slice per server tick, the way the pipeline primes the index; the loop must span ticks.
+            if (!dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 2_000_000L)) {
+                slices[0]++;
+                h.assertTrue(slices[0] < 4000, "the index never finished in bounded slices");
+                return;
+            }
+            h.assertTrue(
+                    dev.friendai.features.acquisition.minecraft.search.DropIndex.isReady(h.getLevel()),
+                    "repeated bounded slices finish the index");
+            h.assertTrue(slices[0] > 1, "the cold build was spread across multiple server ticks, slices=" + slices[0]);
+            var ready = dev.friendai.features.acquisition.minecraft.search.DropIndex.of(h.getLevel());
+            h.assertTrue(ready.sourcesOf("minecraft:cobblestone").size() > 0, "the finished index covers cobblestone");
+            h.assertTrue(
+                    dev.friendai.features.acquisition.minecraft.search.DropIndex.prime(h.getLevel(), 50_000L),
+                    "an already built index is a no-op");
+        });
     }
 
     /** The world scans taken after {@code scanned=}; -1 when the status does not name it. */

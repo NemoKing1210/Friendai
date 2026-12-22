@@ -53,7 +53,8 @@ class ObtainTextTest {
                 ObtainText.missingText(Map.of("minecraft:diamond", 1), true));
         assertEquals(
                 "can't get 1 minecraft:diamond here: missing: 1 × minecraft:diamond (exploring is off)",
-                "can't get 1 minecraft:diamond here: " + ObtainText.missingText(Map.of("minecraft:diamond", 1), true));
+                ObtainText.failureText(
+                        new ObtainPlan(List.of(), Map.of("minecraft:diamond", 1), 0), "minecraft:diamond", 1, true));
         assertFalse(
                 ObtainText.missingText(Map.of("minecraft:diamond", 1), false).contains("exploring"));
     }

@@ -69,8 +69,9 @@ class StepVerificationTest {
 
     @Test
     void aMineThatLostItsOnlySiteForAnotherGainsNothing() {
-        Evidence before = evidence(0, 0, Set.of(1L));
-        Evidence after = evidence(0, 0, Set.of(1L));
+        // Two sites were known and one is gone: the remaining site is not new evidence, and the loss is not progress.
+        Evidence before = evidence(0, 0, Set.of(1L, 2L));
+        Evidence after = evidence(0, 0, Set.of(2L));
         assertFalse(StepVerification.progressed(MINE, StepVerification.between(before, after, false)));
     }
 
