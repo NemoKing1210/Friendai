@@ -174,6 +174,29 @@ public class StorageTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void takeAllRefusesAProtectedContainer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Container chest = mergedAt(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.IRON_INGOT, 5));
+        chest.setChanged();
+        BlockPos target = h.absolutePos(new BlockPos(6, 2, 6));
+        c.hands().overrideProtection(target::equals);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new TakeItemsTask(ItemMatcher.any(), 2304, target), "take_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.FAILED, "status " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary.contains("protected") || result.summary.contains("locked"),
+                    "refusal names protection: " + result.summary);
+            h.assertValueEqual(chest.countItem(Items.IRON_INGOT), 5, "protected chest stays untouched");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void takeAllEmptiesAChestInOneOrder(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
