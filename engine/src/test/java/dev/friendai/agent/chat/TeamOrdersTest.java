@@ -21,6 +21,13 @@ class TeamOrdersTest {
     }
 
     @Test
+    void aMemberNameAfterTheCrewAddressSurvivesInTheParsedOrder() {
+        // The handler strips the crew address first and then checks for a companion name, so the name must still be
+        // the opening word of the order it receives: "Everyone, Ada, come here" addresses Ada, not the crew.
+        assertEquals(Optional.of("Ada, come here"), TeamOrders.parse("Everyone, Ada, come here"));
+    }
+
+    @Test
     void aWordThatOnlyStartsLikeAnAddressIsNotOne() {
         assertTrue(TeamOrders.parse("everything is fine").isEmpty(), "everything is not everyone");
         assertTrue(TeamOrders.parse("guysen bring wood").isEmpty(), "a longer word is not the address");

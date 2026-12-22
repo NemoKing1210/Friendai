@@ -134,7 +134,10 @@ final class ReflexQueue {
             String summary = detail.isBlank()
                     ? "the queue refused the free-time plan"
                     : "the queue refused the free-time plan: " + detail;
-            service.stop(owner, summary, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
+            // Only this companion's shift ends: a queue refusal for one body's reflex template must not stop a
+            // sibling's free time or switch the owner's free time off entirely.
+            service.stopShift(
+                    owner, companion.companionId().orElse(null), summary, nowMillis, ShiftStopWhen.WORK_CONFLICTS);
             service.cooldown(
                     owner,
                     companion.companionId().orElse(null),

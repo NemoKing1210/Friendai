@@ -234,6 +234,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - A teammate's reply to the companion's own question is now marked as an answer in its context, so it can be told apart from an unprompted remark.
 
+
+### Fixed
+- A refused free-time plan for one companion no longer ends a sibling's free time or switches free time off for the whole owner.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

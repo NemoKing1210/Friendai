@@ -3387,8 +3387,12 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Partial 2026-12-22.** `Routine.withBlocker` now passes `companion` and `occurrenceGoal` to the canonical
   constructor instead of the legacy 14-argument one, so a blocker on a worker-scoped routine no longer sends its next
   run to the primary body (`RoutineSaveTest.aBlockerKeepsTheOccurrenceWorkerAndGoalIdentity` fails without it). Still
-  open: finished shared objectives in `ServerCoordination`, newest-first truncation, the crew-addressed name check,
-  contraction-aware social refusals and the sibling free-time stop. `TranscriptActions.recent` now has a
+  open: finished shared objectives in `ServerCoordination`, newest-first truncation and contraction-aware social
+  refusals. A queue refusal for one companion's free-time template now ends only that body's shift via
+  `FreeTimeService.stopShift` instead of the owner-wide `stop` (`free_time_tests` 78/78), and `TeamOrdersHandler` checks
+  for a member name on the parsed order (after the crew address is stripped) rather than on the original line, with
+  `TeamOrdersTest.aMemberNameAfterTheCrewAddressSurvivesInTheParsedOrder` pinning the parse; a world-backed GameTest for
+  that route is still missing because the named-member delivery does not reach a second body in the test fixture. `TranscriptActions.recent` now has a
   companion-aware overload that `SelfTools.recentChat` uses, so `recent_chat` reads only the companion's own rows
   (`TranscriptActionsTest.aCompanionReadsOnlyItsOwnTranscriptRows` fails without it); `SelfKnowledgeTests` is 6/6.
 

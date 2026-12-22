@@ -44,8 +44,9 @@ public final class TeamOrdersHandler {
             // "everyone!" names the crew but asks for nothing; let an ordinary picker read it as a sentence.
             return false;
         }
-        if (!CompanionRouting.leadingName(runtime, sender, text, true).isEmpty()) {
-            // "Everyone, Ada, come here" addresses a member; the name wins and the crew form is not claimed.
+        if (!CompanionRouting.leadingName(runtime, sender, order, true).isEmpty()) {
+            // A member address anywhere in the parsed order ("Everyone, Ada, come here") wins over the crew form; the
+            // crew words are stripped first, so the name check must read the order that will actually be delivered.
             return false;
         }
         List<CompanionRouting.Candidate> crew = CompanionRouting.ownCrewInHearing(runtime, sender);
