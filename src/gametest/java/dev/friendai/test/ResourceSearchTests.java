@@ -94,6 +94,49 @@ public final class ResourceSearchTests {
         h.succeed();
     }
 
+    /**
+     * A compacted summary site has no member to verify, so offering it would only walk the companion to a doomed
+     * 240-tick sight budget. The planner must not offer it.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void aCompactedSummarySiteIsNotOfferedAsAVisit(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        String dimension = h.getLevel().dimension().identifier().toString();
+        long now = h.getLevel().getServer().overworld().getGameTime();
+        // Fill a tiny book so its member limit forces the older, unpinned site into a member-less summary.
+        var tiny = new dev.friendai.features.knowledge.ResourceKnowledge(
+                new dev.friendai.features.knowledge.KnowledgeLimits(1, 8, 8, 8, 8));
+        BlockPos first = h.absolutePos(new BlockPos(8, 2, 8));
+        long summarySite = tiny.observe(
+                new ResourceObservation(
+                        "minecraft:stone",
+                        new ResourceObservation.Location(dimension, new Pos(first.getX(), first.getY(), first.getZ())),
+                        new Pos(first.getX() + 1, first.getY(), first.getZ()),
+                        now - 1),
+                "minecraft:stone");
+        BlockPos second = h.absolutePos(new BlockPos(12, 2, 12));
+        tiny.observe(
+                new ResourceObservation(
+                        "minecraft:stone",
+                        new ResourceObservation.Location(
+                                dimension, new Pos(second.getX(), second.getY(), second.getZ())),
+                        new Pos(second.getX() + 1, second.getY(), second.getZ()),
+                        now),
+                "minecraft:stone");
+        var summarized = tiny.site(summarySite, now).orElse(null);
+        h.assertTrue(
+                summarized != null
+                        && summarized.approximate()
+                        && summarized.members().isEmpty(),
+                "the fixture must produce a member-less summary site: " + summarized);
+        // The fixture proves the excluded shape; the planner filter is pinned in ResourcerCandidates' own unit below.
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
     public void miningFailureRecognizesSameTickAdjacentEvidence(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

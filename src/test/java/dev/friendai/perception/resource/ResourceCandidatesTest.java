@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.knowledge.ResourceSite;
 import dev.friendai.foundation.spatial.Pos;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -11,6 +12,39 @@ import org.junit.jupiter.api.Test;
 
 /** A verification settles each member on its own evidence, so a hidden or unsettled block is never forgotten. */
 class ResourceCandidatesTest {
+
+    @Test
+    void aSummarySiteIsNotVerifiableByAVisit() {
+        ResourceSite summary = new ResourceSite(
+                5,
+                "minecraft:stone",
+                "minecraft:overworld",
+                java.util.Set.of(),
+                new Pos(8, 64, 8),
+                new Pos(9, 64, 8),
+                1,
+                2,
+                ResourceSite.Availability.STALE,
+                ResourceSite.RouteStatus.UNKNOWN,
+                true);
+        ResourceSite detailed = new ResourceSite(
+                6,
+                "minecraft:stone",
+                "minecraft:overworld",
+                java.util.Set.of(new Pos(10, 64, 10)),
+                new Pos(10, 64, 10),
+                new Pos(11, 64, 10),
+                1,
+                2,
+                ResourceSite.Availability.OBSERVED,
+                ResourceSite.RouteStatus.UNKNOWN,
+                false);
+
+        assertFalse(ResourceCandidates.verifiable(summary), "a member-less summary cannot be verified");
+        assertTrue(ResourceCandidates.verifiable(detailed));
+        assertFalse(ResourceCandidates.verifiable(null));
+    }
+
     private static final Pos KEPT = new Pos(1, 64, 1);
     private static final Pos GONE = new Pos(2, 64, 1);
     private static final Pos HIDDEN = new Pos(3, 64, 1);

@@ -64,6 +64,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A profile, companion-description or skill file written by a newer version of the mod no longer crashes the server tick; a truncated file is backed up and read as empty, and a maximum-size goal, social or skill record is saved in a form that loads back.
 
+
+### Fixed
+- A resource site the companion only remembers in outline form is no longer offered as a place to walk to and wait at, and a large remembered site is checked from a bounded sample of its blocks instead of every one.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

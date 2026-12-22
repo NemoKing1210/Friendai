@@ -123,6 +123,9 @@ public final class ResourceCandidates {
         }
     }
 
+    /** Most members one visit asks the bounded observer to check; enough to prove presence, few enough to all settle. */
+    private static final int MAX_VERIFIED_MEMBERS = 32;
+
     /** Where a site was last seen through a blocked sightline, so one position is not retried every visit. */
     public record Occlusion(Pos viewpoint, long tick) {}
 
@@ -506,6 +509,14 @@ public final class ResourceCandidates {
     }
 
     /** Converts owner-scoped historical sites into planner candidates without reading world chunks. */
+    /**
+     * Whether a remembered site can be verified by a visit. A compacted summary site has no member to observe, so a
+     * visit could only walk there and time out; a real search or a newer observation replaces it.
+     */
+    static boolean verifiable(ResourceSite site) {
+        return site != null && !site.approximate() && !site.members().isEmpty();
+    }
+
     public List<ResourceCandidate> plannerCandidates(CompanionEntity companion, int limitPerBlock) {
         if (companion.ownerUuid() == null || !(companion.level() instanceof ServerLevel level)) return List.of();
         ResourceKnowledge book = knowledge.book(companion.ownerUuid());
@@ -527,6 +538,7 @@ public final class ResourceCandidates {
                     true);
             for (ResourceQuery.Result found : ResourceQuery.find(book, request, now)) {
                 ResourceSite site = found.site();
+                if (!verifiable(site)) continue;
                 Pos approach = site.approach();
                 double dx = approach.x() - companion.getX();
                 double dz = approach.z() - companion.getZ();
@@ -603,9 +615,15 @@ public final class ResourceCandidates {
         if (blockedFromHere(companion, siteId)) return new VerificationTicket(siteId, Map.of(), true);
         ResourceObserver observer = observations.observer(companion);
         Map<Pos, Long> requests = new LinkedHashMap<>();
+        // The observer's verification queue is bounded: asking for more members than fit would evict earlier
+        // requests, and an evicted request never settles, leaving the visit PENDING forever. A bounded sample is
+        // enough to prove a site present, and a removal stays scoped to the members actually checked.
+        int checked = 0;
         for (Pos member : found.get().members()) {
+            if (checked >= MAX_VERIFIED_MEMBERS) break;
             long request = observer.inspectForVerification(new BlockPos(member.x(), member.y(), member.z()));
             requests.put(member, request);
+            checked++;
         }
         return new VerificationTicket(siteId, requests);
     }
