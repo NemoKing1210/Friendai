@@ -1674,4 +1674,36 @@ public class InteractTests {
         h.assertTrue(h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.SPAWNER), "the spawner is untouched");
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void lightsAroundASpawnerAndSaysLightDoesNotDisableIt(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 4; x <= 10; x++) {
+            for (int z = 4; z <= 10; z++) {
+                h.setBlock(new BlockPos(x, 5, z), Blocks.STONE);
+            }
+        }
+        BlockPos spawner = h.absolutePos(new BlockPos(7, 2, 7));
+        h.setBlock(new BlockPos(7, 2, 7), Blocks.SPAWNER);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.TORCH, 12));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.combat.minecraft.task.HandleSpawnerTask(
+                dev.friendai.features.combat.minecraft.task.HandleSpawnerTask.Mode.LIGHT, spawner);
+        h.runAfterDelay(80, () -> {
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                if (status == TaskStatus.RUNNING) {
+                    h.assertTrue(false, "waiting for torches around the spawner");
+                }
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(
+                        task.resultSummary().contains("does not disable"),
+                        "the report says light does not disable the spawner: " + task.resultSummary());
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(7, 2, 7)).is(Blocks.SPAWNER), "the spawner itself is still there");
+            });
+        });
+    }
 }
