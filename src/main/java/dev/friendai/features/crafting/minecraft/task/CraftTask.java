@@ -508,7 +508,7 @@ public final class CraftTask implements Task {
             case STONECUTTER -> stonecutterOnce(c, step);
             case SMITHING_TABLE -> smithingOnce(c, step);
             case INVENTORY -> false;
-            case FURNACE, SMOKER, BLAST_FURNACE, CAMPFIRE -> false;
+            case FURNACE, SMOKER, BLAST_FURNACE, CAMPFIRE, LOOM, CARTOGRAPHY_TABLE -> false;
         };
         if (!crafted) {
             summary = remainingMissing(c);

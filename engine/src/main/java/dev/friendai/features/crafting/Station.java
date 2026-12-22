@@ -6,6 +6,8 @@ public enum Station {
     CRAFTING_TABLE("at a crafting table", "crafting table", false),
     STONECUTTER("at a stonecutter", "stonecutter", false),
     SMITHING_TABLE("at a smithing table", "smithing table", false),
+    LOOM("at a loom", "loom", false),
+    CARTOGRAPHY_TABLE("at a cartography table", "cartography table", false),
     FURNACE("in a furnace", "furnace", true),
     SMOKER("in a smoker", "smoker", true),
     BLAST_FURNACE("in a blast furnace", "blast furnace", true),
