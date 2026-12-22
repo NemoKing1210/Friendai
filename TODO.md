@@ -2431,6 +2431,14 @@ Each item reuses the established runtime boundary and must meet the repository's
 
   **Done when.** A `BuildSiteBoardTests`/`QueueTests` case with another queued plan and the build active, parked or pending cancels only the build and its plan, schedules its cleanup as the chosen path requires, and leaves the unrelated plan queued; the existing board cancel/pause tests stay green.
   **Reopened (2026-12-22 audit 2).** Board cancel deletes the in-progress record synchronously while `BuildTask.stop` queues a resume snapshot through a separate `BlueprintStore` writer, so the snapshot can recreate `.inprogress/<id>.json` after cancel; `QueueMutationService.cancelBuild` searches only active/parked tasks, so pending/retrying build jobs survive cancellation (`AbandonBuildTask` uses the same direct delete). Serialize discard/delete with the task's writer and cancel matching pending jobs; add held-writer and pending-job GameTests.
+  **Partial 2026-12-22.** The delete side is already serialized: `BlueprintStore.deleteInProgress` runs the delete under
+  `LatestWriteQueue`'s per-key write lock, which drops a pending snapshot and waits for an in-flight write
+  (`engine/.../foundation/persistence/LatestWriteQueue.java:139-162`), and `BuildSiteBoardService.requestCancel` calls
+  `cancelBuild` (which stops the task) before `deleteInProgress`, so the resume snapshot that stop queues is dropped by
+  the delete. What is still open is the pending/retrying job: `Job.args` for `build_structure` carries no build id, so
+  `QueueMutationService.cancelBuild` can only match active or parked activations (`QueueMutationService.java:82-118`).
+  Cancelling a queued build needs the id in the step arguments (an argument-schema change that also affects resumed
+  checkpoints and `PlanFingerprint`), so it is left for the maintainer's decision rather than guessed here.
 
 - [x] **674. Include plan-level metadata in `PlanFingerprint`.**
 
