@@ -9,8 +9,10 @@ import dev.friendai.transport.payload.SkinRequestC2SPayload;
 import dev.friendai.transport.payload.SkinS2CPayload;
 import dev.friendai.transport.payload.SkinUploadC2SPayload;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,6 +36,9 @@ public final class SkinHandler {
     private final LinkedHashMap<UUID, CompanionRef> restoreRetries = new LinkedHashMap<>();
 
     private BiConsumer<ServerPlayer, SkinS2CPayload> sender = this::send;
+    /** Test-only observers that see each reply beside the real sender, without replacing the shared seam. */
+    private final List<BiConsumer<ServerPlayer, SkinS2CPayload>> senderObservers = new ArrayList<>();
+
     private boolean accepting = true;
 
     public SkinHandler(ServerRuntime runtime) {
@@ -43,6 +48,16 @@ public final class SkinHandler {
     /** Test hook for observing a reply on mock connections without an appearance-capable client. */
     public void setSenderForTest(BiConsumer<ServerPlayer, SkinS2CPayload> replacement) {
         sender = Objects.requireNonNull(replacement);
+    }
+
+    /** Test hook: records every reply beside the real sender, leaving the shared seam itself untouched. */
+    public void observeSenderForTest(BiConsumer<ServerPlayer, SkinS2CPayload> observer) {
+        senderObservers.add(Objects.requireNonNull(observer));
+    }
+
+    private void deliver(ServerPlayer player, SkinS2CPayload payload) {
+        sender.accept(player, payload);
+        for (BiConsumer<ServerPlayer, SkinS2CPayload> observer : senderObservers) observer.accept(player, payload);
     }
 
     public void restore(CompanionEntity companion) {
@@ -156,7 +171,7 @@ public final class SkinHandler {
                                         && !writes.containsKey(target.key())
                                         && hash.equals(companion.getSkinHash())
                                         && slim == companion.isSlimSkin()) {
-                                    sender.accept(player, new SkinS2CPayload(hash, slim, stored.png()));
+                                    deliver(player, new SkinS2CPayload(hash, slim, stored.png()));
                                 }
                             })));
             return;

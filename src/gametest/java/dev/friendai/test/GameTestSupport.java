@@ -184,6 +184,15 @@ final class GameTestSupport {
                 new dev.friendai.foundation.limits.RateLimiter(0, System::currentTimeMillis));
     }
 
+    /** Opens the skin limiter for the calling test; the original interval is restored before the next seam opens. */
+    static void openSkinLimit(ServerRuntime runtime) {
+        var connections = runtime.protocolConnections();
+        if (ORIGINAL_SKIN == null) {
+            ORIGINAL_SKIN = connections.skinLimiterForTest();
+        }
+        connections.setSkinLimiterForTest(new dev.friendai.foundation.limits.RateLimiter(0, System::currentTimeMillis));
+    }
+
     /** Puts every shared protocol seam back to the value the runtime had before a test opened it. */
     static void restoreProtocolSeams(ServerRuntime runtime) {
         if (runtime == null) return;

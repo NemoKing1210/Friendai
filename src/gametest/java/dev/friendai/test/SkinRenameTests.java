@@ -7,7 +7,6 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.appearance.SkinHash;
 import dev.friendai.features.appearance.SkinImage;
-import dev.friendai.foundation.limits.RateLimiter;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import dev.friendai.transport.payload.SkinRequestC2SPayload;
@@ -164,13 +163,15 @@ public class SkinRenameTests {
     private record Sent(ServerPlayer player, SkinS2CPayload payload) {}
 
     private static final List<Sent> SENT = new ArrayList<>();
+    private static final AtomicBoolean OBSERVING = new AtomicBoolean();
 
     private static ServerPlayer skinOwner(GameTestHelper h) {
         ServerPlayer owner = owner(h);
         ServerRuntime runtime = GameTestSupport.runtime(h);
-        var connections = runtime.protocolConnections();
-        connections.setSkinLimiterForTest(new RateLimiter(0, System::currentTimeMillis));
-        runtime.skinHandler().setSenderForTest((player, payload) -> SENT.add(new Sent(player, payload)));
+        GameTestSupport.openSkinLimit(runtime);
+        if (OBSERVING.compareAndSet(false, true)) {
+            runtime.skinHandler().observeSenderForTest((player, payload) -> SENT.add(new Sent(player, payload)));
+        }
         return owner;
     }
 
