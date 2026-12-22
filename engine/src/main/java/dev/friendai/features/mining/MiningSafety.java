@@ -72,11 +72,23 @@ public final class MiningSafety {
      */
     public static boolean canBreak(
             CellView view, Node stance, Pos target, Set<Pos> protectedSupports, boolean stepDown, boolean sealFluid) {
+        return canBreak(view, stance, target, protectedSupports, stepDown, sealFluid, false);
+    }
+
+    /** The wet-stance form: a body that breathes water may work from feet and head inside water. */
+    public static boolean canBreak(
+            CellView view,
+            Node stance,
+            Pos target,
+            Set<Pos> protectedSupports,
+            boolean stepDown,
+            boolean sealFluid,
+            boolean allowWater) {
         if (target.equals(stance.pos())
                 || target.equals(stance.head())
                 || target.equals(stance.support())
                 || protectedSupports.contains(target)
-                || !safeNode(view, stance)
+                || !safeNode(view, stance, allowWater)
                 || (!safeTarget(view, target, sealFluid) || buriesStance(view, stance, target))) {
             return false;
         }
@@ -103,6 +115,18 @@ public final class MiningSafety {
     /** The seal-tolerant approach form; see {@link #canBreak(CellView, Node, Pos, Set, boolean, boolean)}. */
     public static boolean canApproach(
             CellView view, Node stance, Pos target, Set<Pos> protectedSupports, boolean stepDown, boolean sealFluid) {
+        return canApproach(view, stance, target, protectedSupports, stepDown, sealFluid, false);
+    }
+
+    /** The wet-stance form of the approach check; see {@link #canBreak(CellView, Node, Pos, Set, boolean, boolean, boolean)}. */
+    public static boolean canApproach(
+            CellView view,
+            Node stance,
+            Pos target,
+            Set<Pos> protectedSupports,
+            boolean stepDown,
+            boolean sealFluid,
+            boolean allowWater) {
         if (target.equals(stance.pos())
                 || target.equals(stance.head())
                 || target.equals(stance.support())
@@ -120,6 +144,9 @@ public final class MiningSafety {
         }
         Cell feet = view.at(stance.pos());
         Cell head = view.at(stance.head());
+        if (!allowWater && (feet.kind() == Cell.Kind.WATER || head.kind() == Cell.Kind.WATER)) {
+            return false;
+        }
         if ((!feet.free() && !feet.breakable()) || (!head.free() && !head.breakable())) {
             return false;
         }
@@ -171,6 +198,11 @@ public final class MiningSafety {
 
     /** Whether this edge is cardinal, dry, supported, and can be traversed back without more world changes. */
     public static boolean reversible(CellView view, PathStep step) {
+        return reversible(view, step, false);
+    }
+
+    /** The wet-stance form of reverting one step; see {@link #canBreak(CellView, Node, Pos, Set, boolean, boolean, boolean)}. */
+    public static boolean reversible(CellView view, PathStep step, boolean allowWater) {
         int dx = step.to().x() - step.from().x();
         int dy = step.to().y() - step.from().y();
         int dz = step.to().z() - step.from().z();
@@ -183,7 +215,7 @@ public final class MiningSafety {
         // The stance a step leaves needs free feet and head, but not a floor: a companion that broke the rim under
         // itself rests its box on a neighbour's edge with nothing under its own cell, and demanding a floor there
         // refused every step away from it, leaving it unable to plan at all. Where the step lands still has to hold.
-        if (!standable(projected, step.from()) || !safeNode(projected, step.to())) {
+        if (!standable(projected, step.from(), allowWater) || !safeNode(projected, step.to(), allowWater)) {
             return false;
         }
         // A descent is only reversible when the landing can be climbed back to the stance it left. The planner must
@@ -239,19 +271,31 @@ public final class MiningSafety {
     }
 
     private static boolean standable(CellView view, Node node) {
+        return standable(view, node, false);
+    }
+
+    private static boolean standable(CellView view, Node node, boolean allowWater) {
         Cell feet = view.at(node.pos());
         Cell head = view.at(node.head());
-        return feet.kind() != Cell.Kind.WATER && feet.free() && head.kind() != Cell.Kind.WATER && head.free();
+        return (allowWater || feet.kind() != Cell.Kind.WATER)
+                && feet.free()
+                && (allowWater || head.kind() != Cell.Kind.WATER)
+                && head.free();
     }
 
     /** Package-private so {@link MiningEntry} names a standable stance without a second copy of the rule. */
     static boolean safeNode(CellView view, Node node) {
+        return safeNode(view, node, false);
+    }
+
+    /** The wet-stance form: feet and head may be water when the body can breathe there. */
+    static boolean safeNode(CellView view, Node node, boolean allowWater) {
         Cell feet = view.at(node.pos());
         Cell head = view.at(node.head());
         Cell support = view.at(node.support());
-        return feet.kind() != Cell.Kind.WATER
+        return (allowWater || feet.kind() != Cell.Kind.WATER)
                 && feet.free()
-                && head.kind() != Cell.Kind.WATER
+                && (allowWater || head.kind() != Cell.Kind.WATER)
                 && head.free()
                 && support.supports()
                 && support.kind() != Cell.Kind.UNLOADED;

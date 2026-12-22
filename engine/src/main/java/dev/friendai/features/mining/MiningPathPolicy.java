@@ -19,12 +19,20 @@ public final class MiningPathPolicy implements PathPolicy {
     private final MiningBounds bounds;
     private final Set<Pos> protectedSupports;
     private final CostModel costs;
+    private final boolean allowWater;
 
     public MiningPathPolicy(CellView view, MiningBounds bounds, Set<Pos> protectedSupports, CostModel costs) {
+        this(view, bounds, protectedSupports, costs, false);
+    }
+
+    /** A wet-stance policy for a body that can breathe in water. */
+    public MiningPathPolicy(
+            CellView view, MiningBounds bounds, Set<Pos> protectedSupports, CostModel costs, boolean allowWater) {
         this.view = view;
         this.bounds = bounds;
         this.protectedSupports = Set.copyOf(protectedSupports);
         this.costs = costs;
+        this.allowWater = allowWater;
     }
 
     @Override
@@ -68,6 +76,8 @@ public final class MiningPathPolicy implements PathPolicy {
             }
             return cell;
         };
-        return MiningSafety.reversible(projectedSource, prepared) ? Optional.of(prepared) : Optional.empty();
+        return MiningSafety.reversible(projectedSource, prepared, allowWater)
+                ? Optional.of(prepared)
+                : Optional.empty();
     }
 }

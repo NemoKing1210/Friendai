@@ -376,4 +376,17 @@ class MiningSafetyTest {
     private static GridCellView miningFloor() {
         return new GridCellView("#####/#####/#####", "#####/#####/#####", "...../...../.....", "...../...../.....");
     }
+
+    @Test
+    void wetStanceIsRefusedByDefaultAndAllowedForABreathingBody() {
+        GridCellView pool = new GridCellView(
+                "#####/#####/#####", "#####/#####/#####", "~~~~~/.~.../~~~~~", "~~~~~/..... /~~~~~".replace(" ", ""));
+        Pos target = new Pos(1, 1, 1);
+        Node stance = new Node(3, 2, 1);
+        assertFalse(MiningSafety.canBreak(pool, stance, target, Set.of()));
+        assertFalse(new MiningGoal(List.of(target), 4, 1.62, Set.of()).isGoal(stance, pool));
+        assertTrue(MiningSafety.canBreak(pool, stance, target, Set.of(), false, true, true));
+        assertTrue(new MiningGoal(List.of(target), 4, 1.62, Set.of(), Set.of(), false, false, true, true)
+                .isGoal(stance, pool));
+    }
 }

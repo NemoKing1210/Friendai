@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Mining can now plan from a submerged stance when the companion can breathe water or still has enough air, instead of refusing every wet stance.
 - The companion can now cure a zombie villager with a splash potion of weakness and a golden apple.
 - The companion can now tame donkeys, mules and llamas as well as horses, wolves, cats and parrots.
 - Farming now recognises cactus and bamboo as harvestable plants that can be replanted on their own ground.

@@ -1342,6 +1342,9 @@ public final class MiningSession {
                 candidates.add(plain);
             }
         }
+        boolean allowWater = companion.canBreatheUnderwater()
+                || companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING)
+                || companion.getAirSupply() > 80;
         goal = new MiningGoal(
                 candidates,
                 closeApproach ? 1.5 : Approach.REACH,
@@ -1350,8 +1353,9 @@ public final class MiningSession {
                 excludedStances,
                 closeApproach,
                 stepDownTargets,
-                sealFluid);
-        MiningPathPolicy miningPolicy = new MiningPathPolicy(view, bounds, supports, CostModel.DEFAULTS);
+                sealFluid,
+                allowWater);
+        MiningPathPolicy miningPolicy = new MiningPathPolicy(view, bounds, supports, CostModel.DEFAULTS, allowWater);
         PathPolicy policy = (freshView, step) -> {
             // A body standing on one of its targets has to leave that cell before it can be mined, and the move
             // generator never offers a step that breaks the block under the feet. Refusing every dig from the first
