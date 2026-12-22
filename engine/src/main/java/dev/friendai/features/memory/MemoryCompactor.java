@@ -188,7 +188,8 @@ public final class MemoryCompactor {
         if (fact == null || fact.category() == Category.PROMISE || fact.category() == Category.PROFILE) {
             return false;
         }
-        boolean ownerAuthored = owner != null && owner.equals(fact.authorUuid());
+        boolean ownerAuthored =
+                fact.source() != Fact.Source.INFERRED && owner != null && owner.equals(fact.authorUuid());
         if (ownerAuthored && !ownerRequested) {
             return false;
         }
@@ -223,8 +224,18 @@ public final class MemoryCompactor {
         for (Merge merge : plan.merges()) {
             Fact replacement;
             try {
+                // A merge keeps the strongest provenance of what it replaces: it never promotes an inferred fact to
+                // direct just because the compactor wrote the replacement.
+                Fact.Source source = Fact.Source.INFERRED;
+                for (int id : merge.ids()) {
+                    Fact existing = book.fact(id).orElse(null);
+                    if (existing != null && existing.source() == Fact.Source.DIRECT) {
+                        source = Fact.Source.DIRECT;
+                        break;
+                    }
+                }
                 replacement = book.addFact(
-                        merge.subject(), merge.category(), merge.text(), authorUuid, authorName, now, limits);
+                        merge.subject(), merge.category(), merge.text(), authorUuid, authorName, now, limits, source);
             } catch (RuntimeException e) {
                 skipped.add(merge);
                 continue;

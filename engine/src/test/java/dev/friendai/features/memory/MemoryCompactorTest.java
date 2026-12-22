@@ -222,4 +222,57 @@ class MemoryCompactorTest {
         assertEquals(1, plan.merges().size());
         assertTrue(plan.merges().get(0).ids().stream().allMatch(id -> id <= 2));
     }
+
+    @Test
+    void anOwnerAuthoredInferredPreferenceDecaysWhileADirectOneStays() {
+        long now = FactProvenance.STALE_AFTER_MILLIS + 2 * NOW;
+        long old = now - FactProvenance.STALE_AFTER_MILLIS - 1;
+        MemoryLimits limits = new MemoryLimits(160, 4, 30);
+        MemoryBook book = new MemoryBook();
+        Fact direct =
+                book.addFact(Subject.player(OWNER), Category.PREFERENCE, "Likes tea", OWNER, "owner", old, limits);
+        Fact inferred = book.addFact(
+                Subject.player(OWNER),
+                Category.PREFERENCE,
+                "Seems to like mornings",
+                OWNER,
+                "owner",
+                old,
+                limits,
+                Fact.Source.INFERRED);
+
+        MemoryCompactor.Plan auto = MemoryCompactor.autoPlan(book, OWNER, limits, now, 1);
+
+        assertTrue(auto.stale().stream().anyMatch(stale -> stale.id() == inferred.id()), auto.toString());
+        assertTrue(auto.stale().stream().noneMatch(stale -> stale.id() == direct.id()), auto.toString());
+    }
+
+    @Test
+    void aMergeKeepsInferredProvenanceInsteadOfPromotingIt() {
+        MemoryLimits limits = new MemoryLimits(160, 10, 30);
+        MemoryFile file = new MemoryFile();
+        file.nextId = 3;
+        String[] texts = {"There is a cave east", "there is a  cave east"};
+        for (int i = 0; i < texts.length; i++) {
+            MemoryFile.FactEntry entry = new MemoryFile.FactEntry();
+            entry.id = i + 1;
+            entry.subject = Subject.player(OWNER).key();
+            entry.category = Category.NOTE.name();
+            entry.text = texts[i];
+            entry.authorUuid = OWNER.toString();
+            entry.authorName = "owner";
+            entry.createdAt = NOW;
+            entry.source = Fact.Source.INFERRED.name();
+            file.facts.add(entry);
+        }
+        MemoryBook book = MemoryBook.fromFile(file);
+
+        MemoryCompactor.Plan plan = MemoryCompactor.plan(book, OWNER, null, limits, true, 5, 0);
+        assertEquals(1, plan.merges().size(), plan.toString());
+        MemoryCompactor.Applied applied = MemoryCompactor.apply(book, plan, OWNER, "owner", NOW, limits);
+
+        assertEquals(1, applied.added());
+        Fact kept = book.facts(Subject.player(OWNER)).getFirst();
+        assertEquals(Fact.Source.INFERRED, kept.source(), "an inferred merge must not become direct");
+    }
 }

@@ -58,6 +58,23 @@ class MemoryAuditTest {
     }
 
     @Test
+    void retiredFactsAreNotCountedOrListedInTheOwnerOverview() {
+        seed();
+        Fact old = book.facts(Subject.player(O)).stream()
+                .filter(fact -> fact.category() == Category.PREFERENCE)
+                .findFirst()
+                .orElseThrow();
+        Fact fresh = book.addFact(Subject.player(O), Category.PREFERENCE, "Likes copper", O, "Steve", NOW, BIG);
+        assertTrue(book.supersede(old.id(), fresh.id()));
+
+        String text = MemoryAudit.overview(book, O, owner, BIG, 90, NOW, "", 40, true, 6000, value -> value);
+
+        assertTrue(text.contains("you 2/20"), text);
+        assertTrue(text.contains("Likes copper"), text);
+        assertFalse(text.contains("Likes redstone"), "a superseded fact is history, not a listed fact: " + text);
+    }
+
+    @Test
     void plainWordAgeClampsTheFutureAndUsesSingularDay() {
         assertEquals("1 day ago", MemoryAudit.staleAge(NOW - DAY, NOW));
         assertEquals("today", MemoryAudit.staleAge(NOW + DAY, NOW));

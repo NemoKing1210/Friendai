@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Facts the companion inferred from conversation now read as inferred and are the ones cleared by automatic memory compaction, while facts you stated directly stay; the memory overview no longer counts or lists retired facts.
 - Two companions with different arm shapes now each draw with their own model and matching armor, and backing out of a skill export returns to the editor with its unsaved edits still there.
 - A ranged fight now gives back the sword the companion was holding, a harmless splash potion no longer stops it reaching for a harmful one behind it, and stopping the fight during a meal keeps it stopped.
 - A finished shared crew objective no longer blocks the next one, recent chat now keeps the newest lines when the reply is shortened, and an explicit refusal such as "don't want to talk about it" or "no thanks" no longer teaches the companion a taste.

@@ -153,7 +153,8 @@ public final class MemoryAudit {
     public static List<Fact> visible(MemoryBook book, UUID owner, Caller caller) {
         List<Fact> facts = new ArrayList<>();
         if (caller.access() == AccessLevel.OWNER) {
-            return book.allFacts();
+            // Same set the counts report: retired rows are history, not live facts.
+            return book.activeFacts();
         }
         if (caller.access() == AccessLevel.TRUSTED) {
             facts.addAll(book.facts(Subject.WORLD));

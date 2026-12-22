@@ -54,6 +54,10 @@ public final class FactProvenance {
         if (text != null && text.contains(VERIFIED_MARKER)) {
             return Source.VERIFIED;
         }
+        // A fact condensed from conversation is inferred even though its author is the owner it was extracted from.
+        if (fact.source() == Fact.Source.INFERRED) {
+            return Source.INFERRED;
+        }
         if (owner != null && owner.equals(fact.authorUuid()) && ownerStatement(fact.category())) {
             return Source.OWNER;
         }
