@@ -262,6 +262,9 @@ public final class ActiveTaskController {
                     active.progress().observe(stamp, waitingTicks, waitingLimitTicks, activeTicks, stallTicks);
             if (progress == dev.friendai.task.ProgressWatch.Status.STALLED) {
                 String detail = phaseOf(active);
+                // A declared wait that ran past its own deadline has a reason; reporting it as a silent stall would
+                // name the wrong cause and claim no time had passed.
+                boolean waitExpired = waitingTicks >= 0 && waitingLimitTicks > 0 && waitingTicks > waitingLimitTicks;
                 if (current != active) return Optional.empty();
                 diagnostics.accept(TaskLogEvents.snapshotEvent(
                         active.logContext(),
@@ -271,7 +274,10 @@ public final class ActiveTaskController {
                 safeStop(active.task(), activeContext, "no progress");
                 if (current != active) return Optional.empty();
                 status = TaskStatus.FAILED;
-                summary = "no progress for " + Math.max(1, stallTicks / 20) + "s: " + detail;
+                summary = waitExpired
+                        ? "waited " + Math.max(1, waitingTicks / 20) + "s, past the "
+                                + Math.max(1, waitingLimitTicks / 20) + "s it allowed: " + detail
+                        : "no progress for " + Math.max(1, stallTicks / 20) + "s: " + detail;
             } else {
                 reportRunningState(active, stamp, waitingTicks, waitingLimitTicks);
                 if (current != active) return Optional.empty();

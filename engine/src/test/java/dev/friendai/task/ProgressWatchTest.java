@@ -22,7 +22,8 @@ class ProgressWatchTest {
 
     @Test
     void aRebasedClockDoesNotCountTimeTheTaskCouldNotRun() {
-        ProgressWatch watch = new ProgressWatch(0);
+        // A live task's watch starts at its own active tick; the first observation comes one tick later.
+        ProgressWatch watch = new ProgressWatch(100);
         assertEquals(ProgressWatch.Status.PROGRESS, watch.observe(1, -1, 0, 100, 40));
         assertEquals(ProgressWatch.Status.STALLED, watch.observe(1, -1, 0, 150, 40), "without a rebase the gap stalls");
         watch.rebase(50);
@@ -60,5 +61,26 @@ class ProgressWatchTest {
     void aWaitWithoutItsOwnDeadlineUsesTheRunnerLimit() {
         ProgressWatch watch = new ProgressWatch(0);
         assertEquals(ProgressWatch.Status.WAITING, watch.observe(1, 100, 0, 100, 20));
+    }
+
+    @Test
+    void aRestoredTaskKeepsTheStallWindowItAlreadyUsed() {
+        // The constructor's start tick is the baseline a restored activation was saved with: its first unchanged
+        // stamp must not restart the window as if it had just begun.
+        ProgressWatch watch = new ProgressWatch(0);
+        assertEquals(
+                ProgressWatch.Status.STALLED,
+                watch.observe(7, -1, 0, 60, 40),
+                "a restored task whose window already ran out is stalled on its first observation");
+    }
+
+    @Test
+    void aRestoredTaskWithTimeLeftStillGetsOnlyTheRemainder() {
+        ProgressWatch restored = new ProgressWatch(0);
+        assertEquals(ProgressWatch.Status.PROGRESS, restored.observe(7, -1, 0, 30, 40));
+        assertEquals(
+                ProgressWatch.Status.STALLED,
+                restored.observe(7, -1, 0, 40, 40),
+                "the restored baseline counts: 40 ticks after the save is the whole window");
     }
 }

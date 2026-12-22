@@ -40,7 +40,13 @@ public final class ProgressWatch {
         if (stamp == UNKNOWN) {
             return Status.PROGRESS;
         }
-        if (lastStamp == UNKNOWN || stamp != lastStamp) {
+        if (lastStamp == UNKNOWN) {
+            // The first observation of a restored task keeps the baseline the constructor was given, so the stall
+            // window continues from before the save instead of starting fresh.
+            lastStamp = stamp;
+            return activeTick - lastChange >= Math.max(1, stallTicks) ? Status.STALLED : Status.PROGRESS;
+        }
+        if (stamp != lastStamp) {
             lastStamp = stamp;
             lastChange = activeTick;
             return Status.PROGRESS;

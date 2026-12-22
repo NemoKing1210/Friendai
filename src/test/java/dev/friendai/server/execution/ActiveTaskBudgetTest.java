@@ -1,13 +1,16 @@
 package dev.friendai.server.execution;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.execution.TaskDisposition;
 import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class ActiveTaskBudgetTest {
@@ -282,5 +285,90 @@ class ActiveTaskBudgetTest {
         assertEquals(TaskStatus.FAILED, result.status());
         assertEquals("timed out", result.summary(), "a restored past-deadline activation times out before its tick");
         assertEquals(0, ticked.get(), "the restored task must not run one more mutating tick");
+    }
+
+    /** A task that declares a wait with its own deadline, so the wait-expiry report is observable. */
+    private static final class WaitingTask implements Task {
+        private final int waiting;
+        private final int limit;
+
+        WaitingTask(int waiting, int limit) {
+            this.waiting = waiting;
+            this.limit = limit;
+        }
+
+        @Override
+        public String type() {
+            return "waiting_task";
+        }
+
+        @Override
+        public void start(TaskContext context) {}
+
+        @Override
+        public TaskStatus tick(TaskContext context) {
+            return TaskStatus.RUNNING;
+        }
+
+        @Override
+        public void stop(TaskContext context) {}
+
+        @Override
+        public String describe() {
+            return "waiting";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "";
+        }
+
+        @Override
+        public long progressStamp() {
+            return 1L;
+        }
+
+        @Override
+        public int waitingTicks() {
+            return waiting;
+        }
+
+        @Override
+        public int waitingLimitTicks() {
+            return limit;
+        }
+    }
+
+    @Test
+    void aRestoredActivationKeepsTheStallWindowItAlreadyUsed() {
+        ActiveTaskController controller = new ActiveTaskController(() -> 4);
+        // A 4-second timeout gives a 40-tick window; the activation spent 30 of them before the save. The stall is
+        // decided inside a tick, so a tick that reports nothing is the tick that ended on the stall.
+        controller.start(new TimedTask(), start("mine_blocks"), 30);
+        Optional<ActiveTaskController.Completion> stalled = Optional.empty();
+        for (int i = 0; i < 20 && stalled.isEmpty(); i++) stalled = controller.tick(context());
+        assertEquals(
+                TaskDisposition.FAILED,
+                stalled.orElseThrow().disposition(),
+                "the restored activation stalls on the remainder of its window, not on a fresh one: "
+                        + stalled.orElseThrow().summary());
+    }
+
+    @Test
+    void anExpiredDeclaredWaitNamesTheWaitInsteadOfASilentStall() {
+        ActiveTaskController controller = new ActiveTaskController(() -> 4);
+        controller.start(new WaitingTask(21, 20), start("cook_food"));
+        Optional<ActiveTaskController.Completion> expired = Optional.empty();
+        for (int i = 0; i < 5 && expired.isEmpty(); i++) expired = controller.tick(context());
+
+        assertEquals(TaskDisposition.FAILED, expired.orElseThrow().disposition());
+        assertTrue(
+                expired.orElseThrow().summary().contains("waited"),
+                "the report names the wait that ran past its deadline: "
+                        + expired.orElseThrow().summary());
+        assertFalse(
+                expired.orElseThrow().summary().contains("no progress for"),
+                "an expired declared wait is not reported as a silent stall: "
+                        + expired.orElseThrow().summary());
     }
 }
