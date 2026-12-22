@@ -47,6 +47,16 @@ class RouteCostTest {
     }
 
     @Test
+    void durabilityIsComparedWithBlocksNotWithBreakTicks() {
+        // 20 blocks of work against a tool with 20 durability points is exactly enough: no replacement trip. The old
+        // comparison multiplied the requirement by the break time and called this tool worn.
+        long exact = RouteCost.toolWear(20, RouteCost.breakTicks(pickaxe(Tier.IRON)), 20, false);
+        long short_ = RouteCost.toolWear(20, RouteCost.breakTicks(pickaxe(Tier.IRON)), 19, false);
+        assertTrue(exact == 0L, "a tool with enough points covers the work");
+        assertTrue(short_ > 0L, "one point short costs the detour: " + short_);
+    }
+
+    @Test
     void cookingWithoutFuelCostsMore() {
         long withFuel = RouteCost.cooking(8, 200, true);
         long withoutFuel = RouteCost.cooking(8, 200, false);

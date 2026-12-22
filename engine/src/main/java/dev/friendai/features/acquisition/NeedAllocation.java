@@ -61,10 +61,13 @@ public final class NeedAllocation {
      */
     public static boolean anyLocal(List<Candidate> candidates) {
         for (Candidate candidate : candidates) {
-            // A zero-step complete plan means the item is already at hand: that is as local as it gets.
-            if (candidate.plan().ok() || (candidate.plan().actionable() && evidence(candidate.plan()) == 0)) {
-                return true;
-            }
+            ObtainPlan plan = candidate.plan();
+            // An item already carried is complete with no steps, which is as local as it gets.
+            if (plan.ok() && plan.steps().isEmpty()) return true;
+            if (!plan.actionable()) continue;
+            // Otherwise "local" means executable from the surroundings: no search and no remembered site. A plan
+            // whose only step is an Explore or a remembered visit is not local, however complete its envelope.
+            if (evidence(plan) == 0) return true;
         }
         return false;
     }

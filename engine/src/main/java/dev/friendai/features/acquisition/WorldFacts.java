@@ -23,7 +23,8 @@ public record WorldFacts(
         Map<String, Integer> toolBlocks,
         Map<String, Integer> fuelBurnTicks,
         Map<String, Integer> shearableNearby,
-        Map<String, Integer> groundItems) {
+        Map<String, Integer> groundItems,
+        Map<String, Double> nearestBlockDistance) {
     public WorldFacts(
             Map<String, Integer> blocksNearby,
             Map<String, Integer> mobsNearby,
@@ -48,6 +49,7 @@ public record WorldFacts(
                 verifiedSiteIds,
                 excludedSiteIds,
                 attemptedSources,
+                Map.of(),
                 Map.of(),
                 Map.of(),
                 Map.of(),
@@ -77,6 +79,7 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
+                Map.of(),
                 Map.of());
     }
 
@@ -100,6 +103,7 @@ public record WorldFacts(
                 resourceCandidates,
                 Set.of(),
                 Set.of(),
+                Map.of(),
                 Map.of(),
                 Map.of(),
                 Map.of(),
@@ -133,6 +137,7 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
+                Map.of(),
                 Map.of());
     }
 
@@ -151,13 +156,13 @@ public record WorldFacts(
         fuelBurnTicks = copy(fuelBurnTicks);
         shearableNearby = copy(shearableNearby);
         groundItems = copy(groundItems);
+        nearestBlockDistance = distances(nearestBlockDistance);
     }
 
     public static WorldFacts empty() {
         return new WorldFacts(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), false, true);
     }
 
-    /** The same scan facts with the sources an acquisition already failed to reach attached. */
     /**
      * True when the two snapshots describe the same planning evidence. Only how long ago an observation was made is
      * left out: it rises every tick while the plan it feeds does not change, so a plan computed one tick ago is still
@@ -181,6 +186,7 @@ public record WorldFacts(
                 && fuelBurnTicks.equals(other.fuelBurnTicks)
                 && shearableNearby.equals(other.shearableNearby)
                 && groundItems.equals(other.groundItems)
+                && nearestBlockDistance.equals(other.nearestBlockDistance)
                 && sameCandidates(resourceCandidates, other.resourceCandidates);
     }
 
@@ -212,6 +218,7 @@ public record WorldFacts(
                 && Double.compare(left.estimatedReturnCost(), right.estimatedReturnCost()) == 0;
     }
 
+    /** The same scan facts with the sources an acquisition already failed to reach attached. */
     public WorldFacts withAttemptedSources(Map<String, Integer> sources) {
         return new WorldFacts(
                 blocksNearby,
@@ -228,7 +235,8 @@ public record WorldFacts(
                 toolBlocks,
                 fuelBurnTicks,
                 shearableNearby,
-                groundItems);
+                groundItems,
+                nearestBlockDistance);
     }
 
     /**
@@ -251,7 +259,8 @@ public record WorldFacts(
                 blocks,
                 fuelBurnTicks,
                 shearableNearby,
-                groundItems);
+                groundItems,
+                nearestBlockDistance);
     }
 
     /**
@@ -274,7 +283,8 @@ public record WorldFacts(
                 toolBlocks,
                 ticks,
                 shearableNearby,
-                groundItems);
+                groundItems,
+                nearestBlockDistance);
     }
 
     /** The same scan facts with the shearable animals seen, keyed by {@code entity type|variant}. */
@@ -294,7 +304,32 @@ public record WorldFacts(
                 toolBlocks,
                 fuelBurnTicks,
                 sheep,
-                groundItems);
+                groundItems,
+                nearestBlockDistance);
+    }
+
+    /**
+     * The same scan facts with the distance to the nearest visible block of each id, so a near source prices lower
+     * than a far one at the same yield. Empty means the scanner did not measure: a source is then priced as adjacent.
+     */
+    public WorldFacts withNearestBlockDistance(Map<String, Double> distances) {
+        return new WorldFacts(
+                blocksNearby,
+                mobsNearby,
+                containerItems,
+                matureCrops,
+                stationsNearby,
+                exploreAllowed,
+                dimensionHasOre,
+                resourceCandidates,
+                verifiedSiteIds,
+                excludedSiteIds,
+                attemptedSources,
+                toolBlocks,
+                fuelBurnTicks,
+                shearableNearby,
+                groundItems,
+                distances);
     }
 
     /** The same scan facts with the items seen lying on the ground nearby, keyed by item id. */
@@ -314,7 +349,21 @@ public record WorldFacts(
                 toolBlocks,
                 fuelBurnTicks,
                 shearableNearby,
-                items);
+                items,
+                nearestBlockDistance);
+    }
+
+    private static Map<String, Double> distances(Map<String, Double> source) {
+        if (source == null || source.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Double> copy = new LinkedHashMap<>();
+        source.forEach((key, value) -> {
+            if (key != null && value != null && value >= 0) {
+                copy.put(key, value);
+            }
+        });
+        return Collections.unmodifiableMap(copy);
     }
 
     private static Map<String, Integer> copy(Map<String, Integer> source) {

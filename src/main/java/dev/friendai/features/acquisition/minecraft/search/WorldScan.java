@@ -85,6 +85,8 @@ public final class WorldScan {
         CompanionEntity companion = context.companion();
         ResourceCandidates evidence = context.resources();
         Map<String, Integer> blocks = new LinkedHashMap<>();
+        // The nearest visible block of each id, so a near source prices below a far one in the planner's route cost.
+        Map<String, Double> nearest = new LinkedHashMap<>();
         for (var observation : evidence.confirmedDirectSight(companion, radius)) {
             var at = observation.location().pos();
             BlockPos pos = new BlockPos(at.x(), at.y(), at.z());
@@ -93,6 +95,8 @@ public final class WorldScan {
             // an accessible one.
             if (MiningRefusal.check(context, pos, true) != null) continue;
             blocks.merge(observation.blockId(), 1, Integer::sum);
+            double distance = Math.sqrt(companion.distanceToSqr(at.x() + 0.5, at.y() + 0.5, at.z() + 0.5));
+            nearest.merge(observation.blockId(), distance, Math::min);
         }
         Map<String, Integer> mobs = countVisibleMobs(level, companion, MOB_RADIUS);
         Map<String, Integer> groundItems = countVisibleDrops(level, companion, MOB_RADIUS);
@@ -115,6 +119,7 @@ public final class WorldScan {
                         excludedSiteIds,
                         Map.of())
                 .withGroundItems(groundItems)
+                .withNearestBlockDistance(nearest)
                 .withShearableNearby(countShearable(level, companion, MOB_RADIUS))
                 .withToolBlocks(carriedToolBlocks(companion))
                 .withFuelBurnTicks(FuelTimings.burnTable(level, companion.blockPosition()));

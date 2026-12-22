@@ -729,6 +729,33 @@ public final class ObtainPlanner {
             }
         }
 
+        /**
+         * The route cost of a local mine: the walk to the nearby block and back (a block already beside the companion
+         * is nearly free), the break time at its tool, and the detour a nearly worn tool adds.
+         */
+        private int localRouteCost(Sim sim, Source.Mine source, int blocks) {
+            // Distance is a ranking term, not the whole cost: a source a few blocks away must not lose to a slightly
+            // nearer one by a walk-sized margin that swamps break time and supply. It is capped so it separates near
+            // from far within a local scan without overturning a source that is clearly available.
+            double distance = world.nearestBlockDistance().getOrDefault(source.block(), 0.0);
+            long route = RouteCost.travelled(new RouteCost.Leg(0, blocks, source.tool(), false), source.perBlock())
+                    + Math.min(8L, (long) Math.ceil(distance));
+            int remaining = 0;
+            boolean spare = false;
+            boolean measured = false;
+            for (Map.Entry<String, Integer> entry : sim.toolBlocks.entrySet()) {
+                if (sim.items.getOrDefault(entry.getKey(), 0) <= 0) continue;
+                if (!source.tool().satisfiedBy(sources.toolOf(entry.getKey()))) continue;
+                if (measured) spare = true;
+                remaining = Math.max(remaining, entry.getValue());
+                measured = true;
+            }
+            long wear = measured
+                    ? RouteCost.toolWear(blocks, RouteCost.breakTicks(source.tool()), remaining, spare)
+                    : RouteCost.toolWear(blocks, RouteCost.breakTicks(source.tool()), -1, false);
+            return (int) Math.min(Integer.MAX_VALUE, route + wear);
+        }
+
         private boolean explorable(String item, Source.Mine mine) {
             if (mine.surface()) {
                 return true;
@@ -1160,7 +1187,9 @@ public final class ObtainPlanner {
                 if (emitCraft && !splits) {
                     attempt.add(new ObtainStep.Craft(recipe.output(), want));
                 }
-                attempt.cost += 2 * times;
+                // A craft pays its station setup (zero when it already stands beside the companion) and the real
+                // craft time, so a recipe whose station must be placed or fetched loses to one already at hand.
+                attempt.cost += RouteCost.stationSetup(stationNearby(recipe.station())) + 2 * times;
                 return new Candidate(this, attempt, sim, want);
             }
         }
@@ -1267,7 +1296,8 @@ public final class ObtainPlanner {
                     sim.add(recipe.output(), leftover);
                 }
                 attempt.add(new ObtainStep.Smelt(inputItem, times, recipe.output()));
-                attempt.cost += 3 * times;
+                // Cooking time plus the fuel it will burn: a fuel-hungry route stops tying a cheap one.
+                attempt.cost += RouteCost.cooking(times, recipe.cookTicks(), fuelAttempt.steps.size() > 0);
                 return new Candidate(this, attempt, sim, want);
             }
         }
@@ -1319,7 +1349,11 @@ public final class ObtainPlanner {
                         depthY = ore.getAsInt();
                     }
                     attempt.add(new ObtainStep.Explore(source.block(), !source.surface(), depthY));
-                    attempt.cost += 20;
+                    // A search is never cheaper than mining a block the companion can see: it must walk an unknown
+                    // distance to find one, so it pays the conservative route estimate instead of a flat action cost.
+                    attempt.cost += (int) RouteCost.travelled(
+                            new RouteCost.Leg(RouteCost.SEARCH_DISTANCE_BLOCKS, blocks, source.tool(), true),
+                            source.perBlock());
                 } else {
                     int available = sim.mineBudget.getOrDefault(source.block(), 0);
                     if (available < blocks) {
@@ -1330,7 +1364,7 @@ public final class ObtainPlanner {
                 attempt.add(new ObtainStep.Mine(source.block(), blocks, source.tool()));
                 // Break time by the carried tool's tier, plus the source's fixed start: a worn or weak tool costs
                 // more of the same unit than a fresh one for the identical yield.
-                attempt.cost += RouteCost.SOURCE_START_TICKS + blocks * RouteCost.breakTicks(source.tool());
+                attempt.cost += localRouteCost(sim, source, blocks);
                 if (source.block().equals(item)) {
                     attempt.cost += SELF_SOURCE_PENALTY;
                 }
@@ -1440,7 +1474,7 @@ public final class ObtainPlanner {
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.Harvest(blocks, source.crop()));
                 // A crop is cut faster than stone: use the hand rate for the plant.
-                attempt.cost += RouteCost.SOURCE_START_TICKS + blocks * RouteCost.breakTicks(null);
+                attempt.cost += (int) RouteCost.travelled(new RouteCost.Leg(0, blocks, null, false), source.perBlock());
                 attempt.cost += world.attemptedSources().getOrDefault(source.crop(), 0)
                         * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);

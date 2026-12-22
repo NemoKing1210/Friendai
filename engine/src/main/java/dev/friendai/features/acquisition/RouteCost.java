@@ -26,6 +26,12 @@ public final class RouteCost {
     /** Ticks one block of a hard material takes at each tier's tool, measured against stone-like hardness. */
     public static final int IRON_BREAK_TICKS = 8;
 
+    /**
+     * Distance used to price a search: a target that has not been located costs a walk of unknown length, so it must
+     * never look cheaper than a block the companion can already see.
+     */
+    public static final double SEARCH_DISTANCE_BLOCKS = 32.0;
+
     /** The placeholder break duration the fixed-cost model used, so an unmeasured source keeps its old weight. */
     public static final int UNMEASURED_TICKS = 12;
 
@@ -82,8 +88,10 @@ public final class RouteCost {
      */
     public static long toolWear(int blocksToBreak, int breakTicks, int remainingDurability, boolean spareAvailable) {
         if (blocksToBreak <= 0 || remainingDurability < 0) return 0L;
-        int needed = blocksToBreak * Math.max(1, breakTicks);
-        if (remainingDurability >= needed || spareAvailable) return 0L;
+        // Remaining durability is counted in blocks (one point of wear per block, as in vanilla), so the comparison
+        // must be against the block count, not against blocks multiplied by the per-block break time.
+        if (remainingDurability >= blocksToBreak || spareAvailable) return 0L;
+        int needed = blocksToBreak;
         // Half a source's fixed cost for the extra trip to fetch another tool, scaled by how short it is.
         double shortage = 1.0 - (double) remainingDurability / needed;
         return Math.round(SOURCE_START_TICKS * 4L * shortage);

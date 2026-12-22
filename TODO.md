@@ -3078,7 +3078,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Return `friendai.mining.unreachable` for a walk failure in `TARGETS` mode and keep `unsafe_passage` only for an actual guard/safety refusal; add a unit test on the failure key and summary.
   **Done when.** The mining unit test for a walk failure asserts `friendai.mining.unreachable` and the summary no longer says the passage is unsafe.
 
-- [ ] **738. Wire the RouteCost model into acquisition ranking and meet closed item 589.**
+- [x] **738. Wire the RouteCost model into acquisition ranking and meet closed item 589.**
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `ObtainPlanner` prices local mines with `SOURCE_START_TICKS + blocks * breakTicks`, crafts with `2 * times` and smelts with `3 * times`; `RouteCost.travelled`, `toolWear`, `cooking`, `stationSetup`, `describe` and `sameDimension` have no production callers. `toolWear` also compares remaining durability points with `blocksToBreak * breakTicks` (ticks), and `travelled` ignores `yieldPerBlock`. A nearby and a distant local source cost the same, a worn-but-sufficient tool ties a fresh one, and fuel, cook and station time never rank routes; `ARCHITECTURE.md:523-527` describes the unwired model and closed item 589's Done-when is unmet.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:1316,1365,1420,1247,1253`; `RouteCost.java:47-90`; `RouteCostTest.java:18-68`; `ARCHITECTURE.md:523-527`; `TODO.md:1354-1364` (closed item 589); grep `RouteCost.` callers.

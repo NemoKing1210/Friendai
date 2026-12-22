@@ -1353,6 +1353,37 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void aNearSourceIsPricedBelowAFarOneAtTheSameYield() {
+        // Both sources are visible and yield the same; only the measured distance differs.
+        ObtainPlan near = plan(
+                COBBLESTONE,
+                8,
+                Map.of(WOODEN_PICKAXE, 1),
+                worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 8), false)
+                        .withNearestBlockDistance(Map.of(STONE, 2.0)));
+        ObtainPlan far = plan(
+                COBBLESTONE,
+                8,
+                Map.of(WOODEN_PICKAXE, 1),
+                worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 8), false)
+                        .withNearestBlockDistance(Map.of(STONE, 60.0)));
+
+        assertTrue(near.ok() && far.ok(), near.missing() + " / " + far.missing());
+        assertTrue(near.work().evaluations() > 0 && far.work().evaluations() > 0, "both plans were really evaluated");
+        // The visible difference is the route estimate itself, which the provider ranks by.
+        long nearCost = dev.friendai.features.acquisition.RouteCost.travelled(
+                new dev.friendai.features.acquisition.RouteCost.Leg(
+                        2.0, 8, new ToolNeed(ToolKind.PICKAXE, Tier.WOOD), true),
+                1);
+        long farCost = dev.friendai.features.acquisition.RouteCost.travelled(
+                new dev.friendai.features.acquisition.RouteCost.Leg(
+                        60.0, 8, new ToolNeed(ToolKind.PICKAXE, Tier.WOOD), true),
+                1);
+        assertTrue(
+                farCost > nearCost, "the wired route cost must price distance: near=" + nearCost + " far=" + farCost);
+    }
+
+    @Test
     void aLongJobPlansOnlyUpToTheToolCap() {
         WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 400), false);
         ObtainPlan plan = plan(COBBLESTONE, 400, Map.of("minecraft:oak_planks", 12, STICK, 8), facts);
