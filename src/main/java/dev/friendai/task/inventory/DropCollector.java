@@ -56,12 +56,17 @@ public final class DropCollector {
     /** How long the companion keeps trying to take a drop it has already reached. */
     private static final int ARRIVE_TICKS = 20;
     /** How long one collection round may last before the remaining drops are left on the ground. */
-    private static final int MAX_TICKS = 120;
+    private static final int DEFAULT_MAX_TICKS = 120;
+    /** A danger pause never consumes the active budget, but a permanent threat still ends the round eventually. */
+    private static final int MAX_PAUSE_TICKS = 200;
+    /** Reordering or sub-block drift of the targeted drops must not restart the route every scan. */
+    private static final double GOAL_TOLERANCE = 0.25;
     /** A hostile inside this radius pauses the walking. */
     private static final double THREAT_RADIUS = 8.0;
 
     private final Vec3 origin;
     private final int radius;
+    private final int maxTicks;
     private final @Nullable ItemMatcher filter;
     private final Set<UUID> entityFilter;
     private final List<ItemStack> receipts = new ArrayList<>();
@@ -92,6 +97,7 @@ public final class DropCollector {
     private @Nullable MoveHelper closer;
 
     private int ticks;
+    private int wallTicks;
     private int arrivedTicks;
     /** Inventory-confirmed items moved by this collector. */
     private int collected;
@@ -116,10 +122,19 @@ public final class DropCollector {
 
     /** Restricts pickup to exact attributed entity UUIDs while retaining the ordinary pickup safety rules. */
     public DropCollector(Vec3 origin, int radius, @Nullable ItemMatcher filter, Set<UUID> entityFilter) {
+        this(origin, radius, filter, entityFilter, DEFAULT_MAX_TICKS);
+    }
+
+    /**
+     * The same collector with an explicit active-tick round budget. Task callers with a wide radius pass a larger
+     * budget; the default stays 120 ticks so existing callers keep their bound.
+     */
+    public DropCollector(Vec3 origin, int radius, @Nullable ItemMatcher filter, Set<UUID> entityFilter, int maxTicks) {
         this.origin = origin;
         this.radius = radius;
         this.filter = filter;
         this.entityFilter = Set.copyOf(entityFilter);
+        this.maxTicks = Math.max(20, maxTicks);
     }
 
     public State tick(TaskContext c) {
@@ -127,11 +142,7 @@ public final class DropCollector {
         int before = collected;
         collected += collectAtFeet(c, TOUCH_RADIUS);
         if (collected != before) waitingReported = false;
-        if (++ticks > MAX_TICKS) {
-            stop(c);
-            return roundDone(c);
-        }
-        if (rescanNow || ticks == 1 || ticks % SCAN_INTERVAL == 0 || stale()) {
+        if (++wallTicks == 1 || rescanNow || wallTicks % SCAN_INTERVAL == 0 || stale()) {
             scan(c);
             if (drops.isEmpty()) {
                 stop(c);
@@ -140,7 +151,15 @@ public final class DropCollector {
         }
         if (Threats.hasDangerNear(c.level(), companion.position(), THREAT_RADIUS, companion)) {
             resetNavigation(c);
+            if (wallTicks - ticks > MAX_PAUSE_TICKS) {
+                stop(c);
+                return roundDone(c);
+            }
             return State.COLLECTING;
+        }
+        if (++ticks > maxTicks) {
+            stop(c);
+            return roundDone(c);
         }
         List<DropPoint> points = dropPoints();
         if (points.isEmpty()) {
@@ -154,7 +173,7 @@ public final class DropCollector {
             }
             return State.COLLECTING;
         }
-        if (!points.equals(goalPoints)) {
+        if (!sameGoal(points, goalPoints)) {
             goalPoints = points;
             arrivedTicks = 0;
             // The goal is the same volume the pickup uses, so a stance that can take the drop is where it stops.
@@ -162,6 +181,37 @@ public final class DropCollector {
         }
         tickNavigator(c);
         return State.COLLECTING;
+    }
+
+    /**
+     * Whether the new point list describes the same pickup goal as the one being walked: same count, and every point
+     * has a partner in the other list within {@link #GOAL_TOLERANCE}. Scan order and sub-block jitter must not reset a
+     * route that is already working.
+     */
+    private static boolean sameGoal(List<DropPoint> a, List<DropPoint> b) {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        int matched = 0;
+        for (int i = 0; i < a.size(); i++) {
+            DropPoint p = a.get(i);
+            boolean found = false;
+            for (int j = 0; j < b.size(); j++) {
+                if ((matched & (1 << j)) != 0) continue;
+                DropPoint q = b.get(j);
+                if (Math.abs(p.x() - q.x()) <= GOAL_TOLERANCE
+                        && Math.abs(p.y() - q.y()) <= GOAL_TOLERANCE
+                        && Math.abs(p.z() - q.z()) <= GOAL_TOLERANCE) {
+                    matched |= 1 << j;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private State roundDone(TaskContext c) {

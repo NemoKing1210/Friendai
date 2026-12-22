@@ -1612,7 +1612,9 @@ receipts), `MakeRoomTask` (frees a measured number of bag slots through that sam
 unrelated stacks), `MenuBlockTask` (finds a menu block, walks up to it, checks protection, works it in one tick and
 always closes the menu), and `PlaceSpot`; shared target resolution lives in `world/targeting/NearResolver`.
 - `task/inventory/` — `InventoryOps`, `ItemMatcher`, `DropCollector` (walks to drops by the pickup volume, reports the
-receipts and the drops it left with their cells).
+receipts and the drops it left with their cells; its active-tick round budget ignores danger pauses up to a bounded
+wall cap, a stable goal tolerates small drop drift instead of restarting the route, and `PickupItemsTask` scales the
+round budget with its radius).
 - `features/acquisition/minecraft/` — `DropIndex`, `WorldScan` (probe recipes/drops and scan the world for the
 planner), `ResourceSearchDriver` (the phase engine: frontier choice, inspection, return, budget, and a resumed trip
 that keeps its saved origin instead of re-planning from wherever the restart left the body; every outbound leg —

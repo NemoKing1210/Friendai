@@ -29,6 +29,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -455,6 +456,88 @@ public class DropPickupTests {
             h.assertValueEqual(settle.collected(), 3, "the settle did not collect the drop at its feet");
             h.assertValueEqual(
                     companion.inventory().countItem(Items.COBBLESTONE), 3, "the settled drop is not in the inventory");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_32, maxTicks = 900)
+    public void pickupTaskCollectsManyDropsAcrossItsRadius(GameTestHelper h) {
+        GameTestSupport.platform(h, 32);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        double[][] spots = {
+            {14.5, 3.5},
+            {13.5, 12.5},
+            {3.5, 14.5},
+            {11.0, 6.0},
+            {6.0, 11.0},
+            {10.5, 2.5},
+            {2.5, 10.5},
+            {9.5, 9.5},
+            {11.5, 11.5},
+            {6.5, 6.5}
+        };
+        int[] total = {0};
+        for (double[] spot : spots) {
+            drop(h, spot[0], 2.0, spot[1], new ItemStack(Items.COBBLESTONE, 2));
+            total[0] += 2;
+        }
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        TaskStatus[] status = {null};
+        String[] summary = {""};
+        runner.setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String tool, TaskStatus finished, String text) {
+                status[0] = finished;
+                summary[0] = text;
+            }
+
+            @Override
+            public void onCancelled(int id, String tool, String reason) {}
+        });
+        runner.start(new PickupItemsTask(16), "pickup_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(status[0] == TaskStatus.SUCCESS, "pickup should finish: " + status[0] + " " + summary[0]);
+            h.assertValueEqual(
+                    c.inventory().countItem(Items.COBBLESTONE),
+                    total[0],
+                    "all scattered drops collected: " + summary[0]);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void collectorRoundClockPausesWhileAHostileIsNear(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        h.setBlock(5, 2, 6, Blocks.STONE);
+        h.setBlock(7, 2, 6, Blocks.STONE);
+        h.setBlock(6, 2, 5, Blocks.STONE);
+        h.setBlock(6, 2, 7, Blocks.STONE);
+        h.setBlock(6, 3, 6, Blocks.STONE);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 6, 2, 6);
+        zombie.setNoAi(true);
+        drop(h, 5.5, 2.0, 2.5, new ItemStack(Items.COBBLESTONE, 3));
+        DropCollector collector = new DropCollector(companion.position(), 8);
+        TaskContext ctx = ctx(h, companion);
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            if (ticks[0] <= 140) {
+                DropCollector.State state = collector.tick(ctx);
+                h.assertValueEqual(
+                        companion.inventory().countItem(Items.COBBLESTONE), 0, "collected while a hostile was near");
+                if (state != DropCollector.State.COLLECTING) {
+                    h.fail("a threat pause consumed the round budget: " + collector.debugStatus());
+                }
+                h.fail("waiting for the threat to clear");
+            }
+            if (ticks[0] == 141) {
+                zombie.kill(h.getLevel());
+            }
+            collector.tick(ctx);
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.COBBLESTONE),
+                    3,
+                    "drop not collected after the threat cleared: " + collector.debugStatus());
         });
     }
 

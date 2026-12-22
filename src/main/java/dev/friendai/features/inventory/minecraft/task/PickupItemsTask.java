@@ -6,6 +6,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.ItemMatcher;
+import java.util.Set;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -15,6 +16,10 @@ import org.jetbrains.annotations.Nullable;
 public final class PickupItemsTask implements Task {
     /** How far from the companion a placed block may be when it becomes the pickup centre. */
     private static final int NEAR_PLACED_RADIUS = 64;
+    /** The round budget floor in ticks; a wider radius gets more time to walk across it. */
+    private static final int MIN_ROUND_TICKS = 120;
+
+    private static final int TICKS_PER_RADIUS = 20;
 
     private final int radius;
     private final @Nullable ItemMatcher filter;
@@ -57,7 +62,8 @@ public final class PickupItemsTask implements Task {
             }
             origin = Vec3.atCenterOf(placed.get());
         }
-        collector = new DropCollector(origin, radius, filter);
+        collector = new DropCollector(
+                origin, radius, filter, Set.of(), Math.max(MIN_ROUND_TICKS, radius * TICKS_PER_RADIUS));
     }
 
     @Override
