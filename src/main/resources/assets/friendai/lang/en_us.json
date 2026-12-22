@@ -1390,5 +1390,6 @@
   "friendai.menu.tab.recovery": "Recovery",
   "friendai.menu.recovery.empty": "No recoveries remembered.",
   "friendai.menu.recovery.delete": "Forget",
-  "friendai.menu.recovery.delete_confirm": "Sure?"
+  "friendai.menu.recovery.delete_confirm": "Sure?",
+  "friendai.queue.note.running_hold": "%s"
 }

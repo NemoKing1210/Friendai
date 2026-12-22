@@ -213,6 +213,56 @@ class QueueRowsTest {
     }
 
     @Test
+    void aRunningHoldIsStructuredAndStillCarriesTheRunningNote() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        long id = q.addDirect(step("mine_blocks", List.of(), List.of())).id();
+        q.markRunning(id);
+        q.setHold(HoldKey.job(id), QueueHold.pause("owner asked to wait"));
+
+        QueueRow row = QueueRows.build(q, FACTS, "mining stone").getFirst();
+
+        assertTrue(row.note().contains("mining stone"), "the running description stays in the English note");
+        assertTrue(row.note().contains("paused"), row.note());
+        assertEquals(
+                "friendai.queue.note.running_hold",
+                row.noteMessage().key(),
+                "a running hold is a structured note so a non-English client translates its frame");
+    }
+
+    @Test
+    void aHeldPlanRowKeepsThePlanPrefixInItsEnglishFallback() {
+        JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
+        long planId = q.addPlan(
+                        "build",
+                        List.of(new QueuedStep(
+                                "place_block",
+                                new JsonObject(),
+                                null,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.ASK,
+                                3,
+                                List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        q.setHold(HoldKey.plan(planId), QueueHold.pause("owner asked to wait"));
+
+        // The held job row carries the plan's own note, whose English fallback is what the queue text shows.
+        QueueRow planRow = QueueRows.build(q, FACTS, null).stream()
+                .filter(r -> r.planId() > 0)
+                .findFirst()
+                .orElseThrow();
+
+        assertTrue(
+                planRow.noteMessage().key().equals("friendai.queue.note.plan_hold"),
+                "a held plan's job row is a structured plan hold: " + planRow.noteMessage());
+        assertTrue(
+                planRow.noteMessage().fallback().startsWith("plan "),
+                "the English fallback keeps the plan prefix the queue text has always shown: "
+                        + planRow.noteMessage().fallback());
+    }
+
+    @Test
     void aFreshBlockedRowExplainsOnlyItsWait() {
         JobQueue q = new JobQueue(QueueLimits.DEFAULTS);
         q.addDirect(step("mine_blocks", List.of(new Guard.HasItem("minecraft:stone", 3)), List.of()));

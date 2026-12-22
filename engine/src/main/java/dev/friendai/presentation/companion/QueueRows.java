@@ -55,12 +55,15 @@ public final class QueueRows {
                 note = runningDescription;
             }
             if (job.state() == JobState.RUNNING) {
-                // A running step the owner has paused is parked at its tick boundary, and the row says so.
-                note = append(
-                        note,
-                        QueuePolicy.blockingHold(queue, job, facts)
-                                .map(hold -> hold.describe(queue.clock()))
-                                .orElse(""));
+                // A running step the owner has paused is parked at its tick boundary, and the row says so. The hold
+                // rides as a structured note, so a non-English client reads a translated frame around its detail.
+                QueueHold runningHold =
+                        QueuePolicy.blockingHold(queue, job, facts).orElse(null);
+                if (runningHold != null) {
+                    String detail = runningHold.describe(queue.clock());
+                    note = append(note, detail);
+                    noteMessage = QueueNote.of("friendai.queue.note.running_hold", detail, detail);
+                }
             }
             String goal = job.planId() == 0
                     ? ""
@@ -99,12 +102,14 @@ public final class QueueRows {
             QueueHold planHold = queue.hold(HoldKey.plan(plan.id())).orElse(null);
             String note = planHold == null ? "" : planHold.describe(queue.clock());
             // A plan waiting for evidence it cannot read yet names the fact, so the owner knows why nothing moves.
+            QueueNote undecidedNote = QueueNote.EMPTY;
             if (facts != null) {
-                note = append(
-                        note,
-                        QueueText.undecided(plan.definition(), plan.cursor(), facts)
-                                .map(reason -> "cannot tell yet whether " + reason)
-                                .orElse(""));
+                String reason = QueueText.undecided(plan.definition(), plan.cursor(), facts)
+                        .orElse("");
+                if (!reason.isBlank()) {
+                    note = append(note, "cannot tell yet whether " + reason);
+                    undecidedNote = QueueNote.of("friendai.queue.note.cannot_tell", reason, reason);
+                }
             }
             String progress = QueueText.planProgress(plan);
             // Both numbers come from the interpreter's selected path, measured from the plan's own progress baseline
@@ -126,10 +131,10 @@ public final class QueueRows {
             int total = exact ? wholePath.actions() : 0;
             int done = exact ? Math.max(0, Math.min(total, total - remaining.actions())) : 0;
             QueueNote planNote = planHold == null
-                    ? QueueNote.EMPTY
+                    ? undecidedNote
                     : QueueNote.of(
                             "friendai.queue.note.plan_hold",
-                            planHold.describe(queue.clock()),
+                            "plan " + planHold.describe(queue.clock()),
                             planHold.describe(queue.clock()));
             rows.add(new QueueRow(
                     0,

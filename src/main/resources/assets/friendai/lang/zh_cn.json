@@ -1390,5 +1390,6 @@
   "friendai.menu.tab.recovery": "恢复",
   "friendai.menu.recovery.empty": "没有记住的恢复点。",
   "friendai.menu.recovery.delete": "忘记",
-  "friendai.menu.recovery.delete_confirm": "确定吗？"
+  "friendai.menu.recovery.delete_confirm": "确定吗？",
+  "friendai.queue.note.running_hold": "%s"
 }

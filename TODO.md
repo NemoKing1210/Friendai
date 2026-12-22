@@ -2900,7 +2900,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Done when.** Tasks tab shows the correct selected-path ratio for conditional/repeat/UNKNOWN plans and plans with jobs; a self-referencing action guard is refused and an archive/goal referenced by an action guard stays alive until settled.
   **Reopened (2026-12-22 audit 2).** `QueueRows` computes `total` with `PlanCursor.start(0,0)` instead of the plan's own progress baseline and ignores `remaining.exact()`/total exactness, so time/distance-gated arms and UNKNOWN bounds report wrong numeric progress. Use the plan cursor baseline and require both walks exact before showing a ratio; add `QueueRowsTest` cases.
 
-- [ ] **713. Finish queue-note localization without hiding follow-up or failure lines.**
+- [x] **713. Finish queue-note localization without hiding follow-up or failure lines.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** A structured queue note replaces the whole row note in `TasksTab`, hiding `last attempt:` failures and plan undecided/progress suffixes; running holds and undecided plan text remain raw English under locale frames; the plan fallback lacks the "plan " prefix and arguments pass English guard prose.
   **Evidence and entry points.** `QueueRows.java:46-55,58-73,94-133`; `TasksTab.java:479-498`; `QueuePolicy.java:233-268`; `QueueHold.java:86-101`; `QueueRowsTest.java:196-212`.

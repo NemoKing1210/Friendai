@@ -1390,5 +1390,6 @@
   "friendai.menu.tab.recovery": "Wiederherstellung",
   "friendai.menu.recovery.empty": "Keine Wiederherstellungen gespeichert.",
   "friendai.menu.recovery.delete": "Vergessen",
-  "friendai.menu.recovery.delete_confirm": "Sicher?"
+  "friendai.menu.recovery.delete_confirm": "Sicher?",
+  "friendai.queue.note.running_hold": "%s"
 }

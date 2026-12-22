@@ -1390,5 +1390,6 @@
   "friendai.menu.tab.recovery": "Відновлення",
   "friendai.menu.recovery.empty": "Немає збережених відновлень.",
   "friendai.menu.recovery.delete": "Забути",
-  "friendai.menu.recovery.delete_confirm": "Точно?"
+  "friendai.menu.recovery.delete_confirm": "Точно?",
+  "friendai.queue.note.running_hold": "%s"
 }

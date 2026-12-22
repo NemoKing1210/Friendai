@@ -516,15 +516,41 @@ final class TasksTab extends StatefulMenuTab {
      */
     private static Component noteComponent(QueueRow row) {
         dev.friendai.presentation.companion.QueueNote message = row.noteMessage();
+        String structured = "";
         if (message != null && message.present() && !message.key().isBlank()) {
             Object[] args = message.args().toArray();
             // If the client has no translation for the key, Component falls back to the key itself; prefer the English
             // fallback in that case so an older or partial locale still reads a sentence.
             String translated = Component.translatable(message.key(), args).getString();
-            if (!translated.equals(message.key())) return Component.literal(translated);
-            if (!message.fallback().isBlank()) return Component.literal(TaskChips.humanize(message.fallback()));
+            structured = translated.equals(message.key())
+                    ? (message.fallback().isBlank() ? "" : TaskChips.humanize(message.fallback()))
+                    : translated;
         }
-        return row.note().isBlank() ? null : Component.literal(TaskChips.humanize(row.note()));
+        // The structured reason and the English remainder are different facts — a failure the row already had, a
+        // plan's progress — so both are shown instead of the structured note replacing the rest of the line.
+        String remainder = remainder(row, structured);
+        String text =
+                structured.isBlank() ? remainder : remainder.isBlank() ? structured : structured + "; " + remainder;
+        return text.isBlank() ? null : Component.literal(text);
+    }
+
+    /** The part of the row's note the structured message does not already say. */
+    private static String remainder(QueueRow row, String structured) {
+        String note = row.note();
+        if (note.isBlank()) return "";
+        if (structured.isBlank()) return TaskChips.humanize(note);
+        String humanized = TaskChips.humanize(note);
+        String fallback = row.noteMessage() == null ? "" : row.noteMessage().fallback();
+        for (String already : new String[] {structured, fallback}) {
+            if (already.isBlank()) continue;
+            String human = TaskChips.humanize(already);
+            if (humanized.equals(human)) return "";
+            if (humanized.startsWith(human)) {
+                String rest = humanized.substring(human.length()).replaceFirst("^[;,:\\s]+", "");
+                if (!rest.isBlank()) return rest;
+            }
+        }
+        return humanized;
     }
 
     private static Block node(Font font, QueueRow row, boolean first, boolean last, int width) {
