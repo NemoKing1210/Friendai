@@ -1354,6 +1354,25 @@ public class ObtainTests {
         h.succeed();
     }
 
+    /** An item carried only in the off hand is already held, so the acquisition does not go and make another. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void anOffHandOnlyItemCountsAsObtained(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 260, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 259, 2);
+        c.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.STONE, 5));
+        Result result = new Result();
+        ExecutionCoordinator runner = obtain(c, result, obtainTask("minecraft:stone", 5, false, false));
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(
+                    result.status, TaskStatus.SUCCESS, "five stone in the off hand are five stone: " + result.summary);
+        });
+    }
+
     /**
      * A refusal raised while a step's child is created (a guest's portal trip, a switched-off expedition) is the
      * order's own blocker: the tick must fail with that reason instead of letting the exception escape.

@@ -103,9 +103,11 @@ class StepVerificationTest {
     }
 
     @Test
-    void aHuntWithoutItsDropMayTryAgainWhileOtherStepsCannot() {
+    void aHuntOrMineWithoutItsDropMayTryAgainWhileADeterministicStepCannot() {
         assertTrue(StepVerification.yieldMayMiss(new ObtainStep.Hunt("minecraft:enderman", 1)));
-        assertFalse(StepVerification.yieldMayMiss(MINE));
+        // Gravel into flint or grass into seeds can miss twice; that variance is not proof the route is stuck.
+        assertTrue(StepVerification.yieldMayMiss(MINE), "a stochastic mine may retry instead of failing outright");
+        assertFalse(StepVerification.yieldMayMiss(new ObtainStep.Craft("minecraft:oak_planks", 4)));
     }
 
     @Test

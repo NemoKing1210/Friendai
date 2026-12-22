@@ -109,7 +109,10 @@ public final class StepVerification {
      */
     public static boolean yieldMayMiss(ObtainStep step) {
         Objects.requireNonNull(step, "step");
-        return step instanceof ObtainStep.Hunt;
+        if (step instanceof ObtainStep.Hunt) return true;
+        // A mine can also roll a rare or no drop (gravel into flint, tall grass into seeds): two unlucky attempts are
+        // variance, not proof that the route is stuck, so the step may be retried and then replaced like a hunt.
+        return step instanceof ObtainStep.Mine;
     }
 
     /**

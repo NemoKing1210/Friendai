@@ -194,6 +194,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Reaching another dimension on an order now counts as progress instead of a failed step, and an order the companion may not take (a guest's trip, a disabled expedition) stops with that reason instead of a crash.
 
+
+### Fixed
+- Gathering something the companion already carries in its off hand no longer sends it out to make another, and a lucky-drop step such as gravel for flint is retried instead of failing the order.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

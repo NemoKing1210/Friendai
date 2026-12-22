@@ -3120,6 +3120,14 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/StepVerification.java:102-110`; `src/main/java/dev/friendai/features/acquisition/minecraft/task/StepEvidence.java:31-52`; `ObtainTask.java:844-908,921-934,1003-1027`; `src/main/java/dev/friendai/task/interact/MakeRoomTask.java:96-125`; `AcquiredItems.java:18-38`; `ObtainTools.java:392-400`; `WorldScan.java:45-52`; `ObtainPlanner.java:734-759`; `DropIndex.java:325-352`.
   **Mini-plan.** Treat `Mine` as yield-may-miss (or carry source yield variance); map Pickup/Harvest/Shear/Trade products from the step's own item/drop (or add the traded output item to `Trade`); compute `demandOf`/`itemsUsed` from actual step products and include Trade fill output and payment items in keep; include the offhand in `AcquiredItems`/`ObtainTools.inventoryMap` and pair offhand tool charges with `sim.items`. Add unit/GameTest cases for intermediate pickup/harvest/mine, gravel->flint, full-bag room-making with a trade, and offhand tools.
   **Done when.** The covering tests prove stochastic mines retry/switch, intermediate steps verify against their own products, room-making keeps intermediate drops and trade inputs, and an offhand-only item/tool is counted and its charges are spent.
+  **Partial 2026-12-22.** `StepVerification.yieldMayMiss` now covers `ObtainStep.Mine` as well as `Hunt`, so two unlucky
+  rolls (gravel into flint, grass into seeds) are retried or the step is replaced instead of failing the order
+  (`StepVerificationTest.aHuntOrMineWithoutItsDropMayTryAgainWhileADeterministicStepCannot`). `AcquiredItems` counts the
+  off hand in both `have` and `inventoryMap`, and `ObtainTools.inventoryMap` (the preview's bag) sees it too, so an
+  off-hand-only item is not gathered a second time (`ObtainTests.anOffHandOnlyItemCountsAsObtained` fails without it);
+  `obtain_tests` is 63/63. Still open: intermediate Pickup/Harvest/Shear/Trade products in `StepEvidence`/`demandOf`,
+  trade payment inputs in `itemsUsed`, room-making that keeps ingredients/emeralds, and pairing off-hand tool charges
+  with the simulated inventory.
   **Additional findings (2026-12-22 audit).** `CompanionSession.liveStock` counts only `inventory()` slots and `OutcomeFacts.snapshot` omits the offhand (`src/main/java/dev/friendai/server/agent/CompanionSession.java:192-218`; `OutcomeFacts.java:15-36`), so a receipt for a hand-held/offhand item is rechecked as 0 and inventory deltas miss offhand moves. Use one shared inventory + main/off-hand snapshot helper in both and add a hand-held-only test.
   **Additional findings (2026-12-22 audit 2).** `CompanionGuardFacts.countItems` also omits `getOffhandItem()` (separate from the 27-slot inventory), so `has_item`/`tool_at_least` guards and goal/outcome checks report an offhand-only item absent. Include the offhand and add an offhand-only guard test.
 

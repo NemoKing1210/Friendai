@@ -18,9 +18,9 @@ final class AcquiredItems {
     static int have(CompanionEntity companion, String item) {
         ItemMatcher matcher =
                 ItemMatcher.parse(item).orElseThrow(() -> new IllegalArgumentException("unknown item: " + item));
-        int held = matcher.test(companion.getMainHandItem())
-                ? companion.getMainHandItem().getCount()
-                : 0;
+        // Both hands count: an item held in the off hand is carried exactly as one in the main hand is, and the tool
+        // scan already reads it, so omitting it here made the acquisition re-obtain what it already had.
+        int held = count(companion.getMainHandItem(), matcher) + count(companion.getOffhandItem(), matcher);
         return InventoryOps.count(companion.inventory(), matcher) + held;
     }
 
@@ -30,7 +30,14 @@ final class AcquiredItems {
             account(items, companion.inventory().getItem(slot));
         }
         account(items, companion.getMainHandItem());
+        if (!ItemStack.isSameItemSameComponents(companion.getMainHandItem(), companion.getOffhandItem())) {
+            account(items, companion.getOffhandItem());
+        }
         return items;
+    }
+
+    private static int count(ItemStack stack, ItemMatcher matcher) {
+        return !stack.isEmpty() && matcher.test(stack) ? stack.getCount() : 0;
     }
 
     private static void account(Map<String, Integer> items, ItemStack stack) {
