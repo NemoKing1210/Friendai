@@ -187,7 +187,7 @@ public final class BrewTask extends MenuBlockTask {
         batchStand = pos;
         batchDimension = c.level().dimension().identifier();
         observedStand = stand;
-        return stage(inventory, menu);
+        return stage(inventory, menu, stand);
     }
 
     private TaskStatus continueBatch(TaskContext c, BrewingStandBlockEntity stand, BrewingStandMenu menu) {
@@ -207,7 +207,7 @@ public final class BrewTask extends MenuBlockTask {
             if (stepIndex == steps.size()) {
                 return finish(c, stand);
             }
-            return stage(c.companion().inventory(), menu);
+            return stage(c.companion().inventory(), menu, stand);
         }
         ItemStack ingredient = stand.getItem(INGREDIENT_SLOT);
         if (!standMatches(stand, step.input())
@@ -218,7 +218,7 @@ public final class BrewTask extends MenuBlockTask {
         }
         observedStand = stand;
         if (!staged) {
-            return stage(c.companion().inventory(), menu);
+            return stage(c.companion().inventory(), menu, stand);
         }
         waitLimit = Math.max(waitLimit, menu.getTotalBrewingTicks() + WAIT_MARGIN);
         if (waited >= waitLimit) {
@@ -237,16 +237,20 @@ public final class BrewTask extends MenuBlockTask {
                 && !isAddedFuel(stand.getItem(FUEL_SLOT));
     }
 
-    private TaskStatus stage(Container inventory, BrewingStandMenu menu) {
+    private TaskStatus stage(Container inventory, BrewingStandMenu menu, BrewingStandBlockEntity stand) {
         Step step = steps.get(stepIndex);
         if (InventoryOps.count(inventory, step.ingredient()) == 0) {
             return fail("I do not have " + label(step.ingredient().label()));
         }
-        if (!menu.getSlot(FUEL_SLOT).getItem().isEmpty()) {
+        fuelBefore = menu.getFuel();
+        // A stand that still holds blaze powder in its fuel slot is already fuelled: refusing here made a stand with
+        // leftover powder unusable even though a player would simply brew with it. The stand's live fuel count is the
+        // authority, because the fuel slot slot object is a menu view, not always the block entity's own stack.
+        boolean powderInStand = menu.getFuel() > 0 || stand.getItem(FUEL_SLOT).is(Items.BLAZE_POWDER);
+        if (!powderInStand && !menu.getSlot(FUEL_SLOT).getItem().isEmpty()) {
             return fail("the brewing stand's fuel slot changed");
         }
-        fuelBefore = menu.getFuel();
-        if (fuelBefore <= 0) {
+        if (fuelBefore <= 0 && !powderInStand) {
             int slot = fuelSlot(inventory);
             if (slot < 0) {
                 return fail("I do not have brewing fuel in addition to the ingredients");

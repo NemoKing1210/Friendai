@@ -802,6 +802,36 @@ public class FarmingTests {
         });
     }
 
+    /** A protected crop is not touched, even when it is the only growing one in range. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aProtectedCropIsNotBonemealed(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(5, 1, 4, Blocks.FARMLAND);
+        // A crop next to the companion, so the protected cell is the first and nearest candidate the scan sees.
+        h.setBlock(4, 1, 4, Blocks.FARMLAND);
+        h.setBlock(4, 2, 4, Blocks.POTATOES.defaultBlockState().setValue(CropBlock.AGE, 0));
+        BlockPos crop = h.absolutePos(new BlockPos(4, 2, 4));
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 5);
+        c.hands().overrideProtection(crop::equals);
+        c.inventory().addItem(new ItemStack(Items.BONE_MEAL, 8));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new BonemealTask(crop, 4, 8), "use_bonemeal");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the task to settle: " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "with nothing usable it stops: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.BONE_MEAL), 8, "no bone meal spent on a protected crop");
+            h.assertValueEqual(
+                    h.getBlockState(new BlockPos(4, 2, 4)).getValue(CropBlock.AGE),
+                    0,
+                    "the protected crop did not grow");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void bonemealWithout(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

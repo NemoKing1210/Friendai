@@ -134,6 +134,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - One damaged hold or saved task no longer throws away the rest of a saved queue, and an item carried in the off hand now satisfies a "have item" condition like any other stock.
 
+
+### Fixed
+- Bone meal is never spent on a planted crop the companion may not touch, an animal it cannot reach is skipped instead of being retried every tick, and a brewing stand that still holds powder brews instead of refusing.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

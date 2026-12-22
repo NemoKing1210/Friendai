@@ -218,6 +218,9 @@ public final class BreedTask implements Task {
                 return Feed.MOVING;
             }
             case UNREACHABLE -> {
+                // Remember the animal, not only this attempt: nextReady would otherwise pick the same unreachable
+                // animal every tick until the task timed out.
+                unreachable.add(animal.getUUID());
                 return Feed.GONE;
             }
             case IN_REACH -> {}

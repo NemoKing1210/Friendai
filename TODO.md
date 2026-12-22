@@ -3304,8 +3304,14 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Mini-plan.** Preserve `VERIFIED` status/offer revision on presence merges and test inspect->presence->trade; filter protected crops in `nextGrowing` and recheck before placing; mark unreachable animals in `BreedTask`; add protected-safe fact/recheck for powder snow and verify/track water pour placement; finish/scope barter attempts on stop/terminal paths; accept existing blaze-powder fuel; choose the nearest usable visible hive; revalidate berry identity and credit only after settle/pickup with adequate room; wait for rain in extinguish; precompute water columns in FarmSnapshotBuilder. Add focused unit/GameTests for each.
   **Partial 2026-12-22.** `TradeBook.observe` keeps a verified trader's status, offers and revision when a later look is
   presence-only (`SEEN`/`BUSY`) instead of replacing them, so a `trade_item` asked for just after `find_traders`/barter
-  still finds its quote (`TradeBookTest.aPresenceLookDoesNotDowngradeAVerifiedTrader` fails without it). The farming,
-  fire, animal, brewing and honey defects listed above are still open.
+  still finds its quote (`TradeBookTest.aPresenceLookDoesNotDowngradeAVerifiedTrader` fails without it). Also fixed:
+  `BonemealTask` skips a protected crop before choosing it and rechecks protection right before placing (the meal goes
+  back in the bag), `BreedTask` remembers an animal it could not reach instead of retrying it every tick, and
+  `BrewTask` treats leftover blaze powder in the stand's fuel slot as fuel rather than as a changed slot. Tests:
+  `FarmingTests.aProtectedCropIsNotBonemealed`, `BrewingTests.leftoverBlazePowderInTheStandStillAllowsTheBrew` (both
+  fail without the change); `AnimalTests` stays green without a new case because the reach path is timing-sensitive.
+  The fire/water/powder-snow protection, honey hive choice, berry/crop credit and FarmSnapshotBuilder defects remain
+  open.
   **Done when.** The cited cases pass tests: verified offers survive presence scans, protected crops/animals are skipped safely, fire/water/snow respect protection and track sources, stopped barter is reusable, leftover fuel works, honey picks a usable hive, berry/crop credits match pickup, rain waits, and farm planning does bounded reads.
 
 - [ ] **764. Fix construction persistence, generator palette, placement state and site-board gaps.**

@@ -99,6 +99,11 @@ public final class BonemealTask implements Task {
         if (boneMeal.isEmpty()) {
             return finish();
         }
+        if (!c.companion().hands().canInteract(current)) {
+            // Protection or occupancy changed during the walk: put the meal back and leave the plant alone.
+            c.companion().inventory().addItem(boneMeal);
+            return finish();
+        }
         c.companion().hands().place(boneMeal, current, Direction.UP);
         used++;
         if (!growing(c.level(), current) && ripe(c.level(), current)) {
@@ -158,10 +163,13 @@ public final class BonemealTask implements Task {
                 }
                 for (int dy = -2; dy <= 2; dy++) {
                     BlockPos pos = center.offset(dx, dy, dz).immutable();
+                    // A protected crop is skipped before it is chosen, so the scan does not keep returning a plant the
+                    // companion may not touch (and does not spend bone meal on it).
                     if (unreachable.contains(pos)
                             || ripened.contains(pos)
                             || claimed.contains(pos)
-                            || !growing(c.level(), pos)) {
+                            || !growing(c.level(), pos)
+                            || !c.companion().hands().canInteract(pos)) {
                         continue;
                     }
                     double distance = Vec3.atCenterOf(pos).distanceToSqr(at);

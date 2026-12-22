@@ -179,6 +179,27 @@ public class BrewingTests {
         });
     }
 
+    /**
+     * A stand that still holds blaze powder is fuelled rather than occupied: the leftover powder must not block the
+     * brew, which is what the "is occupied" check used to do because it counted the fuel slot as content.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void leftoverBlazePowderInTheStandStillAllowsTheBrew(GameTestHelper h) {
+        CompanionEntity companion = setup(h);
+        supplies(companion, 2);
+        // The stand already holds one powder in its fuel slot from an earlier, unrelated batch.
+        stand(h).setItem(4, new ItemStack(Items.BLAZE_POWDER, 1));
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        BrewTask task = new BrewTask("minecraft:strength", 2, null);
+        task.start(context);
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(task.tick(context), TaskStatus.SUCCESS, task.resultSummary());
+            h.assertTrue(!task.resultSummary().contains("occupied"), task.resultSummary());
+            h.assertValueEqual(potions(companion.inventory(), Potions.STRENGTH), 2, "both strength bottles carried");
+        });
+    }
+
     private static CompanionEntity setup(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         h.setBlock(STAND, Blocks.BREWING_STAND);
