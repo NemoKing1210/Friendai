@@ -38,10 +38,13 @@ public final class FireHands {
 
     private final CompanionEntity companion;
     private final ServerLevel level;
+    /** The task context whose places and protection decide whether a cell may be changed. */
+    private final TaskContext context;
 
     public FireHands(TaskContext c) {
         this.companion = c.companion();
         this.level = c.level();
+        this.context = c;
     }
 
     public boolean hasWater() {
@@ -101,6 +104,11 @@ public final class FireHands {
      * snow is a block item, so the ordinary placement path works.
      */
     public boolean placePowderSnow(BlockPos cell) {
+        // Placing a block is a world change: a protected or forbidden cell is refused before anything is taken from the
+        // bag, exactly as the ordinary placement task would refuse it.
+        if (!companion.hands().canInteract(cell) || dev.friendai.task.autonomy.PlaceGuard.protects(context, cell)) {
+            return false;
+        }
         for (Direction direction : clickOrder()) {
             BlockPos against = cell.relative(direction);
             if (!clickable(against)) {

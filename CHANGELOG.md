@@ -250,6 +250,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - A structured plan with no job queued yet now runs only as the player whose actions it stores, instead of falling back to the owner.
 
+
+### Fixed
+- The companion no longer pours powder snow into a protected spot while putting out its own fire.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

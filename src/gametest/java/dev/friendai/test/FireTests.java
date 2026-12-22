@@ -116,6 +116,28 @@ public class FireTests {
         });
     }
 
+    /** Powder snow is a block placement: a protected cell must not be filled, and nothing may be taken from the bag. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void powderSnowIsNotPlacedInAProtectedCell(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.POWDER_SNOW_BUCKET));
+        BlockPos cell = h.absolutePos(new BlockPos(3, 2, 2));
+        c.hands().overrideProtection(cell::equals);
+
+        boolean placed = new dev.friendai.features.fire.minecraft.FireHands(
+                        new dev.friendai.task.TaskContext(c, h.getLevel()))
+                .placePowderSnow(cell);
+
+        h.assertFalse(placed, "a protected cell must not be filled with powder snow");
+        h.assertTrue(h.getLevel().getBlockState(cell).isAir(), "the protected cell stays empty");
+        h.assertValueEqual(
+                c.inventory().countItem(Items.POWDER_SNOW_BUCKET),
+                1,
+                "nothing is taken from the bag for a refused cell");
+        h.succeed();
+    }
+
     @GameTest(maxTicks = 400)
     public void dousesItsOwnFire(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
