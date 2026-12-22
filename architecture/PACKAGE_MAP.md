@@ -251,7 +251,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `llm` | Route resolution and LLM client | `LlmClient` |
 | `llm/http` | HTTP transport with retries and key redaction | `HttpTransport` |
 | `menu` | Companion inventory menu | `FriendaiMenus`, `CompanionInventoryMenu`, `CompanionEquipmentContainer` |
-| `mixin` | Fabric mixins (authoritative list in `friendai.mixins.json`) | `NearestAttackableTargetGoalMixin`, `PlayerAdvancementsMixin`, `EnderDragonFightMixin`, `ItemEntityPickupMixin`, `BehaviorUtilsBarterOutputMixin`, `PiglinAiInvoker` |
+| `mixin` | Fabric mixins (authoritative list in `friendai.mixins.json`) | `NearestAttackableTargetGoalMixin`, `PlayerAdvancementsMixin`, `EnderDragonFightMixin`, `ItemEntityPickupMixin`, `BehaviorUtilsBarterOutputMixin`, `PiglinAiInvoker`, `TargetGoalAccessor`, `EnderDragonFightAccessor`, `FishingHookAccessor` |
 | `perception/resource` | Resource observation scheduling and sight | `ObservationScheduler`, `ResourceCandidates`, `ResourceSight`, `FocusedLook`, `CaveEntranceDetector` |
 | `server/agent` | Per-server brain wiring: sessions, gateway, planner and autonomy drivers, events | `CompanionSessions`, `CompanionSession`, `AgentGatewayFactory`, `PlannerAdapter`, `FreeTimeDriver`, `AutonomyFactsBuilder`, `RoutineDriver`, `SessionEvents`, `ServerBrainScheduler`, `GoalOutcomeRecorder`, `ConversationExtractionCoordinator` |
 | `server/agent/chat` | Chat routing, speaking and order handling | `ChatRouter`, `CompanionRouting`, `CompanionSpeaker`, `LocalOrderExecutor`, `TeamOrdersHandler` |

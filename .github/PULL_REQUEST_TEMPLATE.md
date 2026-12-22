@@ -26,7 +26,7 @@
 
 ## Checklist
 
-- [ ] `./gradlew assemble verifyModArtifact` compiled every source set and refreshed the test jar
+- [ ] `./gradlew assemble verifyModArtifact` compiled main and client sources and refreshed the test jar (GameTest sources with `compileGametestJava` when they changed; `spotlessApply -PspotlessFiles=…` before it)
 - [ ] The test group covering this change was run; the full suite was left to CI
 - [ ] New player-facing strings exist in `en_us.json` and every shipped locale
 - [ ] `ARCHITECTURE.md`, `site/app.js` + `site/i18n.ru.js` and `CHANGELOG.md` are updated where this change shows

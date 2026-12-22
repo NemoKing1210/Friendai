@@ -1386,5 +1386,9 @@
   "friendai.queue.note.waits_for": "чекає на %s",
   "friendai.queue.note.pending": "в очікуванні",
   "friendai.queue.note.depends": "залежить від #%s, який %s",
-  "friendai.queue.note.depends_missing": "залежить від #%s, якого немає"
+  "friendai.queue.note.depends_missing": "залежить від #%s, якого немає",
+  "friendai.menu.tab.recovery": "Відновлення",
+  "friendai.menu.recovery.empty": "Немає збережених відновлень.",
+  "friendai.menu.recovery.delete": "Забути",
+  "friendai.menu.recovery.delete_confirm": "Точно?"
 }

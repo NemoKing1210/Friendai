@@ -48,7 +48,7 @@ public final class CompanionControlScreen extends Screen implements MenuTab.Host
         MEMORY("friendai.menu.tab.memory", MemoryTab::new),
         SKILLS("friendai.menu.tab.skills", SkillsTab::new),
         PLACES("friendai.menu.tab.places", PlacesTab::new),
-        RECOVERY("friendai.menu.reason.recover", RecoveryTab::new),
+        RECOVERY("friendai.menu.tab.recovery", RecoveryTab::new),
         MAP("friendai.menu.tab.map", MapTab::new),
         APPEARANCE("friendai.menu.tab.appearance", AppearanceTab::new),
         TRADERS("friendai.menu.tab.traders", TradersTab::new),

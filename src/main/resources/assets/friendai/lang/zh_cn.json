@@ -1386,5 +1386,9 @@
   "friendai.queue.note.waits_for": "等待 %s",
   "friendai.queue.note.pending": "等待中",
   "friendai.queue.note.depends": "依赖 #%s，但它%s",
-  "friendai.queue.note.depends_missing": "依赖 #%s，但不存在"
+  "friendai.queue.note.depends_missing": "依赖 #%s，但不存在",
+  "friendai.menu.tab.recovery": "恢复",
+  "friendai.menu.recovery.empty": "没有记住的恢复点。",
+  "friendai.menu.recovery.delete": "忘记",
+  "friendai.menu.recovery.delete_confirm": "确定吗？"
 }

@@ -82,6 +82,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Searching for a stronghold no longer spends an eye of ender on an order that is refused or resumed, and a cave search now continues after a reload instead of stopping because its entrance was no longer in sight.
 - A search that has failed or been stopped no longer leaves a saved checkpoint behind for the next start.
 
+
+### Changed
+- The companion menu's recovery tab now has its own title and empty/forget labels in every language, instead of reusing combat and places wording.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

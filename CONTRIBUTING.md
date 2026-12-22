@@ -25,7 +25,7 @@ Java 25 is required. If needed, set `JAVA_HOME` to a JDK 25 before invoking Grad
 ./gradlew test --tests 'dev.friendai.<package>.*'                        # selected root tests only
 ./gradlew :engine:test --tests 'dev.friendai.<package>.*'                 # selected engine tests
 ./gradlew runGameTest -Dfabric-api.gametest.filter='friendai-gametest:<class>_tests_*'
-./gradlew assemble verifyModArtifact                                     # compile, package, refresh the test jar
+./gradlew assemble verifyModArtifact                                     # compile main/client, package, refresh the test jar
 ```
 
 The full command table, the test-scope rules, the formatter invocation and the prompt-golden workflow live in
@@ -115,7 +115,8 @@ and the settings screen at the smallest GUI scale); a translated interface does 
 2. Run `./gradlew genSources` and re-check every name the change moved or removed against the decompiled sources or
    `javap`. Do not guess a replacement variant.
 3. Boot the game before trusting a compile: `defaultRequire: 1` turns a renamed mixin target into a boot failure. Run
-   one filtered GameTest class per mixin-affected area (targeting, barter, advancements) or a `runClient` smoke session.
+   one filtered GameTest class per mixin-affected area (targeting, barter, advancements, the End fight, item pickup) or a
+   `runClient` smoke session.
 4. Run the unit and GameTest classes for the areas you touched.
 5. Treat it as a breaking change for versioning (while `0.x`, a MINOR bump), add the `CHANGELOG.md` line and update the
    README's supported version when user-visible.

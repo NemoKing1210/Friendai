@@ -56,7 +56,7 @@ final class RecoveryTab extends StatefulMenuTab {
                 actionY,
                 deleteWidth,
                 ROW,
-                Component.translatable("friendai.menu.places.delete"),
+                Component.translatable("friendai.menu.recovery.delete"),
                 Ui.WARN,
                 this::clickDelete));
         rows.clear();
@@ -92,8 +92,8 @@ final class RecoveryTab extends StatefulMenuTab {
         boolean armed = hasSelection && armedIndex == selected;
         delete.visible = true;
         delete.active = hasSelection;
-        delete.setMessage(
-                Component.translatable(armed ? "friendai.menu.places.delete_confirm" : "friendai.menu.places.delete"));
+        delete.setMessage(Component.translatable(
+                armed ? "friendai.menu.recovery.delete_confirm" : "friendai.menu.recovery.delete"));
         delete.setStatus(armed ? Ui.BAD : Ui.WARN);
     }
 
@@ -108,12 +108,12 @@ final class RecoveryTab extends StatefulMenuTab {
         OwnerDeathView view = viewOrEmpty();
         if (view == null) return;
         int y = listTop - GAP - ROW + (ROW - font.lineHeight) / 2;
-        Ui.text(g, font, Component.translatable("friendai.menu.reason.recover"), headLeft, y, Ui.TEXT);
+        Ui.text(g, font, Component.translatable("friendai.menu.tab.recovery"), headLeft, y, Ui.TEXT);
         String count = String.valueOf(view.entries().size());
         Ui.text(g, font, count, headLeft + headWidth - font.width(count), y, Ui.DIM);
         List<OwnerDeathView.Row> entries = view.entries();
         if (entries.isEmpty()) {
-            Ui.text(g, font, Component.translatable("friendai.menu.places.empty"), listLeft + 2, listTop + 4, Ui.DIM);
+            Ui.text(g, font, Component.translatable("friendai.menu.recovery.empty"), listLeft + 2, listTop + 4, Ui.DIM);
             return;
         }
         int total = entries.size() * (PLACE_ROW + GAP);

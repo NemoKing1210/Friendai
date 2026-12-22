@@ -61,7 +61,7 @@ Java **25** is required (Gradle and Loom refuse older JVMs); prefix commands wit
 | `./gradlew compileGametestJava` | Compiles GameTest sources without booting Minecraft. |
 | `./gradlew runGameTest -Dfabric-api.gametest.filter='friendai-gametest:<class>_tests_*'` | One GameTest class in under a minute; the filter is a single glob (no negation or list). Without the filter: the whole suite (several minutes). |
 | `./gradlew runClientGameTest` | Isolated YACL settings and client checks; needs a display; no paid providers. |
-| `./gradlew assemble verifyModArtifact` | Compiles every source set, packages, verifies the jar. Does not run tests. |
+| `./gradlew assemble verifyModArtifact` | Compiles main and client sources, packages, verifies the jar and refreshes the test jar. Does not compile test sources, run tests or run `spotlessCheck`. |
 | `./gradlew spotlessApply -PspotlessFiles=<paths>` | Formats only the named root-relative files (engine paths prefixed with `engine/`). A bare run is forbidden in a shared checkout. |
 | `./gradlew exportTestJar` / `deployTestJar` | Refresh `test-builds/friendai-<version>.jar` / copy it to the game's `mods/` folder (`TEST_BUILD_PATH`; skips when unset). |
 | `./gradlew updatePromptGolden` | Rewrites `engine/src/test/resources/prompt-golden/`; review the diff as a prompt diff. |
@@ -251,7 +251,7 @@ The CI release flow, maintainer checks and the local artifact check (`scripts/ch
 
 ## Definition of done
 
-1. **Code must compile before it is committed:** run `./gradlew assemble verifyModArtifact` with JDK 25 and read its result; formatting is part of this gate. A docs-only change needs neither the build nor the tests. The full suite is left to CI; run the covering group from "Testing" when logic or the world changes, and never claim a test passed without running it.
+1. **Code must compile before it is committed:** run `./gradlew assemble verifyModArtifact` with JDK 25 and read its result; run `spotlessApply -PspotlessFiles=…` over your own files before it (the command does not run `spotlessCheck`), and `compileGametestJava` when you changed a GameTest. A docs-only change needs neither the build nor the tests. The full suite is left to CI; run the covering group from "Testing" when logic or the world changes, and never claim a test passed without running it.
 2. Commit coherent changes after verification at the "Testing" scope; report actual unit-test counts and GameTest results.
 3. New behavior has a test that pins it and would fail without the change; bugs get a regression test. Layer boundaries hold (no Minecraft imports in pure layers).
 4. `mod_version` is bumped per "Versioning", or the report says why no bump is needed.

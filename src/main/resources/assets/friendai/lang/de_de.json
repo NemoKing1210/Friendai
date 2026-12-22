@@ -1386,5 +1386,9 @@
   "friendai.queue.note.waits_for": "wartet auf %s",
   "friendai.queue.note.pending": "ausstehend",
   "friendai.queue.note.depends": "hängt von #%s ab, das %s",
-  "friendai.queue.note.depends_missing": "hängt von #%s ab, das fehlt"
+  "friendai.queue.note.depends_missing": "hängt von #%s ab, das fehlt",
+  "friendai.menu.tab.recovery": "Wiederherstellung",
+  "friendai.menu.recovery.empty": "Keine Wiederherstellungen gespeichert.",
+  "friendai.menu.recovery.delete": "Vergessen",
+  "friendai.menu.recovery.delete_confirm": "Sicher?"
 }
