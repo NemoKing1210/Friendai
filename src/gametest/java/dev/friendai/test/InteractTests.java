@@ -1589,4 +1589,28 @@ public class InteractTests {
                     "the companion in water receives conduit power");
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void minesASubmergedStoneBlockWithoutSealingBlocks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                for (int y = 2; y <= 4; y++) h.setBlock(new BlockPos(x, y, z), Blocks.WATER);
+            }
+        }
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.STONE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 5, 4, 5);
+        c.inventory().addItem(new ItemStack(Items.DIAMOND_PICKAXE, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        BlockPos target = h.absolutePos(new BlockPos(5, 2, 5));
+        var task = new dev.friendai.features.mining.minecraft.task.MineBlockAtTask(target, false, 1, true);
+        task.start(context);
+        h.succeedWhen(() -> {
+            task.tick(context);
+            h.assertFalse(h.getBlockState(new BlockPos(5, 2, 5)).is(Blocks.STONE), "the submerged stone was mined");
+            h.assertValueEqual(
+                    c.inventory().countItem(Items.COBBLESTONE), 1, "the cobblestone drop was collected underwater");
+            h.succeed();
+        });
+    }
 }
