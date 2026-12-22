@@ -1513,4 +1513,26 @@ public class InteractTests {
             });
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void emptiesADecoratedPot(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos pot = h.absolutePos(new BlockPos(8, 2, 8));
+        h.setBlock(new BlockPos(8, 2, 8), Blocks.DECORATED_POT);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7, 2, 5);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var task = new dev.friendai.features.interaction.minecraft.task.EmptyDecoratedPotTask(pot);
+        h.runAfterDelay(40, () -> {
+            h.assertTrue(
+                    h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.DECORATED_POT),
+                    "setup pot: " + h.getBlockState(new BlockPos(8, 2, 8)));
+            task.start(context);
+            h.succeedWhen(() -> {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.SUCCESS, "status " + status + ": " + task.resultSummary());
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(8, 2, 8)).isAir(), "the decorated pot was broken and emptied");
+            });
+        });
+    }
 }

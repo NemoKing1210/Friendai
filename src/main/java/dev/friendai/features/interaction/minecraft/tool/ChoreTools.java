@@ -9,6 +9,7 @@ import dev.friendai.features.interaction.minecraft.task.BrushBlockTask;
 import dev.friendai.features.interaction.minecraft.task.CauldronTask;
 import dev.friendai.features.interaction.minecraft.task.CollectEggsTask;
 import dev.friendai.features.interaction.minecraft.task.ComposterTask;
+import dev.friendai.features.interaction.minecraft.task.EmptyDecoratedPotTask;
 import dev.friendai.features.interaction.minecraft.task.PlaceEndCrystalTask;
 import dev.friendai.features.interaction.minecraft.task.ReplantSaplingTask;
 import dev.friendai.features.interaction.minecraft.task.StripLogTask;
@@ -107,6 +108,17 @@ public final class ChoreTools implements FeatureToolContributor {
                         .integer("z", "Suspicious block Z coordinate")
                         .build(),
                 (c, a) -> new BrushBlockTask(optionalPos(a))));
+        registry.registerTask(task(
+                "empty_decorated_pot",
+                "Empty a decorated pot at x, y, z or the nearest one nearby the way a player does: walk to it, check"
+                        + " protection and reach, break it through the ordinary break path and collect the pot and"
+                        + " any stored item.",
+                SchemaBuilder.object()
+                        .integer("x", "Decorated pot X coordinate")
+                        .integer("y", "Decorated pot Y coordinate")
+                        .integer("z", "Decorated pot Z coordinate")
+                        .build(),
+                (c, a) -> new EmptyDecoratedPotTask(optionalPos(a))));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",
