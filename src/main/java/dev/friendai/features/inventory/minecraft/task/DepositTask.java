@@ -210,8 +210,13 @@ public final class DepositTask implements Task {
 
     private void visit(TaskContext c, BlockPos pos) {
         ServerLevel level = c.level();
+        // A deposit goes through the same open path a player uses: reach, protection, the storage block's own menu and
+        // the container-session checks. Taking any live Container instead would let a hopper, dropper or locked chest
+        // be filled from outside the block's own rules.
         Optional<Container> at = ContainerAccess.at(level, pos);
-        if (at.isEmpty() || !c.companion().hands().canInteract(pos)) {
+        if (at.isEmpty()
+                || !c.companion().hands().canInteract(pos)
+                || !c.companion().hands().mayReadStorage(pos)) {
             return;
         }
         Container container = at.get();

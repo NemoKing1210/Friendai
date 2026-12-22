@@ -1722,6 +1722,13 @@ public final class CombatController implements EatingController {
                     endFight(level, enemy);
                     return;
                 }
+                // Vanilla reach is rechecked on the tick the blow lands: the target may have stepped back since the
+                // in-reach decision, and a hit beyond `isWithinMeleeAttackRange` would not be something a player can
+                // do.
+                if (!companion.isWithinMeleeAttackRange(enemy)) {
+                    decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, CombatDecision.Reason.POSITION);
+                    return;
+                }
                 decision = new CombatDecision(CombatDecision.Action.ATTACK, reasonFor(targetKind));
                 companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
                 if (companion.doHurtTarget(level, enemy)) {
