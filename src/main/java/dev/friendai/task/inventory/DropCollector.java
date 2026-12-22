@@ -73,6 +73,12 @@ public final class DropCollector {
     /** Cached by the existing scan; status never reads live entities or the world. */
     private @Nullable BlockPos first;
 
+    /** Per-tick goal points, recomputed only after a scan or a new blacklist entry. */
+    private List<ItemEntity> pointsSource = List.of();
+
+    private int pointsBlacklistSize = -1;
+    private List<DropPoint> cachedPoints = List.of();
+
     private int delayed;
 
     private List<DropPoint> goalPoints = List.of();
@@ -273,8 +279,7 @@ public final class DropCollector {
     private int collectAtFeet(TaskContext c, double radius) {
         CompanionEntity companion = c.companion();
         AABB bounds = companion.getBoundingBox().inflate(radius);
-        Map<UUID, ItemStack> before = new java.util.LinkedHashMap<>();
-        for (ItemEntity entity : c.level()
+        List<ItemEntity> nearby = c.level()
                 .getEntitiesOfClass(
                         ItemEntity.class,
                         bounds,
@@ -282,7 +287,10 @@ public final class DropCollector {
                                 && !item.hasPickUpDelay()
                                 && (entityFilter.isEmpty() || entityFilter.contains(item.getUUID()))
                                 && (filter == null || filter.test(item.getItem()))
-                                && safe(item))) {
+                                && safe(item));
+        if (nearby.isEmpty()) return 0;
+        Map<UUID, ItemStack> before = new java.util.LinkedHashMap<>();
+        for (ItemEntity entity : nearby) {
             before.put(entity.getUUID(), entity.getItem().copy());
         }
         int moved = pickupAtFeet(c, radius, filter, entityFilter);
@@ -355,6 +363,9 @@ public final class DropCollector {
     }
 
     private List<DropPoint> dropPoints() {
+        if (pointsSource == aimed && pointsBlacklistSize == blacklist.size()) {
+            return cachedPoints;
+        }
         List<DropPoint> points = new ArrayList<>(Math.min(MAX_GOALS, aimed.size()));
         for (ItemEntity e : aimed) {
             if (!blacklist.contains(e.getUUID())) {
@@ -362,7 +373,10 @@ public final class DropCollector {
                 points.add(new DropPoint(at.x, at.y, at.z));
             }
         }
-        return points;
+        pointsSource = aimed;
+        pointsBlacklistSize = blacklist.size();
+        cachedPoints = List.copyOf(points);
+        return cachedPoints;
     }
 
     /** The drops still on the ground that this round meant to take, with where they lie now. */
