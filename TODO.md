@@ -3480,5 +3480,7 @@ Each item reuses the established runtime boundary and must meet the repository's
   client thread answer immediately while a model loads (`WhisperLocalSttTest.aSlowNativeOpenDoesNotBlockIsReadyOrClose`
   fails with the old synchronized prepare, and a context opened during a disconnect is still used for the accepted call
   and then closed). `VoiceVariation` keeping a compatible configured voice covers the last bullet (item 483). Still
-  open: overlapping Sherpa streaming sessions, wake/readiness and HUD restoration, voice crew acknowledgement typing,
-  per-clip spatial mix, the item-token cache and the per-tick outbox allocation.
+  `SherpaStt.startStreaming` also keeps the previous still-finishing session alive instead of cancelling it into an
+  empty result (`SherpaSttTest.aSecondPressDoesNotDropTheFirstUtterance` fails with the old cancel). Still open:
+  wake/readiness and HUD restoration, voice crew acknowledgement typing, per-clip spatial mix, the item-token cache and
+  the per-tick outbox allocation.
