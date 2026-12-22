@@ -6,10 +6,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bounded in-memory history. Trimming drops whole leading turns (a USER message and everything up to the
- * next one), so the history never starts with a tool result or an assistant tool call whose results were
- * cut off — providers reject such history. The turn in progress is never dropped, so a long tool loop can
- * temporarily exceed the limit.
+ * Bounded in-memory history. Trimming drops whole leading turns (a USER message — a real order or the opening line
+ * of an event-only turn — and everything up to the next one), so the history never starts with a tool result or an
+ * assistant tool call whose results were cut off — providers reject such history. A mid-turn machine note is not a
+ * boundary, so the turn in progress is never dropped and a long tool loop can temporarily exceed the limit.
  */
 public final class ConversationMemory {
     /** At most this many evicted messages are kept for the next rolling summary update. */
@@ -102,7 +102,8 @@ public final class ConversationMemory {
                                 message.toolCalls(),
                                 message.toolCallId(),
                                 message.toolName(),
-                                message.internal()));
+                                message.internal(),
+                                message.opensTurn()));
                 return;
             }
         }
@@ -111,7 +112,7 @@ public final class ConversationMemory {
     private int nextUserIndexAfterHead() {
         for (int i = 1; i < messages.size(); i++) {
             Message message = messages.get(i);
-            if (message.role() == Role.USER && !message.internal()) {
+            if (message.role() == Role.USER && (!message.internal() || message.opensEventTurn())) {
                 return i;
             }
         }

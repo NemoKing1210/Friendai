@@ -86,6 +86,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - The companion menu's recovery tab now has its own title and empty/forget labels in every language, instead of reusing combat and places wording.
 
+
+### Fixed
+- A companion that hears only automatic events now keeps its conversation history bounded instead of growing without limit until a request no longer fits, and after loading a world it no longer quotes outcomes it verified on a previous session as if they were fresh.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

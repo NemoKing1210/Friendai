@@ -1192,6 +1192,14 @@ public final class CompanionBrain {
         activePrivateConversation = key.privateTurn();
     }
 
+    /**
+     * Whether the running turn is the principal's private conversation. A planner consulted during that turn may use
+     * the private lines the reply prompt already sees; a broadcast turn may not.
+     */
+    public boolean activeConversationIsPrivate() {
+        return activePrivateConversation;
+    }
+
     /** The gateway purpose for this request, from the routed turn: conversation, a repair, or ordinary work. */
     private GatewayPort.Purpose requestPurpose() {
         if (decision == null) return GatewayPort.Purpose.WORK;
@@ -1621,7 +1629,9 @@ public final class CompanionBrain {
         // An owner line opens a real exchange and must stay a normal user turn for trimming and summaries; a batch
         // that is only automatic events is synthetic context and must not be remembered as something the owner said.
         boolean ownerSpoke = batch.stream().anyMatch(event -> event instanceof BrainEvent.PlayerSaid);
-        memory.add(ownerSpoke ? Message.user(lines) : Message.internalUser(lines));
+        // An event-only turn is synthetic but complete, so it opens a trimmable exchange; a turn the owner spoke in
+        // opens a real one.
+        memory.add(ownerSpoke ? Message.user(lines) : Message.eventTurn(lines));
         step = 0;
         diagnosticPages = 0;
         diagnosticAnswerOnly = false;

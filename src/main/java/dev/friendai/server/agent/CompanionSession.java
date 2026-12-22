@@ -228,6 +228,15 @@ public final class CompanionSession {
         DialogueEvidence NONE = (caller, text) -> Dialogue.of(List.of(), "");
 
         Dialogue forCaller(Caller caller, String playerText);
+
+        /**
+         * The same evidence for a planner consultation of a turn with this privacy. A private turn's planner may see
+         * the private lines the reply prompt already sees; a broadcast turn may not. The default is the old behaviour
+         * so a source without audiences keeps working.
+         */
+        default Dialogue forCaller(Caller caller, String playerText, boolean privateTurn) {
+            return forCaller(caller, playerText);
+        }
     }
 
     /** The evidence builder this session was created with; replaced when a companion binds its memory source. */

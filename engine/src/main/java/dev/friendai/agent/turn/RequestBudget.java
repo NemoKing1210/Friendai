@@ -156,7 +156,7 @@ public final class RequestBudget {
         List<Integer> starts = new ArrayList<>();
         for (int i = first; i < history.size(); i++) {
             if (history.get(i).role() == dev.friendai.agent.llm.model.Role.USER
-                    && !history.get(i).internal()) {
+                    && (!history.get(i).internal() || history.get(i).opensEventTurn())) {
                 starts.add(i);
             }
         }

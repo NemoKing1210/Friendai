@@ -1700,13 +1700,20 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 primary.map(dev.friendai.agent.goal.Goal::text).orElse(""),
                 config.places.enabled ? places.book(owner).all() : List.of(),
                 // The last line only quotes work the active goal itself verified; another order's delivery would
-                // read as stock this one may count on.
+                // read as stock this one may count on. The clock is the world's game time, the same one receipts
+                // are stamped with: a server tick count restarts with the process and would make every old receipt
+                // look fresh for a whole session after loading an existing world.
                 session.verifiedFacts(
                         primary.map(dev.friendai.agent.goal.Goal::id).orElse(0L),
                         primary.map(dev.friendai.agent.goal.Goal::planId).orElse(0L),
-                        server.getTickCount()),
+                        gameTime()),
                 config.memory.enabled ? book.facts(Subject.player(owner)) : List.of(),
                 gateways.redactor());
+    }
+
+    /** The overworld's game time: the clock a persisted receipt was stamped with. */
+    private long gameTime() {
+        return server.overworld().getGameTime();
     }
 
     /** Every tool a queued plan can run, both branches of a condition and every repeat body included. */
@@ -1974,61 +1981,71 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // The planner grounds a follow-up in the same delivered lines and the same visible facts the reply prompt
         // uses, so "the second one" or "there" is resolved from evidence instead of guessed. A guest sees their own
         // lines and their own facts only; a trusted player never sees the owner's private block.
-        session.dialogueEvidence((caller, playerText) -> {
-            List<Message> rows = recentConversation(
-                    owner,
-                    caller,
-                    dev.friendai.agent.turn.RecentConversationSource.BUDGET_MESSAGES,
-                    false,
-                    companion.companionId().orElse(null));
-            // The line being planned is already the order itself; leaving its own echo in the dialogue would let a
-            // reference "resolve" from the sentence that makes it, so the current line is never evidence.
-            if (!rows.isEmpty()
-                    && playerText != null
-                    && !playerText.isBlank()
-                    && rows.get(rows.size() - 1).role() == Role.USER
-                    && playerText
-                            .strip()
-                            .equals(rows.get(rows.size() - 1).text().strip())) {
-                rows = rows.subList(0, rows.size() - 1);
+        session.dialogueEvidence(new CompanionSession.DialogueEvidence() {
+            @Override
+            public CompanionSession.Dialogue forCaller(Caller caller, String playerText) {
+                return forCaller(caller, playerText, session.brain().activeConversationIsPrivate());
             }
-            List<String> spoken = new ArrayList<>();
-            for (Message message : rows) {
-                String prefix = message.role() == Role.USER
-                        ? (caller == null || owner.equals(caller.uuid()) ? "Owner: " : "Player: ")
-                        : "Companion: ";
-                spoken.add(prefix + message.text());
-            }
-            String remembered = "";
-            boolean memoryGrounds = false;
-            if (config.memory.enabled) {
-                MemoryBook book = memory.book(owner);
-                MemoryRetrieval.Result retrieved = MemoryRetrieval.lookup(
-                        book,
+
+            @Override
+            public CompanionSession.Dialogue forCaller(Caller caller, String playerText, boolean privateTurn) {
+                // The planner must see the same audience the reply prompt does: a private turn's follow-up can only be
+                // resolved from the private lines it was part of.
+                List<Message> rows = recentConversation(
                         owner,
                         caller,
-                        playerText,
-                        config.memory.retrievalSettings(),
-                        retrievalCache,
-                        gateways.redactor());
-                // Only a retrieval hit says memory speaks to this line. The render fallback below keeps the prompt
-                // whole, but a merely nonempty block (a language fact, say) grounds no reference.
-                memoryGrounds = retrieved.selected();
-                remembered = retrieved.text();
-                boolean blankQuery = playerText == null || playerText.isBlank();
-                if (remembered.isEmpty() && (retrieved.status() != MemoryRetrieval.Status.NO_MATCH || blankQuery)) {
-                    remembered = MemoryPromptRenderer.render(
+                        dev.friendai.agent.turn.RecentConversationSource.BUDGET_MESSAGES,
+                        privateTurn,
+                        companion.companionId().orElse(null));
+                // The line being planned is already the order itself; leaving its own echo in the dialogue would let a
+                // reference "resolve" from the sentence that makes it, so the current line is never evidence.
+                if (!rows.isEmpty()
+                        && playerText != null
+                        && !playerText.isBlank()
+                        && rows.get(rows.size() - 1).role() == Role.USER
+                        && playerText
+                                .strip()
+                                .equals(rows.get(rows.size() - 1).text().strip())) {
+                    rows = rows.subList(0, rows.size() - 1);
+                }
+                List<String> spoken = new ArrayList<>();
+                for (Message message : rows) {
+                    String prefix = message.role() == Role.USER
+                            ? (caller == null || owner.equals(caller.uuid()) ? "Owner: " : "Player: ")
+                            : "Companion: ";
+                    spoken.add(prefix + message.text());
+                }
+                String remembered = "";
+                boolean memoryGrounds = false;
+                if (config.memory.enabled) {
+                    MemoryBook book = memory.book(owner);
+                    MemoryRetrieval.Result retrieved = MemoryRetrieval.lookup(
                             book,
                             owner,
                             caller,
-                            config.memory.limits(),
-                            config.memory.compactAtPercent,
-                            config.memory.retrievalMaxChars,
+                            playerText,
+                            config.memory.retrievalSettings(),
+                            retrievalCache,
                             gateways.redactor());
+                    // Only a retrieval hit says memory speaks to this line. The render fallback below keeps the prompt
+                    // whole, but a merely nonempty block (a language fact, say) grounds no reference.
+                    memoryGrounds = retrieved.selected();
+                    remembered = retrieved.text();
+                    boolean blankQuery = playerText == null || playerText.isBlank();
+                    if (remembered.isEmpty() && (retrieved.status() != MemoryRetrieval.Status.NO_MATCH || blankQuery)) {
+                        remembered = MemoryPromptRenderer.render(
+                                book,
+                                owner,
+                                caller,
+                                config.memory.limits(),
+                                config.memory.compactAtPercent,
+                                config.memory.retrievalMaxChars,
+                                gateways.redactor());
+                    }
+                    if (MemoryPromptRenderer.NOTHING_REMEMBERED.equals(remembered)) remembered = "";
                 }
-                if (MemoryPromptRenderer.NOTHING_REMEMBERED.equals(remembered)) remembered = "";
+                return CompanionSession.Dialogue.of(spoken, remembered, memoryGrounds);
             }
-            return CompanionSession.Dialogue.of(spoken, remembered, memoryGrounds);
         });
         brain.setTradingPromptSource((caller, request) -> {
             if (caller.access() != AccessLevel.OWNER

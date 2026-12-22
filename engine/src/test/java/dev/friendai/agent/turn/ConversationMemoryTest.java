@@ -1,6 +1,7 @@
 package dev.friendai.agent.turn;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
@@ -100,6 +101,36 @@ class ConversationMemoryTest {
         List<Message> snap = memory.snapshot();
         assertEquals("mine everything", snap.getFirst().text(), "the active order and its tool history stay");
         assertTrue(snap.stream().anyMatch(m -> m.internal() && m.text().equals("failure outcome")));
+    }
+
+    @Test
+    void anEventOnlyTurnIsTrimmedAsAWholeSoTheHistoryStaysBounded() {
+        // A companion that hears nothing but automatic events used to accumulate every event turn: no message was
+        // ever a turn boundary, so the cap was never enforced.
+        ConversationMemory memory = new ConversationMemory(6);
+        for (int i = 0; i < 20; i++) {
+            memory.add(Message.eventTurn("[event] something happened: " + i));
+            memory.add(Message.assistant("Noted.", List.of()));
+        }
+
+        List<Message> snap = memory.snapshot();
+        assertTrue(snap.size() <= 6, "the message cap bounds event-only history, got " + snap.size());
+        assertEquals(Role.USER, snap.getFirst().role(), "the kept history still starts with a turn, not a reply");
+        assertTrue(snap.getFirst().internal(), "the kept opening line is the event turn it really was");
+    }
+
+    @Test
+    void aMidTurnNoteIsStillNotATurnBoundary() {
+        ConversationMemory memory = new ConversationMemory(30);
+        memory.add(Message.eventTurn("[event] the plan finished"));
+        memory.add(Message.assistant("", List.of(call("c1"))));
+        memory.add(Message.internalUser("outcome: ok"));
+        memory.add(Message.toolResult("c1", "tool", "ok"));
+
+        List<Message> snap = memory.snapshot();
+        assertEquals(4, snap.size(), "the in-progress exchange is kept intact");
+        assertEquals("outcome: ok", snap.get(2).text());
+        assertFalse(snap.get(2).opensEventTurn(), "a mid-turn note never opens an exchange");
     }
 
     @Test

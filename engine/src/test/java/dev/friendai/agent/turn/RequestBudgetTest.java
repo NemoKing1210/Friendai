@@ -185,4 +185,21 @@ class RequestBudgetTest {
 
         assertTrue(refusal.tokens() > refusal.budget());
     }
+
+    @Test
+    void eventOnlyExchangesAreCompactedWhenTheBudgetIsShort() {
+        List<Message> history = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            history.add(Message.eventTurn("[event] turn " + i + " " + "x".repeat(300)));
+            history.add(Message.assistant("ok " + i, List.of()));
+        }
+
+        List<Message> compacted =
+                RequestBudget.compactWholeExchanges(history, RequestBudget.estimateHistoryTokens(history) / 3);
+
+        assertTrue(
+                compacted.size() < history.size(),
+                "event-only exchanges must be compactable, kept " + compacted.size() + " of " + history.size());
+        assertTrue(compacted.getFirst().opensEventTurn(), "the kept history starts with a whole exchange");
+    }
 }
