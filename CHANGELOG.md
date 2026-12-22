@@ -146,6 +146,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Recovering dropped items no longer declares success while some of them are still on the ground: the death record stays so a later attempt can finish.
 
+
+### Fixed
+- Cancelling a task's fight while the companion is healing now really ends it, the emergency drink only counts healing potions, and a broken armour piece is replaced from the spares it carries.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed

@@ -337,8 +337,13 @@ public final class CombatController implements EatingController {
 
     /** Ends a fight the tasks asked for, restoring the main hand. */
     public void stopFight() {
-        if (state != State.FIGHTING || !taskDriven) {
+        if (!taskDriven || (state != State.FIGHTING && state != State.EATING && state != State.RETREATING)) {
             return;
+        }
+        if (state == State.EATING) {
+            // A heal in the middle of a task's fight still belongs to that fight: leaving it running would resume the
+            // attack after the meal with no task behind it.
+            interruptEating();
         }
         companion.getNavigation().stop();
         companion.stopUsingItem();
@@ -481,7 +486,7 @@ public final class CombatController implements EatingController {
                 }
             } else if (stack.get(DataComponents.FOOD) != null && Food.isSafe(companion, stack, false)) {
                 food = true;
-            } else if (isBeneficialPotion(stack)) {
+            } else if (isHealingPotion(stack)) {
                 potion = true;
             }
         }
@@ -490,7 +495,12 @@ public final class CombatController implements EatingController {
         cachedHasHealingPotion = potion;
     }
 
-    private static boolean isBeneficialPotion(ItemStack stack) {
+    /**
+     * Whether a potion is an emergency heal rather than merely "beneficial". Night vision, fire resistance or
+     * swiftness do nothing about the damage that triggered the drink, so the bar only counts Instant Health or
+     * Regeneration.
+     */
+    private static boolean isHealingPotion(ItemStack stack) {
         if (!stack.is(Items.POTION)) {
             return false;
         }
@@ -498,17 +508,18 @@ public final class CombatController implements EatingController {
         if (contents == null) {
             return false;
         }
-        boolean beneficial = false;
+        boolean heals = false;
         for (MobEffectInstance effect : contents.getAllEffects()) {
             MobEffectCategory category = effect.getEffect().value().getCategory();
             if (category == MobEffectCategory.HARMFUL) {
                 return false;
             }
-            if (category == MobEffectCategory.BENEFICIAL) {
-                beneficial = true;
+            if (effect.getEffect().is(net.minecraft.world.effect.MobEffects.INSTANT_HEALTH)
+                    || effect.getEffect().is(net.minecraft.world.effect.MobEffects.REGENERATION)) {
+                heals = true;
             }
         }
-        return beneficial;
+        return heals;
     }
 
     private void startEating(int slot) {
@@ -520,7 +531,7 @@ public final class CombatController implements EatingController {
         if (food.isEmpty()) {
             return;
         }
-        eatingPotion = isBeneficialPotion(food);
+        eatingPotion = isHealingPotion(food);
         eatingResumeFight = resumeFight;
         eatingItem = food.copy();
         eatingSwap = HandSwap.install(companion, slot, EquipmentSlot.MAINHAND, food);
@@ -1811,7 +1822,7 @@ public final class CombatController implements EatingController {
                         && Food.isSafe(companion, stack, true)) {
                     return i;
                 }
-            } else if (choice == HealPolicy.Choice.DRINK_HEALING_POTION && isBeneficialPotion(stack)) {
+            } else if (choice == HealPolicy.Choice.DRINK_HEALING_POTION && isHealingPotion(stack)) {
                 return i;
             }
         }

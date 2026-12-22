@@ -3233,6 +3233,14 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/CombatController.java:339-358,418-421,465-589,653-663,1409-1462,1522-1632,1765-1812,2119-2262,2286-2332,2414-2450`; `features/combat/minecraft/task/HuntTask.java:77-113`; `engine/src/main/java/dev/friendai/features/combat/HealPolicy.java:24-82`; `src/main/java/dev/friendai/world/equipment/Equipment.java:111-121`; `engine/src/main/java/dev/friendai/features/combat/ProjectileThreat.java:51-87`.
   **Mini-plan.** Handle task-driven `EATING`/retreat in `stopFight` (interrupt eating, clear resume flag, restore equipment/target/state); make `HuntTask` wait through controller busy/EATING for its target and charge unreachable only on a real ended fight; require Instant Health/Regeneration in the heal choice; use `continue` in the splash-potion loop; record and restore the original weapon even when `weaponSwap` is null; include worn armor in the armor hash/periodic comparison; fast-path combat threat/projectile scans and avoid per-projectile arrays. Add GameTests for stop-during-heal, hunt heal, potion kinds, splash ordering, bow restore, broken armor spare, and a combat tick-cost check.
   **Done when.** The covering GameTests/unit tests prove each corrected behavior and a fight tick performs no unbounded/needless queries while state is unchanged.
+  **Partial 2026-12-22.** `stopFight` now also ends a task-driven fight paused in `EATING` (interrupting the meal) or in
+  `RETREATING`, so a cancelled hunt cannot resume attacking after the food with no task behind it; the emergency drink
+  only accepts a potion with Instant Health or Regeneration instead of any beneficial effect; and `armorHash` includes
+  the worn pieces, so a broken set is replaced from carried spares. Note: `combat_tests_hunt_kills_chickens`,
+  `hunt_skips_named_mob`, `fights_back_zombie` and `attack_player_hits` are red on clean HEAD as well (verified in a
+  separate worktree at `1d0d4571e`), so they are a pre-existing defect outside this item, not a regression here;
+  `combat_tactics_tests` is 11/11 green. Still open: the HuntTask busy/EATING wait, splash-potion loop ordering, the bow
+  restore when no swap was recorded, the per-tick allocation work, and a regression test for the stop-during-heal path.
 
 - [ ] **756. Fix recovery, encounter completion, brewing, fishing and trading task defects.**
   **Priority:** P2. **Depends on:** none.

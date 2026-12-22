@@ -109,12 +109,21 @@ public final class Equipment {
 
     /** A cheap fingerprint of the armor-capable inventory stacks, for the periodic check. */
     public static int armorHash(CompanionEntity companion) {
+        // The worn pieces are what the companion actually defends with: hashing only carried spares meant broken armor
+        // was never replaced, because the spare set was already in the bag and the hash never moved.
         int hash = 1;
         for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
             ItemStack stack = companion.inventory().getItem(i);
             Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
             if (equippable != null && equippable.slot().isArmor()) {
                 hash = 31 * hash + stack.hashCode();
+            }
+        }
+        for (net.minecraft.world.entity.EquipmentSlot slot : net.minecraft.world.entity.EquipmentSlot.values()) {
+            if (!slot.isArmor()) continue;
+            ItemStack worn = companion.getItemBySlot(slot);
+            if (!worn.isEmpty()) {
+                hash = 31 * hash + worn.hashCode();
             }
         }
         return hash;
