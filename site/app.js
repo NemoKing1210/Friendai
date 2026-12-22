@@ -18,7 +18,7 @@ const CATS = [
   { id: "movement", domain: "hands", name: "Movement", icon: "👟", color: COLORS.grass,
     desc: "Block-grid A* pathfinding that walks, falls, swims, climbs, digs, pillars and bridges within a per-tick time budget.",
     items: [
-      "follow_player|Follow the owner at a chosen distance.", "stay|Hold the current position.", "go_to|Pathfind to coordinates, or to where the owner stands; it never crosses dimensions.", "travel_through_portal|Walk through a lit portal, or build and light one from carried obsidian and flint; it records a return anchor.",
+      "follow_player|Follow the owner at a chosen distance., "read_navigation_item|Read a carried compass, clock, spyglass or filled map into bounded facts."", "stay|Hold the current position.", "go_to|Pathfind to coordinates, or to where the owner stands; it never crosses dimensions.", "travel_through_portal|Walk through a lit portal, or build and light one from carried obsidian and flint; it records a return anchor.",
       "jump|Jump once.", "set_pace|Auto, walk or run pace.", "set_follow_mode|Choose whether it follows when idle.",
       "step|Move by a relative offset.", "back_away|Retreat from a target.", "approach|Walk up to a player, mob or block.",
       "circle|Circle around a point.", "set_follow_distance|How close it stays to the owner.",
@@ -201,6 +201,7 @@ const CODE = {
   "activate_end_portal": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/ActivateEndPortalTask.java"],
   "open_vault": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/OpenVaultTask.java"],
   "configure_beacon": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/ConfigureBeaconTask.java"],
+  "read_navigation_item": ["src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java", "src/main/java/dev/friendai/features/navigation/minecraft/task/ReadNavigationItemTask.java"],
   "use_cauldron": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/ChoreTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/CauldronTask.java"],
   "explore_ocean_monument": ["src/main/java/dev/friendai/features/acquisition/minecraft/tool/ResourceTools.java", "src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreOceanMonumentTask.java"],
   "explore_end_city": ["src/main/java/dev/friendai/features/acquisition/minecraft/tool/ResourceTools.java", "src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreEndCityTask.java"],

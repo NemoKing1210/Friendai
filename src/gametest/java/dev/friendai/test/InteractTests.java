@@ -1318,4 +1318,26 @@ public class InteractTests {
             });
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void readsCarriedNavigationItemsIntoBoundedFacts(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        c.inventory().addItem(new ItemStack(Items.COMPASS, 1));
+        c.inventory().addItem(new ItemStack(Items.CLOCK, 1));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        var compass = new dev.friendai.features.navigation.minecraft.task.ReadNavigationItemTask("compass");
+        compass.start(context);
+        h.assertTrue(compass.tick(context) == TaskStatus.SUCCESS, compass.resultSummary());
+        h.assertTrue(compass.resultSummary().contains("world spawn"), compass.resultSummary());
+        var clock = new dev.friendai.features.navigation.minecraft.task.ReadNavigationItemTask("clock");
+        clock.start(context);
+        h.assertTrue(clock.tick(context) == TaskStatus.SUCCESS, clock.resultSummary());
+        h.assertTrue(clock.resultSummary().contains("clock shows"), clock.resultSummary());
+        var missing = new dev.friendai.features.navigation.minecraft.task.ReadNavigationItemTask("spyglass");
+        missing.start(context);
+        h.assertTrue(missing.tick(context) == TaskStatus.FAILED, "missing spyglass fails cleanly");
+        h.assertTrue(missing.resultSummary().contains("don't have"), missing.resultSummary());
+        h.succeed();
+    }
 }

@@ -14,6 +14,7 @@ import dev.friendai.features.navigation.minecraft.task.FollowTask;
 import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.JumpTask;
 import dev.friendai.features.navigation.minecraft.task.NavigationCheckpoints;
+import dev.friendai.features.navigation.minecraft.task.ReadNavigationItemTask;
 import dev.friendai.features.navigation.minecraft.task.RideVehicleTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
@@ -167,6 +168,31 @@ public final class MovementTools implements FeatureToolContributor {
                     }
                 },
                 metadata("set_pace", SET_PACE_HINT));
+        registry.registerTask(task(
+                        "read_navigation_item",
+                        "Read a carried navigation item into bounded facts: compass (direction and distance to the world"
+                                + " spawn in the overworld), clock (day or night), spyglass, or the presence of a filled"
+                                + " map. Never invents a target the item cannot tell.",
+                        SchemaBuilder.object()
+                                .enumeration(
+                                        "item",
+                                        "Which carried navigation item to read; omit to read the first one carried",
+                                        "compass",
+                                        "clock",
+                                        "spyglass",
+                                        "filled_map")
+                                .build(),
+                        MovementTools::readNavigation,
+                        false,
+                        new TaskToolDefinition.QueueTraits(true, null),
+                        "- Use read_navigation_item when the owner asks about the compass or clock, or which way home"
+                                + " is, instead of guessing.")
+                .asCreativeSafe());
+    }
+
+    private static Task readNavigation(CompanionEntity companion, JsonObject a) {
+        return new ReadNavigationItemTask(
+                a.has("item") && !a.get("item").isJsonNull() ? a.get("item").getAsString() : null);
     }
 
     private static TaskToolDefinition task(
