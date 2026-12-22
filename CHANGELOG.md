@@ -6,6 +6,8 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.389.0] - 2026-12-22
+
 ### Added
 - Potions can now be brewed into splash and lingering forms with gunpowder and dragon's breath, and a working companion drinks carried strength, swiftness, leaping, night-vision and invisibility potions under explicit rules.
 - Special dyeing, tipped-arrow imbuing and transmuting crafting recipes now work through the normal crafting grid, and cauldron interactions remain available.
