@@ -3262,6 +3262,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/RideVehicleTask.java:46-53,247-307,893-900`; `NavigationCheckpoints.java:44-55`; `features/inventory/minecraft/task/GiveItemsTask.java:452-464`; `CompanionEntity.java:1992-1998`; `world/block/ScaffoldCleanupTask.java:41-55`; `Scaffold.java:143,461-534,637-639`; `engine/src/main/java/dev/friendai/features/storage/ChestSortGroups.java:191-195,264-273`; `features/inventory/minecraft/task/SortChestsTask.java:273-279`; `features/places/minecraft/task/GoToPlaceTask.java:39-50`; `features/interaction/minecraft/task/StripLogTask.java:177-199,265-294`; `features/mining/minecraft/task/ExcavationCheckpoints.java:72-126`; `features/inventory/minecraft/task/DepositTask.java:86-96,264-305`; `OwnerGiftRetries` covered in item 720.
   **Mini-plan.** Accept `"any"` in `Kind.parse` (round-trip tests for ANY/passenger); call `setThrower(companion)` in `GiveItemsTask.drop`; clean all recorded route materials and report actual removed/left; use group/layout in chest-sort destination selection and fix the comparator; track and walk to the broken boat's drop; require `Place.contains` (or vertical band) in `GoToPlaceTask`; restrict `StripLogTask` break/rollback to the exact block and always insert-or-drop with protection; bound `ExcavationCheckpoints` geometry; cache `DepositTask.depositable` by inventory revision. Add a focused GameTest/unit test per case.
   **Done when.** Default ride resumes, handed items cannot be reclaimed, route cleanup removes all its materials and reports honestly, sorted chests stay one group per container, and the remaining navigation/strip/checkpoint/perf cases are covered by tests.
+  **Partial 2026-12-22.** `RideVehicleTask.Kind.parse` accepts `"any"`, so a default `ride_to` checkpoint (whose
+  `saveData` writes `ANY`) restores instead of failing as an unknown kind
+  (`NavigationCheckpointsTest.aDefaultRideCheckpointWithNoNamedVehicleRestores` fails without it), and `GiveItemsTask.drop`
+  calls `setThrower(companion)`, so the companion cannot reclaim a handover it already reported as given. `BoatTests`
+  and `ItemTaskTests` stay green. Still open: scaffold cleanup materials, chest-sort ordering/layout, boat-drop walking,
+  `GoToPlaceTask` vertical containment, `StripLogTask` protection/rollback, bounded excavation checkpoints and the
+  cached `depositable`.
 
 - [ ] **758. Isolate shared GameTest protocol/skin seams and fix configuration-cached world cleanup.**
   **Priority:** P2. **Depends on:** none.

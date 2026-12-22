@@ -46,6 +46,9 @@ public final class RideVehicleTask implements Task {
         public static Kind parse(String raw) {
             if (raw == null || raw.isBlank()) return ANY;
             return switch (raw.toLowerCase(Locale.ROOT)) {
+                // The default order omits the vehicle, and its checkpoint writes the enum name: reading "any" back
+                // is what lets that checkpoint restore instead of failing as an unknown kind.
+                case "any" -> ANY;
                 case "boat", "chest_boat" -> BOAT;
                 case "minecart", "chest_minecart" -> MINECART;
                 default -> throw new IllegalArgumentException("vehicle must be boat or minecart");

@@ -123,4 +123,18 @@ class NavigationCheckpointsTest {
         assertTrue(
                 TravelThroughPortalTask.isSupportedSource("minecraft:the_end"), "the End exit is a supported source");
     }
+
+    @Test
+    void aDefaultRideCheckpointWithNoNamedVehicleRestores() {
+        // The default ride_to omits the vehicle, and saveData writes the enum name ANY: decoding it back must work or
+        // a resumed default ride fails as an unknown kind.
+        RideVehicleTask ride = new RideVehicleTask(new Vec3(4.0, 64.0, 8.0), RideVehicleTask.Kind.ANY);
+
+        RideVehicleTask restored = restore(
+                NavigationCheckpoints.rideTo(new TaskState("ride_to", ride.saveData()), null), RideVehicleTask.class);
+
+        assertEquals(ride.saveData(), restored.saveData(), "the default ride keeps its destination and kind");
+        assertEquals(RideVehicleTask.Kind.ANY, RideVehicleTask.Kind.parse("any"), "the saved name parses back");
+        assertEquals(RideVehicleTask.Kind.ANY, RideVehicleTask.Kind.parse("ANY"), "case does not matter");
+    }
 }

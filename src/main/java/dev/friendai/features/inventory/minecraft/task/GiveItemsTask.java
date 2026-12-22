@@ -460,6 +460,9 @@ public final class GiveItemsTask implements Task {
                 .scale(0.3);
         entity.setDeltaMovement(toOwner);
         entity.setPickUpDelay(10);
+        // The giver cannot take its own handover back: an unattributed drop was collectable by the companion, which
+        // could walk over it while the ledger already reported the item as given.
+        entity.setThrower(companion);
         return c.level().addFreshEntity(entity) ? entity : null;
     }
 
