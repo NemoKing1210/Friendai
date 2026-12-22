@@ -159,6 +159,9 @@ public final class ExploreOceanMonumentTask implements Task {
 
     private TaskStatus tickDive(TaskContext c) {
         CompanionEntity companion = c.companion();
+        if (!companion.hasEffect(MobEffects.WATER_BREATHING)) {
+            dev.friendai.world.equipment.Equipment.equipDivingHelmet(companion);
+        }
         if (preDive != null) {
             preDive.tick(companion);
             if (preDive.busy()) return TaskStatus.RUNNING;

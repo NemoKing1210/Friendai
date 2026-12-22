@@ -1545,4 +1545,17 @@ public class InteractTests {
             });
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void wearsACarriedTurtleHelmetForADive(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.inventory().addItem(new ItemStack(Items.TURTLE_HELMET, 1));
+        dev.friendai.world.equipment.Equipment.equipDivingHelmet(c);
+        h.assertTrue(
+                c.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.HEAD).is(Items.TURTLE_HELMET),
+                "the turtle helmet is worn");
+        h.assertValueEqual(c.inventory().countItem(Items.TURTLE_HELMET), 0, "the helmet left the bag");
+        h.succeed();
+    }
 }

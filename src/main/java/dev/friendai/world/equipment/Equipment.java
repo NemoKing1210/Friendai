@@ -128,6 +128,43 @@ public final class Equipment {
         }
     }
 
+    /** Wears a carried turtle shell or Respiration helmet for an underwater dive, returning the old helmet to the bag. */
+    public static void equipDivingHelmet(CompanionEntity companion) {
+        ItemStack worn = companion.getItemBySlot(EquipmentSlot.HEAD);
+        if (companion.level() == null || companion.level().getServer() == null) return;
+        if (isDivingHelmet(companion, worn)) return;
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            ItemStack stack = companion.inventory().getItem(i);
+            if (!isDivingHelmet(companion, stack)) continue;
+            ItemStack candidate = companion.inventory().removeItemNoUpdate(i);
+            companion.setItemSlot(EquipmentSlot.HEAD, candidate);
+            if (!worn.isEmpty()) {
+                ItemStack leftover = companion.inventory().addItem(worn);
+                if (!leftover.isEmpty() && companion.level() instanceof ServerLevel level) {
+                    companion.spawnAtLocation(level, leftover);
+                }
+            }
+            return;
+        }
+    }
+
+    private static boolean isDivingHelmet(CompanionEntity companion, ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
+        if (equippable == null || equippable.slot() != EquipmentSlot.HEAD) return false;
+        if (stack.is(Items.TURTLE_HELMET)) return true;
+        if (companion.level() == null || companion.level().getServer() == null) return false;
+        return EnchantmentHelper.getItemEnchantmentLevel(
+                        companion
+                                .level()
+                                .getServer()
+                                .registryAccess()
+                                .lookupOrThrow(Registries.ENCHANTMENT)
+                                .getOrThrow(Enchantments.RESPIRATION),
+                        stack)
+                > 0;
+    }
+
     private static final EquipmentSlot[] ARMOR_SLOTS = {
         EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
     };
