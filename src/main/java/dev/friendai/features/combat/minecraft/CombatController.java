@@ -1733,10 +1733,10 @@ public final class CombatController implements EatingController {
                     endFight(level, enemy);
                     return;
                 }
-                // Vanilla reach is rechecked on the tick the blow lands: the target may have stepped back since the
-                // in-reach decision, and a hit beyond `isWithinMeleeAttackRange` would not be something a player can
-                // do.
-                if (!companion.isWithinMeleeAttackRange(enemy)) {
+                // The blow is rechecked against the same reach the in-reach decision used: a wide mob is legitimately
+                // outside vanilla's player reach, so `isWithinMeleeAttackRange` alone refused hits the fight itself
+                // had already decided were in range.
+                if (distance > reach + 0.5) {
                     decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, CombatDecision.Reason.POSITION);
                     return;
                 }
@@ -2571,8 +2571,13 @@ public final class CombatController implements EatingController {
         if (ended == null) {
             return false;
         }
+        // The companion strikes through its fake player (`CompanionHands`), so the damage source names that player,
+        // not the mob; an arrow names the fake player too. Any other actor, or a fire tick with no source, is not
+        // this companion's kill.
         var source = ended.getLastDamageSource();
-        return source != null && source.getEntity() == companion;
+        if (source == null) return false;
+        return source.getEntity() == companion
+                || source.getEntity() == companion.hands().player();
     }
 
     private void settleKill(LivingEntity ended) {

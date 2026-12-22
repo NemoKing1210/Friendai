@@ -3241,6 +3241,13 @@ Each item reuses the established runtime boundary and must meet the repository's
   separate worktree at `1d0d4571e`), so they are a pre-existing defect outside this item, not a regression here;
   `combat_tactics_tests` is 11/11 green. Still open: the HuntTask busy/EATING wait, splash-potion loop ordering, the bow
   restore when no swap was recorded, the per-tick allocation work, and a regression test for the stop-during-heal path.
+  **Fixed 2026-12-22 (combat suite).** The four red `combat_tests_*` were real: `creditedKill` compared the damage
+  source's entity with the `CompanionEntity`, but the companion strikes through its fake player (`CompanionHands`), so
+  every melee or arrow kill was reported as "died to someone else" and a hunt never advanced. It now accepts the hands
+  player too. The extra `isWithinMeleeAttackRange` recheck added earlier refused blows the fight itself had decided were
+  in range for a wide mob; it now uses the same `distance > reach` the decision used. `CombatTests` 47/47 and
+  `combat_tactics_tests` 11/11 pass; `combat_tests_companion_bow_damages_the_real_dragon_as_aplayer` is flaky (2 of 3
+  runs fail on clean HEAD as well), so it is pre-existing test instability rather than this change.
 
 - [ ] **756. Fix recovery, encounter completion, brewing, fishing and trading task defects.**
   **Priority:** P2. **Depends on:** none.

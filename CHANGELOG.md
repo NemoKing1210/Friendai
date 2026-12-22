@@ -162,6 +162,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Fixed
 - Asking a companion to read back the chat now returns only that companion's own conversation, not a sibling's.
 
+
+### Fixed
+- A kill the companion lands in melee or with a bow is now credited to it, so a hunt advances instead of reporting that the target died to someone else, and a wide mob is still hit across the reach the fight chose.
+
 ## [0.386.0] - 2026-12-22
 
 ### Fixed
