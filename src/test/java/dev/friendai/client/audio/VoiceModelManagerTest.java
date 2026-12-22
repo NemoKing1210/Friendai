@@ -46,6 +46,7 @@ class VoiceModelManagerTest {
 
     @AfterEach
     void tearDown() {
+        if (manager != null) manager.close();
         server.close();
     }
 

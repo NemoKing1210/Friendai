@@ -54,6 +54,16 @@ public final class VoiceModelManager {
     private final Duration requestTimeout;
     /** One running install per voice; a second caller joins it instead of deleting its staging directory. */
     private final Map<String, CompletableFuture<Path>> inFlight = new ConcurrentHashMap<>();
+    /**
+     * A private daemon executor for the download and unpack work. On the JVM-wide ForkJoin common pool a large voice
+     * install would hold up every other parallel stage in the game.
+     */
+    private final java.util.concurrent.ExecutorService worker =
+            java.util.concurrent.Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "friendai-voice-model");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private final AtomicLong operations = new AtomicLong();
 
@@ -132,13 +142,15 @@ public final class VoiceModelManager {
                 .GET()
                 .build();
         return http.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
-                .thenApplyAsync(response -> {
-                    if (response.statusCode() != 200) {
-                        closeQuietly(response.body());
-                        throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.network"));
-                    }
-                    return save(model, response.body(), stage, part, archive, partDir);
-                })
+                .thenApplyAsync(
+                        response -> {
+                            if (response.statusCode() != 200) {
+                                closeQuietly(response.body());
+                                throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.network"));
+                            }
+                            return save(model, response.body(), stage, part, archive, partDir);
+                        },
+                        worker)
                 .exceptionally(error -> {
                     Throwable cause = error.getCause() != null ? error.getCause() : error;
                     if (cause instanceof UserFacingException user) {
@@ -316,6 +328,11 @@ public final class VoiceModelManager {
         } catch (IOException ignored) {
             // nothing to do
         }
+    }
+
+    /** Releases the private worker once no more installs can arrive. */
+    public void close() {
+        worker.shutdownNow();
     }
 
     private static UserFacingException corrupt() {

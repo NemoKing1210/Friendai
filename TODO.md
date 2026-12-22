@@ -647,7 +647,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** The tick-cost test shows no job/plan list copies on an idle queue; mutating a constructor argument does not change a stored `Job`/`QueuedStep`; restored diagnostic facts use consistent tick values; all execution tests pass.
 
-- [ ] **526. Fix voice capture state machine: PTT cursor, wake-word retry, outbox refusal and wake pre-roll.**
+- [x] **526. Fix voice capture state machine: PTT cursor, wake-word retry, outbox refusal and wake pre-roll.**
 
   **Problem and observable result.** `PushToTalkHandler.onDisconnect` clears `pendingReleases` without advancing `nextReleaseToProcess` (`src/client/java/dev/friendai/client/voice/PushToTalkHandler.java:412`); if a release is pending at disconnect, `drainReleases()` waits forever for the cleared sequence and PTT is dead until restart. `WakeWordHandler` handles `running.problem()` with `reportOnce` + `disarm()` but no cooldown (`WakeWordHandler.java:229`); the next tick recreates the detector/executor, reopens the mic and retries `bundles.install().join()` every tick. On a full outbox, `VoiceSubmission.reserve` reports `QUEUE_FULL` through a `set()` that ignores `RECORDING`/`TRANSCRIBING` (`VoiceSubmission.java:75`), so PTT leaves the HUD stuck red and wake mode overwrites the error with `restoreIndicator()`. `WakeCaptureSession.feed` writes the trigger chunk to `preRoll` before detection and then appends both `preRoll` and the chunk to the utterance (`engine/src/main/java/dev/friendai/features/speech/wake/WakeCaptureSession.java:52`), duplicating the first 20–32 ms of every wake utterance. Audit F17, F18, F19, F54.
 
@@ -657,7 +657,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Reopened (2026-12-22 audit).** The creation-time detector failure branch in `WakeWordHandler.ensureListening` (`WakeWordHandler.java:344-350`) reports the problem and sets the cooldown but never closes or clears `detector`; `SherpaKeywordDetector.prepare()` stays a no-op, so every retry reuses the dead detector and repeats the error until settings change or disconnect. Close and clear the detector in that branch and test replacement after the cooldown.
   **Additional findings (2026-12-22 audit 2).** After a failed wake transcription or refusal acknowledgement, `WakeWordHandler` sets `VoiceState.ERROR` and never restores `LISTENING` while the wake capture remains armed (HUD fades after 3 s and stays blank). Restore LISTENING after the error display window while listening and add a handler test.
 
-- [ ] **527. Move voice release conversion and microphone test off the client thread.**
+- [x] **527. Move voice release conversion and microphone test off the client thread.**
 
   **Problem and observable result.** At PTT release, `PcmConverter.toFloat` runs on the client thread for up to 30–120 s of PCM, then `CloudStt.transcribe` runs `fromFloat`, `WavCodec.encode` and multipart assembly before any async HTTP (`PushToTalkHandler.java:354`, `CloudStt.java:28`, `SttClient.java:37`), causing a visible hitch. The settings microphone test (`VoiceSettingsCategory.java:738`) sleeps 3 s on the common ForkJoin pool, never awaits `capture.opened()` and only checks `pcm == null`; a failed open yields `byte[0]` and can send a billable 44-byte WAV or report empty recognition instead of `no_mic`. Audit F30, F55.
 
@@ -682,7 +682,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Back-to-back Open requests both subscribe; a deeply nested frame decodes to `INVALID_FIELD` without crashing; a refused dismissal leaves free time running; a refused send leaves the log cursor unchanged; tests cover each.
 
-- [ ] **530. Cut protocol copies, skills polling and common-pool model installs.**
+- [x] **530. Cut protocol copies, skills polling and common-pool model installs.**
 
   **Problem and observable result.** `ProtocolFrameCodec.decode` copies the body with `Arrays.copyOfRange` and view codecs then decode the frame and copy again (`engine/src/main/java/dev/friendai/protocol/ProtocolFrameCodec.java:68`), plus payload clones, so a S2C view (up to 1 MiB every 10 ticks) is copied 4+ times on receive. `SkillsViewStream.tick` rebuilds/encodes/sends the full view to every open viewer every 10 ticks unconditionally (`SkillsViewStream.java:148`), unlike memory/places revision streams. `LocalSttBundleManager` runs blocking install/download/save/extract work on the JVM-wide ForkJoin common pool (`LocalSttBundleManager.java:195`). Audit F61, F62, F65.
 

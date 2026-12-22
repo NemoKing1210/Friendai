@@ -19,7 +19,6 @@ import dev.friendai.client.tts.SpeechPlayback;
 import dev.friendai.client.tts.SpeechRuntime;
 import dev.friendai.client.voice.MicCapture;
 import dev.friendai.client.voice.SpeechToText;
-import dev.friendai.client.voice.SpeechWorker;
 import dev.friendai.client.voice.VoiceRuntime;
 import dev.friendai.common.Components;
 import dev.friendai.features.speech.CloudField;
@@ -771,44 +770,55 @@ final class VoiceSettingsCategory {
         ClientSessionId sessionId = FriendaiClient.runtime().sessionId();
         int generation = VoiceRuntime.nextCaptureGeneration();
         MicCapture mic = VoiceRuntime.mic();
-        SpeechWorker.executor().execute(() -> {
-            MicCapture.Capture capture = null;
-            try {
-                capture = mic.start(stt.inputDevice, 5);
-            } catch (RuntimeException unavailable) {
-                reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+        // The settings test sleeps for three seconds by design, so it gets its own daemon thread: on the shared speech
+        // worker it would hold up a push-to-talk release or a wake clip behind it.
+        Thread worker = new Thread(() -> runMicTest(stt, recognizer, sessionId, generation, mic), "friendai-mic-test");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** The blocking part of the settings test: open, record about three seconds, transcribe and report. */
+    private static void runMicTest(
+            ClientConfig.SttSection stt,
+            SpeechToText recognizer,
+            ClientSessionId sessionId,
+            int generation,
+            MicCapture mic) {
+        MicCapture.Capture capture = null;
+        try {
+            capture = mic.start(stt.inputDevice, 5);
+        } catch (RuntimeException unavailable) {
+            reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+            return;
+        }
+        if (capture == null) {
+            reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+            return;
+        }
+        try {
+            // A device that failed to open completes exceptionally; report no_mic and send nothing.
+            capture.opened().get(5, TimeUnit.SECONDS);
+            Thread.sleep(3_000);
+            // This thread owns the capture, so it may wait for the device to close and hand over the clip.
+            byte[] pcm = mic.stop(capture).get(5, TimeUnit.SECONDS);
+            if (!VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
+            if (pcm == null || pcm.length < MIC_TEST_MIN_BYTES) {
+                reportMicTest(sessionId, generation, "friendai.voice.error.empty");
                 return;
             }
-            if (capture == null) {
-                reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
-                return;
-            }
-            try {
-                // A device that failed to open completes exceptionally; report no_mic and send nothing.
-                capture.opened().get(5, TimeUnit.SECONDS);
-                Thread.sleep(3_000);
-                // This already runs on the speech worker, so it may wait for the device to close and hand over the
-                // clip.
-                byte[] pcm = mic.stop(capture).get(5, TimeUnit.SECONDS);
-                if (!VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
-                if (pcm == null || pcm.length < MIC_TEST_MIN_BYTES) {
-                    reportMicTest(sessionId, generation, "friendai.voice.error.empty");
-                    return;
-                }
-                recognizer
-                        .transcribeClip(pcm, stt.language)
-                        .whenComplete((text, error) -> Minecraft.getInstance().execute(() -> {
-                            if (!VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
-                            toast(
-                                    error != null
-                                            ? Components.of(VoiceErrors.userMessage(error))
-                                            : Component.translatable("friendai.config.voice.test_result", text));
-                        }));
-            } catch (Exception e) {
-                mic.stop(capture);
-                reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
-            }
-        });
+            recognizer
+                    .transcribeClip(pcm, stt.language)
+                    .whenComplete((text, error) -> Minecraft.getInstance().execute(() -> {
+                        if (!VoiceRuntime.isCurrentOperation(sessionId, generation)) return;
+                        toast(
+                                error != null
+                                        ? Components.of(VoiceErrors.userMessage(error))
+                                        : Component.translatable("friendai.config.voice.test_result", text));
+                    }));
+        } catch (Exception e) {
+            mic.stop(capture);
+            reportMicTest(sessionId, generation, "friendai.voice.error.no_mic");
+        }
     }
 
     /** Shortest clip worth sending in the settings test: 0.3 s at 16 kHz, 16-bit mono. */

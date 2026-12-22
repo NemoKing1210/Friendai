@@ -336,6 +336,7 @@ public final class SpeechRuntime {
         }
         invalidate();
         OUTPUT.close();
+        MODELS.close();
         WORKER.shutdown();
         try {
             WORKER.awaitTermination(2, TimeUnit.SECONDS);
