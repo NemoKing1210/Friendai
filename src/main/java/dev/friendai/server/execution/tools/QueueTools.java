@@ -589,7 +589,8 @@ public final class QueueTools implements FeatureToolContributor {
         }
         if (selected.isPresent() && !selected.get().text().strip().equalsIgnoreCase(goal.strip())) {
             if (args.has("goal_id"))
-                return ToolResult.error("Invalid plan: use the exact objective of the selected goal");
+                return ToolResult.error("Invalid plan: goal #" + selected.get().id() + " has stored objective \""
+                        + selected.get().text() + "\"; pass that exact objective (queue_show shows the current queue)");
         }
         var goalToAttach = selected.filter(chosen -> chosen.text().strip().equalsIgnoreCase(goal.strip()));
         if (goalToAttach.isPresent()

@@ -1354,8 +1354,21 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // (a restart archived it, a capability change cleared the queue); the goal may take the next plan, whose
         // link replaces the stale id. The plan number alone is not evidence: it is counted per companion queue, so
         // the recorded owner decides which body's queue is asked, and a legacy link falls back to the owner's bodies.
-        if (goal == null || goal.status() != GoalStatus.ACTIVE || goalPlanLive(owner, goal, companion)) {
-            throw new IllegalArgumentException("the requested goal is unavailable or already has a plan");
+        if (goal == null) {
+            throw new IllegalArgumentException("goal #" + goalId
+                    + " was not found; use goal_list to find the stored goal id and its exact objective");
+        }
+        if (goal.status() != GoalStatus.ACTIVE) {
+            throw new IllegalArgumentException("goal #" + goal.id() + " is "
+                    + goal.status().name().toLowerCase(java.util.Locale.ROOT)
+                    + ", not active; stored objective: \"" + goal.text() + "\"");
+        }
+        if (goalPlanLive(owner, goal, companion)) {
+            CompanionEntity holder = goalPlanHolder(owner, goal, companion);
+            String where = holder == null ? "" : " on " + holder.getName().getString();
+            throw new IllegalArgumentException("goal #" + goal.id() + " already has live plan #" + goal.planId() + where
+                    + "; stored objective: \"" + goal.text()
+                    + "\"; use queue_show to inspect that plan or queue_edit to change it");
         }
         return Optional.of(goal);
     }

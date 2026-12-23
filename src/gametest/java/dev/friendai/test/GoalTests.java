@@ -235,6 +235,83 @@ public class GoalTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void goalLinkRefusalsNameTheirDistinctCause(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        Caller owner = owner(player);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var board = runtime.goals().board(player.getUUID());
+
+        ToolResult missing =
+                call(c, owner, "queue_add", "{\"goal\":\"Jump\",\"goal_id\":987654,\"steps\":[{\"tool\":\"jump\"}]}");
+        h.assertTrue(missing.error(), "an unknown goal id is refused");
+        h.assertTrue(
+                missing.content().contains("was not found"),
+                "the refusal names the missing goal: " + missing.content());
+        h.assertTrue(
+                missing.content().contains("goal_list"), "the refusal says how to find the id: " + missing.content());
+
+        h.assertFalse(call(c, owner, "set_goal", "{\"text\":\"Bring logs\"}").error(), "goal set");
+        long blockedId = board.primary().orElseThrow().id();
+        h.assertFalse(
+                call(c, owner, "update_goal", "{\"id\":" + blockedId + ",\"status\":\"blocked\"}")
+                        .error(),
+                "goal blocked");
+        ToolResult inactive = call(
+                c,
+                owner,
+                "queue_add",
+                "{\"goal\":\"Bring logs\",\"goal_id\":" + blockedId + ",\"steps\":[{\"tool\":\"jump\"}]}");
+        h.assertTrue(inactive.error(), "an inactive goal is refused");
+        h.assertTrue(
+                inactive.content().contains("not active"),
+                "the refusal says the goal is not active: " + inactive.content());
+        h.assertTrue(
+                inactive.content().contains("Bring logs"),
+                "the refusal names the stored objective: " + inactive.content());
+
+        h.assertFalse(
+                call(c, owner, "update_goal", "{\"id\":" + blockedId + ",\"text\":\"Wait here\",\"status\":\"active\"}")
+                        .error(),
+                "goal reactivated");
+        long liveId = blockedId;
+        ToolResult wrongText = call(
+                c,
+                owner,
+                "queue_add",
+                "{\"goal\":\"Wait\",\"goal_id\":" + liveId + ",\"steps\":[{\"tool\":\"jump\"}]}");
+        h.assertTrue(wrongText.error(), "a paraphrased objective is refused");
+        h.assertTrue(
+                wrongText.content().contains("Wait here"),
+                "the refusal gives the stored objective: " + wrongText.content());
+        h.assertTrue(
+                wrongText.content().contains("queue_show"),
+                "the refusal gives an inspection hint: " + wrongText.content());
+        ToolResult linked = call(
+                c,
+                owner,
+                "queue_add",
+                "{\"goal\":\"Wait here\",\"goal_id\":" + liveId
+                        + ",\"steps\":[{\"tool\":\"wait\",\"args\":\"{\\\"seconds\\\":30}\"}]}");
+        h.assertFalse(linked.error(), "the matching goal links its plan: " + linked.content());
+        long planId = board.primary().orElseThrow().planId();
+        h.assertTrue(planId > 0, "the goal has a live plan");
+        ToolResult busy = call(
+                c,
+                owner,
+                "queue_add",
+                "{\"goal\":\"Wait here\",\"goal_id\":" + liveId + ",\"steps\":[{\"tool\":\"jump\"}]}");
+        h.assertTrue(busy.error(), "a goal with a live plan is refused");
+        h.assertTrue(
+                busy.content().contains("already has live plan #" + planId),
+                "the refusal names the plan: " + busy.content());
+        h.assertTrue(busy.content().contains("Wait here"), "the refusal gives the stored objective: " + busy.content());
+        h.assertTrue(busy.content().contains("queue_edit"), "the refusal gives a change hint: " + busy.content());
+        h.succeed();
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void queue_add_links_the_plan_to_the_primary_goal(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

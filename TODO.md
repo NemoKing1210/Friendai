@@ -61,7 +61,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Run the duplicate-work/queue-overlap check before requesting a planner consultation for a free-time shift; end or skip the shift quietly without spending the planner call or counting a failure.
   **Done when.** Replayed session: two duplicate free-time requests make 0 planner calls and 0 failed shifts (baseline 2 calls, 37.7 s, 6285 output tokens, 2 failed shifts); a non-duplicate request still consults the planner.
 
-- [ ] **809. Make queue_add goal-link refusals specific and actionable.**
+- [x] **809. Make queue_add goal-link refusals specific and actionable.**
   **Priority:** P3. **Depends on:** none.
   **Problem and observable result.** In `Новый мир` session `session-195457-74d727.jsonl`, `queue_add` failed four times across three companions: seq 156-157 Ring sent a paraphrased goal with `goal_id: 1` and got `Invalid plan: use the exact objective of the selected goal`; seq 627-628 Dusk, seq 766-767 Embermarch and seq 2273-2274 Ring got `Invalid plan: the requested goal is unavailable or already has a plan`. Each refusal caused another LLM round trip; the message does not say whether the goal is missing, inactive, complete, owned by another companion or already linked to a live plan, nor what the stored objective text is. `goalForPlan` conflates the reasons at `CompanionSessions.java:1348-1350`; `QueueTools.java:590-593` echoes them without goal text or plan id.
   **Evidence and entry points.** Logs: `Test Mod` save `Новый мир` session seq 156-157, 627-628, 766-767, 2273-2274. Code: `src/main/java/dev/friendai/server/agent/CompanionSessions.java:1325-1350`; `src/main/java/dev/friendai/server/execution/tools/QueueTools.java:590-593`.
