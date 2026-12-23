@@ -4,12 +4,20 @@ import dev.friendai.agent.perception.DayTime;
 import dev.friendai.agent.perception.PerceptionSnapshot;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
+import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
+import dev.friendai.features.knowledge.ResourceObservation;
+import dev.friendai.features.knowledge.search.TargetKind;
+import dev.friendai.perception.resource.ResourceObserver;
 import dev.friendai.server.agent.perception.PerceptionBuilder;
 import dev.friendai.server.agent.perception.PerceptionContext;
+import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
+import dev.friendai.task.TaskContext;
 import java.util.List;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -17,6 +25,125 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 
 public class PerceptionTests {
+    @GameTest(structure = GameTestArenas.ARENA_64)
+    public void distantEntitySightingsRespectHeadDirectionAndExpire(GameTestHelper h) {
+        GameTestSupport.platform(h, 60);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        companion.setOwner(GameTestSupport.mockPlayerAt(h, 6, 2, 6).getUUID());
+        companion.setYHeadRot(-45.0F);
+        companion.setXRot(0.0F);
+        var visible = h.spawn(EntityTypes.COW, 36, 2, 36);
+        var behind = h.spawn(EntityTypes.SHEEP, 3, 2, 3);
+        var hidden = h.spawn(EntityTypes.PIG, 13, 2, 48);
+        visible.setNoAi(true);
+        behind.setNoAi(true);
+        hidden.setNoAi(true);
+        for (int x = 8; x <= 14; x++) {
+            for (int y = 2; y <= 5; y++) h.setBlock(x, y, 28, Blocks.BRICKS);
+        }
+        var context = new TaskContext(companion, h.getLevel());
+        var observer = context.observations().observer(companion);
+        long now = h.getLevel().getServer().overworld().getGameTime();
+        observer.scheduleSweep(now);
+        observer.tick(32, 4096, Long.MAX_VALUE);
+        var sightings = observer.recentEntitySightings(now);
+        h.assertTrue(
+                sightings.stream().anyMatch(s -> s.entity().equals(visible.getUUID())),
+                "the distant mob in the head direction should be seen: " + sightings);
+        h.assertTrue(
+                sightings.stream().noneMatch(s -> s.entity().equals(behind.getUUID())),
+                "the cone must skip the mob behind: " + sightings);
+        h.assertTrue(
+                sightings.stream().noneMatch(s -> s.entity().equals(hidden.getUUID())),
+                "the opaque wall must hide the pig: " + sightings);
+        var cowTarget = new TargetKind.Entity("minecraft:cow", 32);
+        h.assertTrue(SearchTargets.found(context, cowTarget, 64), "the entity search should use the distant sighting");
+        visible.discard();
+        h.assertTrue(!SearchTargets.found(context, cowTarget, 64), "a departed mob is no longer at its sighting");
+        companion.setYHeadRot(135.0F);
+        h.assertTrue(
+                observer.recentEntitySightings(now + 1).stream()
+                        .anyMatch(s -> s.entity().equals(visible.getUUID())),
+                "turning preserves the recent sighting");
+        h.assertTrue(
+                observer.recentEntitySightings(now + 201).stream()
+                        .noneMatch(s -> s.entity().equals(visible.getUUID())),
+                "old sightings expire");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_64, maxTicks = 1200)
+    public void obtainsWoodFromADistantTreeSeenInTheCone(GameTestHelper h) {
+        GameTestSupport.platform(h, 48);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        companion.setOwner(GameTestSupport.mockPlayerAt(h, 4, 2, 4).getUUID());
+        companion.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        companion.setYHeadRot(-45.0F);
+        companion.setXRot(0.0F);
+        for (int y = 2; y <= 4; y++) h.setBlock(34, y, 34, Blocks.BIRCH_LOG);
+        h.setBlock(
+                34,
+                5,
+                34,
+                Blocks.BIRCH_LEAVES
+                        .defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT, true));
+        h.setBlock(5, 3, 2, Blocks.OBSIDIAN);
+        var context = new TaskContext(companion, h.getLevel());
+        long now = h.getLevel().getServer().overworld().getGameTime();
+        var screened = new ResourceObserver(companion, () -> 64);
+        for (int y = 2; y <= 5; y++) h.setBlock(18, y, 18, Blocks.BRICKS);
+        screened.scheduleSweep(now);
+        h.assertTrue(
+                !seesBlock(screened.tick(32, 4096, Long.MAX_VALUE), "minecraft:birch_log"),
+                "an opaque wall must hide the trunk");
+        for (int y = 2; y <= 5; y++) h.setBlock(18, y, 18, Blocks.AIR);
+        var observer = new ResourceObserver(companion, () -> 64);
+        observer.scheduleSweep(now);
+        var sight = observer.tick(32, 4096, Long.MAX_VALUE);
+        h.assertTrue(seesBlock(sight, "minecraft:birch_log"), "the head-directed rays should see the distant trunk");
+        h.assertTrue(seesBlock(sight, "minecraft:obsidian"), "the original sweep should still see behind the head");
+        for (ResourceObservation observation : sight.observations()) {
+            context.resources().observe(companion, observation);
+        }
+        h.assertTrue(
+                context.ownerKnowledge().snapshot().records().stream()
+                        .anyMatch(record -> record.blockId().equals("minecraft:birch_log")),
+                "the visible trunk should be retained in the resource book");
+        // Use the body's runner so its automatic activity cannot compete with the wood order for movement.
+        var runner = companion.executionCoordinator();
+        var task = new ObtainTask(
+                "minecraft:birch_log",
+                1,
+                false,
+                false,
+                4,
+                1_000,
+                32,
+                32,
+                400,
+                "local",
+                null,
+                null,
+                new MinecraftObtainSubtaskFactory());
+        runner.start(task, "obtain_item");
+        TaskTrace.of(h, runner, companion).succeedWhen(() -> {
+            h.assertTrue(
+                    companion.inventory().countItem(Items.BIRCH_LOG) >= 1,
+                    "the companion should collect wood: " + task.resultSummary());
+            h.assertTrue(
+                    !h.getBlockState(new BlockPos(34, 3, 34)).is(Blocks.BIRCH_LOG), "the distant tree should be cut");
+            h.assertTrue(
+                    companion.blockPosition().distSqr(h.absolutePos(new BlockPos(34, 2, 34))) < 64,
+                    "the companion should walk to the tree");
+        });
+    }
+
+    private static boolean seesBlock(ResourceObserver.ObservationBatch batch, String blockId) {
+        return batch.observations().stream()
+                .anyMatch(observation -> observation.blockId().equals(blockId));
+    }
+
     private static PerceptionSnapshot brief(CompanionEntity companion) {
         var state = GameTestSupport.runtime(companion.level().getServer());
         return PerceptionBuilder.brief(

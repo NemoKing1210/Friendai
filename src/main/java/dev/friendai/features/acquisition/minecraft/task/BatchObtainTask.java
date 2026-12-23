@@ -799,7 +799,7 @@ public final class BatchObtainTask implements Task {
             Map<String, Integer> inventory,
             RecipeIndex book,
             Set<Station> stations) {
-        WorldFacts evidence = WorldScan.scan(c.level(), companion, WorldScan.BLOCK_RADIUS, useContainers, explore)
+        WorldFacts evidence = WorldScan.scan(c, WorldScan.acquisitionRadius(c), useContainers, explore)
                 .withAttemptedSources(attempts.sourceFailures());
         DropIndex drops = DropIndex.of(c.level());
         if (shared != null && shared.sameEvidence(inventory, evidence, attempts, book, drops)) {

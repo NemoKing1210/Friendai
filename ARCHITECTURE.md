@@ -1228,6 +1228,13 @@ and the root skill-teaching adapter.
     can say what it knows and what it is guessing.
   - `ResourceSight` records thin plants crossed by its rays; `FocusedLook` scans loaded sections with bounded work,
     records only candidates reached by a sight ray, and reports when the look is incomplete.
+  - `ResourceObserver` adds a 90-degree head-directed cone to each ordinary sweep. It staggers forward, eye-line
+    and peripheral rays across sweeps and uses the existing configured sight radius (64 by default, up to 128).
+    Cone rays use the shared loaded-chunk sight budget and feed the same block evidence and resource knowledge.
+    `VisionCone` also selects up to eight living entities for occlusion checks in the same queue. The observer
+    retains up to 64 last-seen positions for 200 ticks in its current owner and dimension. `SearchTargets` accepts
+    a sighting when the entity is still near that position and also retains the local sight query. Obtain previews,
+    replans and mining/felling children use the same acquisition radius so distant evidence can lead to work.
   - A verification ticket answers per member (`MemberResult`: present, removed, occluded, unloaded, unfinished) while
     its verdict is `PENDING` whenever a check is still running, so one proven removal is recorded without ending the
     visit for the member still in flight.

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.390.0] - 2026-12-23
+
+### Added
+- Companions scan the distance in the direction they face, remember exposed resources and recent creature sightings, and can walk to a visible tree to gather wood when none grows close by.
+
 ## [0.389.0] - 2026-12-22
 
 ### Added

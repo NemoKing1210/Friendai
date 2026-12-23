@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.389.0-blue)
+![Version](https://img.shields.io/badge/version-0.390.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -221,6 +221,12 @@ Volume, the output device, the maximum length of a spoken phrase and speaking re
 **Voice output** chooses what plays a reply that comes from the companion. **Off** uses Friendai's built-in output on the device chosen above. **Auto** (the default) hands the voice to the optional [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) mod, which plays it from the companion like another player's voice; with [Sound Physics Remastered](https://modrinth.com/mod/sound-physics-remastered) also installed, the voice then echoes in a cave and is muffled behind a wall. It needs that mod installed, its first-run setup finished and its voice chat connected (in singleplayer it connects on its own unless you turned its local server off), and **Voice comes from the companion** on; the volume slider still applies, while the output device and the voice-chat volume follow Simple Voice Chat's own settings. Whenever it cannot be used — the mod is missing, disconnected or its sound is switched off, or the reply is the settings preview — the built-in output speaks instead. Only your own client hears this voice: nothing is sent through the voice-chat server. In `friendai-client.json` the choice is `voice.tts.playback`: `auto` or `builtin`. With Auto, an armed wake word can also listen to your own outgoing voice-chat audio. If voice chat is disconnected, muted or disabled, the armed wake word uses Friendai's built-in microphone.
 
 ## Resource knowledge and search
+
+Companions scan a 90° cone in the direction their head faces, alongside their usual nearby and search sweeps. The
+cone reaches 64 blocks by default in loaded terrain. Set `tasks.resources.observationRadius` in the server config
+to change the range (up to 128 blocks). An exposed tree can become a destination for an order to gather wood.
+Block sightings go into the owner's resource knowledge. Living entities are remembered at their last seen
+position for up to 10 seconds, and a search checks that the entity is still there.
 
 The server keeps a separate resource atlas for each owner in `<world>/friendai/knowledge/<owner-uuid>.json`. It records block locations only after the companion has a clear sight ray or confirms its own successful mining break. Counts are historical observations; a remembered site can be covered or depleted, so `known_resources` reports age and uncertainty and never promises the old count is still available. Its model-facing result is capped at three sites. Acquisition ranks those remembered candidates by approach evidence, historical supply, tool readiness and estimated round-trip cost, then rechecks the chosen site on arrival; a route refusal does not erase valid resource evidence. Queries use saved evidence only and do not load chunks.
 

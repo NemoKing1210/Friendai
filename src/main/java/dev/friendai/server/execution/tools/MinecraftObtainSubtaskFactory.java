@@ -5,6 +5,7 @@ import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.TradingContext;
 import dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory;
 import dev.friendai.features.acquisition.minecraft.ResourceSearchTaskFactory;
+import dev.friendai.features.acquisition.minecraft.search.WorldScan;
 import dev.friendai.features.acquisition.minecraft.task.ExploreTaskFactory;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
@@ -39,7 +40,6 @@ import net.minecraft.world.entity.EntityType;
 /** App-level constructor for acquisition substeps owned by several world features. */
 public final class MinecraftObtainSubtaskFactory
         implements ObtainSubtaskFactory, ExploreTaskFactory, CraftingTaskFactory, ResourceSearchTaskFactory {
-    private static final int MINING_RADIUS = 32;
     private static final int HUNT_RADIUS = 24;
     private static final int FARM_RADIUS = 8;
     private static final int SMELT_WAIT_TICKS = 1_200;
@@ -67,11 +67,12 @@ public final class MinecraftObtainSubtaskFactory
                         smelt.output());
             case ObtainStep.Mine mine ->
                 !context.companion().creativeMode() && isTreeLog(mine.block())
-                        ? new FellLogsTask(blockMatcher(mine.block()), mine.count(), MINING_RADIUS, true)
+                        ? new FellLogsTask(
+                                blockMatcher(mine.block()), mine.count(), WorldScan.acquisitionRadius(context), true)
                         : new MineBlocksTask(
                                 new BlockFilter(blockMatcher(mine.block()), List.of()),
                                 mine.count(),
-                                MINING_RADIUS,
+                                WorldScan.acquisitionRadius(context),
                                 null,
                                 true,
                                 false,

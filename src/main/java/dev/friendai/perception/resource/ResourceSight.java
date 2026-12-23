@@ -36,6 +36,9 @@ public final class ResourceSight {
 
         BlockPos hitBlock();
 
+        /** True if a broad ray traversed its entire segment without hitting a blocker or an unloaded chunk. */
+        boolean reachedEnd();
+
         List<BlockPos> openAirCells();
 
         boolean unobstructedOpenCorridor();
@@ -197,6 +200,11 @@ public final class ResourceSight {
         @Override
         public BlockPos hitBlock() {
             return hit;
+        }
+
+        @Override
+        public boolean reachedEnd() {
+            return cursor > 1.0 + EPSILON && hit == null;
         }
 
         @Override

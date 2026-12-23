@@ -300,6 +300,9 @@ const RU = {
   "Obtain planner": "Планировщик добычи",
   "Local ingredient first": "Сначала то, что рядом",
   "Depth up to 8, fourteen step kinds.": "Глубина до 8, четырнадцать видов шагов.",
+  "Distance vision": "Дальнее зрение",
+  "Scans where the companion looks, remembers exposed resources and recent creature sightings, and works alongside the nearby sweeps.":
+    "Компаньон осматривает пространство перед собой, запоминает открытые ресурсы и недавно замеченных существ. Дальний обзор дополняет поиск поблизости.",
   "Frontier search": "Поиск по границе",
   "Biome edges, water, hazards and trails.": "Границы биомов, вода, опасности и следы.",
   "Grounded search targets": "Цели поиска на земле",

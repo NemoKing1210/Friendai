@@ -18,11 +18,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-/** Produces only direct, geometrically visible block evidence. */
+/** Produces direct block and entity observations from geometrically visible sight lines. */
 public final class ResourceObserver {
+    public static final int MAX_SIGHT_RADIUS = 128;
+    private static final int MAX_ENTITY_SIGHTINGS = 64;
+    private static final long ENTITY_SIGHTING_TICKS = 200;
     private static final int MAX_QUEUED_RAYS = 512;
     private static final int MAX_CHANGED_JOBS = 256;
     private static final int MAX_COMPLETED_TARGETS = 512;
@@ -46,10 +50,13 @@ public final class ResourceObserver {
     private final ArrayDeque<PendingRay> queue = new ArrayDeque<>();
     private final Set<BlockPos> queuedTargets = new HashSet<>();
     private final Map<Long, TargetResult> completedTargets = new LinkedHashMap<>();
+    private final Map<UUID, EntitySighting> entitySightings = new LinkedHashMap<>();
     private String dimension;
     private UUID owner;
     private long nextSweep = Long.MIN_VALUE;
     private Vec3 lastSweepEye;
+    private long coneSweep;
+    private boolean entitySweepPending;
     private int changedQueued;
     private long nextTargetRequest = 1;
 
@@ -99,12 +106,16 @@ public final class ResourceObserver {
         BlockPos center = BlockPos.containing(eye);
         BlockPos foot = companion.blockPosition();
         int scheduled = 0;
-        double reach = radius();
+        double reach = sightRadius();
         // Cardinal rays are the shortest route to current surface evidence, so put them
         // ahead of the broad scan while keeping the scan itself in FIFO order.
         for (Vec3 direction : CARDINALS)
             if (enqueue(eye, eye.add(direction.scale(reach)), null, false, false, true)) scheduled++;
         if (target != null) scheduled += scheduleAttention(eye, foot, reach, target, tick);
+        for (Vec3 endpoint : VisionCone.endpoints(companion, eye, reach, ++coneSweep)) {
+            if (enqueueCone(eye, endpoint, null)) scheduled++;
+        }
+        entitySweepPending = true;
         // Aim a bounded set of near-field checks at geometric face centers. These targets are
         // selected without reading block identity; ResourceSight emits a block only when it is
         // the first visible obstruction on the ray.
@@ -273,7 +284,7 @@ public final class ResourceObserver {
 
     private boolean inspectTarget(BlockPos target, boolean changed, boolean sweep, long requestId) {
         BlockPos key = target.immutable();
-        double radius = radius();
+        double radius = sightRadius();
         if (companion.getEyePosition().distanceToSqr(Vec3.atCenterOf(key)) > radius * radius) return false;
         if (queuedTargets.contains(key)) return false;
         if (changed && changedQueued >= MAX_CHANGED_JOBS) return false;
@@ -299,6 +310,53 @@ public final class ResourceObserver {
         return true;
     }
 
+    private boolean enqueueCone(Vec3 eye, Vec3 endpoint, @Nullable UUID entity) {
+        if (queue.size() >= MAX_QUEUED_RAYS) return false;
+        PendingRay ray = new PendingRay(eye, endpoint, null, false, dimension, true, 0);
+        ray.cone = true;
+        ray.entity = entity;
+        if (entity != null) queue.addFirst(ray);
+        else queue.addLast(ray);
+        return true;
+    }
+
+    private void scheduleEntityVision(ServerLevel level, Vec3 eye, long tick) {
+        for (LivingEntity entity : VisionCone.entities(level, companion, eye, sightRadius(), candidate -> {
+            EntitySighting previous = entitySightings.get(candidate.getUUID());
+            return previous == null || tick - previous.observedTick() >= SWEEP_INTERVAL;
+        })) {
+            enqueueCone(eye, entity.getBoundingBox().getCenter(), entity.getUUID());
+        }
+    }
+
+    private void recordEntity(ServerLevel level, PendingRay ray, long tick) {
+        if (!ray.job.reachedEnd()
+                || !(level.getEntity(ray.entity) instanceof LivingEntity entity)
+                || !entity.isAlive()
+                || entity.isInvisible()
+                || entity.getBoundingBox().getCenter().distanceToSqr(ray.end) > 0.25) return;
+        entitySightings.remove(ray.entity);
+        entitySightings.put(
+                ray.entity,
+                new EntitySighting(
+                        ray.entity,
+                        BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString(),
+                        BlockPos.containing(ray.end),
+                        tick));
+        if (entitySightings.size() > MAX_ENTITY_SIGHTINGS) {
+            entitySightings.remove(entitySightings.keySet().iterator().next());
+        }
+    }
+
+    /** Last observed positions of living entities in the current owner and dimension, in sighting order. */
+    public List<EntitySighting> recentEntitySightings(long tick) {
+        if (entitySightings.isEmpty() || !refreshIdentity()) return List.of();
+        return entitySightings.values().stream()
+                .filter(sighting ->
+                        tick >= sighting.observedTick() && tick - sighting.observedTick() <= ENTITY_SIGHTING_TICKS)
+                .toList();
+    }
+
     public int queuedJobs() {
         return queue.size();
     }
@@ -313,8 +371,8 @@ public final class ResourceObserver {
      * distance a search may cover is decided by the search's own radius, so a wider sight is not silently cut back to
      * the old 64-block cap; the shared {@code ObservationScheduler} budget still bounds the work done each tick.
      */
-    private double radius() {
-        return Math.max(4, Math.min(128, observationRadius.getAsInt()));
+    public int sightRadius() {
+        return Math.clamp(observationRadius.getAsInt(), 4, MAX_SIGHT_RADIUS);
     }
 
     public ObservationBatch tick(int rayBudget, int cellBudget, long deadlineNanos) {
@@ -327,13 +385,19 @@ public final class ResourceObserver {
         int rays = 0;
         int cells = 0;
         boolean attemptedWork = false;
+        int reach = sightRadius();
+        ServerLevel level = (ServerLevel) companion.level();
         while (!queue.isEmpty()
                 && rays < rayBudget
                 && cells < cellBudget
                 && (!attemptedWork || System.nanoTime() < deadlineNanos)) {
             PendingRay pending = queue.peekFirst();
             Vec3 eye = companion.getEyePosition();
-            if (pending.dimension == null || !pending.dimension.equals(dimension)) {
+            if (pending.dimension == null
+                    || !pending.dimension.equals(dimension)
+                    || (pending.cone
+                            && !VisionCone.contains(
+                                    VisionCone.look(companion), pending.end.subtract(pending.origin), reach))) {
                 queue.removeFirst();
                 forgetTarget(pending);
                 continue;
@@ -342,8 +406,7 @@ public final class ResourceObserver {
                 // The companion walked away from where it queued this ray. A cell it dug open is exactly what it must
                 // not lose sight of, so aim the same ray from where it stands now; only a cell that left the
                 // observation radius is dropped.
-                if (pending.target == null
-                        || eye.distanceToSqr(Vec3.atCenterOf(pending.target)) > radius() * radius()) {
+                if (pending.target == null || eye.distanceToSqr(Vec3.atCenterOf(pending.target)) > reach * reach) {
                     queue.removeFirst();
                     forgetTarget(pending);
                     continue;
@@ -360,7 +423,6 @@ public final class ResourceObserver {
                 continue;
             }
             if (pending.job == null) {
-                ServerLevel level = (ServerLevel) companion.level();
                 pending.job = ResourceSight.rayTo(level, pending.origin, pending.end, pending.target);
             }
             int allowance = Math.max(0, cellBudget - cells);
@@ -372,6 +434,17 @@ public final class ResourceObserver {
             rays++;
             forgetTarget(pending);
             boolean fromHere = pending.origin.distanceToSqr(companion.getEyePosition()) <= 4.0;
+            if (pending.cone && fromHere) {
+                long tick = level.getServer().overworld().getGameTime();
+                if (pending.entity != null) {
+                    recordEntity(level, pending, tick);
+                    continue;
+                }
+                if (entitySweepPending && System.nanoTime() < deadlineNanos) {
+                    entitySweepPending = false;
+                    scheduleEntityVision(level, eye, tick);
+                }
+            }
             if (pending.requestId > 0 && fromHere) {
                 String blockId = "";
                 if (outcome == ResourceSight.Outcome.VISIBLE && pending.job.hitBlock() != null) {
@@ -445,6 +518,8 @@ public final class ResourceObserver {
         queue.clear();
         queuedTargets.clear();
         completedTargets.clear();
+        entitySightings.clear();
+        entitySweepPending = false;
         changedQueued = 0;
     }
 
@@ -498,6 +573,8 @@ public final class ResourceObserver {
         final long requestId;
 
         final String dimension;
+        boolean cone;
+        UUID entity;
         ResourceSight.Job job;
 
         PendingRay(
@@ -524,6 +601,8 @@ public final class ResourceObserver {
             int raysCompleted,
             int cellsVisited,
             int queuedRemaining) {}
+
+    public record EntitySighting(UUID entity, String entityId, BlockPos position, long observedTick) {}
 
     public record TargetResult(ResourceSight.Outcome outcome, String blockId) {
         public TargetResult {

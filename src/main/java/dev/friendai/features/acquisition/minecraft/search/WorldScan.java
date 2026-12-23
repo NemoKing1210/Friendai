@@ -74,6 +74,13 @@ public final class WorldScan {
         return scan(context, radius, containers, explore, Set.of(), Set.of());
     }
 
+    /** Automatic acquisition keeps its nearby range and can use evidence from the configured distance vision. */
+    public static int acquisitionRadius(TaskContext context) {
+        return Math.max(
+                BLOCK_RADIUS,
+                context.observations().observer(context.companion()).sightRadius());
+    }
+
     public static WorldFacts scan(
             TaskContext context,
             int radius,

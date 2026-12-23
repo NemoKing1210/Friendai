@@ -30,6 +30,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * The Minecraft half of a target search: resolves a requested target into a {@link TargetKind}, builds the facts a
@@ -202,7 +203,9 @@ public final class SearchTargets {
                         "",
                         Set.of(),
                         Set.of(),
-                        visibleEntityIds(level, companion, entity.radius()),
+                        entitySighted(context, entity, radius)
+                                ? Set.of(entity.id())
+                                : visibleEntityIds(level, companion, entity.radius()),
                         Set.of());
             case TargetKind.Place ignored ->
                 new TargetKind.CandidateFacts(
@@ -210,6 +213,26 @@ public final class SearchTargets {
             case TargetKind.Structure ignored -> throw new IllegalStateException("handled above");
         };
         return kind.matches(facts);
+    }
+
+    private static boolean entitySighted(TaskContext context, TargetKind.Entity target, int radius) {
+        CompanionEntity companion = context.companion();
+        ServerLevel level = context.level();
+        var observer = context.observations().observer(companion);
+        int reach = Math.min(radius, observer.sightRadius());
+        long tick = level.getServer().overworld().getGameTime();
+        for (var sighting : observer.recentEntitySightings(tick)) {
+            if (!target.id().equals(sighting.entityId())
+                    || companion.blockPosition().distSqr(sighting.position()) > reach * reach) continue;
+            // A mobile target can leave its last known position. Confirm the sighting without tracking it to a
+            // new position through cover or treating a dead or unloaded mob as a successful search.
+            if (level.getEntity(sighting.entity()) instanceof LivingEntity entity
+                    && entity.isAlive()
+                    && !entity.isInvisible()
+                    && entity.getBoundingBox().getCenter().distanceToSqr(Vec3.atCenterOf(sighting.position())) <= 4.0)
+                return true;
+        }
+        return false;
     }
 
     public static String biomeAt(ServerLevel level, Pos pos) {

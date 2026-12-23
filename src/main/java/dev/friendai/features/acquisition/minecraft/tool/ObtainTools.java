@@ -352,8 +352,9 @@ public final class ObtainTools implements FeatureToolContributor {
     private static String planText(CompanionEntity companion, String item, int count, SearchOptions options) {
         ServerLevel level = (ServerLevel) companion.level();
         Map<String, Integer> inventory = inventoryMap(companion);
+        var context = taskContext(companion);
         WorldFacts world = WorldScan.scan(
-                taskContext(companion), WorldScan.BLOCK_RADIUS, options.useContainers(), options.explore());
+                context, WorldScan.acquisitionRadius(context), options.useContainers(), options.explore());
         ObtainPlan plan = ObtainPlanner.plan(
                 item, count, inventory, RecipeIndex.of(level), DropIndex.of(level), world, options.trading());
         if (!plan.actionable()) {

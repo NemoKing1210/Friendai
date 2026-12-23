@@ -589,9 +589,8 @@ public final class ObtainTask implements Task {
         ServerLevel level = c.level();
         long scanStart = System.nanoTime();
         WorldFacts facts = WorldScan.scan(
-                        level,
-                        companion,
-                        WorldScan.BLOCK_RADIUS,
+                        c,
+                        WorldScan.acquisitionRadius(c),
                         useContainers,
                         explore,
                         verifiedPresentSites,

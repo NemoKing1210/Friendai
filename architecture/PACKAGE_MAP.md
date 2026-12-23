@@ -180,7 +180,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `entity` | Companion entity, body/facing, roster/carry data, chunk loading, placement, equipment text | `CompanionEntity`, `CompanionManager`, `CompanionBody`, `CompanionFacing`, `CompanionRosterData`, `CompanionCarryData`, `CompanionChunkLoader`, `EquipmentText` |
 | `features/acquisition/minecraft` | Adapters between root tasks and pure acquisition | `ObtainSubtaskFactory`, `ResourceSearchTaskFactory` |
 | `features/acquisition/minecraft/kit` | Live-body expedition kit adapter | `ExpeditionKit` |
-| `features/acquisition/minecraft/search` | World scan, drop index, resource resolver, search targets | `WorldScan`, `DropIndex`, `ResourceResolver`, `SearchTargets` |
+| `features/acquisition/minecraft/search` | Acquisition evidence and radius, drop index, resource resolver, search targets | `WorldScan`, `DropIndex`, `ResourceResolver`, `SearchTargets` |
 | `features/acquisition/minecraft/task` | Obtain, batch, search and visit tasks with checkpoints | `ObtainTask`, `BatchObtainTask`, `SearchResourceTask`, `VisitResourceTask`, `ResourceSearchDriver`, `ObtainCheckpoints` |
 | `features/acquisition/minecraft/tool` | Obtain and resource tool contributors | `ObtainTools`, `ResourceTools` |
 | `features/animals` | Pure pet/horse bond models, stray detection, bait/saddle accounting and pet/ride commands | `PetBonds`, `HorseBond` |
@@ -252,7 +252,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `llm/http` | HTTP transport with retries and key redaction | `HttpTransport` |
 | `menu` | Companion inventory menu | `FriendaiMenus`, `CompanionInventoryMenu`, `CompanionEquipmentContainer` |
 | `mixin` | Fabric mixins (authoritative list in `friendai.mixins.json`) | `NearestAttackableTargetGoalMixin`, `PlayerAdvancementsMixin`, `EnderDragonFightMixin`, `ItemEntityPickupMixin`, `BehaviorUtilsBarterOutputMixin`, `PiglinAiInvoker`, `TargetGoalAccessor`, `EnderDragonFightAccessor`, `FishingHookAccessor` |
-| `perception/resource` | Resource observation scheduling and sight | `ObservationScheduler`, `ResourceCandidates`, `ResourceSight`, `FocusedLook`, `CaveEntranceDetector` |
+| `perception/resource` | Resource observation scheduling, sight rays and recent entity sightings | `ObservationScheduler`, `ResourceObserver`, `VisionCone`, `ResourceCandidates`, `ResourceSight`, `FocusedLook`, `CaveEntranceDetector` |
 | `server/agent` | Per-server brain wiring: sessions, gateway, planner and autonomy drivers, events | `CompanionSessions`, `CompanionSession`, `AgentGatewayFactory`, `PlannerAdapter`, `FreeTimeDriver`, `AutonomyFactsBuilder`, `RoutineDriver`, `SessionEvents`, `ServerBrainScheduler`, `GoalOutcomeRecorder`, `ConversationExtractionCoordinator` |
 | `server/agent/chat` | Chat routing, speaking and order handling | `ChatRouter`, `CompanionRouting`, `CompanionSpeaker`, `LocalOrderExecutor`, `TeamOrdersHandler` |
 | `server/agent/coordination` | Server-side team coordination and dispatch | `ServerCoordination`, `TeamDispatch`, `SiblingWorkClaims`, `CoordinationToolAccess` |
