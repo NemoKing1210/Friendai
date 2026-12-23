@@ -804,6 +804,13 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return false;
     }
 
+    /** True while a live queued job belongs to a plan free time started. */
+    public boolean autonomousWorkQueued() {
+        for (Job job : queueDriver.queue().jobs())
+            if (!JobQueue.terminal(job) && queueDriver.isAutonomous(job.planId())) return true;
+        return false;
+    }
+
     /**
      * Whether work that can start now is already here: the active task (unless it is only the idle follow), a job
      * already running, or a pending job whose guards, holds, dependencies and plan status let the queue select it.

@@ -43,6 +43,12 @@ final class ShiftPlanRequester {
     /** The duplicate guard the driver owns. */
     interface Refusal {
         Optional<String> check(CompanionEntity companion, boolean ownerGoalActive, List<ReflexStep> steps);
+
+        /**
+         * Why a new free-time shift would only repeat work the companion's queue already holds as a live plan free time
+         * started, without knowing the proposed steps yet.
+         */
+        Optional<String> queued(CompanionEntity companion);
     }
 
     /**
@@ -217,6 +223,32 @@ final class ShiftPlanRequester {
         int epoch = planEpoch.apply(owner, body);
         Caller caller = new Caller(owner, "", AccessLevel.OWNER);
         PlanSubject subject = new PlanSubject.FreeTimeShift(shiftId);
+        FreeTime beforePlan = service.state(owner);
+        Shift currentShift = beforePlan == null ? null : beforePlan.shiftFor(body);
+        Optional<String> preQueued = refusal.queued(companion);
+        if (preQueued.isEmpty() && currentShift != null) {
+            AutonomyFacts f = facts.build(companion, owner, FreeTimeDriver.now(), placeService);
+            Optional<List<ReflexStep>> template =
+                    ownerWish ? fallbacks.forWish(currentShift, f) : fallbacks.forNeed(currentShift, f);
+            if (template.isPresent()) {
+                preQueued = refusal.check(companion, false, template.get());
+            }
+        }
+        if (preQueued.isPresent()) {
+            brains.plannerDebug(owner, "planner disposition=skipped: the queue already holds this work");
+            if (currentShift != null) {
+                // Close the shift quietly: no planner call, no failure budget and no owner report. The history line
+                // stays so the status can still say why nothing started.
+                service.finishShift(
+                        owner,
+                        body,
+                        true,
+                        "the queue already holds this work",
+                        FreeTimeDriver.now(),
+                        ShiftStopWhen.WORK_CONFLICTS);
+            }
+            return;
+        }
         PlanningDecision decision = planningPolicy.beforeTurn(PlanSignals.freeTimeShift(shiftId), plannerMode.get());
         if (!decision.required()) {
             brains.plannerDebug(owner, "planner disposition=given up: " + decision.reason());

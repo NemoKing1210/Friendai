@@ -1061,6 +1061,52 @@ public class FreeTimeTests {
         });
     }
 
+    /** A queued free-time plan holds a new duplicate shift before any planner consultation or failed shift. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 200)
+    public void queuedAutonomousWorkSkipsThePlannerBeforeAnyCall(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        var caller = new dev.friendai.execution.tool.Caller(owner, "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var queued = GameTestToolRegistry.addPlan(
+                c,
+                caller,
+                com.google.gson.JsonParser.parseString("{\"goal\":\"wait here\",\"on_failure\":\"stop_plan\","
+                                + "\"steps\":[{\"tool\":\"wait\",\"args\":{\"seconds\":10}}]}")
+                        .getAsJsonObject(),
+                builtins.taskTools(),
+                false,
+                Set.of());
+        h.assertTrue(!queued.error(), queued.content());
+        c.executionCoordinator()
+                .markAutonomousPlan(queuePlanId(queued.content()).orElseThrow());
+        var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();
+        int[] plannerCalls = {0};
+        brains.setPlannerOverride(owner, input -> {
+            plannerCalls[0]++;
+            return CompletableFuture.completedFuture(jumpPlan());
+        });
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        GameTestSupport.runtime(h.getLevel().getServer()).freeTime().awaitChoice(owner);
+        var result = driver(h).choose(c, "practise jumping", List.of(), "", 5, "EXPLORE");
+        h.assertTrue(!result.error(), result.content());
+        h.assertValueEqual(plannerCalls[0], 0, "no planner consultation for work the queue already holds");
+        var state = driver(h).state(owner);
+        h.assertTrue(state.shift() == null, "the duplicate shift is closed: " + state);
+        h.assertTrue(
+                !state.history().isEmpty()
+                        && state.history().getFirst().summary().contains("already holds"),
+                "the skip is recorded quietly: " + state.history());
+        h.assertTrue(
+                state.history().getFirst().success(),
+                "a skipped duplicate is not counted as a failed shift: " + state.history());
+        h.assertValueEqual(c.executionCoordinator().queue().planCount(), 1, "only the existing plan remains");
+        driver(h).stop(owner, "test over");
+        h.succeed();
+    }
+
     /**
      * A sibling's free-time consultation is logged under the sibling's companion id and log session, not the owner's
      * primary body, so its plan records and shift records share one trace.

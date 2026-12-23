@@ -273,7 +273,20 @@ public final class FreeTimeDriver {
                 this::budget,
                 taskTools,
                 planTools,
-                (companion, ownerGoalActive, steps) -> refusalToStart(companion, ownerGoalActive, steps),
+                new ShiftPlanRequester.Refusal() {
+                    @Override
+                    public Optional<String> check(
+                            CompanionEntity companion, boolean ownerGoalActive, List<ReflexStep> steps) {
+                        return refusalToStart(companion, ownerGoalActive, steps);
+                    }
+
+                    @Override
+                    public Optional<String> queued(CompanionEntity companion) {
+                        return companion.executionCoordinator().autonomousWorkQueued()
+                                ? Optional.of("the queue already holds this work")
+                                : Optional.empty();
+                    }
+                },
                 (companion, shift, steps) -> FreeTimePlanGate.review(config.get(), companion, shift, steps),
                 (owner, companion, need, nowMillis) -> coolDownNeed(
                         owner,

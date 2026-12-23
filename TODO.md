@@ -54,7 +54,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Simulate planned craft/smelt steps against the carried inventory in the free-time admission path (bounded preflight in `FreeTimePlanGate`), and repair or refuse a plan whose craft step lacks ingredients with no earlier obtain step; keep live replanning when the world changes.
   **Done when.** A `FreeTimePlanGate` unit test rejects/repairs `craft_item stick ×6` with 2 sticks and no planks before queueing, and both logged scenarios no longer end a shift with `ingredients_missing` after a validated plan.
 
-- [ ] **808. Skip free-time planner calls and failed shifts when the queue already holds the work.**
+- [x] **808. Skip free-time planner calls and failed shifts when the queue already holds the work.**
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** In `Новый мир` session `session-195457-74d727.jsonl`, Dusk's `free_time_shift #2` and `#6` each reached the planner before the duplicate check: seq 2208 `durationMs=27148`, `outputTokens=4525`, immediately seq 2209 `shift ended: failed: the queue already holds this work`, seq 2210 `planner fallback free_time_shift #2 refused`; seq 2289 `durationMs=10598`, `outputTokens=1760`, seq 2290 the same failure, seq 2291 refused. The refusal check runs only after the planner answer arrives (`ShiftPlanRequester.java:280-297`).
   **Evidence and entry points.** Logs: `Test Mod` save `Новый мир` session seq 2208-2210, 2289-2291. Code: `src/main/java/dev/friendai/server/agent/ShiftPlanRequester.java:280-297`.
