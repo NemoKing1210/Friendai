@@ -720,6 +720,7 @@ public final class CompanionBrain {
         turnGoalIds.clear();
         incidents.cancelled();
         pendingPlans.clear();
+        pendingClarifications.clearSocialAll();
         recoveryTurn = false;
         turnEvents = List.of();
         turnMemoryQuery = "";
@@ -759,6 +760,11 @@ public final class CompanionBrain {
 
     public boolean isThinking() {
         return thinking;
+    }
+
+    /** Drops every pending social question this companion asked, for a new owner order, stop or dimension change. */
+    public void clearSocialQuestions() {
+        pendingClarifications.clearSocialAll();
     }
 
     /** Whether this companion still waits for an answer to a question it asked this player on this channel. */
@@ -2609,20 +2615,43 @@ public final class CompanionBrain {
         if (turnCaller == null || turnAudience == null) return;
         String text = trimWrappingQuotes(spoken == null ? "" : spoken);
         if (text.isEmpty()) return;
+        boolean opening = isUnpromptedOwnerOpening();
         if (endsWithQuestionMark(text)) {
-            rememberTypedClarification(text);
+            rememberTypedClarification(text, opening);
+        } else if (opening) {
+            // A companion-started line that is not a question ends any earlier small-talk question it asked.
+            pendingClarifications.clearSocial(turnCaller.uuid());
         } else {
             pendingClarifications.clear(turnCaller.uuid(), turnAudience);
         }
+    }
+
+    /** Whether the running turn was started by the companion's own social opener with no owner message behind it. */
+    private boolean isUnpromptedOwnerOpening() {
+        return turnPlayerTexts.isEmpty()
+                && turnEvents.stream().anyMatch(event -> event instanceof BrainEvent.SocialOpening);
     }
 
     /**
      * A question the companion asked is bound to what it is missing, so a short answer resolves the right one and a
      * bare "yes" cannot approve work nobody named. A plan waiting for this caller becomes an approval tied to its id;
      * a question offering "x or y" becomes a choice over those options; anything else stays an ordinary question.
+     *
+     * <p>A question the companion started on its own is bound as {@link PendingClarifications.Kind#SOCIAL} for both
+     * owner channels, public chat and private voice, so a short reply in either reaches the asker first. The stored
+     * question type is unchanged; the copy in the other channel closes when one channel answers.
      */
-    private void rememberTypedClarification(String text) {
+    private void rememberTypedClarification(String text, boolean opening) {
         UUID caller = turnCaller.uuid();
+        if (opening) {
+            List<PendingClarifications.Slot> slots = openingSlots(text);
+            long now = scheduler.nowMillis();
+            pendingClarifications.remember(
+                    caller, Audience.PUBLIC, PendingClarifications.Kind.SOCIAL, text, "", slots, now);
+            pendingClarifications.remember(
+                    caller, Audience.PRIVATE, PendingClarifications.Kind.SOCIAL, text, "", slots, now);
+            return;
+        }
         PendingPlan waiting = pendingPlans.get(caller);
         if (waiting != null && refersToPendingPlan(text, waiting)) {
             pendingClarifications.remember(
@@ -2648,6 +2677,12 @@ public final class CompanionBrain {
             return;
         }
         pendingClarifications.remember(caller, turnAudience, text, scheduler.nowMillis());
+    }
+
+    /** The typed options a companion-started question offers, or none for an open question. */
+    private static List<PendingClarifications.Slot> openingSlots(String text) {
+        List<String> options = offeredOptions(text);
+        return options.size() >= 2 ? List.of(new PendingClarifications.Slot("reply", options)) : List.of();
     }
 
     /** True when the reply names the waiting proposal, so its approval question is the one a "yes" answers. */

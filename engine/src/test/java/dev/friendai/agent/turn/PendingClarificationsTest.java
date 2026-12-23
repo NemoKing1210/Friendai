@@ -184,4 +184,78 @@ class PendingClarificationsTest {
 
         assertEquals(1, pending.open(OWNER, PUBLIC).size(), "the open choice stays for the owner to answer");
     }
+
+    @Test
+    void aSocialQuestionBoundToBothChannelsAcceptsEitherAndClosesBothCopies() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER, PUBLIC, PendingClarifications.Kind.SOCIAL, "What are you building next?", "", List.of(), 1_000);
+        pending.remember(
+                OWNER, PRIVATE, PendingClarifications.Kind.SOCIAL, "What are you building next?", "", List.of(), 1_000);
+
+        assertTrue(pending.canAnswer(OWNER, PUBLIC, "a cottage", 1_100));
+        assertTrue(pending.canAnswer(OWNER, PRIVATE, "a cottage", 1_100), "private voice answers the asker too");
+        var resolution = pending.resolve(
+                        new BrainEvent.PlayerSaid(OWNER, "owner", "a cottage", BrainEvent.Source.CHAT), 1_200)
+                .orElseThrow();
+        assertEquals("What are you building next?", resolution.question());
+        assertEquals(PendingClarifications.Kind.SOCIAL, resolution.kind());
+        assertTrue(pending.open(OWNER, PUBLIC).isEmpty());
+        assertTrue(pending.open(OWNER, PRIVATE).isEmpty(), "the other channel's copy closes with the answered one");
+    }
+
+    @Test
+    void aSlotBoundSocialQuestionWaitsForAnOfferedAnswer() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.SOCIAL,
+                "Tea or coffee?",
+                "",
+                List.of(new PendingClarifications.Slot("reply", List.of("tea", "coffee"))),
+                1_000);
+
+        assertTrue(pending.resolve(said(OWNER, "yes"), 1_100).isEmpty(), "a bare yes resolves no option");
+        assertEquals(1, pending.open(OWNER, PUBLIC).size());
+        assertEquals(
+                "Tea or coffee?",
+                pending.resolve(said(OWNER, "coffee"), 1_200).orElseThrow().question());
+        assertTrue(pending.open(OWNER, PUBLIC).isEmpty());
+    }
+
+    @Test
+    void clearingSocialQuestionsKeepsWorkDecisionsOpen() {
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.APPROVAL,
+                "Shall I start plan #7?",
+                "plan:7",
+                List.of(new PendingClarifications.Slot("approval", List.of("yes", "no"))),
+                1_000);
+        pending.remember(
+                OWNER, PUBLIC, PendingClarifications.Kind.SOCIAL, "What are you building next?", "", List.of(), 1_000);
+        pending.remember(
+                OWNER, PRIVATE, PendingClarifications.Kind.SOCIAL, "What are you building next?", "", List.of(), 1_000);
+
+        pending.clearSocial(OWNER);
+
+        assertEquals(1, pending.open(OWNER, PUBLIC).size());
+        assertEquals("plan:7", pending.open(OWNER, PUBLIC).getFirst().intentId());
+        assertTrue(pending.open(OWNER, PRIVATE).isEmpty());
+    }
+
+    @Test
+    void aSocialQuestionExpiresCleanly() {
+        PendingClarifications pending = new PendingClarifications(10_000);
+        pending.remember(OWNER, PUBLIC, PendingClarifications.Kind.SOCIAL, "How was the trip?", "", List.of(), 1_000);
+        pending.remember(OWNER, PRIVATE, PendingClarifications.Kind.SOCIAL, "How was the trip?", "", List.of(), 1_000);
+        assertFalse(pending.canAnswer(OWNER, PUBLIC, "fun", 11_001));
+        assertFalse(pending.canAnswer(OWNER, PRIVATE, "fun", 11_001));
+        assertTrue(pending.resolve(said(OWNER, "fun"), 11_001).isEmpty());
+        assertTrue(pending.open(OWNER, PUBLIC).isEmpty());
+        assertTrue(pending.open(OWNER, PRIVATE).isEmpty());
+    }
 }

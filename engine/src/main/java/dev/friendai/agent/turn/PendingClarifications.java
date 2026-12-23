@@ -182,6 +182,9 @@ public final class PendingClarifications {
             if (untyped.isEmpty()) return Optional.empty();
             // Several untyped questions stay open and are presented together, so the model names which one is meant.
             list.removeAll(untyped);
+            for (Open entry : untyped) {
+                dropSocialCopies(list, entry.question());
+            }
             if (list.isEmpty()) open.remove(said.playerUuid());
             if (untyped.size() == 1) {
                 return Optional.of(new Resolution(
@@ -195,7 +198,13 @@ public final class PendingClarifications {
         boolean ambiguous =
                 matched.kind() == Kind.CHOICE && !matched.slots().isEmpty() && !namesOption(matched, answer);
         if (ambiguous) return Optional.of(new Resolution(matched.question(), matched.kind(), matched.intentId(), true));
-        list.remove(matched);
+        if (matched.kind() == Kind.SOCIAL) {
+            // An unprompted owner-facing question is bound to both the public chat and private voice channels of
+            // its owner; answering it in one channel closes the copy in the other instead of leaving a stale route.
+            dropSocialCopies(list, matched.question());
+        } else {
+            list.remove(matched);
+        }
         if (list.isEmpty()) open.remove(said.playerUuid());
         return Optional.of(new Resolution(matched.question(), matched.kind(), matched.intentId(), false));
     }
@@ -258,6 +267,29 @@ public final class PendingClarifications {
         if (list == null) return;
         list.removeIf(entry -> entry.audience().equals(audience) && untyped(entry));
         if (list.isEmpty()) open.remove(principal);
+    }
+
+    /** Drops every audience copy of one social question once it was answered in any channel. */
+    private static void dropSocialCopies(List<Open> list, String question) {
+        list.removeIf(entry -> entry.kind() == Kind.SOCIAL && entry.question().equals(question));
+    }
+
+    /** Clears the companion's own small-talk questions of one owner, leaving work decisions untouched. */
+    public synchronized void clearSocial(UUID principal) {
+        if (principal == null) return;
+        List<Open> list = open.get(principal);
+        if (list == null) return;
+        list.removeIf(entry -> entry.kind() == Kind.SOCIAL);
+        if (list.isEmpty()) open.remove(principal);
+    }
+
+    /** Clears every social question in this store, for a stop, dismissal or conversation reset. */
+    public synchronized void clearSocialAll() {
+        for (var iterator = open.entrySet().iterator(); iterator.hasNext(); ) {
+            var entry = iterator.next();
+            entry.getValue().removeIf(open -> open.kind() == Kind.SOCIAL);
+            if (entry.getValue().isEmpty()) iterator.remove();
+        }
     }
 
     /** Drops one question by its intent id, for an explicit supersession. */

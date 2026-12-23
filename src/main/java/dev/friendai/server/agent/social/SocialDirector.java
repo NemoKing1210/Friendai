@@ -8,7 +8,10 @@ import dev.friendai.features.memory.Subject;
 import dev.friendai.features.social.CombatCommentary;
 import dev.friendai.features.social.ConversationCadence;
 import dev.friendai.features.social.CrewTopics;
+import dev.friendai.features.social.InteractionStyle;
 import dev.friendai.features.social.JokeBank;
+import dev.friendai.features.social.OwnerConversation;
+import dev.friendai.features.social.OwnerSmallTalk;
 import dev.friendai.features.social.SocialActivity;
 import dev.friendai.features.social.SocialMemoryRepository;
 import dev.friendai.features.social.SocialMemorySave;
@@ -21,6 +24,7 @@ import dev.friendai.features.social.TopicRing;
 import dev.friendai.features.social.TopicTaste;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
@@ -91,6 +95,10 @@ public final class SocialDirector {
     private final Map<UUID, CombatCommentary> combat = new HashMap<>();
     /** Per-owner story cooldown and no-repeat history. */
     private final Map<UUID, JokeBank.History> jokeHistory = new HashMap<>();
+    /** Per-owner casual owner-facing policy: which kinds are allowed and how far apart each kind must stay. */
+    private final Map<UUID, OwnerConversation> ownerConversation = new HashMap<>();
+    /** The activity state last observed for each owner, so transitions start the quiet window once, not every look. */
+    private final Map<UUID, String> seenActivity = new HashMap<>();
 
     public SocialDirector(SocialMemoryRepository memory) {
         this.memory = memory;
@@ -303,8 +311,11 @@ public final class SocialDirector {
             ConversationCadence.Scene scene = scene(companion, player, hearing);
             boolean activeJob = workingOwners.contains(owner);
             boolean freeTimeOn = runtime.freeTime().state(owner).on();
-            if (activeJob) {
-                // The quiet window after work starts when the job was last seen running, report or no report.
+            // The quiet window starts when work or free time begins or ends, not on every look: a long job or shift
+            // must eventually leave room for one casual owner-facing line, while a fresh report still silences it.
+            String activity = activeJob ? "job" : (freeTimeOn ? "free-time" : "");
+            String previousActivity = seenActivity.put(owner, activity);
+            if (!activity.equals(previousActivity) && (previousActivity != null || !activity.isEmpty())) {
                 workReported(owner, now);
             }
             if (activeJob && fact != null && fact.deferDuringOwnerJob()) {
@@ -350,10 +361,16 @@ public final class SocialDirector {
                 continue;
             }
             if (activeJob || freeTimeOn) {
-                // An independent work break or an active free-time shift suppresses owner-facing small talk, but
-                // safe idle bodies may still exchange one short teammate line.
+                // A work break or a free-time shift allows one casual owner-facing line and one local teammate
+                // exchange, alternating on the shared cadence so the two audiences never double up.
                 if (allowRoutine) {
-                    postLocalExchange(runtime, owner, companion, companions, hearing, now);
+                    if (pace.prefersTeammate()) {
+                        if (!postLocalExchange(runtime, owner, companion, companions, hearing, now)) {
+                            postOwnerChatter(runtime, owner, companion, scene, pace, activeJob, freeTimeOn, now);
+                        }
+                    } else if (!postOwnerChatter(runtime, owner, companion, scene, pace, activeJob, freeTimeOn, now)) {
+                        postLocalExchange(runtime, owner, companion, companions, hearing, now);
+                    }
                 }
                 continue;
             }
@@ -465,6 +482,141 @@ public final class SocialDirector {
         pace.partnerSpoke(listener.companionId().orElse(null), (int) now);
         activityOf(owner).line(false);
         return true;
+    }
+
+    /**
+     * One casual owner-facing line while the companion works or runs a free-time shift. The pure
+     * {@link OwnerConversation} policy and the shared cadence decide whether the moment allows it; only verified
+     * surroundings, task, carried item and neutral bank questions produce the model-phrased descriptor, which rides
+     * the ordinary {@link BrainEvent.SocialOpening} event with no tools.
+     */
+    private boolean postOwnerChatter(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionEntity companion,
+            ConversationCadence.Scene scene,
+            ConversationCadence pace,
+            boolean activeJob,
+            boolean freeTimeOn,
+            long now) {
+        if (companion == null || !companion.isAlive() || companion.isRemoved()) {
+            return false;
+        }
+        boolean pendingWork = companion
+                .companionId()
+                .flatMap(runtime.sessions()::brainOf)
+                .map(dev.friendai.agent.turn.CompanionBrain::hasPendingWork)
+                .orElse(false);
+        boolean fresh = !pace.mayOpenTopic((int) now);
+        boolean engaged = runtime.conversationFocus().hasFocus(owner, Audience.PUBLIC)
+                || runtime.conversationFocus().hasFocus(owner, Audience.PRIVATE);
+        OwnerConversation.Context context = new OwnerConversation.Context(
+                scene,
+                true,
+                true,
+                activeJob,
+                freeTimeOn,
+                fresh,
+                pendingWork,
+                runtime.config().chat.ambientSpeech,
+                allowsRoutineSpeech(owner),
+                engaged,
+                InteractionStyle.parse(runtime.config().companion.interactionStyle));
+        OwnerConversation policy = ownerConversation.computeIfAbsent(owner, ignored -> new OwnerConversation());
+        if (!policy.allowed(context) || !pace.maySpeak(scene, (int) now)) {
+            return false;
+        }
+        boolean mayAsk = pace.mayAskQuestion();
+        List<OwnerSmallTalk.Opener> openers =
+                new ArrayList<>(OwnerSmallTalk.candidates(ownerFacts(companion, freeTimeOn)));
+        if (mayAsk) {
+            for (TopicBank.Intent intent : TopicBank.intents()) {
+                openers.add(new OwnerSmallTalk.Opener(
+                        OwnerConversation.Kind.QUESTION, new TopicCandidate(intent.id(), intent.prompt(), true)));
+            }
+        }
+        TopicRing ring = topicRing(owner);
+        String language = runtime.memory().book(owner).ownerLanguage(owner).orElse(null);
+        for (OwnerConversation.Kind kind : OwnerConversation.preferredOrder(context.style(), mayAsk)) {
+            if (!policy.mayOpen(kind, context, (int) now)) {
+                continue;
+            }
+            for (OwnerSmallTalk.Opener opener : openers) {
+                if (opener.kind() != kind) {
+                    continue;
+                }
+                TopicCandidate candidate = opener.candidate();
+                if (TopicCandidates.allowed(List.of(candidate), ring, language, mayAsk)
+                        .isEmpty()) {
+                    continue;
+                }
+                boolean asks = kind == OwnerConversation.Kind.QUESTION && mayAsk;
+                ring.remember(candidate.id());
+                persist(owner);
+                policy.record(kind, (int) now);
+                runtime.sessions()
+                        .post(
+                                owner,
+                                companion.companionId().orElse(null),
+                                new BrainEvent.SocialOpening(
+                                        BrainEvent.SocialOpening.Urgency.ORDINARY,
+                                        List.of(),
+                                        candidate.text(),
+                                        asks,
+                                        kind));
+                if (asks) {
+                    pendingTopic.put(owner, new PendingTopic(candidate.text(), now));
+                } else {
+                    pendingTopic.remove(owner);
+                }
+                pace.recordTopic(scene, (int) now, asks, false);
+                pace.speakerOpened(companion.companionId().orElse(null));
+                activityOf(owner).line(false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The verified facts a casual descriptor may name, read from the live body; nothing is guessed. */
+    private static OwnerSmallTalk.Facts ownerFacts(CompanionEntity companion, boolean freeTimeOn) {
+        String biome = "";
+        boolean night = false;
+        boolean raining = false;
+        String dimension = "";
+        if (companion.level() != null) {
+            night = companion.level().isDarkOutside();
+            raining = companion.level().isRainingAt(companion.blockPosition());
+            dimension = companion.level().dimension().identifier().getPath();
+            biome = companion
+                    .level()
+                    .getBiome(companion.blockPosition())
+                    .unwrapKey()
+                    .map(key -> key.identifier().getPath())
+                    .orElse("");
+        }
+        String activity = companion.executionCoordinator().currentToolName();
+        return new OwnerSmallTalk.Facts(biome, night, raining, dimension, activity, carriedItem(companion), freeTimeOn);
+    }
+
+    /** The first non-empty carried stack as a readable item name with its count, or empty for an empty bag. */
+    private static String carriedItem(CompanionEntity companion) {
+        var bag = companion.inventory();
+        if (bag == null) {
+            return "";
+        }
+        for (int slot = 0; slot < bag.getContainerSize(); slot++) {
+            var stack = bag.getItem(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getKey(stack.getItem())
+                    .getPath()
+                    .replace('_', ' ');
+            return stack.getCount() > 1 ? stack.getCount() + " " + id : id;
+        }
+        return "";
     }
 
     /** A body that is alive, not working, not in danger or hunger trouble, and free of held, paused or queued work. */

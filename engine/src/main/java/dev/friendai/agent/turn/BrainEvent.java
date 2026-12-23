@@ -486,7 +486,12 @@ public sealed interface BrainEvent {
      * An unprompted line the companion may say: what happened, a topic of its own, or both, with no tools and at most
      * one question. The owner can switch ambient speech off; a refusal is a switch, never a prompt hint.
      */
-    record SocialOpening(Urgency urgency, java.util.List<String> happenings, String topic, boolean mayAsk)
+    record SocialOpening(
+            Urgency urgency,
+            java.util.List<String> happenings,
+            String topic,
+            boolean mayAsk,
+            dev.friendai.features.social.OwnerConversation.Kind kind)
             implements BrainEvent {
         /** HIGH waits for the owner to be near and free; ORDINARY rides the cadence. */
         public enum Urgency {
@@ -499,14 +504,23 @@ public sealed interface BrainEvent {
             topic = topic == null ? "" : topic;
         }
 
+        /** The long-standing form without a casual kind; its prompt line stays exactly as before. */
+        public SocialOpening(Urgency urgency, java.util.List<String> happenings, String topic, boolean mayAsk) {
+            this(urgency, happenings, topic, mayAsk, null);
+        }
+
         @Override
         public String toPromptLine() {
             StringBuilder line =
                     new StringBuilder("[event] social: say one short line to your owner, or reply exactly [silent]."
-                            + " No tools, no task, no coordinates, never repeat yourself."
+                            + " No tools, no task, no coordinates, no logs, task reports or diagnostics, never repeat"
+                            + " yourself."
                             + " The happenings are grounded facts and the topic is a subject to raise; phrase them"
                             + " in your own words in your owner's language, add no event, place or shared experience"
                             + " they do not, and stay silent when they support nothing worth saying.");
+            if (kind != null) {
+                line.append(" Kind: ").append(kindClause(kind)).append('.');
+            }
             if (!happenings.isEmpty()) {
                 line.append(" Happenings:");
                 for (String happening : happenings) {
@@ -523,6 +537,17 @@ public sealed interface BrainEvent {
                 line.append(" Do not ask a question this time.");
             }
             return line.toString();
+        }
+
+        private static String kindClause(dev.friendai.features.social.OwnerConversation.Kind kind) {
+            return switch (kind) {
+                case SMALL_OBSERVATION -> "one small observation grounded only in the facts given here";
+                case USEFUL_TIP -> "one short useful tip grounded only in the facts given here";
+                case LIGHT_JOKE_OR_STORY ->
+                    "one short light joke or playful line in your own words; invent no place or shared experience";
+                case QUESTION -> "one short question; ask at most one";
+                case CASUAL_REMARK -> "one short casual remark grounded only in the facts given here";
+            };
         }
     }
 

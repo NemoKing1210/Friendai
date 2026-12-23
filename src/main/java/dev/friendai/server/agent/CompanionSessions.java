@@ -896,6 +896,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 freeTime.ownerActivity(owner, addressed, FreeTimeDriver.now());
                 dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                         .ifPresent(runtime -> runtime.coordination().interruptConversations(owner));
+                clearOtherSocialQuestions(owner, target, said);
                 session(owner)
                         .profileObserver()
                         .observe(
@@ -910,6 +911,36 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 ? entryFor(owner)
                 : CompanionManager.get(server).findById(target).flatMap(this::entryFor);
         session.ifPresent(entry -> entry.brain().post(event));
+    }
+
+    /**
+     * A new owner line ends every companion's pending small-talk question except the one this line answers. The
+     * answer keeps its question so the turn that receives it can resolve it with the earlier-question context.
+     */
+    private void clearOtherSocialQuestions(UUID owner, CompanionId target, BrainEvent.PlayerSaid said) {
+        CompanionId recipient = target;
+        if (recipient == null) {
+            recipient = entryFor(owner).map(CompanionSession::id).orElse(null);
+        }
+        for (CompanionSession session : sessions.of(owner)) {
+            if (session.brain() == null) {
+                continue;
+            }
+            if (session.id().equals(recipient) && session.hasPendingQuestion(owner, said.audience(), said.text())) {
+                continue;
+            }
+            session.brain().clearSocialQuestions();
+        }
+    }
+
+    /** Clears every companion's pending social question of one owner, for a dimension change or interrupt. */
+    public void clearSocialQuestions(UUID owner) {
+        if (owner == null) return;
+        for (CompanionSession session : sessions.of(owner)) {
+            if (session.brain() != null) {
+                session.brain().clearSocialQuestions();
+            }
+        }
     }
 
     /** The owner's primary identity from the roster, when it is known and still live. */

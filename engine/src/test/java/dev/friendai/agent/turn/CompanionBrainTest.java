@@ -2492,6 +2492,26 @@ class CompanionBrainTest {
     }
 
     @Test
+    void aCasualOpeningCarriesItsKindAndStillOffersNoTools() {
+        routedToolbox(false);
+        gateway.enqueue(text("The light is good today."));
+        brain.post(new BrainEvent.SocialOpening(
+                BrainEvent.SocialOpening.Urgency.ORDINARY,
+                List.of(),
+                "make one short observation about the verified surroundings: plains biome, day",
+                false,
+                dev.friendai.features.social.OwnerConversation.Kind.SMALL_OBSERVATION));
+
+        assertEquals(1, gateway.requests.size());
+        assertTrue(gateway.requests.get(0).tools().isEmpty(), "a casual owner line still offers no tools");
+        String prompt = lastUser(gateway.requests.get(0)).text();
+        assertTrue(prompt.contains("[event] social"), prompt);
+        assertTrue(prompt.contains("Kind: one small observation"), prompt);
+        assertTrue(prompt.contains("no logs, task reports or diagnostics"), prompt);
+        assertTrue(prompt.contains("plains biome, day"), prompt);
+    }
+
+    @Test
     void aSocialOpeningBatchedWithAWorkReportKeepsItsTools() {
         routedToolbox(false);
         CompletableFuture<LlmResponse> running = gateway.enqueuePending();

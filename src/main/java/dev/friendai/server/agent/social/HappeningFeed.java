@@ -171,16 +171,19 @@ public final class HappeningFeed {
     }
 
     private static void dimension(ServerPlayer player, net.minecraft.server.level.ServerLevel to) {
-        ServerRuntimeRegistry.find(to.getServer())
-                .ifPresent(runtime -> record(
-                        runtime,
-                        player.getUUID(),
-                        new Happening(
-                                Happening.Kind.DIMENSION,
-                                Happening.Importance.NORMAL,
-                                (int) to.getGameTime(),
-                                "dimension:" + to.getGameTime(),
-                                "you went to " + to.dimension().identifier().getPath())));
+        ServerRuntimeRegistry.find(to.getServer()).ifPresent(runtime -> {
+            record(
+                    runtime,
+                    player.getUUID(),
+                    new Happening(
+                            Happening.Kind.DIMENSION,
+                            Happening.Importance.NORMAL,
+                            (int) to.getGameTime(),
+                            "dimension:" + to.getGameTime(),
+                            "you went to " + to.dimension().identifier().getPath()));
+            // A pending small-talk question lives in one dimension; leaving it ends the exchange cleanly.
+            runtime.sessions().clearSocialQuestions(player.getUUID());
+        });
     }
 
     private static void joined(ServerRuntime runtime, ServerPlayer player) {

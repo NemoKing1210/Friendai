@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.392.0] - 2026-12-24
+
+### Added
+- Companions can now start a short casual line with you while they work or during free time: a small remark or useful tip grounded in what they actually see and do, a light joke, or a short question. A reply in chat or voice goes back to the companion that asked instead of a nearer one, and a private voice answer stays private.
+
 ## [0.391.15] - 2026-12-24
 
 ### Added

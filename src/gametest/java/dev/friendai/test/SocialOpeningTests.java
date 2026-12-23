@@ -5,16 +5,24 @@ import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
+import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionLifeData;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.interaction.minecraft.task.WaitTask;
+import dev.friendai.features.social.OwnerConversation;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.server.agent.chat.ChatRouter;
+import dev.friendai.server.net.AuthenticatedRequestContext;
+import dev.friendai.server.net.VoiceTranscriptHandler;
 import dev.friendai.server.runtime.ServerRuntime;
+import dev.friendai.testutil.RecordingSpeaker;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -64,7 +72,7 @@ public class SocialOpeningTests {
         h.runAfterDelay(40, () -> {
             h.assertValueEqual(
                     openingsAbout(socialOpenings(script), topic), 1, "the first grounded question is posted");
-            runtime.socialDirector().ownerSpoke(ownerId, clock[0] + 100);
+            runtime.socialDirector().ownerSpoke(ownerId, clock[0] + 100, "yes, I like fishing");
             book.removeFact(factId[0]);
             factId[0] = addFishingFact(ownerId, book);
             clock[0] += 9_000;
@@ -72,7 +80,7 @@ public class SocialOpeningTests {
             h.runAfterDelay(40, () -> {
                 h.assertValueEqual(
                         openingsAbout(socialOpenings(script), topic), 2, "the second same-subject question is posted");
-                runtime.socialDirector().ownerSpoke(ownerId, clock[0] + 100);
+                runtime.socialDirector().ownerSpoke(ownerId, clock[0] + 100, "yes, I like fishing");
                 h.assertValueEqual(
                         runtime.socialDirector().learnedWeight(ownerId, topic),
                         1,
@@ -1115,9 +1123,17 @@ public class SocialOpeningTests {
      * request is that turn's event batch; the earlier ones are history and would repeat a line already counted.
      */
     private static List<String> socialOpenings(Script script) {
+        return socialOpenings(script.requests);
+    }
+
+    private static List<String> socialOpenings(QueueScript script) {
+        return socialOpenings(script.requests);
+    }
+
+    private static List<String> socialOpenings(List<List<Message>> requests) {
         List<String> openings = new ArrayList<>();
-        synchronized (script.requests) {
-            for (List<Message> request : script.requests) {
+        synchronized (requests) {
+            for (List<Message> request : requests) {
                 if (request.isEmpty()) {
                     continue;
                 }
@@ -1253,5 +1269,334 @@ public class SocialOpeningTests {
 
     private static boolean isStory(String line, ServerRuntime runtime) {
         return runtime.jokes().entries().stream().anyMatch(entry -> line.contains(entry.text()));
+    }
+
+    /** A gateway that answers each request with the next scripted line and records tools and requests. */
+    private static final class QueueScript implements LlmGateway {
+        final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
+        final List<Integer> toolCounts = Collections.synchronizedList(new ArrayList<>());
+        private final Deque<String> replies = new ArrayDeque<>();
+
+        QueueScript(String... replies) {
+            synchronized (this.replies) {
+                for (String reply : replies) {
+                    this.replies.addLast(reply);
+                }
+            }
+        }
+
+        @Override
+        public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            requests.add(new ArrayList<>(messages));
+            toolCounts.add(tools.size());
+            String reply;
+            synchronized (replies) {
+                reply = replies.isEmpty() ? "Okay." : replies.removeFirst();
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse(reply, List.of(), StopReason.END, new Usage(0, 0)));
+        }
+    }
+
+    private static BrainEvent.SocialOpening casualOpening(
+            OwnerConversation.Kind kind, String descriptor, boolean asks) {
+        return new BrainEvent.SocialOpening(
+                BrainEvent.SocialOpening.Urgency.ORDINARY, List.of(), descriptor, asks, kind);
+    }
+
+    /** A companion with an active owner job still posts one model-phrased casual line, then honors a fresh report. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anActiveJobAllowsOneModelPhrasedOwnerLine(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "casual-job-owner", 2, 2, 2, true)
+                .player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        QueueScript script = new QueueScript("I am back.");
+        RecordingSpeaker heard = new RecordingSpeaker();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), script);
+        runtime.sessions().setSpeakerWrapper(owner.getUUID(), real -> heard);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.executionCoordinator().start(new WaitTask(600), "mine_blocks");
+        UUID ownerId = owner.getUUID();
+
+        h.runAfterDelay(5, () -> {
+            // First look observes the job start and opens the 200-tick quiet window.
+            runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 10_000L);
+            h.runAfterDelay(30, () -> {
+                h.assertTrue(
+                        socialOpenings(script).isEmpty(),
+                        "a fresh job start must keep casual lines quiet: " + socialOpenings(script));
+                runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 10_300L);
+                h.succeedWhen(() -> {
+                    List<String> openings = socialOpenings(script);
+                    if (openings.isEmpty()) return;
+                    h.assertValueEqual(openings.size(), 1, "one casual line during the job: " + openings);
+                    String opening = openings.getFirst();
+                    h.assertTrue(opening.contains("[event] social"), opening);
+                    h.assertTrue(opening.contains("Kind:"), "the casual kind is named for the model: " + opening);
+                    h.assertTrue(opening.contains("mine blocks"), "the verified task grounds the line: " + opening);
+                    for (int i = 0; i < script.toolCounts.size(); i++) {
+                        h.assertValueEqual(script.toolCounts.get(i), 0, "a casual owner line offers no tools");
+                    }
+                    h.assertTrue(
+                            heard.said.contains("I am back."),
+                            "the line went through the normal speaker: " + heard.said);
+                    h.assertTrue(
+                            heard.audiences.contains(Audience.NEARBY),
+                            "a started line is heard nearby: " + heard.audiences);
+                    // A fresh work report silences the next casual line for the existing quiet window.
+                    runtime.socialDirector().workReported(ownerId, 20_000L);
+                    h.runAfterDelay(30, () -> {
+                        runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 20_100L);
+                        h.runAfterDelay(30, () -> {
+                            h.assertValueEqual(
+                                    socialOpenings(script).size(),
+                                    1,
+                                    "a fresh work report suppresses the next casual line: " + socialOpenings(script));
+                            h.succeed();
+                        });
+                    });
+                });
+            });
+        });
+    }
+
+    /** A companion on a free-time shift posts one model-phrased casual line through the normal path. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aFreeTimeShiftAllowsOneModelPhrasedOwnerLine(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "casual-free-owner", 2, 2, 2, true)
+                .player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        setOwnerLanguage(runtime, owner.getUUID(), "English");
+        QueueScript script = new QueueScript("Just taking a breather.");
+        RecordingSpeaker heard = new RecordingSpeaker();
+        UUID ownerId = owner.getUUID();
+        runtime.sessions().setGatewayOverride(ownerId, script);
+        runtime.sessions().setSpeakerWrapper(ownerId, real -> heard);
+        CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        runtime.freeTime()
+                .start(ownerId, dev.friendai.agent.autonomy.FreeTime.Origin.IDLE, "", System.currentTimeMillis());
+
+        h.runAfterDelay(5, () -> {
+            runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 10_000L);
+            h.runAfterDelay(30, () -> {
+                h.assertTrue(
+                        socialOpenings(script).isEmpty(),
+                        "a fresh free-time start must keep casual lines quiet: " + socialOpenings(script));
+                runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 12_600L);
+                h.succeedWhen(() -> {
+                    List<String> openings = socialOpenings(script);
+                    if (openings.isEmpty()) return;
+                    h.assertValueEqual(openings.size(), 1, "one casual line during free time: " + openings);
+                    h.assertTrue(openings.getFirst().contains("[event] social"), openings.toString());
+                    h.assertTrue(openings.getFirst().contains("Kind:"), openings.toString());
+                    for (int i = 0; i < script.toolCounts.size(); i++) {
+                        h.assertValueEqual(script.toolCounts.get(i), 0, "a casual owner line offers no tools");
+                    }
+                    h.assertTrue(
+                            heard.said.contains("Just taking a breather."),
+                            "the free-time line went through the normal speaker: " + heard.said);
+                    h.succeed();
+                });
+            });
+        });
+    }
+
+    /** Speech switches, combat, an absent owner and a fresh report all suppress the casual line. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void casualOwnerLineRespectsSpeechCombatAbsenceAndWorkGates(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "casual-gate-owner", 2, 2, 2, true)
+                .player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        UUID ownerId = owner.getUUID();
+        setOwnerLanguage(runtime, ownerId, "English");
+        QueueScript script = new QueueScript("Should not speak.");
+        runtime.sessions().setGatewayOverride(ownerId, script);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.executionCoordinator().start(new WaitTask(600), "mine_blocks");
+        runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 10_000L);
+
+        // Routine speech off.
+        runtime.socialDirector().setRoutineSpeech(ownerId, false);
+        runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 10_300L);
+        h.assertTrue(socialOpenings(script).isEmpty(), "routine speech off suppresses the line");
+
+        // Ambient speech off, kept to one synchronous tick so the shared runtime config is never left changed.
+        runtime.socialDirector().setRoutineSpeech(ownerId, true);
+        boolean ambientBefore = runtime.config().chat.ambientSpeech;
+        runtime.config().chat.ambientSpeech = false;
+        try {
+            runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 11_000L);
+        } finally {
+            runtime.config().chat.ambientSpeech = ambientBefore;
+        }
+        h.assertTrue(socialOpenings(script).isEmpty(), "ambient speech off suppresses the line");
+
+        // Combat scene.
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 5);
+        zombie.setNoAi(true);
+        companion.setTarget(zombie);
+        try {
+            runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 12_000L);
+        } finally {
+            companion.setTarget(null);
+            zombie.discard();
+        }
+        h.assertTrue(socialOpenings(script).isEmpty(), "combat suppresses the line");
+
+        // Owner out of earshot.
+        Vec3 home = owner.position();
+        Vec3 away = h.absoluteVec(new Vec3(6, 222, 6));
+        owner.teleportTo(away.x, away.y, away.z);
+        runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 13_000L);
+        owner.teleportTo(home.x, home.y, home.z);
+        h.assertTrue(socialOpenings(script).isEmpty(), "an absent owner suppresses the line");
+
+        // A fresh work report (the only remaining gate after the quiet window has long passed).
+        runtime.socialDirector().workReported(ownerId, 14_000L);
+        runtime.socialDirector().tickOpeningsFor(ownerId, runtime, 14_100L);
+        h.assertTrue(socialOpenings(script).isEmpty(), "a fresh work report suppresses the line");
+        h.succeed();
+    }
+
+    /**
+     * A companion-started question followed by a short owner reply in public chat or private voice reaches the asker
+     * first instead of a nearer sibling, carries its earlier-question context, closes its copies and keeps a private
+     * answer out of public chat.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void anUnpromptedQuestionReachesTheAskerByChatAndVoice(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "casual-ask-owner", 2, 2, 2, true)
+                .player();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        UUID ownerId = owner.getUUID();
+        // Leave the owner's language unknown so the ambient director posts no idle opener of its own.
+        var manager = CompanionManager.get(h.getLevel().getServer());
+        String tag = ownerId.toString().substring(0, 8);
+        CompanionEntity asker = manager.create(owner, "Ask-" + tag).body().orElseThrow();
+        CompanionEntity nearer = manager.create(owner, "Near-" + tag).body().orElseThrow();
+        VectorPlacement.place(h, asker, 6.5, 2.5);
+        VectorPlacement.place(h, nearer, 3.5, 2.5);
+        QueueScript askerScript = new QueueScript(
+                "Which colour do you like?",
+                "That sounds nice.",
+                "What do you enjoy building?",
+                "A tower sounds great.");
+        QueueScript nearerScript = new QueueScript("Nearer sibling line.");
+        RecordingSpeaker askerHeard = new RecordingSpeaker();
+        RecordingSpeaker nearerHeard = new RecordingSpeaker();
+        var sessions = runtime.sessions();
+        sessions.setGatewayOverride(asker.companionId().orElseThrow(), askerScript);
+        sessions.setGatewayOverride(nearer.companionId().orElseThrow(), nearerScript);
+        sessions.setSpeakerWrapper(asker.companionId().orElseThrow(), real -> askerHeard);
+        sessions.setSpeakerWrapper(nearer.companionId().orElseThrow(), real -> nearerHeard);
+
+        int[] stage = {0};
+        int[] counts = {0, 0, 0, 0};
+        h.succeedWhen(() -> {
+            switch (stage[0]) {
+                case 0 -> {
+                    if (!containsText(askerHeard.said, "Which colour do you like?")) return;
+                    if (sessions.pendingQuestionHolders(ownerId, Audience.PUBLIC, "Blue")
+                            .isEmpty()) return;
+                    ChatRouter.onChat(runtime, owner, "Blue");
+                    counts[0] = askerScript.requests.size();
+                    counts[1] = askerHeard.said.size();
+                    stage[0] = 1;
+                }
+                case 1 -> {
+                    if (askerScript.requests.size() <= counts[0] || !lastRequestContains(askerScript, "Blue")) return;
+                    if (askerHeard.said.size() <= counts[1]) return;
+                    h.assertTrue(
+                            lastRequestContains(askerScript, "Which colour do you like?"),
+                            "the answer turn carries the earlier question as context");
+                    h.assertValueEqual(
+                            carryingLine(nearerScript, "Blue"), 0, "a nearer sibling must not receive the answer");
+                    h.assertValueEqual(
+                            sessions.pendingQuestionHolders(ownerId, Audience.PRIVATE, "Blue")
+                                    .size(),
+                            0,
+                            "answering in public chat closes the private copy of the question");
+                    for (int i = counts[1]; i < askerHeard.said.size(); i++) {
+                        h.assertValueEqual(
+                                askerHeard.audiences.get(i),
+                                Audience.PUBLIC,
+                                "the public chat continuation stays public");
+                    }
+                    sessions.post(
+                            ownerId,
+                            asker.companionId().orElseThrow(),
+                            casualOpening(
+                                    OwnerConversation.Kind.QUESTION,
+                                    "ask the owner one short question about what you are doing: building",
+                                    true));
+                    stage[0] = 2;
+                }
+                case 2 -> {
+                    if (!containsText(askerHeard.said, "What do you enjoy building?")) return;
+                    if (sessions.pendingQuestionHolders(ownerId, Audience.PRIVATE, "A tower")
+                            .isEmpty()) return;
+                    counts[2] = askerScript.requests.size();
+                    counts[3] = askerHeard.said.size();
+                    runtime.protocolConnections().voiceLimiter().forget(ownerId);
+                    VoiceTranscriptHandler.handle(
+                            new AuthenticatedRequestContext(owner, UUID.randomUUID(), 1, runtime), "A tower");
+                    stage[0] = 3;
+                }
+                case 3 -> {
+                    if (askerScript.requests.size() <= counts[2] || !lastRequestContains(askerScript, "A tower"))
+                        return;
+                    if (askerHeard.said.size() <= counts[3]) return;
+                    h.assertValueEqual(
+                            carryingLine(nearerScript, "A tower"),
+                            0,
+                            "a nearer sibling must not receive the private voice answer");
+                    for (int i = counts[3]; i < askerHeard.said.size(); i++) {
+                        h.assertValueEqual(
+                                askerHeard.audiences.get(i),
+                                Audience.PRIVATE,
+                                "a private voice answer never produces a public line");
+                    }
+                    h.assertTrue(nearerHeard.said.isEmpty(), "the nearer sibling said nothing: " + nearerHeard.said);
+                    h.succeed();
+                }
+                default -> h.fail("unexpected stage " + stage[0]);
+            }
+        });
+    }
+
+    /** Positions one body at a horizontal offset on the platform's walking level. */
+    private static final class VectorPlacement {
+        static void place(GameTestHelper h, CompanionEntity body, double x, double z) {
+            Vec3 at = h.absoluteVec(new Vec3(x, 2.5, z));
+            body.teleportTo(at.x, at.y, at.z);
+        }
+    }
+
+    private static boolean containsText(List<String> lines, String needle) {
+        return lines.stream().anyMatch(line -> line.contains(needle));
+    }
+
+    private static boolean lastRequestContains(QueueScript script, String needle) {
+        synchronized (script.requests) {
+            if (script.requests.isEmpty()) return false;
+            List<Message> last = script.requests.getLast();
+            return !last.isEmpty() && last.getLast().text().contains(needle);
+        }
+    }
+
+    private static long carryingLine(QueueScript script, String text) {
+        synchronized (script.requests) {
+            return script.requests.stream()
+                    .filter(request -> !request.isEmpty())
+                    .filter(request -> request.getLast().text().contains(text))
+                    .count();
+        }
     }
 }

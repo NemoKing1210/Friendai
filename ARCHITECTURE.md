@@ -2555,11 +2555,22 @@ record and the opener text for the bank. When no grounded candidate passes it fa
 structured intent descriptors carry question policy and assert no past event or unseen place; `SocialTopics`/
 `CrewTopics` carry structured source descriptors and `CombatCommentary.dangerFact` returns a structured
 hostile-group fact so the model phrases the line in the owner's language. An empty result is
-silence: no event, no remembered key and no cadence charge. Ordinary owner-facing topic openers are suppressed while
-free-time autonomy is on, so small talk does not compete with the activity director; journaled facts remain eligible.
-While an owner job, free-time shift, distant owner or permitted offline absence keeps owner-facing small talk quiet,
-two safe idle companions of the same owner may still exchange one short local teammate opening under the same
-cadence: a working, hungry, hurt, held, sleeping, travelling or threatened body is never chosen, and offline exchange
+silence: no event, no remembered key and no cadence charge. While the owner is near and free, an active owner job or a
+free-time shift may also carry one casual owner-facing line, chosen by the pure `OwnerConversation` policy (closed
+kinds `SMALL_OBSERVATION`, `USEFUL_TIP`, `LIGHT_JOKE_OR_STORY`, `QUESTION`, `CASUAL_REMARK`; eligibility from scene,
+work/free-time state, fresh-work-report and pending-work flags, recent owner engagement, both speech switches and
+`InteractionStyle`; per-kind cooldowns for jokes/stories, tips and questions). It is spaced by the same
+`ConversationCadence` scene gap and `mayOpenTopic` quiet window. `OwnerSmallTalk` builds bounded English intent
+descriptors only from verified facts (biome, day/night, rain, dimension, current tool, carried item, free-time
+state); a missing fact produces no candidate, and neutral `TopicBank` questions may fill the question kind. The
+descriptor rides the ordinary `BrainEvent.SocialOpening` with its `kind`, still words-only and `[silent]`-refusing.
+A work or free-time transition feeds `workReported` once instead of on every look, so a fresh report silences the
+next 200 ticks while a long job or shift can still get one remark. The idle path keeps facts, owner-stated subjects,
+`OwnTopics`, the bank and the story bank; journaled facts and urgent news remain eligible during activity, and a
+deferred routine fact holds the line instead of mixing with casual chatter. Two safe idle companions of the same
+owner may still exchange one short local teammate opening under the same cadence; during an active job or free-time
+shift the two audiences alternate through the cadence's `prefersTeammate` preference so they never double up: a
+working, hungry, hurt, held, sleeping, travelling or threatened body is never chosen, and offline exchange
 still requires `autonomy.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
 participation with distance and stable identity breaking ties. A teammate opening is grounded in verified crew
 receipts
@@ -2589,6 +2600,14 @@ and
 is remembered as the sentinel. A late reply dies on the generation counter like any other. The
 owner switches it off with `chat.ambientSpeech` (off means the companion answers only) and reads the state with
 `/friendai speak status`.
+
+A question the companion started on its own is stored by `CompanionBrain` as a
+`PendingClarifications.Kind.SOCIAL` entry for both `Audience.PUBLIC` and `Audience.PRIVATE` when the line is
+delivered, so a short owner reply in typed chat or private voice routes back to the asker through
+`ConversationRouter`'s pending-question precedence instead of the nearest sibling. Answering in one channel closes
+both copies, and the continuation keeps the answer's channel, so a private voice answer never becomes a public line.
+A new owner line to someone else, an owner stop, dismissal, transcript clear, logout or a dimension change clears
+those social questions; TTL expiry remains the backstop, and the existing conversation focus bounds the exchange.
 
 The current owner's conversational request can change crew-wide routine speech through `set_companion_chatter`. The
 brain offers the control only on an owner's current turn, and the server applies the preference to the existing owner
