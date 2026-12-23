@@ -94,6 +94,44 @@ class WorkConflictTest {
     }
 
     @Test
+    void aSingleObtainAndBatchObtainOfTheSameItemCollideInEitherDirection() {
+        List<Job> batchQueued =
+                List.of(job(1, "obtain_items", batch("minecraft:apple", "minecraft:bread"), JobState.RUNNING));
+        List<Job> singleQueued = List.of(job(2, "obtain_item", args("item", "minecraft:apple"), JobState.RUNNING));
+
+        assertTrue(
+                WorkConflict.duplicate(
+                                batchQueued, List.of(new ReflexStep("obtain_item", args("item", "minecraft:apple"))))
+                        .isPresent(),
+                "a running batch containing the apple conflicts with a single obtain");
+        assertTrue(
+                WorkConflict.duplicate(
+                                singleQueued,
+                                List.of(new ReflexStep("obtain_items", batch("minecraft:bread", "minecraft:apple"))))
+                        .isPresent(),
+                "a running single obtain conflicts with a batch containing the apple");
+        assertTrue(
+                WorkConflict.duplicate(
+                                singleQueued, List.of(new ReflexStep("obtain_item", args("item", "minecraft:stone"))))
+                        .isEmpty(),
+                "disjoint single items stay free work");
+        assertTrue(
+                WorkConflict.duplicate(
+                                singleQueued,
+                                List.of(new ReflexStep("obtain_items", batch("minecraft:stone", "minecraft:dirt"))))
+                        .isEmpty(),
+                "a disjoint batch stays free work");
+        assertTrue(
+                WorkConflict.duplicateAcross(
+                                List.of(),
+                                List.of(new WorkConflict.OtherQueue(batchQueued, null)),
+                                null,
+                                List.of(new ReflexStep("obtain_item", args("item", "minecraft:apple"))))
+                        .isPresent(),
+                "the acquisition family check also applies across companions");
+    }
+
+    @Test
     void anotherCompanionsLiveQueueAlsoHoldsTheStep() {
         List<Job> other = List.of(job(1, "mine_block", args("name", "oak_log"), JobState.RUNNING));
         assertEquals(

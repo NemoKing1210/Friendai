@@ -75,7 +75,17 @@ public final class WorkConflict {
         }
         for (ReflexStep step : steps) {
             for (Job job : jobs) {
-                if (JobQueue.terminal(job) || !job.tool().equals(step.tool())) {
+                if (JobQueue.terminal(job) || !comparable(job.tool(), step.tool())) {
+                    continue;
+                }
+                if (acquisition(job.tool()) && acquisition(step.tool())) {
+                    Set<String> heldItems = requestedItems(job.args());
+                    Set<String> wantedItems = requestedItems(step.args());
+                    if (!heldItems.isEmpty()
+                            && !wantedItems.isEmpty()
+                            && !Collections.disjoint(heldItems, wantedItems)) {
+                        return Optional.of(describe(step.tool(), job.args(), jobSites));
+                    }
                     continue;
                 }
                 if (sameTarget(step.tool(), job.args(), jobSites, step.args(), stepSites)) {
@@ -84,6 +94,15 @@ public final class WorkConflict {
             }
         }
         return Optional.empty();
+    }
+
+    /** Single-item and batch acquisition are one family for duplicate checks. */
+    private static boolean comparable(String leftTool, String rightTool) {
+        return leftTool.equals(rightTool) || (acquisition(leftTool) && acquisition(rightTool));
+    }
+
+    private static boolean acquisition(String tool) {
+        return "obtain_item".equals(tool) || "obtain_items".equals(tool);
     }
 
     /**

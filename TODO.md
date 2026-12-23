@@ -96,7 +96,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Reuse the bounded plan-tree traversal where practical. Accumulate build parts along a sequence, credit only coverage shared by alternative paths, and account for loops that can exit before building. Use the same rule for orders and stages that claim a build. Keep the existing admission path for preparatory stages.
   **Done when.** `GoalCoverageTest` refuses the split roof and entrance case and the build-or-jump case, accepts two complete alternatives and common construction after a branch, and keeps the preparatory-stage coverage green. A planner admission test confirms the incomplete preview is refused before it can be approved.
 
-- [ ] **815. Detect duplicate acquisition across single-item and batch tools.**
+- [x] **815. Detect duplicate acquisition across single-item and batch tools.**
   **Priority:** P2. **Depends on:** none. Related to item 808.
   **Problem and observable result.** A running `obtain_items` batch containing an apple conflicts with another identical batch, but an `obtain_item` for the same apple passes the duplicate check. Both outcomes were reproduced against the Java engine. The autonomy guard should treat these forms as overlapping work when they target the same item.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/WorkConflict.java:70-85,163-200` filters by exact tool name before comparing the requested item sets. `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1164-1190` applies this check to the companion's queue and other companions' queues.
