@@ -118,22 +118,14 @@ public final class CompanionPicker {
                     ? Pick.none(Reason.UNAVAILABLE)
                     : Pick.of(eligible.getFirst().id());
         }
-        if (watched != null) {
-            Optional<Candidate> looking = companions.stream()
-                    .filter(candidate -> candidate.id().equals(watched))
-                    .filter(Candidate::sameDimension)
-                    .filter(candidate -> candidate.distance() <= hearingRadius)
-                    .filter(candidate -> candidate.owner().equals(sender) || (guestsEnabled && candidate.ownerOnline()))
-                    .findFirst();
-            if (looking.isPresent()) {
-                return Pick.of(looking.get().id());
-            }
+        if (inHearing(sender, companions, hearingRadius, guestsEnabled, watched)) {
+            return Pick.of(watched);
         }
         Optional<Candidate> own = companions.stream()
                 .filter(c -> c.owner().equals(sender))
                 .filter(Candidate::sameDimension)
                 .filter(c -> c.distance() <= hearingRadius)
-                .min(Comparator.comparingDouble(Candidate::distance));
+                .min(Comparator.comparingDouble(Candidate::distance).thenComparing(Candidate::id));
         if (own.isPresent()) {
             return Pick.of(own.get().id());
         }
@@ -143,12 +135,24 @@ public final class CompanionPicker {
                     .filter(Candidate::sameDimension)
                     .filter(Candidate::ownerOnline)
                     .filter(c -> c.distance() <= hearingRadius)
-                    .min(Comparator.comparingDouble(Candidate::distance).thenComparing(Candidate::owner));
+                    .min(Comparator.comparingDouble(Candidate::distance)
+                            .thenComparing(Candidate::owner)
+                            .thenComparing(Candidate::id));
             if (nearest.isPresent()) {
                 return Pick.of(nearest.get().id());
             }
         }
         return Pick.none(Reason.NO_MATCH);
+    }
+
+    static boolean inHearing(
+            UUID speaker, List<Candidate> companions, double hearingRadius, boolean guestsEnabled, CompanionId id) {
+        return id != null
+                && companions.stream()
+                        .anyMatch(candidate -> candidate.id().equals(id)
+                                && candidate.sameDimension()
+                                && candidate.distance() <= hearingRadius
+                                && (candidate.owner().equals(speaker) || (guestsEnabled && candidate.ownerOnline())));
     }
 
     /** Names are compared the way chat and commands address them. */

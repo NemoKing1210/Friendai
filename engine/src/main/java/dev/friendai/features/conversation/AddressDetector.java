@@ -1,6 +1,8 @@
 package dev.friendai.features.conversation;
 
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -8,6 +10,62 @@ import java.util.regex.Pattern;
 public record AddressDetector(String name, String prefix, boolean respondToName, boolean listenAll) {
     private static final String WORD_CHARS = "[\\p{L}\\p{N}_]";
     private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final Set<String> VOCATIVES = Set.of("hey", "hi", "ok", "okay", "эй", "окей", "привет");
+
+    /** Finds the longest complete leading name, with an optional "hey" or equivalent before it. */
+    public static String leadingName(String message, Iterable<String> names) {
+        String text = message == null ? "" : message.strip();
+        int start = skipSeparators(text, 0);
+        int afterGreeting = afterGreeting(text, start);
+        String direct = "";
+        String greeted = "";
+        for (String name : names) {
+            if (name.length() > direct.length() && matchesName(text, start, name)) direct = name;
+            if (afterGreeting != start && name.length() > greeted.length() && matchesName(text, afterGreeting, name)) {
+                greeted = name;
+            }
+        }
+        return !greeted.isEmpty() && afterGreeting + greeted.length() > start + direct.length() ? greeted : direct;
+    }
+
+    public static String stripLeadingName(String name, String message) {
+        if (name == null || name.isBlank() || message == null) return message;
+        String text = message.strip();
+        int start = skipSeparators(text, 0);
+        if (!matchesName(text, start, name)) start = afterGreeting(text, start);
+        if (!matchesName(text, start, name)) return message;
+        String rest = text.substring(skipSeparators(text, start + name.length()));
+        return rest.isEmpty() ? message : rest;
+    }
+
+    private static boolean matchesName(String text, int start, String name) {
+        int end = start + name.length();
+        return text.regionMatches(true, start, name, 0, name.length())
+                && (end == text.length() || !nameCharacter(text.codePointAt(end)));
+    }
+
+    private static int afterGreeting(String text, int start) {
+        int end = start;
+        while (end < text.length() && nameCharacter(text.codePointAt(end))) {
+            end += Character.charCount(text.codePointAt(end));
+        }
+        return VOCATIVES.contains(text.substring(start, end).toLowerCase(Locale.ROOT))
+                ? skipSeparators(text, end)
+                : start;
+    }
+
+    private static boolean nameCharacter(int character) {
+        return Character.isLetterOrDigit(character) || character == '_' || character == '-';
+    }
+
+    private static int skipSeparators(String text, int position) {
+        while (position < text.length()) {
+            char character = text.charAt(position);
+            if (!Character.isWhitespace(character) && ",:!".indexOf(character) < 0) break;
+            position++;
+        }
+        return position;
+    }
 
     /** @return the text for the brain, or empty if the message is not for the companion */
     public Optional<String> match(String message) {

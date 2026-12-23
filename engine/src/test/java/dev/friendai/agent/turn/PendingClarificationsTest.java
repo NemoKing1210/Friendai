@@ -22,6 +22,25 @@ class PendingClarificationsTest {
     }
 
     @Test
+    void routingOnlyUsesLiveQuestionsThatTheLineCanAnswer() {
+        PendingClarifications pending = new PendingClarifications(100);
+        pending.remember(
+                OWNER,
+                PUBLIC,
+                PendingClarifications.Kind.CHOICE,
+                "Oak or birch?",
+                "wood",
+                List.of(new PendingClarifications.Slot("wood", List.of("oak", "birch"))),
+                1_000);
+        assertTrue(pending.canAnswer(OWNER, PUBLIC, "birch", 1_100));
+        assertFalse(pending.canAnswer(OWNER, PUBLIC, "birch", 1_101));
+        assertFalse(pending.canAnswer(OWNER, PRIVATE, "birch", 1_050));
+        assertFalse(pending.canAnswer(OWNER, PUBLIC, "How are you?", 1_050));
+        assertFalse(pending.canAnswer(OWNER, PUBLIC, "bring me sand", 1_050));
+        assertEquals(Optional.of("Oak or birch?"), pending.takeContext(said(OWNER, "birch"), 1_050));
+    }
+
+    @Test
     void aShortReplyConsumesOneEarlierQuestion() {
         PendingClarifications pending = new PendingClarifications();
         pending.remember(OWNER, PUBLIC, "Oak or spruce?", 1_000);

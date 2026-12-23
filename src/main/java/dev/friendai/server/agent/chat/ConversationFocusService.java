@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -34,20 +33,14 @@ public final class ConversationFocusService {
         final List<CompanionId> responders;
         final String text;
         final BrainEvent.Source source;
-        int current;
+        int next;
         long deadlineTick;
+        BrainEvent.PlayerSaid invitation;
 
-        GroupRound(
-                List<CompanionId> responders, String text, BrainEvent.Source source, int current, long deadlineTick) {
+        GroupRound(List<CompanionId> responders, String text, BrainEvent.Source source) {
             this.responders = responders;
             this.text = text;
             this.source = source;
-            this.current = current;
-            this.deadlineTick = deadlineTick;
-        }
-
-        CompanionId currentResponder() {
-            return responders.get(current);
         }
     }
 
@@ -101,7 +94,7 @@ public final class ConversationFocusService {
                 List.copyOf(responders.subList(0, Math.min(responders.size(), MAX_RESPONDERS_PER_ROUND)));
         Key key = key(speaker, audience);
         long now = now(runtime);
-        GroupRound round = new GroupRound(capped, text, source, 0, now + RESPONDER_TIMEOUT_TICKS);
+        GroupRound round = new GroupRound(capped, text, source);
         rounds.remove(key);
         rounds.put(key, round);
         while (rounds.size() > ConversationFocus.MAX_FOCUSES) {
@@ -110,21 +103,31 @@ public final class ConversationFocusService {
             iterator.next();
             iterator.remove();
         }
-        post(runtime, speaker, audience, round.currentResponder(), text, source);
+        postNext(runtime, key, round, speaker, check(runtime, speaker, audience), now);
     }
 
     /**
      * Observes a delivered reply: refreshes the matching focus and, when the reply belongs to the current member of
      * a sequential round, delivers the question to the next member.
      */
-    public void onReply(ServerRuntime runtime, CompanionId from, UUID speaker, Audience audience) {
+    public void onReply(
+            ServerRuntime runtime, CompanionId from, UUID speaker, Audience audience, List<BrainEvent> events) {
         if (from == null || speaker == null || audience == null) return;
         Key key = new Key(speaker, audience);
+        if (!focus.has(key)
+                || events.stream()
+                        .noneMatch(event -> event instanceof BrainEvent.PlayerSaid line
+                                && line.playerUuid().equals(speaker)
+                                && line.audience() == audience)) return;
+        ServerPlayer player = runtime.server().getPlayerList().getPlayer(speaker);
+        if (player == null) return;
+        ConversationFocus.Check live = check(runtime, player, audience);
         long now = now(runtime);
-        focus.recordReply(from, key, now);
         GroupRound round = rounds.get(key);
-        if (round != null && round.currentResponder().equals(from)) {
-            advance(runtime, key, round, now);
+        if (round != null && events.stream().noneMatch(event -> event == round.invitation)) return;
+        if (live.live().contains(from)) focus.recordReply(from, key, now);
+        if (round != null) {
+            postNext(runtime, key, round, player, live, now);
         }
     }
 
@@ -133,6 +136,7 @@ public final class ConversationFocusService {
         long now = now(runtime);
         focus.prune(now);
         if (rounds.isEmpty()) return;
+        rounds.keySet().removeIf(key -> !focus.has(key));
         List<Key> due = new ArrayList<>();
         for (Map.Entry<Key, GroupRound> entry : rounds.entrySet()) {
             if (now > entry.getValue().deadlineTick) due.add(entry.getKey());
@@ -140,61 +144,58 @@ public final class ConversationFocusService {
         for (Key key : due) {
             GroupRound round = rounds.get(key);
             if (round == null) continue;
-            advance(runtime, key, round, now);
+            ServerPlayer speaker = runtime.server().getPlayerList().getPlayer(key.speaker());
+            if (speaker == null) {
+                rounds.remove(key);
+                continue;
+            }
+            postNext(runtime, key, round, speaker, check(runtime, speaker, key.audience()), now);
         }
-        rounds.keySet().removeIf(key -> !focus.has(key));
     }
 
-    private void advance(ServerRuntime runtime, Key key, GroupRound round, long now) {
-        int next = round.current + 1;
-        if (next >= round.responders.size()) {
-            rounds.remove(key);
-            return;
-        }
-        round.current = next;
-        round.deadlineTick = now + RESPONDER_TIMEOUT_TICKS;
-        ServerPlayer speaker = runtime.server().getPlayerList().getPlayer(key.speaker());
-        if (speaker == null) {
-            rounds.remove(key);
-            return;
-        }
-        touch(runtime, key, speaker, now);
-        post(runtime, speaker, key.audience(), round.currentResponder(), round.text, round.source);
-    }
-
-    private void touch(ServerRuntime runtime, Key key, ServerPlayer speaker, long now) {
-        Optional<ConversationFocus.Entry> entry = focus.peek(key);
-        if (entry.isEmpty()) return;
-        focus.refresh(key, entry.get().target(), dimension(speaker), now);
-    }
-
-    private static void post(
+    private void postNext(
             ServerRuntime runtime,
+            Key key,
+            GroupRound round,
             ServerPlayer speaker,
-            Audience audience,
-            CompanionId target,
-            String text,
-            BrainEvent.Source source) {
-        CompanionRouting.deliverConversation(runtime, speaker, speaker.getUUID(), target, text, source, audience);
+            ConversationFocus.Check live,
+            long now) {
+        if (live.valid() && live.crew()) {
+            var target = new ConversationFocus.Crew(live.live());
+            while (round.next < round.responders.size()) {
+                CompanionId responder = round.responders.get(round.next++);
+                if (!live.live().contains(responder)) continue;
+                if (!focus.refresh(key, target, dimension(speaker), now)) break;
+                round.deadlineTick = now + RESPONDER_TIMEOUT_TICKS;
+                round.invitation = CompanionRouting.spokenLine(speaker, round.text, round.source, key.audience(), true);
+                CompanionRouting.deliver(runtime, speaker, speaker.getUUID(), responder, round.invitation);
+                return;
+            }
+        }
+        rounds.remove(key);
     }
 
     /** The live-world recheck of the focus for one speaker and channel; prunes expired entries. */
-    public ConversationFocus.Check check(ServerRuntime runtime, ServerPlayer speaker, Audience audience) {
-        var cfg = runtime.config();
-        return check(runtime, speaker, audience, cfg.chat.hearingRadius, cfg.chat.guestsEnabled);
-    }
-
-    private ConversationFocus.Check check(
-            ServerRuntime runtime,
-            ServerPlayer speaker,
-            Audience audience,
-            double hearingRadius,
-            boolean guestsEnabled) {
+    private ConversationFocus.Check check(ServerRuntime runtime, ServerPlayer speaker, Audience audience) {
         List<CompanionPicker.Candidate> pure = CompanionRouting.candidates(runtime, speaker).stream()
                 .map(CompanionRouting.Candidate::pure)
                 .toList();
+        return check(runtime, speaker, audience, pure);
+    }
+
+    public ConversationFocus.Check check(
+            ServerRuntime runtime,
+            ServerPlayer speaker,
+            Audience audience,
+            List<CompanionPicker.Candidate> candidates) {
+        var cfg = runtime.config();
         return focus.check(
-                key(speaker, audience), pure, hearingRadius, guestsEnabled, dimension(speaker), now(runtime));
+                key(speaker, audience),
+                candidates,
+                cfg.chat.hearingRadius,
+                cfg.chat.guestsEnabled,
+                dimension(speaker),
+                now(runtime));
     }
 
     /** The crew ordered for a group answer: leader first when it hears the line, then the nearest members. */

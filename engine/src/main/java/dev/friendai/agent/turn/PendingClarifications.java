@@ -132,6 +132,22 @@ public final class PendingClarifications {
         return !answer.isEmpty() && answer.length() <= MAX_SHORT_ANSWER_CHARS;
     }
 
+    /** Whether this line could answer one of the unexpired questions on its input channel. */
+    public synchronized boolean canAnswer(UUID principal, Audience audience, String text, long now) {
+        if (!isShortReply(text) || text.stripTrailing().endsWith("?")) return false;
+        List<Open> list = open.get(principal);
+        return list != null
+                && list.stream()
+                        .anyMatch(entry -> entry.audience().equals(audience)
+                                && now >= entry.at()
+                                && now - entry.at() <= ttlMs
+                                && (untyped(entry) || namesOption(entry, text)));
+    }
+
+    private static boolean untyped(Open entry) {
+        return entry.slots().isEmpty() && entry.intentId().isEmpty();
+    }
+
     public synchronized Optional<String> takeContext(BrainEvent.PlayerSaid said, long now) {
         return resolve(said, now).map(PendingClarifications::contextLine);
     }
@@ -151,7 +167,7 @@ public final class PendingClarifications {
             return Optional.empty();
         }
         String answer = said.text() == null ? "" : said.text().strip();
-        if (answer.isEmpty() || answer.length() > MAX_SHORT_ANSWER_CHARS) {
+        if (!isShortReply(answer) || answer.endsWith("?")) {
             // A long line is a new order; it neither answers a question nor clears one.
             return Optional.empty();
         }
@@ -161,7 +177,7 @@ public final class PendingClarifications {
             // untyped question is the exception, since it has no option to check the answer against.
             List<Open> untyped = new ArrayList<>();
             for (Open entry : audienceList) {
-                if (entry.slots().isEmpty() && entry.intentId().isEmpty()) untyped.add(entry);
+                if (untyped(entry)) untyped.add(entry);
             }
             if (untyped.isEmpty()) return Optional.empty();
             // Several untyped questions stay open and are presented together, so the model names which one is meant.
@@ -240,9 +256,7 @@ public final class PendingClarifications {
         if (principal == null || audience == null) return;
         List<Open> list = open.get(principal);
         if (list == null) return;
-        list.removeIf(entry -> entry.audience().equals(audience)
-                && entry.slots().isEmpty()
-                && entry.intentId().isEmpty());
+        list.removeIf(entry -> entry.audience().equals(audience) && untyped(entry));
         if (list.isEmpty()) open.remove(principal);
     }
 

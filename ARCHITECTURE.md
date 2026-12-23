@@ -1091,8 +1091,8 @@ is in `infrastructure/persistence/trading/`; Minecraft tasks, helpers and the `T
 - `features/appearance/` — pure skin image, hash and data models. `SkinFetcher` is in `infrastructure/appearance/`,
 and `SkinStore` is in `infrastructure/persistence/appearance/`; the client keeps its own copy in `client/skin`.
 - `features/conversation/` — pure `AddressDetector`, `CompanionPicker`, `ConversationFocus` (bounded transient
-conversation focus per speaker and audience with TTL and in-flight window), `ConversationPolicy` (explicit name, crew
-address, focus, pending-question holder, then crosshair/nearest precedence), `ReplySplitter`, `ConfirmationMatcher`,
+conversation focus per speaker and audience with TTL and in-flight window), `ConversationPolicy` (address precedence,
+continuity for replies and crosshair/proximity selection for fresh lines), `ReplySplitter`, `ConfirmationMatcher`,
 `NameColor`, and the audience policy: shared `foundation/conversation/Audience` (`PUBLIC`, `NEARBY`, `PRIVATE`),
 `AudienceOrigin` (which channel an input asks for and how its chat and speech are narrowed), and `AudiencePolicy`
 (which candidates a line reaches); `server/agent/chat/` owns router, speaker and routing adapters, while
@@ -1970,18 +1970,19 @@ companion's own next statement; a typed decision survives until it is answered, 
 input channel becomes the turn's `Audience`
 (`AudienceOrigin`: typed chat is `PUBLIC`, push-to-talk and the wake word are `PRIVATE`) and rides the existing
 `PlayerSaid` event; a guest line never calls `SocialDirector.ownerSpoke`, it counts as a guest message.
-2. `ConversationRouter.resolve` applies `ConversationPolicy` in order: an explicit companion name or deliberate
-selection, an explicit crew address (`agent/chat/TeamOrders` classifies greetings, plural questions, per-member
-questions and orders), a valid `ConversationFocus` for this speaker and channel (`ConversationFocusService` rechecks
-the exact recipient live, authorised and in hearing and prunes crew members who left; expiry, disconnect, unload,
-range and dimension changes never silently fall through to another body), a short reply to the single companion that
-still holds a `PendingClarifications` question, then the open-conversation rules (crosshair, then nearest own or
-eligible guest body). `AddressDetector` is then built with that name. An addressed line with no recipient is answered
-`friendai.companion.too_far` only when the sender owns a companion; an unaddressed line reaches only the sender's own
-companion, and only with `chat.listenAll`. Crew greetings and status questions are delivered as conversation-only
-`PlayerSaid` events (no tool schema, no tool call, no task); a per-member question starts a bounded `ConversationFocus`
-round of at most three responders, one at a time. Typed public chat and private push-to-talk never share a focus or
-conversation history.
+2. `ConversationRouter.resolve` gives explicit individual and crew addresses priority. `AddressDetector` matches the
+longest leading name, including names with spaces and the speaker's own unloaded roster entries, so an unavailable
+explicit recipient cannot fall back to another body. The configured crew name and chat prefix deliberately select a
+recipient again. For an unnamed line, an eligible companion under the crosshair can take over a fresh exchange.
+Confirmations and matching unexpired `PendingClarifications` answers retain their original recipient or ask the
+speaker to clarify. Otherwise a valid conversation focus continues without a new selection, and a fresh line
+after a recipient leaves earshot can open with the nearest own or eligible guest body. Ordinary unnamed typed chat
+can open only with an own companion and `chat.listenAll`. Aiming at an own companion can also switch an active
+conversation. `ConversationFocusService` rechecks loaded recipients, hearing, authorization and dimension.
+`agent/chat/TeamOrders` classifies crew greetings, questions and orders. Crew greetings and status questions are
+conversation-only `PlayerSaid` events. A per-member question invites at most three responders in order, rechecks who
+can hear before each dispatch, and advances when the invited event's turn delivers its reply or times out. Typed
+public chat and private push-to-talk never share a focus or conversation history.
 3. `CompanionSessions.post` → `CompanionBrain.post`; guest throttling happens in `shouldDrop`.
 
    A reply streams when the profile's protocol implements `StreamingProtocol` (OpenAI-compatible chat today) and the

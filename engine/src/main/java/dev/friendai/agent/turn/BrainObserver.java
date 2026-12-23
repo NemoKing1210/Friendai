@@ -3,6 +3,7 @@ package dev.friendai.agent.turn;
 import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.conversation.Audience;
+import java.util.List;
 
 /** Passive view of what the brain does, for debugging. Implementations must be cheap and must not throw. */
 public interface BrainObserver {
@@ -24,6 +25,12 @@ public interface BrainObserver {
     default void onEventDropped(BrainEvent e, String reason) {}
 
     default void onAssistantText(String text) {}
+
+    /** A delivered reply and the events included in the turn that produced it. */
+    default void onReply(
+            dev.friendai.execution.tool.Caller caller, String text, Audience audience, List<BrainEvent> events) {
+        onReply(caller, text, audience);
+    }
 
     /**
      * The text a player actually heard, after the reply guard, with the audience it was meant for; silent and empty

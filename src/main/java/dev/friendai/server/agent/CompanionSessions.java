@@ -737,11 +737,11 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
     }
 
     /** Companions that still wait for this player's answer to a question they asked on this channel. */
-    public List<CompanionId> pendingQuestionHolders(UUID caller, Audience audience) {
+    public List<CompanionId> pendingQuestionHolders(UUID caller, Audience audience, String text) {
         if (caller == null || audience == null) return List.of();
         List<CompanionId> holders = new ArrayList<>();
         for (CompanionSession session : sessions.snapshot()) {
-            if (session.hasPendingQuestion(caller, audience)) holders.add(session.id());
+            if (session.hasPendingQuestion(caller, audience, text)) holders.add(session.id());
         }
         return List.copyOf(holders);
     }
@@ -2106,7 +2106,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 debugObserver,
                 new dev.friendai.agent.turn.BrainObserver() {
                     @Override
-                    public void onReply(Caller caller, String text, Audience audience) {
+                    public void onReply(Caller caller, String text, Audience audience, List<BrainEvent> events) {
                         CompanionId self = companion.companionId().orElse(null);
                         dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
                                 .ifPresent(runtime -> {
@@ -2114,7 +2114,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                                             .companionSpoke(
                                                     owner,
                                                     runtime.server().overworld().getGameTime());
-                                    runtime.conversationFocus().onReply(runtime, self, caller.uuid(), audience);
+                                    runtime.conversationFocus().onReply(runtime, self, caller.uuid(), audience, events);
                                 });
                         conversationExtraction.observeReply(session, owner, text);
                     }

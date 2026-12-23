@@ -198,6 +198,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] "Test recording" recognizes English speech.
 - [ ] "Test recording" recognizes Russian speech.
 - [ ] Hold **V** in a world and say "mine two logs": the chat shows the voice line, the companion replies and does it.
+- [ ] Start a conversation with one companion, then aim at its sibling and ask a new question in chat. Repeat with push-to-talk after walking beyond the first companion’s hearing range. Verify the sibling answers while the original companion receives only its own lines. After leaving an unanswered question behind, check that an unaddressed confirmation does not reach the sibling.
 - [ ] Wake word off by default: no listening indicator, the microphone stays closed, and pressing **V** still works.
 - [ ] Enable the wake word and arm it: the HUD shows the listening state, the 5.5 MB bundle downloads once, and saying the chosen phrase starts recording; the post-wake transcript follows the configured local/cloud route.
 - [ ] Say a different phrase near the armed client: no turn, no chat line, and the detector re-arms after the cooldown.

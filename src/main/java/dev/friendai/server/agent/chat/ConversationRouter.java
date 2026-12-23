@@ -2,8 +2,10 @@ package dev.friendai.server.agent.chat;
 
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.PendingClarifications;
+import dev.friendai.features.conversation.AddressDetector;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.CompanionPicker;
+import dev.friendai.features.conversation.ConfirmationMatcher;
 import dev.friendai.features.conversation.ConversationFocus;
 import dev.friendai.features.conversation.ConversationPolicy;
 import dev.friendai.foundation.companion.CompanionId;
@@ -17,8 +19,8 @@ import java.util.stream.Collectors;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Shared chat and voice resolution: explicit name, crew address, stored conversation focus, pending question
- * holder, then open-conversation selection. Crew lines are handed to {@link TeamOrdersHandler}; this class returns
+ * Shared chat and voice resolution: explicit address, live focus and pending replies, then selection by crosshair
+ * or proximity. Crew lines are handed to {@link TeamOrdersHandler}; this class returns
  * the chosen individual companion for the channel handler to deliver.
  */
 public final class ConversationRouter {
@@ -76,34 +78,54 @@ public final class ConversationRouter {
             String explicitName,
             boolean byDefaultName,
             boolean prefixed,
-            boolean listenAll) {
+            boolean listenAll,
+            boolean clearInput) {
         Audience audience = AudienceOrigin.of(source == BrainEvent.Source.VOICE);
         boolean named = explicitName != null && !explicitName.isBlank();
         if (!prefixed && !named && !byDefaultName) {
-            TeamOrdersHandler.Intercept crew = TeamOrdersHandler.intercept(runtime, player, text, source);
+            TeamOrdersHandler.Intercept crew = TeamOrdersHandler.intercept(runtime, player, text, source, clearInput);
             if (crew != TeamOrdersHandler.Intercept.NOT_HANDLED) {
                 return new Result(crewOutcome(crew), null, text, CompanionPicker.Reason.NO_MATCH, false);
             }
         }
         List<CompanionRouting.Candidate> candidates = CompanionRouting.candidates(runtime, player);
-        List<CompanionPicker.Candidate> pure =
-                candidates.stream().map(CompanionRouting.Candidate::pure).toList();
         var cfg = runtime.config();
-        ConversationFocus.Check focus = runtime.conversationFocus().check(runtime, player, audience);
-        boolean shortReply = PendingClarifications.isShortReply(text);
+        boolean openChat = source == BrainEvent.Source.CHAT && !prefixed && !named && !byDefaultName;
+        boolean ownAddress =
+                byDefaultName && runtime.companions().roster().roster().countedSlots(player.getUUID()) > 0;
+        List<CompanionRouting.Candidate> selectable = ownAddress
+                ? candidates.stream()
+                        .filter(c -> c.owner().equals(player.getUUID()))
+                        .toList()
+                : candidates;
+        List<CompanionPicker.Candidate> pure =
+                selectable.stream().map(CompanionRouting.Candidate::pure).toList();
+        boolean deliberate = prefixed || named || byDefaultName;
+        ConversationFocus.Check focus =
+                deliberate ? null : runtime.conversationFocus().check(runtime, player, audience, pure);
+        boolean shortReply = !deliberate && PendingClarifications.isShortReply(text);
         List<CompanionId> holders =
-                shortReply ? runtime.sessions().pendingQuestionHolders(player.getUUID(), audience) : List.of();
-        CompanionId watched = CompanionRouting.watchedId(player, candidates);
+                shortReply ? runtime.sessions().pendingQuestionHolders(player.getUUID(), audience, text) : List.of();
+        CompanionId watched = named
+                ? null
+                : CompanionRouting.watchedId(
+                        player,
+                        openChat
+                                ? selectable.stream()
+                                        .filter(c -> c.owner().equals(player.getUUID()))
+                                        .toList()
+                                : selectable);
         ConversationPolicy.Decision decision = ConversationPolicy.decide(
                 player.getUUID(),
                 pure,
                 cfg.chat.hearingRadius,
                 cfg.chat.guestsEnabled,
-                prefixed ? "" : (named ? explicitName : ""),
+                explicitName,
                 false,
                 false,
-                prefixed ? new ConversationFocus.Check(ConversationFocus.Status.NONE, false, List.of()) : focus,
+                focus,
                 shortReply,
+                shortReply && ConfirmationMatcher.startsWithAnswer(text),
                 holders,
                 watched);
         if (prefixed && decision.route() == ConversationPolicy.Route.NONE) {
@@ -117,7 +139,7 @@ public final class ConversationRouter {
             case EXPLICIT_INDIVIDUAL ->
                 individual(
                         byId.get(decision.targets().getFirst()),
-                        CompanionRouting.stripLeadingName(explicitName, text),
+                        AddressDetector.stripLeadingName(explicitName, text),
                         false);
             case FOCUS_INDIVIDUAL, PENDING_QUESTION ->
                 individual(byId.get(decision.targets().getFirst()), text, byDefaultName);
@@ -126,16 +148,20 @@ public final class ConversationRouter {
                 if (target == null) {
                     yield Result.nothing(byDefaultName);
                 }
-                if (source == BrainEvent.Source.CHAT && !prefixed && !named) {
-                    // Unaddressed typed chat keeps its gate: only the speaker's own companion hears it; the
-                    // configured crew name opens it without listenAll, any other unaddressed line needs listenAll.
-                    if (!target.owner().equals(player.getUUID()) || (!byDefaultName && !listenAll)) {
+                if (openChat) {
+                    boolean aimedDuringConversation = decision.route() == ConversationPolicy.Route.WATCHED
+                            && focus != null
+                            && (focus.valid() || focus.status() == ConversationFocus.Status.RECIPIENT_GONE);
+                    if (!target.owner().equals(player.getUUID()) || (!listenAll && !aimedDuringConversation)) {
                         yield Result.nothing(byDefaultName);
                     }
                 }
                 yield individual(target, text, byDefaultName);
             }
             case FOCUS_CREW -> {
+                if (!clearInput) {
+                    yield new Result(Outcome.CLARIFY_GROUP, null, text, CompanionPicker.Reason.NO_MATCH, byDefaultName);
+                }
                 List<CompanionRouting.Candidate> crew = new ArrayList<>();
                 for (CompanionId id : decision.targets()) {
                     CompanionRouting.Candidate candidate = byId.get(id);

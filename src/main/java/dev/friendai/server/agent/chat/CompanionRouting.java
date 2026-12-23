@@ -11,15 +11,11 @@ import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 
 /** Minecraft glue for {@link CompanionPicker}: collects candidates and delivers the message. */
 public final class CompanionRouting {
-    /** Words a player may put before a companion name; the name after one is still the address. */
-    private static final Set<String> VOCATIVES = Set.of("hey", "hi", "ok", "okay", "эй", "окей", "привет");
-
     private CompanionRouting() {}
 
     /** The loaded bodies the picker may choose from, each with its logical identity and owner; a null sender reads names. */
@@ -28,7 +24,7 @@ public final class CompanionRouting {
         for (CompanionEntity companion : runtime.companions().all()) {
             UUID owner = companion.ownerUuid();
             CompanionId id = companion.companionId().orElse(null);
-            if (owner == null || id == null) {
+            if (owner == null || id == null || !companion.isAlive()) {
                 continue;
             }
             boolean sameDimension = sender == null || companion.level() == sender.level();
@@ -115,7 +111,7 @@ public final class CompanionRouting {
      * Whether {@code name} is the configured default name, which addresses the speaker's crew rather than one body.
      *
      * <p>A player who says "Friendai, follow me" addresses their crew, not a companion called Friendai, and the line
-     * routes by proximity exactly like an unaddressed one. That must hold even when a body literally carries the
+     * selects a recipient by crosshair or proximity. That must hold even when a body literally carries the
      * configured name, because every default summon does: two owners on one server then always share the tag, and an
      * explicit-address reading would make it ambiguous for both of them and drop every line either one addresses to
      * their companion. Naming one body's own address therefore means renaming it to a roster name.
@@ -238,7 +234,25 @@ public final class CompanionRouting {
             BrainEvent.Source source,
             Audience audience,
             boolean conversationOnly) {
-        String name = sender.getName().getString();
+        deliver(runtime, sender, owner, target, spokenLine(sender, text, source, audience, conversationOnly));
+    }
+
+    static BrainEvent.PlayerSaid spokenLine(
+            ServerPlayer sender, String text, BrainEvent.Source source, Audience audience, boolean conversationOnly) {
+        return new BrainEvent.PlayerSaid(
+                sender.getUUID(),
+                sender.getName().getString(),
+                text,
+                source,
+                audience,
+                OwnerFocusBuilder.capture(sender).orElse(null),
+                conversationOnly);
+    }
+
+    static void deliver(
+            ServerRuntime runtime, ServerPlayer sender, UUID owner, CompanionId target, BrainEvent.PlayerSaid line) {
+        String text = line.text();
+        String name = line.playerName();
         runtime.memory().book(owner).touch(sender.getUUID(), name, System.currentTimeMillis());
         if (sender.getUUID().equals(owner)) {
             runtime.socialDirector()
@@ -249,18 +263,7 @@ public final class CompanionRouting {
         } else {
             runtime.socialDirector().guestSpoke(owner);
         }
-        runtime.sessions()
-                .post(
-                        owner,
-                        target,
-                        new BrainEvent.PlayerSaid(
-                                sender.getUUID(),
-                                name,
-                                text,
-                                source,
-                                audience,
-                                OwnerFocusBuilder.capture(sender).orElse(null),
-                                conversationOnly));
+        runtime.sessions().post(owner, target, line);
     }
 
     private static Optional<CompanionEntity> bodyOf(ServerRuntime runtime, UUID owner, CompanionId target) {
@@ -269,87 +272,19 @@ public final class CompanionRouting {
                 : runtime.companions().findById(target);
     }
 
-    /**
-     * The leading word of the line when it names a loaded companion, optionally including the configured default name,
-     * otherwise empty. A vocative may open the line — "hey Ada, come here" — and the name after it is the address.
-     */
-    public static String leadingName(
-            ServerRuntime runtime, ServerPlayer player, String text, boolean includeConfiguredName) {
-        String stripped = text == null ? "" : text.strip();
-        int start = skipSeparators(stripped, 0);
-        int end = wordEnd(stripped, start);
-        if (end == start) {
-            return "";
+    /** The leading address, including roster names of the speaker's own unloaded companions. */
+    public static String leadingName(ServerRuntime runtime, ServerPlayer player, String text) {
+        List<String> names = new ArrayList<>();
+        String configured = runtime.config().companion.name;
+        if (configured != null && !configured.isBlank()) names.add(configured.strip());
+        var roster = runtime.companions().roster().roster();
+        for (var entry : roster.page(player.getUUID(), Optional.empty(), roster.countedSlots(player.getUUID()))
+                .entries()) {
+            if (!entry.name().isBlank()) names.add(entry.name());
         }
-        String first = stripped.substring(start, end);
-        if (VOCATIVES.contains(first.toLowerCase(java.util.Locale.ROOT))) {
-            int after = skipSeparators(stripped, end);
-            int nextEnd = wordEnd(stripped, after);
-            if (nextEnd > after) {
-                String next = stripped.substring(after, nextEnd);
-                if (namesCompanion(runtime, player, next, includeConfiguredName)) {
-                    return next;
-                }
-            }
-            return "";
+        for (CompanionEntity body : runtime.companions().all()) {
+            body.companionId().ifPresent(id -> names.add(addressOf(runtime, id, body)));
         }
-        return namesCompanion(runtime, player, first, includeConfiguredName) ? first : "";
-    }
-
-    /** The line without the companion name it opens with (and any vocative before it). */
-    public static String stripLeadingName(String name, String text) {
-        if (name == null || name.isBlank() || text == null) {
-            return text;
-        }
-        String stripped = text.strip();
-        int start = skipSeparators(stripped, 0);
-        int end = wordEnd(stripped, start);
-        if (end > start && VOCATIVES.contains(stripped.substring(start, end).toLowerCase(java.util.Locale.ROOT))) {
-            start = skipSeparators(stripped, end);
-        }
-        if (!stripped.regionMatches(true, start, name, 0, name.length())) {
-            return text;
-        }
-        int nameEnd = start + name.length();
-        if (nameEnd < stripped.length() && Character.isLetterOrDigit(stripped.charAt(nameEnd))) {
-            // "Adaline" is not the address "Ada": only a whole word names a companion.
-            return text;
-        }
-        String rest = stripped.substring(nameEnd).stripLeading();
-        if (!rest.isEmpty() && ",:!".indexOf(rest.charAt(0)) >= 0) {
-            rest = rest.substring(1).stripLeading();
-        }
-        return rest.isBlank() ? text : rest;
-    }
-
-    private static boolean namesCompanion(
-            ServerRuntime runtime, ServerPlayer player, String word, boolean includeConfiguredName) {
-        return candidates(runtime, player).stream()
-                        .anyMatch(candidate -> candidate.name().equalsIgnoreCase(word))
-                || (includeConfiguredName && isConfiguredName(runtime, word));
-    }
-
-    private static int wordEnd(String text, int start) {
-        int end = start;
-        while (end < text.length()) {
-            char c = text.charAt(end);
-            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '-')) {
-                break;
-            }
-            end++;
-        }
-        return end;
-    }
-
-    private static int skipSeparators(String text, int start) {
-        int index = start;
-        while (index < text.length()) {
-            char c = text.charAt(index);
-            if (!Character.isWhitespace(c) && ",:!".indexOf(c) < 0) {
-                break;
-            }
-            index++;
-        }
-        return index;
+        return AddressDetector.leadingName(text, names);
     }
 }

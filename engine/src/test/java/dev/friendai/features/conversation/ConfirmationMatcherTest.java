@@ -1,6 +1,8 @@
 package dev.friendai.features.conversation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.conversation.ConfirmationMatcher.Answer;
 import org.junit.jupiter.api.Test;
@@ -57,6 +59,13 @@ class ConfirmationMatcherTest {
     void sentencesAreNone() {
         assertEquals(Answer.NONE, match("да, и принеси дерево"));
         assertEquals(Answer.NONE, match("yes please bring wood"));
+    }
+
+    @Test
+    void conversationRecognizesConfirmationsWithoutTranscribedPunctuation() {
+        assertTrue(ConfirmationMatcher.startsWithAnswer("yes do that"));
+        assertTrue(ConfirmationMatcher.startsWithAnswer("нет, не это"));
+        assertFalse(ConfirmationMatcher.startsWithAnswer("what are you doing?"));
     }
 
     @Test

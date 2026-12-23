@@ -762,10 +762,10 @@ public final class CompanionBrain {
     }
 
     /** Whether this companion still waits for an answer to a question it asked this player on this channel. */
-    public boolean hasPendingQuestion(UUID caller, Audience audience) {
+    public boolean hasPendingQuestion(UUID caller, Audience audience, String text) {
         return caller != null
                 && audience != null
-                && !pendingClarifications.open(caller, audience).isEmpty();
+                && pendingClarifications.canAnswer(caller, audience, text, scheduler.nowMillis());
     }
 
     /**
@@ -3093,7 +3093,7 @@ public final class CompanionBrain {
         releaseAnnouncedActivation();
         rememberSpoken(spoken);
         String heard = spoken;
-        observe(o -> o.onReply(turnCaller, heard, turnAudience));
+        observe(o -> o.onReply(turnCaller, heard, turnAudience, turnEvents));
         turnReplyDelivered = true;
     }
 

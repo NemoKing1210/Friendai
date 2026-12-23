@@ -605,10 +605,10 @@ public final class ServerCoordination {
     /** Bounded, expiring claims on crew stock, so two simultaneous orders cannot promise the same items twice. */
     private final dev.friendai.agent.coordination.CrewReservations crewReservations =
             new dev.friendai.agent.coordination.CrewReservations();
-    /** One bounded owner-order forward per owner and text, so chat and voice relays cannot duplicate work. */
+    /** A bounded record of each owner's latest crew handoff, scoped to its recipient and input channel. */
     private final Map<UUID, ForwardedOrder> forwardedOrders = new LinkedHashMap<>();
 
-    private record ForwardedOrder(String text, long tick) {}
+    private record ForwardedOrder(String text, CompanionId target, BrainEvent.Source source, long tick) {}
 
     private static final int TEAM_TARGET_LIMIT = TeamAssignment.MAX_WORKERS * TeamAssignment.MAX_TARGETS_PER_WORKER;
     private static final long TEAM_PENDING_TICKS = 200;
@@ -714,15 +714,19 @@ public final class ServerCoordination {
         if (sender == null || crew == null || crew.isEmpty() || order == null || order.isBlank()) return false;
         UUID owner = sender.getUUID();
         long now = clock();
-        ForwardedOrder previous = forwardedOrders.get(owner);
-        if (previous != null && previous.text().equals(order) && now - previous.tick() < 100) {
-            return true;
-        }
         CompanionEntity coordinator = speakerOf(owner, crew);
         if (coordinator == null) coordinator = crew.getFirst();
         CompanionId target = coordinator.companionId().orElse(null);
         if (target == null) return false;
-        forwardedOrders.put(owner, new ForwardedOrder(order, now));
+        ForwardedOrder previous = forwardedOrders.get(owner);
+        if (previous != null
+                && previous.text().equals(order)
+                && previous.target().equals(target)
+                && previous.source() == source
+                && now - previous.tick() < 100) {
+            return true;
+        }
+        forwardedOrders.put(owner, new ForwardedOrder(order, target, source, now));
         while (forwardedOrders.size() > 8) {
             var iterator = forwardedOrders.keySet().iterator();
             if (!iterator.hasNext()) break;

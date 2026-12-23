@@ -40,6 +40,14 @@ public final class ConfirmationMatcher {
 
     private ConfirmationMatcher() {}
 
+    /** A bare answer or a reply introduced by a confirmation, such as "yes, do that". */
+    public static boolean startsWithAnswer(String text) {
+        if (match(text, null) != Answer.NONE) return true;
+        if (text == null) return false;
+        String[] parts = text.strip().split("[\\s,]+", 2);
+        return parts.length == 2 && match(parts[0], null) != Answer.NONE;
+    }
+
     public static Answer match(String text, String companionName) {
         return match(text, companionName, null);
     }

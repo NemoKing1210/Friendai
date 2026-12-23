@@ -2,6 +2,7 @@ package dev.friendai.features.conversation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +18,17 @@ class AddressDetectorTest {
     @Test
     void nameAtStartStripped() {
         assertEquals(Optional.of("mine 10 logs"), detector.match("Friendai, mine 10 logs"));
+    }
+
+    @Test
+    void resolvesCompleteMultiwordNamesAfterAVocative() {
+        List<String> names = List.of("Red", "Red Fox", "Red Fox-2", "Hey");
+        String text = "hey, red fox-2, come here";
+        String addressed = AddressDetector.leadingName(text, names);
+        assertEquals("Red Fox-2", addressed);
+        assertEquals("come here", AddressDetector.stripLeadingName(addressed, text));
+        assertEquals("Red Fox", AddressDetector.leadingName("red fox, hi", names));
+        assertEquals("", AddressDetector.leadingName("red-foxes, hi", names));
     }
 
     @Test

@@ -4,16 +4,14 @@ import dev.friendai.foundation.companion.CompanionId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Pure precedence for one player line: explicit individual name, explicit crew address, valid focus, pending
- * question holder, then open-conversation rules (crosshair, nearest).
+ * Pure precedence for one player line. An explicit address wins. A reply can continue the prior conversation or
+ * answer a pending question; when addressing a fresh line, a reachable companion under the crosshair can take over.
  *
- * <p>An invalid focus is never silently bypassed: a gone recipient or a changed dimension asks who should answer
- * instead of picking another body. Expiry, by contrast, means the conversation ended, so the next line opens a new
- * one unless a pending question still names its original companion.
+ * <p>A lost recipient blocks an unaddressed confirmation. Fresh conversation can open with a reachable companion
+ * even when a previous recipient went out of range.
  */
 public final class ConversationPolicy {
     public enum Route {
@@ -59,6 +57,7 @@ public final class ConversationPolicy {
      * @param crewClarify whether the grammar flagged an ambiguous group address
      * @param focus the live recheck of the stored focus for this speaker and audience
      * @param shortReply whether the line is short enough to answer a pending question
+     * @param confirmation whether the line starts with a yes/no answer
      * @param pendingQuestionHolders companions that still hold an open question for this speaker and channel
      * @param watched the companion the crosshair is on, or null
      */
@@ -72,6 +71,7 @@ public final class ConversationPolicy {
             boolean crewClarify,
             ConversationFocus.Check focus,
             boolean shortReply,
+            boolean confirmation,
             List<CompanionId> pendingQuestionHolders,
             CompanionId watched) {
         List<CompanionPicker.Candidate> list = candidates == null ? List.of() : candidates;
@@ -91,48 +91,36 @@ public final class ConversationPolicy {
         }
         ConversationFocus.Check checked =
                 focus == null ? new ConversationFocus.Check(ConversationFocus.Status.NONE, false, List.of()) : focus;
-        switch (checked.status()) {
-            case VALID -> {
-                if (checked.valid()) {
-                    return Decision.of(checked.crew() ? Route.FOCUS_CREW : Route.FOCUS_INDIVIDUAL, checked.live());
-                }
+        List<CompanionId> pending = shortReply && pendingQuestionHolders != null ? pendingQuestionHolders : List.of();
+        boolean looking = CompanionPicker.inHearing(speaker, list, hearingRadius, guestsEnabled, watched);
+        if (checked.valid()) {
+            boolean answering = confirmation || checked.live().stream().anyMatch(pending::contains);
+            if (looking && !answering && !checked.live().contains(watched)) {
+                return Decision.of(Route.WATCHED, List.of(watched));
             }
-            case RECIPIENT_GONE, DIMENSION_CHANGED -> {
-                return new Decision(Route.CLARIFY_FOCUS, List.of(), CompanionPicker.Reason.NO_MATCH);
-            }
-            case EXPIRED, NONE -> {}
+            return Decision.of(checked.crew() ? Route.FOCUS_CREW : Route.FOCUS_INDIVIDUAL, checked.live());
         }
-        if (shortReply && pendingQuestionHolders != null && !pendingQuestionHolders.isEmpty()) {
+        boolean lost = checked.status() == ConversationFocus.Status.RECIPIENT_GONE
+                || checked.status() == ConversationFocus.Status.DIMENSION_CHANGED;
+        if (lost && (confirmation || !pending.isEmpty())) {
+            return new Decision(Route.CLARIFY_FOCUS, List.of(), CompanionPicker.Reason.NO_MATCH);
+        }
+        if (!pending.isEmpty()) {
             List<CompanionId> holders = new ArrayList<>();
-            boolean anyUnavailable = false;
-            for (CompanionId id : pendingQuestionHolders) {
-                Optional<CompanionPicker.Candidate> candidate = list.stream()
-                        .filter(c -> c.id().equals(id))
-                        .filter(c -> c.sameDimension() && c.distance() <= hearingRadius)
-                        .filter(c -> c.owner().equals(speaker) || (guestsEnabled && c.ownerOnline()))
-                        .findFirst();
-                if (candidate.isPresent()) holders.add(id);
-                else anyUnavailable = true;
+            for (CompanionId id : pending) {
+                if (CompanionPicker.inHearing(speaker, list, hearingRadius, guestsEnabled, id)) holders.add(id);
             }
-            if (anyUnavailable || holders.size() > 1) {
+            if (holders.size() != pending.size() || holders.size() > 1) {
                 return new Decision(Route.CLARIFY_FOCUS, List.of(), CompanionPicker.Reason.AMBIGUOUS);
             }
             if (holders.size() == 1) {
                 return Decision.of(Route.PENDING_QUESTION, holders);
             }
         }
-        CompanionPicker.Pick pick = CompanionPicker.pick(speaker, list, hearingRadius, guestsEnabled, null, watched);
+        if (looking) return Decision.of(Route.WATCHED, List.of(watched));
+        CompanionPicker.Pick pick = CompanionPicker.pick(speaker, list, hearingRadius, guestsEnabled, null);
         if (pick.picked()) {
-            CompanionId id = pick.id().orElseThrow();
-            boolean watchedPicked = watched != null
-                    && watched.equals(id)
-                    && list.stream()
-                            .filter(candidate -> candidate.id().equals(watched))
-                            .anyMatch(candidate -> candidate.sameDimension()
-                                    && candidate.distance() <= hearingRadius
-                                    && (candidate.owner().equals(speaker)
-                                            || (guestsEnabled && candidate.ownerOnline())));
-            return Decision.of(watchedPicked ? Route.WATCHED : Route.NEAREST, List.of(id));
+            return Decision.of(Route.NEAREST, List.of(pick.id().orElseThrow()));
         }
         return Decision.none(pick.reason());
     }

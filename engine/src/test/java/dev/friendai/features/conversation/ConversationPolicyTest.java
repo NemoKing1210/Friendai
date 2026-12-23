@@ -32,7 +32,7 @@ class ConversationPolicyTest {
             List<CompanionId> holders,
             CompanionId watched) {
         return ConversationPolicy.decide(
-                S, List.of(CA, CB, CF), 16, true, name, crew, clarify, focus, shortReply, holders, watched);
+                S, List.of(CA, CB, CF), 16, true, name, crew, clarify, focus, shortReply, false, holders, watched);
     }
 
     @Test
@@ -50,10 +50,10 @@ class ConversationPolicyTest {
     }
 
     @Test
-    void aValidFocusBeatsTheCrosshairAndNearest() {
+    void aFreshLineAimedAtAnotherCompanionSwitchesTheFocus() {
         Decision d = decide("", false, false, new Check(Status.VALID, false, List.of(A)), false, List.of(), B);
-        assertEquals(Route.FOCUS_INDIVIDUAL, d.route());
-        assertEquals(List.of(A), d.targets(), "a glance at Beck leaves Ada as the recipient");
+        assertEquals(Route.WATCHED, d.route());
+        assertEquals(List.of(B), d.targets());
     }
 
     @Test
@@ -64,12 +64,48 @@ class ConversationPolicyTest {
     }
 
     @Test
-    void aGoneOrDimensionChangedFocusAsksInsteadOfFallingThrough() {
+    void aConfirmationDoesNotSwitchCompanions() {
+        Decision intact = ConversationPolicy.decide(
+                S,
+                List.of(CA, CB),
+                16,
+                true,
+                "",
+                false,
+                false,
+                new Check(Status.VALID, false, List.of(A)),
+                true,
+                true,
+                List.of(),
+                B);
+        assertEquals(List.of(A), intact.targets());
         for (Status status : List.of(Status.RECIPIENT_GONE, Status.DIMENSION_CHANGED)) {
-            Decision d = decide("", false, false, new Check(status, false, List.of()), false, List.of(), B);
+            Decision d = ConversationPolicy.decide(
+                    S,
+                    List.of(CB),
+                    16,
+                    true,
+                    "",
+                    false,
+                    false,
+                    new Check(status, false, List.of()),
+                    true,
+                    true,
+                    List.of(),
+                    B);
             assertEquals(Route.CLARIFY_FOCUS, d.route(), status.name());
             assertFalse(d.found());
         }
+    }
+
+    @Test
+    void aFreshLineCanOpenAnotherConversationAfterLeavingEarshot() {
+        Check lost = new Check(Status.RECIPIENT_GONE, false, List.of());
+        assertEquals(
+                List.of(B),
+                decide("", false, false, lost, true, List.of(), null).targets());
+        assertEquals(
+                List.of(A), decide("", false, false, lost, true, List.of(), A).targets());
     }
 
     @Test

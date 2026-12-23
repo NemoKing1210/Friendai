@@ -94,6 +94,11 @@ public final class BrainObservers implements BrainObserver {
     }
 
     @Override
+    public void onReply(Caller caller, String text, Audience audience, List<BrainEvent> events) {
+        each(o -> o.onReply(caller, text, audience, events));
+    }
+
+    @Override
     public void onDirectLine(String translationKey) {
         each(o -> o.onDirectLine(translationKey));
     }

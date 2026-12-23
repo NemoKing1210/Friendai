@@ -1399,6 +1399,90 @@ public class CompanionSiblingTests {
         });
     }
 
+    @GameTest(
+            environment = "friendai-gametest:crew_config_nearest_line",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 120)
+    public void chatSwitchesAfterAimingAtAnotherCompanion(GameTestHelper h) {
+        int floor = 154;
+        Pair pair = twoCompanions(h, floor);
+        var config = runtime(h).config();
+        config.chat.listenAll = true;
+        config.chat.hearingRadius = 16;
+        runtime(h).applyConfig(config);
+        Vec3 first = h.absoluteVec(new Vec3(3.5, floor + 1, 2.5));
+        Vec3 second = h.absoluteVec(new Vec3(2.5, floor + 1, 6.5));
+        pair.first().snapTo(first.x, first.y, first.z, 0, 0);
+        pair.second().snapTo(second.x, second.y, second.z, 0, 0);
+        Voices voices = arm(h, pair, "I hear you.");
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + ", hello");
+        lookAt(pair.owner(), pair.second());
+        ChatRouter.onChat(runtime(h), pair.owner(), "How are you feeling?");
+
+        h.succeedWhen(() -> {
+            h.assertTrue(voices.firstHeard().said.contains("I hear you."), "the first companion heard the greeting");
+            h.assertTrue(
+                    voices.secondHeard().said.contains("I hear you."), "the aimed-at companion heard the question");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_LONG_128, maxTicks = 120)
+    public void voiceSwitchesAfterLeavingTheFirstCompanionBehind(GameTestHelper h) {
+        int floor = 156;
+        Pair pair = twoCompanions(h, floor);
+        GameTestSupport.keepLoaded(h, -8, -8, 96, 20);
+        for (int x = 78; x <= 84; x++) {
+            for (int z = 0; z <= 6; z++) h.setBlock(x, floor, z, Blocks.STONE);
+        }
+        Voices voices = arm(h, pair, "I hear you.");
+        speak(h, pair.owner(), pair.first().getName().getString() + ", hello");
+
+        Vec3 owner = h.absoluteVec(new Vec3(80.5, floor + 1, 2.5));
+        Vec3 second = h.absoluteVec(new Vec3(80.5, floor + 1, 4.5));
+        pair.owner().teleportTo(owner.x, owner.y, owner.z);
+        pair.second().snapTo(second.x, second.y, second.z, 0, 0);
+        pair.owner().setXRot(90);
+        speak(h, pair.owner(), "How are you feeling?");
+
+        h.succeedWhen(() -> {
+            h.assertTrue(voices.firstHeard().said.contains("I hear you."), "the first companion heard the greeting");
+            h.assertTrue(
+                    voices.secondHeard().said.contains("I hear you."), "the nearby companion heard the new question");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void aPrefixedMultiwordNameSelectsOnlyTheNamedCompanion(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 160);
+        String firstName = pair.first().getName().getString();
+        String secondName = pair.second().getName().getString() + " Oak";
+        h.assertTrue(
+                CompanionManager.get(h.getLevel().getServer())
+                                .rename(pair.owner().getUUID(), pair.secondId(), secondName)
+                        instanceof CompanionControlResult.Ok,
+                "the second companion has a multiword name");
+        Script first = new Script("first");
+        Script second = new Script("second");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), first);
+        sessions.setGatewayOverride(pair.secondId(), second);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+
+        ChatRouter.onChat(runtime(h), pair.owner(), runtime(h).config().chat.prefix + " " + secondName + ", hello");
+        pair.first().discard();
+        ChatRouter.onChat(runtime(h), pair.owner(), firstName + ", how are you?");
+
+        h.runAfterDelay(10, () -> {
+            h.assertValueEqual(carrying(second.requests, "hello"), 1L, "the named companion heard the greeting");
+            h.assertValueEqual(carrying(first.requests, "hello"), 0L, "proximity did not override the name");
+            h.assertValueEqual(
+                    carrying(second.requests, "how are you?"), 0L, "the unloaded sibling's line was not rerouted");
+            h.succeed();
+        });
+    }
+
     /** A focus whose recipient is out of hearing or gone asks instead of silently turning into the sibling's order. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void aFocusedCompanionOutOfHearingOrGoneAsksInsteadOfReachingItsSibling(GameTestHelper h) {
@@ -1538,6 +1622,54 @@ public class CompanionSiblingTests {
                     order.get(0).equals("first") && order.get(1).equals("second"),
                     "the leader answers before the member: " + order);
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_LONG_128, maxTicks = 160)
+    public void aGroupRoundIgnoresAnOlderReplyAndSkipsMembersOutOfEarshot(GameTestHelper h) {
+        int floor = 158;
+        Pair pair = twoCompanions(h, floor);
+        GameTestSupport.keepLoaded(h, -8, -8, 96, 20);
+        for (int x = 78; x <= 82; x++) {
+            for (int z = 0; z <= 4; z++) h.setBlock(x, floor, z, Blocks.STONE);
+        }
+        String question = "What do you each think?";
+        Deferred older = new Deferred();
+        Deferred invited = new Deferred();
+        Script second = new Script("second opinion");
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(
+                pair.firstId(),
+                (system, messages, tools) -> (messages.getLast().text().contains(question) ? invited : older)
+                        .complete(system, messages, tools));
+        sessions.setGatewayOverride(pair.secondId(), second);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + ", hello");
+        h.startSequence()
+                .thenWaitUntil(
+                        () -> h.assertValueEqual(carrying(older.requests, "hello"), 1L, "the older turn started"))
+                .thenExecute(() -> {
+                    ChatRouter.onChat(runtime(h), pair.owner(), question);
+                    older.complete("older reply");
+                })
+                .thenWaitUntil(() -> h.assertValueEqual(
+                        carrying(invited.requests, question), 1L, "the leader now answers the round's question"))
+                .thenExecute(() -> {
+                    h.assertValueEqual(
+                            carrying(second.requests, question), 0L, "the older reply did not advance the round");
+                    Vec3 far = h.absoluteVec(new Vec3(80.5, floor + 1, 2.5));
+                    pair.second().snapTo(far.x, far.y, far.z, 0, 0);
+                    invited.complete("first opinion");
+                })
+                .thenWaitUntil(
+                        () -> h.assertTrue(firstHeard.said.contains("first opinion"), "the invited reply arrived"))
+                .thenExecuteAfter(
+                        5,
+                        () -> h.assertValueEqual(
+                                carrying(second.requests, question), 0L, "the round skipped the member out of earshot"))
+                .thenSucceed();
     }
 
     /** A group gathering order from chat still starts one shared allocation with one job per worker. */

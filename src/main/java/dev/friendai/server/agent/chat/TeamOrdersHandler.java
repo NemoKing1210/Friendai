@@ -5,6 +5,7 @@ import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.common.Components;
+import dev.friendai.features.conversation.AddressDetector;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.foundation.conversation.Audience;
@@ -55,13 +56,17 @@ public final class TeamOrdersHandler {
      * @return how the line was consumed, so callers can acknowledge or continue routing
      */
     public static Intercept intercept(
-            ServerRuntime runtime, ServerPlayer sender, String text, BrainEvent.Source source) {
+            ServerRuntime runtime, ServerPlayer sender, String text, BrainEvent.Source source, boolean clearInput) {
         if (text == null) {
             return Intercept.NOT_HANDLED;
         }
         TeamOrders.CrewSpeech speech = TeamOrders.classify(text);
         if (speech.kind() == TeamOrders.CrewSpeechKind.NONE) {
             return Intercept.NOT_HANDLED;
+        }
+        if (!clearInput && speech.kind() == TeamOrders.CrewSpeechKind.ORDER) {
+            ConversationFeedback.groupClarify(sender);
+            return Intercept.CLARIFY;
         }
         return handle(runtime, sender, text, source, speech, true);
     }
@@ -128,7 +133,7 @@ public final class TeamOrdersHandler {
             }
             case ORDER -> {
                 String order = speech.content();
-                String member = CompanionRouting.leadingName(runtime, sender, order, true);
+                String member = CompanionRouting.leadingName(runtime, sender, order);
                 if (!member.isBlank() && !CompanionRouting.isConfiguredName(runtime, member)) {
                     yield memberOrder(runtime, sender, order, member, source, audience);
                 }
@@ -159,11 +164,11 @@ public final class TeamOrdersHandler {
             sender.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
             return Intercept.REFUSED;
         }
-        String heard = CompanionRouting.stripLeadingName(member, order);
+        String heard = AddressDetector.stripLeadingName(member, order);
         CompanionRouting.Candidate target = picked.candidate().orElseThrow();
         ConversationFeedback.voiceEcho(source, sender, order, ConversationFeedback.companionName(target.name()));
-        CompanionRouting.deliver(runtime, sender, picked.owner().orElseThrow(), target.id(), heard, source, audience);
         runtime.conversationFocus().acceptedIndividual(runtime, sender, audience, target.id());
+        CompanionRouting.deliver(runtime, sender, target.owner(), target.id(), heard, source, audience);
         return Intercept.ACCEPTED;
     }
 
@@ -208,8 +213,8 @@ public final class TeamOrdersHandler {
             // One body hearing the crew address is simply that body's order.
             CompanionRouting.Candidate only = crew.getFirst();
             ConversationFeedback.voiceEcho(source, sender, order, ConversationFeedback.companionName(only.name()));
-            CompanionRouting.deliver(runtime, sender, sender.getUUID(), only.id(), order, source, audience);
             runtime.conversationFocus().acceptedCrew(runtime, sender, audience, crew);
+            CompanionRouting.deliver(runtime, sender, sender.getUUID(), only.id(), order, source, audience);
             return Intercept.ACCEPTED;
         }
         if (parsed.workload() == TeamAssignment.Workload.UNSUPPORTED) {

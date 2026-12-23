@@ -1,6 +1,7 @@
 package dev.friendai.server.net;
 
 import dev.friendai.agent.turn.BrainEvent;
+import dev.friendai.features.conversation.AddressDetector;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.CompanionPicker;
 import dev.friendai.features.speech.VoiceTranscript;
@@ -51,33 +52,42 @@ public final class VoiceTranscriptHandler {
             acknowledge(context, SpeechAcknowledgement.Outcome.TOO_LONG);
             return;
         }
-        boolean ownNear = CompanionRouting.ownWithinHearing(runtime, player);
+        if (!runtime.protocolConnections().voiceLimiter().tryAcquire(player.getUUID())) {
+            acknowledge(context, SpeechAcknowledgement.Outcome.RATE_LIMITED);
+            return;
+        }
         // A spoken yes or no to a pending small-chore offer resolves exactly as the typed one does: the owner's
         // answer must not depend on whether they typed it or said it.
-        if (runtime.activityOffers().answer(runtime, player, clean)) {
+        if (!recognitionUnsure && runtime.activityOffers().answer(runtime, player, clean)) {
             acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
             return;
         }
         // A yes/no answer to a pending trust request is handled before the line reaches any companion,
         // but only when the companion is close enough to have heard it.
-        if (ownNear && runtime.trust().answer(player, clean)) {
+        if (!recognitionUnsure
+                && CompanionRouting.ownWithinHearing(runtime, player)
+                && runtime.trust().answer(player, clean)) {
             acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
             return;
         }
-        if (!runtime.protocolConnections().voiceLimiter().tryAcquire(player.getUUID())) {
-            acknowledge(context, SpeechAcknowledgement.Outcome.RATE_LIMITED);
-            return;
-        }
-        // A spoken line may address the whole crew, name one companion, or continue the conversation focus. The
-        // configured default name is the crew address rather than one body's name, so it routes by proximity exactly
-        // as an unaddressed line does; every default summon carries that tag, and reading it as an explicit name
-        // would make it ambiguous for every owner on a server with two of them.
-        String addressed = CompanionRouting.leadingName(runtime, player, clean, false);
+        // A spoken line may address the whole crew, name one companion, or continue the conversation focus.
+        // The configured default name selects a recipient again, even if the speaker was talking to someone else.
+        // Every default summon carries that tag, so matching it as an individual name would make it ambiguous
+        // as soon as two default-named companions were within hearing.
+        String addressed = CompanionRouting.leadingName(runtime, player, clean);
         boolean byDefaultName = !addressed.isBlank() && CompanionRouting.isConfiguredName(runtime, addressed);
         String explicitName = !addressed.isBlank() && !byDefaultName ? addressed : "";
-        String routeText = byDefaultName ? CompanionRouting.stripLeadingName(addressed, clean) : clean;
+        String routeText = byDefaultName ? AddressDetector.stripLeadingName(addressed, clean) : clean;
         ConversationRouter.Result routed = ConversationRouter.resolve(
-                runtime, player, routeText, BrainEvent.Source.VOICE, explicitName, byDefaultName, false, false);
+                runtime,
+                player,
+                routeText,
+                BrainEvent.Source.VOICE,
+                explicitName,
+                byDefaultName,
+                false,
+                false,
+                !recognitionUnsure);
         switch (routed.outcome()) {
             case CREW_ACCEPTED -> {
                 acknowledge(context, SpeechAcknowledgement.Outcome.ACCEPTED);
@@ -107,8 +117,7 @@ public final class VoiceTranscriptHandler {
                 return;
             }
             case UNAVAILABLE_NAME, NOTHING -> {
-                boolean hasOwn = CompanionRouting.candidates(runtime, player).stream()
-                        .anyMatch(candidate -> candidate.owner().equals(player.getUUID()));
+                boolean hasOwn = runtime.companions().roster().roster().countedSlots(player.getUUID()) > 0;
                 acknowledge(
                         context,
                         routed.reason() == CompanionPicker.Reason.AMBIGUOUS
@@ -150,8 +159,10 @@ public final class VoiceTranscriptHandler {
             ambiguity = dev.friendai.features.speech.VoiceUncertainty.ambiguousCount(heard);
         }
         boolean cleanTurn = ambiguity.isEmpty() && !recognitionUnsure;
-        if (cleanTurn && LocalOrderExecutor.tryRun(runtime, player, owner, heard, target.id())) {
+        if (cleanTurn) {
             runtime.conversationFocus().acceptedIndividual(runtime, player, AudienceOrigin.of(true), target.id());
+        }
+        if (cleanTurn && LocalOrderExecutor.tryRun(runtime, player, owner, heard, target.id())) {
             return;
         }
         if (recognitionUnsure) {
@@ -174,9 +185,6 @@ public final class VoiceTranscriptHandler {
         // Push-to-talk is private: the transcript line and the reply stay with the player who spoke.
         CompanionRouting.deliver(
                 runtime, player, owner, target.id(), heard, BrainEvent.Source.VOICE, AudienceOrigin.of(true));
-        if (cleanTurn) {
-            runtime.conversationFocus().acceptedIndividual(runtime, player, AudienceOrigin.of(true), target.id());
-        }
     }
 
     /** The names the crew around this speaker answers to, for the spoken-name resolver. */

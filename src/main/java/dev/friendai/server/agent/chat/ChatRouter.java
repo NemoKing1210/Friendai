@@ -48,14 +48,13 @@ public final class ChatRouter {
         ServerConfig cfg = runtime.config();
         AddressDetector detector = new AddressDetector(cfg.chat.prefix, cfg.chat.prefix, false, false);
         Optional<String> prefixed = detector.match(text);
-        String named = prefixed.isPresent() ? "" : CompanionRouting.leadingName(runtime, player, text, true);
+        String addressedText = prefixed.orElse(text);
+        String named = CompanionRouting.leadingName(runtime, player, addressedText);
         // The configured default name is how a player addresses their crew as a whole: it routes by proximity
         // exactly as an unaddressed line does, and still reaches nobody when no companion is in hearing.
         boolean byDefaultName = !named.isBlank() && CompanionRouting.isConfiguredName(runtime, named);
         String explicitName = !named.isBlank() && !byDefaultName ? named : "";
-        String routeText = prefixed.isPresent()
-                ? prefixed.get()
-                : byDefaultName ? CompanionRouting.stripLeadingName(named, text) : text;
+        String routeText = byDefaultName ? AddressDetector.stripLeadingName(named, addressedText) : addressedText;
         ConversationRouter.Result routed = ConversationRouter.resolve(
                 runtime,
                 player,
@@ -64,14 +63,14 @@ public final class ChatRouter {
                 explicitName,
                 byDefaultName,
                 prefixed.isPresent(),
-                cfg.chat.listenAll);
+                cfg.chat.listenAll,
+                true);
         switch (routed.outcome()) {
             case INDIVIDUAL -> {
                 CompanionRouting.Candidate target = routed.target();
                 String heard = routed.heard();
+                runtime.conversationFocus().acceptedIndividual(runtime, player, AudienceOrigin.of(false), target.id());
                 if (LocalOrderExecutor.tryRun(runtime, player, target.owner(), heard, target.id())) {
-                    runtime.conversationFocus()
-                            .acceptedIndividual(runtime, player, AudienceOrigin.of(false), target.id());
                     return;
                 }
                 CompanionRouting.deliver(
@@ -82,7 +81,6 @@ public final class ChatRouter {
                         heard,
                         BrainEvent.Source.CHAT,
                         AudienceOrigin.of(false));
-                runtime.conversationFocus().acceptedIndividual(runtime, player, AudienceOrigin.of(false), target.id());
             }
             case CLARIFY_GROUP -> ConversationFeedback.groupClarify(player);
             case CLARIFY_FOCUS -> ConversationFeedback.focusLost(player);
@@ -90,18 +88,14 @@ public final class ChatRouter {
             case UNAVAILABLE_NAME -> {
                 if (prefixed.isPresent() || (!named.isBlank() && !byDefaultName)) {
                     // The line was addressed to a companion, but no reachable one can hear it.
-                    if (!CompanionRouting.candidates(runtime, player).isEmpty()) {
-                        player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
-                    }
+                    player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
                 }
             }
             case NOTHING -> {
                 // The configured name is a crew address, so nobody reached it. Its owner still learns why instead of
                 // silence when a body of theirs exists but stands out of earshot, exactly as a typed companion name
                 // says.
-                if (byDefaultName
-                        && CompanionRouting.candidates(runtime, player).stream()
-                                .anyMatch(candidate -> candidate.owner().equals(player.getUUID()))) {
+                if (byDefaultName && runtime.companions().roster().roster().countedSlots(player.getUUID()) > 0) {
                     player.sendSystemMessage(Component.translatable("friendai.companion.too_far"));
                 }
             }

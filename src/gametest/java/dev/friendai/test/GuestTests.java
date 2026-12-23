@@ -12,6 +12,7 @@ import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.agent.turn.Speaker;
+import dev.friendai.entity.CompanionControlResult;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.queue.FailurePolicy;
@@ -32,7 +33,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
 /** A nearby guest talks to someone else's companion: routing, guest tool limits and trust. */
@@ -108,9 +108,12 @@ public class GuestTests {
         var own = CompanionManager.get(server).find(firstOwner.getUUID()).orElseThrow();
         own.setNoGravity(true);
         own.snapTo(own.getX(), own.getY() + 64, own.getZ());
-        var recipient = CompanionManager.get(server).find(secondOwner.getUUID()).orElseThrow();
-        recipient.setCustomName(Component.literal("Scout"));
-        recipient.setCustomNameVisible(true);
+        var manager = CompanionManager.get(server);
+        var recipient = manager.find(secondOwner.getUUID()).orElseThrow();
+        h.assertTrue(
+                manager.rename(secondOwner.getUUID(), recipient.companionId().orElseThrow(), "Scout")
+                        instanceof CompanionControlResult.Ok,
+                "Scout is registered as the recipient's chat address");
 
         Script script = new Script().text("Scout here");
         Said said = new Said();

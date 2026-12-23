@@ -161,6 +161,17 @@ public class VoiceTests {
         });
     }
 
+    @GameTest(maxTicks = 100)
+    public void lowConfidenceCrewOrderDoesNotReachTheBrain(GameTestHelper h) {
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        Recorder recorder = setUp(h, owner);
+        TestMenuRequests.voice(owner, "everyone stay here", List.of(), 20);
+        h.runAfterDelay(5, () -> {
+            h.assertTrue(recorder.requests.isEmpty(), "an uncertain crew order must wait for clarification");
+            h.succeed();
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void recognizerTokensAreStrippedBeforeTheBrainAndChatLine(GameTestHelper h) {
         GameTestSupport.platformAt(h, 78, 16);
