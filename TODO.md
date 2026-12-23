@@ -146,3 +146,103 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   5. Harden receiver collection and leftover handling: after a throw, collect across all recorded drops, retry within a bounded budget, and report exact leftover item/count/location instead of a silent partial failure when a drop is out of reach, bounces or capacity fills; never credit unreceived items, never duplicate drops on retry, and let a follow-up collect order pick the recorded leftovers up.
   6. Add tests and docs: engine tests for bundle admission, swap all-or-nothing, relay state and per-item receipt/partials; root `InventoryTools`/coordination tests; GameTests in `TeamDelegationTests`/`MovementHandoffTests` for a mixed kit in one approach, a two-way swap, a request-then-deliver relay to the owner, cross-owner live-position approach, and a partial pickup leaving a reported leftover; keep the existing single-stack and owner-work-protection tests green. Update tool descriptions/catalog hints, translations and `LangFilesTest` for any new feedback, `README.md`, `CHANGELOG.md`, `ARCHITECTURE.md`/site capability map if the flow changes, and a `MANUAL_CHECKLIST.md` scenario.
   **Done when.** A focused GameTest hands over a mixed kit in one approach with exact per-item receipts and no immediate credit; a two-way swap transfers both directions only after both sides pass validation and leaves both bags unchanged on refusal; "take from B and bring to me" completes as one flow with the exact received amount; cross-owner exchange after mutual acceptance approaches the recipient's live position without typed meeting-point coordinates and refuses safely when the recipient moves away or changes dimension; a blocked or partial pickup reports the exact leftover and a follow-up collection retrieves it; the existing share/request/owner-protection GameTests and affected engine/root tests pass with reported counts and GameTest line; docs, tool descriptions, translations, capability map and changelog are updated; the live feel is recorded in `MANUAL_CHECKLIST.md`.
+
+- [ ] **820. Reject invalid build generator payloads before queuing a plan.**
+
+  **Problem and observable result.** The plan passes validation and enters the queue with a build step that cannot start.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. Seq 826-828, cause 0. Planner validation and plan start immediately precede a blocked build_structure job with the reason "generator must be a JSON object". The raw nested argument is unavailable. Relevant code includes engine/src/main/java/dev/friendai/agent/plan/PlannerParser.java:109 | engine/src/main/java/dev/friendai/execution/tool/QueueParser.java:255-279 | src/main/java/dev/friendai/features/construction/minecraft/tool/BuildTools.java:143-145,250-257 | src/main/java/dev/friendai/features/construction/minecraft/build/BlueprintResolver.java:48-57.
+
+  **Mini-plan.** Check the nested generator through the existing tool argument validation/normalization path before admission. Reuse the resolver shape check and preserve the supported JSON string form.
+
+  **Done when.** A planner parser test and BuildTests cover malformed JSON, a valid JSON scalar and a valid generator object encoded as a string. Invalid proposals receive a repairable reason and leave no blocked job. The valid generator builds.
+
+- [ ] **821. Filter speculative mining by the available search strategy.**
+
+  **Problem and observable result.** The drop index offers a source whose speculative search has no supported executor family. Build protection in 8867a9014 already guards structures and leaves this admission mismatch intact.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. Seq 1119, cause 914, and seq 1121, cause 0. A torch acquisition failed after 989 active ticks with an unsupported wall_torch exploration target, then blocked the queue. Relevant code includes src/main/java/dev/friendai/features/acquisition/minecraft/search/DropIndex.java:294-306 | engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:636-642,764-769,1360-1364 | src/main/java/dev/friendai/features/acquisition/minecraft/search/SearchTargets.java:91-99.
+
+  **Mini-plan.** Carry the existing search-family eligibility in the indexed source facts and gate speculative Mine/Explore on it. Keep reachable permitted sources and crafting available.
+
+  **Done when.** In ObtainPlannerTest and ObtainTests, a torch shortage with no visible source never produces wall-torch exploration. A supported natural ore permits search and a valid recipe permits crafting. Compare rejected exploration attempts in the same fixture.
+
+- [ ] **822. Report the active material-supply step while a build is waiting.**
+
+  **Problem and observable result.** The report points at placement while the build is gathering supplies. The log does not establish whether the child had declared a bounded wait at that time.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. Seq 730-731 starts the material-gathering child after build start 709. Seq 749-949 show stamp 4 and waitingTicks=-1. Seq 987/989, cause 709, report a placement-stance status after 3,157 active ticks, including a 3,000-tick stall, before any placement started. Relevant code includes src/main/java/dev/friendai/features/construction/minecraft/task/BuildMaterialSupply.java:108-121,175-178 | src/main/java/dev/friendai/features/construction/minecraft/task/BuildTask.java:2379-2382,2535-2559 | src/main/java/dev/friendai/features/acquisition/minecraft/task/ObtainTask.java:1500-1515,1537-1544.
+
+  **Mini-plan.** In the TAKE phase, surface the current child, material and any declared deadline through the existing task diagnostics and wait hooks. Preserve missing-progress detection for a child with no declared wait.
+
+  **Done when.** BuildTests verifies the acquisition stage and a real child wait deadline. A non-waiting stalled child fails normally and a placement stall retains placement details.
+
+- [ ] **823. Record expired declared task waits as timeouts.**
+
+  **Problem and observable result.** The runner reserves TIMED_OUT for the separate task-duration branch, so a declared wait deadline counts as a generic failure.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. Seq 1140/1142, cause 564. The task exceeds its declared 150-second wait, but task.finish reports failed. Seq 1145 identifies a time limit and seq 1457-1459 report zero timed-out tasks. Relevant code includes src/main/java/dev/friendai/server/execution/ActiveTaskController.java:263-295 | engine/src/main/java/dev/friendai/agent/verify/LoopMetrics.java:110-117,158 | src/gametest/java/dev/friendai/test/ActiveTaskLifecycleTests.java:2675-2679.
+
+  **Mini-plan.** Set the typed timeout disposition when a declared wait expires. Preserve the existing stop, result capture and queue decisions for a plain stall.
+
+  **Done when.** ActiveTaskLifecycleTests verifies one timed_out task.finish and one tasks.timedOut increment after a declared wait expires. A no-progress stall without a deadline remains failed and queue behavior stays covered.
+
+- [ ] **824. Give planner consultations distinct request identifiers.**
+
+  **Problem and observable result.** A new planner instance restarts its request counter. This loses latency and retry attribution for overlapping consultations.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. All 34 planner.attempt rows across 14 consultations reuse request=1000001. Starts 769/775 and warnings 805/806 overlap on the same trace | terminal records 826/871 cannot be joined by request ID. Repair attempt 2 starts at 904. All these records have cause 0. Relevant code includes src/main/java/dev/friendai/server/agent/PlannerAdapter.java:56-78 | engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:82-83,152,228,404.
+
+  **Mini-plan.** Allocate the consultation identity at the shared planner/request boundary. Carry it across starts, timeout warnings, repairs, cancellation and terminal records.
+
+  **Done when.** LlmPlannerTest or a planner-adapter test interleaves two independently built planners for one companion. Each consultation receives a distinct ID and retains that ID through its repair and terminal records.
+
+- [ ] **825. Retain the reason a prepared plan becomes stale.**
+
+  **Problem and observable result.** Goal changes, execution gates and queue/authority changes can produce the same reason. A safety discard cannot be distinguished from unnecessary lookahead churn.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. Seq 437, 589 and 1169, cause 0, report only stale for one active goal after 14,995, 66,964 and 25,291 ms. The rows do not identify the failed check or phase. Relevant code includes src/main/java/dev/friendai/server/agent/LookaheadDriver.java:347-362,519-540,579-638,791-809.
+
+  **Mini-plan.** Carry a bounded reason and phase through the existing fallback event. Distinguish provider elapsed time from time spent holding a prepared plan and preserve revalidation.
+
+  **Done when.** A focused lookahead test drives at least a changed goal and a changed execution gate or queue and sees distinct durable reasons and phases, with identical discard behavior.
+
+- [ ] **826. Carry typed planner failures into free-time shift diagnostics.**
+
+  **Problem and observable result.** Plan failure has a known type, but the shift reporter infers a separate result from a generic task-style message. Finished item 812 caps requests and repairs, but does not preserve this diagnosis if a failure still occurs.
+
+  **Evidence and entry points.** Test Mod, `session-220701-a5afef.jsonl`. Seq 872 reports TRUNCATED for free-time shift 5, followed immediately by seq 873 with diagnosisKind UNKNOWN, both cause 0. Relevant code includes src/main/java/dev/friendai/server/agent/ShiftPlanRequester.java:379-395,435-445 | src/main/java/dev/friendai/server/agent/ShiftReporter.java:48-69.
+
+  **Mini-plan.** Carry the known planner failure code into the existing shift report. Keep task-text recovery classification for actual execution summaries and keep provider reply bodies out of the report.
+
+  **Done when.** A scripted free-time test feeds a known failed planner outcome. Shift.end records the specific cause while no task is reported as started.
+
+- [ ] **827. Keep a started spoken reply together within bounded playback.**
+
+  **Problem and observable result.** Two chunks became too old before playback in a busy exchange. The timer measures arrival age independently of whether a reply has started playing.
+
+  **Evidence and entry points.** Test Mod, `client-7bb754.jsonl`. Seq 13-18 around stream 9 records multiple arrivals from one speaker and a completed 6,673 ms playback. Seq 19/20, cause 0, discard two same-speaker chunks as stale at 10,756 and 10,599 ms. The current drop event omits the reply group, so attribution to stream 9 is provisional. Relevant code includes src/client/java/dev/friendai/client/tts/SpeechRuntime.java:78,169-170,609-638,707-721,971-988 | engine/src/main/java/dev/friendai/features/speech/tts/SpeechQueue.java.
+
+  **Mini-plan.** Carry a bounded reply/group ID in playback and drop diagnostics, then preserve continuation of a started reply within a finite playback budget. Keep the stale cutoff for unstarted replies and honor replacement and disconnect.
+
+  **Done when.** A deterministic SpeechLookaheadTest/SpeechQueueTest sequence models a queued speaker followed by a multi-part reply. Compare lost continuations and first-play delay in ms under the same queue and clip timings. Verify the finite budget, supersession, and session change.
+
+- [ ] **828. Attribute session-stage tick spikes to the slow substage.**
+
+  **Problem and observable result.** The aggregate stage contains both scheduled brain work and the idle pass. The largest stage observation and the largest measured pipeline tick may occur on different ticks.
+
+  **Evidence and entry points.** Test Mod, `boot-a5afef.jsonl`. Seq 726 and 1098-1415, cause 0. Eight of 29 roughly 400-tick windows have a Friendai pipeline maximum of 68-164 ms, with the largest single stage observation in sessions (67-161 ms). The stored sessions p95 rounds to zero milliseconds in those eight windows. All 29 tick records report 45 omitted facts. Relevant code includes src/main/java/dev/friendai/server/runtime/ServerTickPipeline.java:56-59,101-130 | src/main/java/dev/friendai/server/agent/CompanionSessions.java:1578-1580 | src/main/java/dev/friendai/server/agent/AgentIdleTick.java:83-115 | engine/src/main/java/dev/friendai/foundation/diagnostics/TickStageTimer.java:185-216 | engine/src/main/java/dev/friendai/foundation/diagnostics/LogLimits.java:8.
+
+  **Mini-plan.** Use the existing timer to attribute two bounded substages and preserve their worst samples under the record cap. Optimize only the path supported by a repeat measurement and preserve autonomy and safety timing.
+
+  **Done when.** TickStageTimerTest and a log pipeline test preserve both substage identities under the payload bound. Compare max and p95 in ms and windows above 50 ms over the same three-companion world activity, log detail and 400-tick windows.
+
+- [ ] **829. Record how chat and voice select a companion.**
+
+  **Problem and observable result.** The records identify which brain handled an accepted voice line but do not expose the recipient selection rationale or focus transition.
+
+  **Evidence and entry points.** Test Mod, `client-7bb754.jsonl and session-220701-a5afef.jsonl`. Client speech.input records seven accepted turns. Owner logs have seven voice PlayerSaid records (seq 9, 362, 1157, 1302, 1331, 1368, 1436) and no input-routing decision. Existing route.decision is the model turn mode. This capture predates 4b2bc07e8. Relevant code includes src/main/java/dev/friendai/server/agent/chat/ConversationRouter.java:82-127,135-198 | src/main/java/dev/friendai/server/net/VoiceTranscriptHandler.java:80-100 | engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1554.
+
+  **Mini-plan.** Emit bounded metadata in the existing pipeline for deliberate address, focus continuation/loss, pending reply, crosshair, proximity or crew resolution. Carry channel and logical recipient or refusal reason. Keep input text and candidate positions out of the record.
+
+  **Done when.** Existing chat and voice switch GameTests distinguish a deliberate switch, out-of-earshot fallback and protected confirmation in structured logs. Accepted and refused cases each have one attributable decision, up from zero in the reviewed voice sequence, without leaking transcript content.
