@@ -169,6 +169,11 @@ public final class CompanionRouting {
         return OwnerFocusBuilder.watchedCompanion(sender, bodies).orElse(null);
     }
 
+    /** The logical companion the sender's crosshair is on, for the pure conversation policy. */
+    public static CompanionId watchedId(ServerPlayer sender, List<Candidate> candidates) {
+        return watched(sender, candidates);
+    }
+
     /** True when the sender's own companion is loaded, in the same dimension and within hearing. */
     public static boolean ownWithinHearing(ServerRuntime runtime, ServerPlayer sender) {
         return ownBody(runtime, sender).isPresent();
@@ -205,6 +210,34 @@ public final class CompanionRouting {
             String text,
             BrainEvent.Source source,
             Audience audience) {
+        deliver(runtime, sender, owner, target, text, source, audience, false);
+    }
+
+    /**
+     * Delivers a group greeting or status question to one crew member as conversation only: the brain answers in
+     * words without offering a tool schema, so it can neither start work nor broadcast a tool call.
+     */
+    public static void deliverConversation(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            CompanionId target,
+            String text,
+            BrainEvent.Source source,
+            Audience audience) {
+        deliver(runtime, sender, owner, target, text, source, audience, true);
+    }
+
+    /** The shared delivery path with the conversation-only option used by natural group dialogue. */
+    public static void deliver(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            CompanionId target,
+            String text,
+            BrainEvent.Source source,
+            Audience audience,
+            boolean conversationOnly) {
         String name = sender.getName().getString();
         runtime.memory().book(owner).touch(sender.getUUID(), name, System.currentTimeMillis());
         if (sender.getUUID().equals(owner)) {
@@ -226,7 +259,8 @@ public final class CompanionRouting {
                                 text,
                                 source,
                                 audience,
-                                OwnerFocusBuilder.capture(sender).orElse(null)));
+                                OwnerFocusBuilder.capture(sender).orElse(null),
+                                conversationOnly));
     }
 
     private static Optional<CompanionEntity> bodyOf(ServerRuntime runtime, UUID owner, CompanionId target) {

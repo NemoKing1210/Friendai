@@ -71,4 +71,115 @@ class TeamOrdersTest {
         assertTrue(TeamOrders.parse(null).isEmpty());
         assertTrue(TeamOrders.parse("  ").isEmpty());
     }
+
+    @Test
+    void englishGroupGreetingsAndVocativesAreConversation() {
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("Hello everyone").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("hi all").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("Hey team!").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("Good morning, crew").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("everyone").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("everyone, hello").kind());
+        assertTrue(TeamOrders.parse("Hello everyone").isEmpty(), "a greeting is not an order");
+    }
+
+    @Test
+    void russianGroupGreetingsAndVocativesAreConversation() {
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("\u041f\u0440\u0438\u0432\u0435\u0442 \u0432\u0441\u0435\u043c")
+                        .kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("\u041f\u0440\u0438\u0432\u0435\u0442, \u0440\u0435\u0431\u044f\u0442\u0430!")
+                        .kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.GREETING,
+                TeamOrders.classify("\u0414\u043e\u0431\u0440\u044b\u0439 \u0434\u0435\u043d\u044c, "
+                                + "\u043a\u043e\u043c\u0430\u043d\u0434\u0430")
+                        .kind());
+    }
+
+    @Test
+    void clearPluralQuestionsReachTheCrewWithoutBecomingOrders() {
+        assertEquals(
+                TeamOrders.CrewSpeechKind.SHARED_QUESTION,
+                TeamOrders.classify("How are you all doing?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.SHARED_QUESTION,
+                TeamOrders.classify("Are you both ready?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.SHARED_QUESTION,
+                TeamOrders.classify("everyone, where are you?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.SHARED_QUESTION,
+                TeamOrders.classify("\u041a\u0430\u043a \u0432\u044b \u0432\u0441\u0435?")
+                        .kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.SHARED_QUESTION,
+                TeamOrders.classify("\u0412\u044b \u043e\u0431\u0430 \u0433\u043e\u0442\u043e\u0432\u044b?")
+                        .kind());
+        assertTrue(TeamOrders.parse("How are you all doing?").isEmpty());
+    }
+
+    @Test
+    void anOrdinaryQuestionToOneCompanionIsNotACrewLine() {
+        assertEquals(
+                TeamOrders.CrewSpeechKind.NONE,
+                TeamOrders.classify("How are you doing?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.NONE,
+                TeamOrders.classify("Are you ready?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.NONE,
+                TeamOrders.classify("what are all these blocks?").kind());
+    }
+
+    @Test
+    void aRequestForEachOpinionIsAnEachQuestion() {
+        assertEquals(
+                TeamOrders.CrewSpeechKind.EACH_QUESTION,
+                TeamOrders.classify("What do you each think?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.EACH_QUESTION,
+                TeamOrders.classify("What does everyone think about this?").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.EACH_QUESTION,
+                TeamOrders.classify("\u0427\u0442\u043e \u0434\u0443\u043c\u0430\u0435\u0442 "
+                                + "\u043a\u0430\u0436\u0434\u044b\u0439 "
+                                + "\u0438\u0437 \u0432\u0430\u0441?")
+                        .kind());
+    }
+
+    @Test
+    void ambiguousPoliteFormsQuotedReferencesAndMentionsAsk() {
+        assertEquals(
+                TeamOrders.CrewSpeechKind.CLARIFY,
+                TeamOrders.classify("\u0412\u044b \u0433\u043e\u0442\u043e\u0432\u044b?")
+                        .kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.CLARIFY,
+                TeamOrders.classify("@everyone hello").kind());
+        assertEquals(
+                TeamOrders.CrewSpeechKind.CLARIFY,
+                TeamOrders.classify("say \"everyone\"").kind());
+    }
+
+    @Test
+    void aPoliteCrewPrefixStillCarriesAnOrder() {
+        assertEquals(Optional.of("gather wood"), TeamOrders.parse("can you all gather wood"));
+        assertEquals(Optional.of("come here"), TeamOrders.parse("could you all come here"));
+    }
 }

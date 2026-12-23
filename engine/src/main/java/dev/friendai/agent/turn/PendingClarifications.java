@@ -125,6 +125,13 @@ public final class PendingClarifications {
      * whose slot options the answer names is resolved even when other questions are open, so "birch" closes "oak or
      * birch?" while an unrelated status line leaves it alone.
      */
+    /** Whether a line is short enough to be read as an answer to an open question rather than a new order. */
+    public static boolean isShortReply(String text) {
+        if (text == null) return false;
+        String answer = text.strip();
+        return !answer.isEmpty() && answer.length() <= MAX_SHORT_ANSWER_CHARS;
+    }
+
     public synchronized Optional<String> takeContext(BrainEvent.PlayerSaid said, long now) {
         return resolve(said, now).map(PendingClarifications::contextLine);
     }

@@ -736,6 +736,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         return sessions.get(id);
     }
 
+    /** Companions that still wait for this player's answer to a question they asked on this channel. */
+    public List<CompanionId> pendingQuestionHolders(UUID caller, Audience audience) {
+        if (caller == null || audience == null) return List.of();
+        List<CompanionId> holders = new ArrayList<>();
+        for (CompanionSession session : sessions.snapshot()) {
+            if (session.hasPendingQuestion(caller, audience)) holders.add(session.id());
+        }
+        return List.copyOf(holders);
+    }
+
     /** One explicitly named companion's session, attached to its body now; creates the session when needed. */
     public Optional<CompanionSession> entryForId(CompanionId id) {
         return Optional.ofNullable(CompanionManager.get(server).findById(id).orElse(null))
@@ -2084,11 +2094,15 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 new dev.friendai.agent.turn.BrainObserver() {
                     @Override
                     public void onReply(Caller caller, String text, Audience audience) {
+                        CompanionId self = companion.companionId().orElse(null);
                         dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)
-                                .ifPresent(runtime -> runtime.socialDirector()
-                                        .companionSpoke(
-                                                owner,
-                                                runtime.server().overworld().getGameTime()));
+                                .ifPresent(runtime -> {
+                                    runtime.socialDirector()
+                                            .companionSpoke(
+                                                    owner,
+                                                    runtime.server().overworld().getGameTime());
+                                    runtime.conversationFocus().onReply(runtime, self, caller.uuid(), audience);
+                                });
                         conversationExtraction.observeReply(session, owner, text);
                     }
 

@@ -130,6 +130,11 @@ public final class CompanionSession {
         return brain != null && brain.isThinking();
     }
 
+    /** Whether this companion still waits for an answer to a question it asked this player on this channel. */
+    boolean hasPendingQuestion(UUID caller, dev.friendai.foundation.conversation.Audience audience) {
+        return brain != null && brain.hasPendingQuestion(caller, audience);
+    }
+
     public boolean hasPendingWork() {
         return brain != null && brain.hasPendingWork();
     }

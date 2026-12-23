@@ -88,7 +88,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/construction/board` | Build site board pause/resume/cancel-confirm state machine | `BuildSiteBoardState` |
 | `features/construction/catalogue` | Build catalogue rows and pure ghost placement/confirm policy | `CatalogueEntry`, `BuildCatalogue`, `GhostPlacement`, `GhostPreview` |
 | `features/construction/special` | Special structure registry and planner | `StructureBook`, `StructurePlanner`, `SpecialStructure`, `StructureSnapshot` |
-| `features/conversation` | Address detection, companion picker, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher`, `ActivityOfferPolicy` |
+| `features/conversation` | Address detection, companion picker, conversation focus and precedence, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `ConversationFocus`, `ConversationPolicy`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher`, `ActivityOfferPolicy` |
 | `features/conversation/music` | Pure campfire music library and mood/next selection | `MusicLibrary` |
 | `features/crafting` | Recipes, stations, crafting plans and station fallback | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText` |
 | `features/creative` | Creative ruleset, permissions and command allowlist | `CreativePolicy`, `CreativePermissions`, `CreativeCommandPolicy`, `CreativeMode` |
@@ -254,7 +254,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `mixin` | Fabric mixins (authoritative list in `friendai.mixins.json`) | `NearestAttackableTargetGoalMixin`, `PlayerAdvancementsMixin`, `EnderDragonFightMixin`, `ItemEntityPickupMixin`, `BehaviorUtilsBarterOutputMixin`, `PiglinAiInvoker`, `TargetGoalAccessor`, `EnderDragonFightAccessor`, `FishingHookAccessor` |
 | `perception/resource` | Resource observation scheduling, sight rays and recent entity sightings | `ObservationScheduler`, `ResourceObserver`, `VisionCone`, `ResourceCandidates`, `ResourceSight`, `FocusedLook`, `CaveEntranceDetector` |
 | `server/agent` | Per-server brain wiring: sessions, gateway, planner and autonomy drivers, events | `CompanionSessions`, `CompanionSession`, `AgentGatewayFactory`, `PlannerAdapter`, `FreeTimeDriver`, `AutonomyFactsBuilder`, `RoutineDriver`, `SessionEvents`, `ServerBrainScheduler`, `GoalOutcomeRecorder`, `ConversationExtractionCoordinator` |
-| `server/agent/chat` | Chat routing, speaking and order handling | `ChatRouter`, `CompanionRouting`, `CompanionSpeaker`, `LocalOrderExecutor`, `TeamOrdersHandler` |
+| `server/agent/chat` | Chat and voice routing, conversation focus, group dialogue, speaking and order handling | `ChatRouter`, `CompanionRouting`, `ConversationRouter`, `ConversationFocusService`, `ConversationFeedback`, `CompanionSpeaker`, `LocalOrderExecutor`, `TeamOrdersHandler` |
 | `server/agent/coordination` | Server-side team coordination and dispatch | `ServerCoordination`, `TeamDispatch`, `SiblingWorkClaims`, `CoordinationToolAccess` |
 | `server/agent/perception` | World-backed perception builders | `PerceptionBuilder`, `PerceptionContext`, `AreaMapBuilder`, `UndergroundSurveyBuilder`, `TeammateSource`, `OwnerFocusBuilder` |
 | `server/agent/planner` | Planner input assembly | `PlannerInputFactory` |

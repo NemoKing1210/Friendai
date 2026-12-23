@@ -81,13 +81,17 @@ public sealed interface BrainEvent {
     /**
      * @param referent what the speaker pointed at when the line was accepted, or empty when nothing was captured
      */
+    /**
+     * @param conversationOnly a group greeting or status question: answer in words only, never call a tool for it
+     */
     record PlayerSaid(
             UUID playerUuid,
             String playerName,
             String text,
             Source source,
             Audience audience,
-            Optional<UtteranceReferent> referent)
+            Optional<UtteranceReferent> referent,
+            boolean conversationOnly)
             implements BrainEvent {
         public PlayerSaid {
             audience = audience == null ? AudienceOrigin.of(source == Source.VOICE) : audience;
@@ -96,11 +100,18 @@ public sealed interface BrainEvent {
 
         /** Keeps the historical constructors working: typed chat is public and voice is private. */
         public PlayerSaid(UUID playerUuid, String playerName, String text, Source source) {
-            this(playerUuid, playerName, text, source, AudienceOrigin.of(source == Source.VOICE), Optional.empty());
+            this(
+                    playerUuid,
+                    playerName,
+                    text,
+                    source,
+                    AudienceOrigin.of(source == Source.VOICE),
+                    Optional.empty(),
+                    false);
         }
 
         public PlayerSaid(UUID playerUuid, String playerName, String text, Source source, Audience audience) {
-            this(playerUuid, playerName, text, source, audience, Optional.empty());
+            this(playerUuid, playerName, text, source, audience, Optional.empty(), false);
         }
 
         public PlayerSaid(
@@ -110,7 +121,28 @@ public sealed interface BrainEvent {
                 Source source,
                 Audience audience,
                 UtteranceReferent referent) {
-            this(playerUuid, playerName, text, source, audience, Optional.ofNullable(referent));
+            this(playerUuid, playerName, text, source, audience, Optional.ofNullable(referent), false);
+        }
+
+        public PlayerSaid(
+                UUID playerUuid,
+                String playerName,
+                String text,
+                Source source,
+                Audience audience,
+                Optional<UtteranceReferent> referent) {
+            this(playerUuid, playerName, text, source, audience, referent, false);
+        }
+
+        public PlayerSaid(
+                UUID playerUuid,
+                String playerName,
+                String text,
+                Source source,
+                Audience audience,
+                UtteranceReferent referent,
+                boolean conversationOnly) {
+            this(playerUuid, playerName, text, source, audience, Optional.ofNullable(referent), conversationOnly);
         }
 
         @Override

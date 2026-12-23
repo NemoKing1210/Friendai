@@ -22,7 +22,9 @@ public record SpeechAcknowledgement(Outcome outcome) {
         /** More than one reachable companion shares the name the line used, so the speaker must say which one. */
         AMBIGUOUS(6),
         /** The crew order was heard but refused (no companion in range, or the work cannot be divided). */
-        REFUSED(7);
+        REFUSED(7),
+        /** The line needs one short clarification (ambiguous group address or a lost conversation recipient). */
+        CLARIFY(8);
 
         private final int id;
 

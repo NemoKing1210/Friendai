@@ -761,6 +761,13 @@ public final class CompanionBrain {
         return thinking;
     }
 
+    /** Whether this companion still waits for an answer to a question it asked this player on this channel. */
+    public boolean hasPendingQuestion(UUID caller, Audience audience) {
+        return caller != null
+                && audience != null
+                && !pendingClarifications.open(caller, audience).isEmpty();
+    }
+
     /**
      * What the running turn is waiting on, for the menu. A turn that is not thinking is idle, whatever phase the
      * last transition left behind, so a stop, a failure and a correction all clear it without another reset. The
@@ -1152,6 +1159,9 @@ public final class CompanionBrain {
         boolean social = false;
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.SocialOpening || event instanceof BrainEvent.ActivityOffer) {
+                social = true;
+            } else if (event instanceof BrainEvent.PlayerSaid said && said.conversationOnly()) {
+                // A group greeting or status question is answered in words only: no tool schema, no task, no work.
                 social = true;
             } else if (!reportsNothingToActOn(event)) {
                 return false;

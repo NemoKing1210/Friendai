@@ -1086,7 +1086,9 @@ is in `infrastructure/persistence/trading/`; Minecraft tasks, helpers and the `T
 `task/interact/MenuBlockTask` lifecycle; `EnchantTools` owns their definitions.
 - `features/appearance/` — pure skin image, hash and data models. `SkinFetcher` is in `infrastructure/appearance/`,
 and `SkinStore` is in `infrastructure/persistence/appearance/`; the client keeps its own copy in `client/skin`.
-- `features/conversation/` — pure `AddressDetector`, `CompanionPicker`, `ReplySplitter`, `ConfirmationMatcher`,
+- `features/conversation/` — pure `AddressDetector`, `CompanionPicker`, `ConversationFocus` (bounded transient
+conversation focus per speaker and audience with TTL and in-flight window), `ConversationPolicy` (explicit name, crew
+address, focus, pending-question holder, then crosshair/nearest precedence), `ReplySplitter`, `ConfirmationMatcher`,
 `NameColor`, and the audience policy: shared `foundation/conversation/Audience` (`PUBLIC`, `NEARBY`, `PRIVATE`),
 `AudienceOrigin` (which channel an input asks for and how its chat and speech are narrowed), and `AudiencePolicy`
 (which candidates a line reaches); `server/agent/chat/` owns router, speaker and routing adapters, while
@@ -1820,9 +1822,11 @@ menus and server adapters. Feature services live with their feature; server-faci
     leaving — and dropped when the job leaves the queue or succeeds, or when the owner's menu Retry carries it to the
     job it queues in its place); version 2 added the owner's manual pause (`manualPause` is written only when true),
     and version 1 reads back unpaused with no retry progress and a fresh activation clock at the current shape.
-- `server/agent/chat/` — `ChatRouter` (hooks `CHAT_MESSAGE`), `CompanionRouting`, and `CompanionSpeaker` (chat lines
-plus the typed speech view). Ordinary chat is always routed to the model; explicit stop and other controls use
-commands and the companion menu. `server/companion/CompanionNames` is the shared styled-name adapter.
+- `server/agent/chat/` — `ChatRouter` (hooks `CHAT_MESSAGE`), `CompanionRouting`, `ConversationRouter` (shared chat
+and voice resolution), `ConversationFocusService` (live focus recheck and bounded sequential group rounds),
+`TeamOrdersHandler`, `ConversationFeedback`, and `CompanionSpeaker` (chat lines plus the typed speech view). Ordinary
+chat is always routed to the model; explicit stop and other controls use commands and the companion menu.
+`server/companion/CompanionNames` is the shared styled-name adapter.
 - `command/` — `/friendai` tree: `summon`, `dismiss`, `stop`, `inventory`, `status`, `trust`/`untrust`/`trusted`,
 `pending`/`confirm`/`cancel`, `memory list`/`forget`/`clear`, `reload`.
 - `server/net/` — `FriendaiNetworking` registers the bounded protocol frames and handshake-gated appearance payloads;
@@ -1962,11 +1966,18 @@ companion's own next statement; a typed decision survives until it is answered, 
 input channel becomes the turn's `Audience`
 (`AudienceOrigin`: typed chat is `PUBLIC`, push-to-talk and the wake word are `PRIVATE`) and rides the existing
 `PlayerSaid` event; a guest line never calls `SocialDirector.ownerSpoke`, it counts as a guest message.
-2. `CompanionRouting.route` runs `CompanionPicker.pick` first, because the name that counts is the recipient's (a
-named companion, then the companion the speaker is looking at when guests allow it, then the speaker's own within
-hearing, then the nearest other within hearing whose owner is online); `AddressDetector` is then built with that name.
-An addressed line with no recipient is answered `friendai.companion.too_far` only when the sender owns a companion; an
-unaddressed line reaches only the sender's own companion, and only with `chat.listenAll`.
+2. `ConversationRouter.resolve` applies `ConversationPolicy` in order: an explicit companion name or deliberate
+selection, an explicit crew address (`agent/chat/TeamOrders` classifies greetings, plural questions, per-member
+questions and orders), a valid `ConversationFocus` for this speaker and channel (`ConversationFocusService` rechecks
+the exact recipient live, authorised and in hearing and prunes crew members who left; expiry, disconnect, unload,
+range and dimension changes never silently fall through to another body), a short reply to the single companion that
+still holds a `PendingClarifications` question, then the open-conversation rules (crosshair, then nearest own or
+eligible guest body). `AddressDetector` is then built with that name. An addressed line with no recipient is answered
+`friendai.companion.too_far` only when the sender owns a companion; an unaddressed line reaches only the sender's own
+companion, and only with `chat.listenAll`. Crew greetings and status questions are delivered as conversation-only
+`PlayerSaid` events (no tool schema, no tool call, no task); a per-member question starts a bounded `ConversationFocus`
+round of at most three responders, one at a time. Typed public chat and private push-to-talk never share a focus or
+conversation history.
 3. `CompanionSessions.post` → `CompanionBrain.post`; guest throttling happens in `shouldDrop`.
 
    A reply streams when the profile's protocol implements `StreamingProtocol` (OpenAI-compatible chat today) and the
@@ -2105,7 +2116,9 @@ companion within `chat.hearingRadius`, then the nearest other companion within i
 are enabled. It must not consult perception or answer for a companion that cannot hear the line. A line that opens
 with a crew address (`agent/chat/TeamOrders`) is claimed before that pick by `server/agent/chat/TeamOrdersHandler` and
 is one team input: it consults `CompanionRouting.ownCrewInHearing` — the sender's own loaded bodies, same dimension,
-within `chat.hearingRadius` — and reaches one body only when exactly one is in earshot; with two or more,
+within `chat.hearingRadius` — and reaches one body only when exactly one is in earshot; a greeting or plural question
+instead gets one conversational reply (or a bounded sequential round for each-member questions) with no tools; with
+two or more,
 `agent/chat/TeamWorkload` parses the order: a divisible tree-felling or named-block-mining order is split once by
 `ServerCoordination` over that crew and the matching targets around the speaker, the owner gets one acknowledgement
 and no body restarts the work, while an undivisible order keeps the typed localized refusal and starts nothing; with

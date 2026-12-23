@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+- Companions now keep the conversation you started: after you name one or look at it, your next unnamed line (by chat or voice) goes to that companion even if you glance at a sibling, and naming another switches at once. Expiry, unload, leaving earshot or a dimension change asks who you mean instead of passing a pending confirmation to another companion.
+- Group greetings and plural questions such as "Hello everyone" or "How are you all doing?" reach your own nearby crew as conversation without starting work, and asking each companion's opinion invites their answers one at a time. Private voice conversations stay separate from public chat.
+
 ## [0.390.1] - 2026-12-23
 
 ### Fixed

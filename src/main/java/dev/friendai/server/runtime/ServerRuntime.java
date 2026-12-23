@@ -83,6 +83,9 @@ public final class ServerRuntime implements AutoCloseable {
     private final PlayerSeatService playerSeats = new PlayerSeatService();
     /** In-memory consent-gated small-chore offers, one per owner. */
     private final ActivityOfferService activityOffers = new ActivityOfferService();
+    /** Transient conversational focus per speaker and channel, plus sequential group answer rounds. */
+    private final dev.friendai.server.agent.chat.ConversationFocusService conversationFocus =
+            new dev.friendai.server.agent.chat.ConversationFocusService();
     /** One search allowance shared by every companion route in the same server tick. */
     private final dev.friendai.foundation.spatial.TickSearchBudget searchBudget =
             new dev.friendai.foundation.spatial.TickSearchBudget();
@@ -205,6 +208,7 @@ public final class ServerRuntime implements AutoCloseable {
         ownerItemRequests.clearForOwner(player.getUUID());
         playerSeats.release(player.getUUID(), player.level().getServer());
         activityOffers.onOwnerLeft(player.getUUID());
+        conversationFocus.onOwnerLeft(player.getUUID());
         if (acceptingWork) services.sessions().onOwnerLeft(player.getUUID());
     }
 
@@ -217,6 +221,7 @@ public final class ServerRuntime implements AutoCloseable {
             if (server != null) {
                 playerSeats.tick(server);
                 activityOffers.expire(this, server.overworld().getGameTime());
+                conversationFocus.tick(this);
             }
         }
     }
@@ -234,6 +239,11 @@ public final class ServerRuntime implements AutoCloseable {
     /** Consent-gated small-chore offers for this server. */
     public ActivityOfferService activityOffers() {
         return activityOffers;
+    }
+
+    /** Transient conversational focus per speaker and channel, plus sequential group answer rounds. */
+    public dev.friendai.server.agent.chat.ConversationFocusService conversationFocus() {
+        return conversationFocus;
     }
 
     /** Bounded built-in and user-editable joke/anecdote bank. */
@@ -547,6 +557,7 @@ public final class ServerRuntime implements AutoCloseable {
         }
         if (skinHandler != null) skinHandler.stopAcceptingWork();
         activityOffers.close();
+        conversationFocus.close();
         if (server != null) playerSeats.releaseAll(server);
         stopWork.run();
     }

@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.goal.Criterion;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
@@ -65,6 +66,7 @@ public class CompanionSiblingTests {
     /** Answers with one fixed text and records each request. */
     private static final class Script implements LlmGateway {
         final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
+        final List<List<String>> offeredTools = Collections.synchronizedList(new ArrayList<>());
         final String reply;
 
         Script(String reply) {
@@ -74,6 +76,7 @@ public class CompanionSiblingTests {
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
             requests.add(new ArrayList<>(messages));
+            offeredTools.add(tools.stream().map(ToolSpec::name).toList());
             return CompletableFuture.completedFuture(
                     new LlmResponse(reply, List.of(), StopReason.END, new Usage(0, 0)));
         }
@@ -81,10 +84,14 @@ public class CompanionSiblingTests {
 
     /** A gateway whose answer stays pending until the test completes it. */
     private static final class Deferred implements LlmGateway {
+        final List<List<Message>> requests = Collections.synchronizedList(new ArrayList<>());
+        final List<List<String>> offeredTools = Collections.synchronizedList(new ArrayList<>());
         private final CompletableFuture<LlmResponse> response = new CompletableFuture<>();
 
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
+            requests.add(new ArrayList<>(messages));
+            offeredTools.add(tools.stream().map(ToolSpec::name).toList());
             return response;
         }
 
@@ -1316,6 +1323,340 @@ public class CompanionSiblingTests {
         });
     }
 
+    /**
+     * A named companion keeps the next unnamed line even when the owner glances at its sibling in between. The
+     * crosshair only opens a conversation when no valid focus exists.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aFocusedCompanionKeepsAnUnnamedFollowUpDespiteGlancingAtItsSibling(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 140);
+        Script firstScript = new Script("first answer");
+        Script secondScript = new Script("second answer");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + " report");
+        boolean[] followed = {false};
+        h.succeedWhen(() -> {
+            if (!followed[0]) {
+                if (carrying(firstScript.requests, "report") != 1L) return;
+                lookAt(pair.owner(), pair.second());
+                ChatRouter.onChat(runtime(h), pair.owner(), "Yes, do that");
+                followed[0] = true;
+                return;
+            }
+            h.assertValueEqual(carrying(firstScript.requests, "Yes, do that"), 1L, "Ada continues the conversation");
+            h.assertValueEqual(carrying(secondScript.requests, "Yes, do that"), 0L, "the glanced-at sibling stays out");
+        });
+    }
+
+    /**
+     * A spoken follow-up stays with the named companion while that companion's answer is still in flight, and after
+     * the delayed answer arrives. The next explicit name switches the conversation immediately.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void aSpokenFollowUpStaysWithTheNamedCompanionAcrossADelayedAnswer(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 142);
+        Deferred firstGateway = new Deferred();
+        Script secondScript = new Script("second");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstGateway);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+
+        speak(h, pair.owner(), pair.first().getName().getString() + " report");
+        boolean[] answered = {false};
+        boolean[] switched = {false};
+        h.succeedWhen(() -> {
+            if (!answered[0]) {
+                if (carrying(firstGateway.requests, "report") != 1L) return;
+                // The answer is still delayed: the follow-up is routed while the in-flight window holds the focus.
+                lookAt(pair.owner(), pair.second());
+                speak(h, pair.owner(), "Yes, do that");
+                firstGateway.complete("first answer");
+                answered[0] = true;
+                return;
+            }
+            if (!switched[0]) {
+                if (!firstHeard.said.contains("first answer") || carrying(firstGateway.requests, "Yes, do that") != 1L)
+                    return;
+                h.assertValueEqual(
+                        carrying(secondScript.requests, "Yes, do that"),
+                        0L,
+                        "the glanced-at sibling must not take the follow-up");
+                speak(h, pair.owner(), pair.second().getName().getString() + " take over");
+                switched[0] = true;
+                return;
+            }
+            h.assertValueEqual(carrying(firstGateway.requests, "take over"), 0L, "the named switch leaves A");
+            h.assertValueEqual(
+                    carrying(secondScript.requests, "take over"), 1L, "naming B switches the focus immediately");
+        });
+    }
+
+    /** A focus whose recipient is out of hearing or gone asks instead of silently turning into the sibling's order. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aFocusedCompanionOutOfHearingOrGoneAsksInsteadOfReachingItsSibling(GameTestHelper h) {
+        int floor = 144;
+        Crew crew = twoCompanionCrew(h, floor);
+        Pair pair = crew.pair();
+        Script firstScript = new Script("first answer");
+        Script secondScript = new Script("second answer");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+        GameTestSupport.keepLoaded(h, -8, -8, 96, 20);
+        for (int x = 78; x <= 82; x++) {
+            for (int z = 0; z <= 4; z++) h.setBlock(x, floor, z, Blocks.STONE);
+        }
+
+        ChatRouter.onChat(runtime(h), pair.owner(), pair.first().getName().getString() + " wait");
+        boolean[] asked = {false};
+        boolean[] gone = {false};
+        h.succeedWhen(() -> {
+            if (!asked[0]) {
+                if (carrying(firstScript.requests, "wait") != 1L) return;
+                Vec3 far = h.absoluteVec(new Vec3(80.5, floor + 1, 2.5));
+                pair.first().snapTo(far.x, far.y, far.z, 0, 0);
+                ChatRouter.onChat(runtime(h), pair.owner(), "Yes, do that");
+                asked[0] = true;
+                return;
+            }
+            if (!gone[0]) {
+                if (carrying(secondScript.requests, "Yes, do that") != 0L) {
+                    h.fail("an out-of-range focused recipient fell through to the sibling");
+                }
+                if (carrying(firstScript.requests, "Yes, do that") != 0L) {
+                    h.fail("an out-of-range focused recipient was still delivered to");
+                }
+                if (!drainContains(crew.owner(), "friendai.companion.focus_lost")) return;
+                pair.first().discard();
+                ChatRouter.onChat(runtime(h), pair.owner(), "No, not that");
+                gone[0] = true;
+                return;
+            }
+            h.assertValueEqual(
+                    carrying(secondScript.requests, "No, not that"), 0L, "a gone recipient never reaches the sibling");
+            h.assertTrue(
+                    drainContains(crew.owner(), "friendai.companion.focus_lost"),
+                    "the owner is asked who should answer after the recipient left");
+        });
+    }
+
+    /**
+     * Natural crew greetings and plural questions reach only the speaker's own crew, answer once for a shared
+     * question, offer no tools (so no work can start), and never reach another owner's companion.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void groupGreetingsAndPluralQuestionsReachOnlyOwnCrewAndCreateNoWork(GameTestHelper h) {
+        int floor = 146;
+        Pair pair = twoCompanions(h, floor);
+        var strangerOnline = GameTestSupport.onlinePlayer(h, "focus-stranger", 3, floor + 1, 3, true);
+        CompanionEntity foreign = CompanionManager.get(h.getLevel().getServer()).summon(strangerOnline.player());
+        Script firstScript = new Script("Hello, all here.");
+        Script secondScript = new Script("second");
+        Script foreignScript = new Script("stranger");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setGatewayOverride(foreign.companionId().orElseThrow(), foreignScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(foreign.companionId().orElseThrow(), real -> new RecordingSpeaker());
+
+        ChatRouter.onChat(runtime(h), pair.owner(), "Hello everyone");
+        boolean[] asked = {false};
+        h.succeedWhen(() -> {
+            if (!asked[0]) {
+                if (carrying(firstScript.requests, "Hello everyone") != 1L) return;
+                h.assertValueEqual(
+                        carrying(secondScript.requests, "Hello everyone"),
+                        0L,
+                        "a shared greeting gets one reply from the crew");
+                h.assertValueEqual(
+                        carrying(foreignScript.requests, "Hello everyone"),
+                        0L,
+                        "another owner's companion never hears the crew greeting");
+                h.assertTrue(
+                        firstScript.offeredTools.stream().allMatch(List::isEmpty),
+                        "a group greeting offers no tools: " + firstScript.offeredTools);
+                h.assertValueEqual(
+                        pair.first().executionCoordinator().queue().jobCount(), 0, "a group greeting creates no task");
+                speak(h, pair.owner(), "How are you all doing?");
+                asked[0] = true;
+                return;
+            }
+            h.assertValueEqual(
+                    carrying(firstScript.requests, "How are you all doing?"),
+                    1L,
+                    "the plural question continues to the crew responder");
+            h.assertValueEqual(
+                    carrying(secondScript.requests, "How are you all doing?"), 0L, "a shared question has one reply");
+            h.assertValueEqual(
+                    carrying(foreignScript.requests, "How are you all doing?"),
+                    0L,
+                    "a plural question never reaches another owner's companion");
+            h.assertTrue(
+                    firstScript.offeredTools.stream().allMatch(List::isEmpty),
+                    "a plural question offers no tools: " + firstScript.offeredTools);
+        });
+    }
+
+    /** A per-member question invites each speaker's answer in turn, never both at once. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void eachQuestionInvitesSequentialGroupReplies(GameTestHelper h) {
+        Pair pair = twoCompanions(h, 148);
+        Script firstScript = new Script("first opinion");
+        Script secondScript = new Script("second opinion");
+        var order = Collections.synchronizedList(new ArrayList<String>());
+        RecordingSpeaker firstHeard = new RecordingSpeaker();
+        RecordingSpeaker secondHeard = new RecordingSpeaker();
+        firstHeard.afterSay = () -> order.add("first");
+        secondHeard.afterSay = () -> order.add("second");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> firstHeard);
+        sessions.setSpeakerWrapper(pair.secondId(), real -> secondHeard);
+
+        ChatRouter.onChat(runtime(h), pair.owner(), "What do you each think?");
+
+        h.succeedWhen(() -> {
+            h.assertValueEqual(carrying(firstScript.requests, "What do you each think?"), 1L, "leader answers first");
+            h.assertValueEqual(carrying(secondScript.requests, "What do you each think?"), 1L, "member answers next");
+            h.assertTrue(firstHeard.said.contains("first opinion"), "first reads its answer");
+            h.assertTrue(secondHeard.said.contains("second opinion"), "second reads its answer");
+            h.assertValueEqual(order.size(), 2, "both replies were delivered in order: " + order);
+            h.assertTrue(
+                    order.get(0).equals("first") && order.get(1).equals("second"),
+                    "the leader answers before the member: " + order);
+        });
+    }
+
+    /** A group gathering order from chat still starts one shared allocation with one job per worker. */
+    @GameTest(
+            environment = "friendai-gametest:conversation_crew_order",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 120)
+    public void aGroupGatheringOrderStartsOneSharedAllocation(GameTestHelper h) {
+        int floor = 150;
+        Pair pair = twoCompanions(h, floor);
+        var config = runtime(h).config();
+        config.tasks.treeSearchRadius = 8;
+        runtime(h).applyConfig(config);
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(4, floor + 1, 4));
+        ReservedWorkRestartFixtures.oak(h, new BlockPos(6, floor + 1, 2));
+        Script script = new Script("on it");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), script);
+        sessions.setGatewayOverride(pair.secondId(), script);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+
+        ChatRouter.onChat(runtime(h), pair.owner(), "everyone gather wood");
+        h.succeedWhen(() -> {
+            pair.first().executionCoordinator().tick();
+            pair.second().executionCoordinator().tick();
+            long firstJobs = pair.first().executionCoordinator().queue().jobs().stream()
+                    .filter(job -> TeamAssignment.targetOf(job) != null)
+                    .count();
+            long secondJobs = pair.second().executionCoordinator().queue().jobs().stream()
+                    .filter(job -> TeamAssignment.targetOf(job) != null)
+                    .count();
+            if (firstJobs + secondJobs < 2L) return;
+            h.assertValueEqual(firstJobs + secondJobs, 2L, "one shared allocation gives each worker one job");
+            h.assertTrue(firstJobs == 1L && secondJobs == 1L, "each worker gets exactly one share");
+        });
+    }
+
+    /**
+     * Typed public chat never inherits a private voice focus or its context, and another player's turn cannot read
+     * the owner's private exchange.
+     */
+    @GameTest(
+            environment = "friendai-gametest:conversation_public_chat",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 400)
+    public void publicChatAndAnotherPlayerCannotReadAPrivateVoiceExchange(GameTestHelper h) {
+        int floor = 152;
+        Pair pair = twoCompanions(h, floor);
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.chat.listenAll = true;
+        config.chat.hearingRadius = 16;
+        runtime(h).applyConfig(config);
+        Script firstScript = new Script("noted");
+        Script secondScript = new Script("public answer");
+        var sessions = runtime(h).sessions();
+        sessions.setGatewayOverride(pair.firstId(), firstScript);
+        sessions.setGatewayOverride(pair.secondId(), secondScript);
+        sessions.setSpeakerWrapper(pair.firstId(), real -> new RecordingSpeaker());
+        sessions.setSpeakerWrapper(pair.secondId(), real -> new RecordingSpeaker());
+        // Ada is farther than Beck so an unnamed public line opens with the nearer body if it ignores the private
+        // focus.
+        Vec3 owner = h.absoluteVec(new Vec3(2.5, floor + 1, 2.5));
+        pair.owner().teleportTo(owner.x, owner.y, owner.z);
+        Vec3 ada = h.absoluteVec(new Vec3(6.5, floor + 1, 2.5));
+        pair.first().teleportTo(ada.x, ada.y, ada.z);
+        Vec3 beck = h.absoluteVec(new Vec3(4.5, floor + 1, 2.5));
+        pair.second().teleportTo(beck.x, beck.y, beck.z);
+        var otherOnline = GameTestSupport.onlinePlayer(h, "focus-other", 8, floor + 1, 8, true);
+        ServerPlayer other = otherOnline.player();
+        CompanionEntity otherBody =
+                CompanionManager.get(h.getLevel().getServer()).summon(other);
+        Script otherScript = new Script("other answer");
+        sessions.setGatewayOverride(otherBody.companionId().orElseThrow(), otherScript);
+        sessions.setSpeakerWrapper(otherBody.companionId().orElseThrow(), real -> new RecordingSpeaker());
+
+        speak(h, pair.owner(), pair.first().getName().getString() + " the vault code is 42");
+        boolean[] typed = {false};
+        boolean[] otherSpoke = {false};
+        h.succeedWhen(() -> {
+            if (!typed[0]) {
+                if (carrying(firstScript.requests, "the vault code is 42") != 1L) return;
+                ChatRouter.onChat(runtime(h), pair.owner(), "Yes, do that");
+                typed[0] = true;
+                return;
+            }
+            if (!otherSpoke[0]) {
+                h.assertValueEqual(
+                        carrying(firstScript.requests, "Yes, do that"),
+                        0L,
+                        "public chat must not continue the private voice focus on Ada");
+                h.assertValueEqual(
+                        carrying(secondScript.requests, "Yes, do that"),
+                        1L,
+                        "public chat opens its own conversation on the nearer body");
+                h.assertTrue(
+                        secondScript.requests.stream()
+                                .flatMap(List::stream)
+                                .noneMatch(message -> message.text().contains("vault code")),
+                        "public chat history must not contain the private voice line");
+                speak(h, other, "Yes, do that");
+                otherSpoke[0] = true;
+                return;
+            }
+            h.assertValueEqual(
+                    carrying(otherScript.requests, "Yes, do that"),
+                    1L,
+                    "another player's line reaches their own nearby companion");
+            h.assertValueEqual(
+                    carrying(firstScript.requests, "Yes, do that"),
+                    0L,
+                    "another player's turn cannot use the owner's focus");
+            h.assertValueEqual(
+                    carrying(secondScript.requests, "Yes, do that"),
+                    1L,
+                    "another player's turn cannot continue the owner's public focus");
+        });
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     /**
@@ -1326,6 +1667,10 @@ public class CompanionSiblingTests {
         var runtime = runtime(h);
         runtime.protocolConnections().voiceLimiter().forget(speaker.getUUID());
         VoiceTranscriptHandler.handle(new AuthenticatedRequestContext(speaker, UUID.randomUUID(), 1, runtime), text);
+    }
+
+    private static boolean drainContains(GameTestSupport.OnlinePlayer owner, String key) {
+        return owner.drainSystemMessages().stream().anyMatch(message -> hasKey(message, key));
     }
 
     /** Requests whose last message contains the order, so a greeting of the body's own cannot inflate the count. */

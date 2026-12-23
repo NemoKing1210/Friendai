@@ -1211,12 +1211,28 @@ The automated suite pins the text split and the layout arithmetic; the click, th
 - [ ] Stand two companions side by side a few blocks apart, put on a headset, and press push-to-talk for the first
       while the second is mid-reply: the second finishes what it was saying, the first answers in its own voice, and
       neither reply plays from the other's position. Do the same with the roles swapped.
-- [ ] With both companions idle, say "everyone, where are you?": exactly one line says team work is not available
-      yet, and neither companion speaks or moves.
+- [ ] With both companions idle, say "everyone, where are you?": one companion answers about where the crew is,
+      neither companion moves, and no task is queued.
 - [ ] Address one by name by voice while the other is nearer: the named companion answers and the nearer one stays
       silent, in both chat and speech.
 - [ ] Turn on a wake word and repeat the named order from across the room: the wake indicator arms, the line is
       accepted under the wake word, and the same one companion answers.
+
+## Conversation focus and group dialogue (TODO 813)
+
+- [ ] With two companions A and B in front of you, name A and ask it something, then look straight at B and say
+      "Yes, do that" by push-to-talk within a few seconds: only A answers, and the private push-to-talk echo names A.
+- [ ] Then say "B, take over" by voice and follow with "How are you all doing?": B switches immediately, and the
+      whole crew gets one shared answer from the leader or the nearest member. Try "Hello everyone" and
+      "Как дела у всех?" in chat as well: only your own companions in earshot answer, nobody starts a task, and the
+      other player's companion nearby stays silent.
+- [ ] Ask "What do you each think?" with two companions: they answer one after another in separate voices, not at
+      the same time; more than three companions in earshot are capped to three answers.
+- [ ] While A still owes you an answer, move A out of hearing (or unload/change dimension) and say "Yes, do that":
+      the confirmation is not handed to B; the HUD/feedback asks who you mean, and the private client line names the
+      recipient or the crew.
+- [ ] Address A by private voice, then type an unnamed line in public chat: it does not continue A's private
+      conversation or quote it, and another player standing nearby cannot recall what you whispered to A.
 
 ## Team messages and delegation
 
