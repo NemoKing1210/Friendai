@@ -55,6 +55,21 @@ public final class SchemaBuilder {
         return this;
     }
 
+    /** A property that accepts one of several simple JSON types, such as an object or a JSON-encoded string. */
+    public SchemaBuilder oneOf(String name, String description, String... types) {
+        JsonObject p = new JsonObject();
+        p.addProperty("description", description);
+        JsonArray options = new JsonArray();
+        for (String type : types) {
+            JsonObject option = new JsonObject();
+            option.addProperty("type", type);
+            options.add(option);
+        }
+        p.add("oneOf", options);
+        properties.add(name, p);
+        return this;
+    }
+
     /** A nested object with the given property schema; the caller's schema contributes its own members. */
     public SchemaBuilder object(String name, String description, JsonObject schema) {
         JsonObject p = property(name, "object", description);

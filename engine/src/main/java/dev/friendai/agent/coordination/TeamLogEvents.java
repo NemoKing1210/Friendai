@@ -141,6 +141,11 @@ public final class TeamLogEvents {
         facts.put("blocked", Boolean.toString(blocked));
         String measured = text(item).strip();
         if (!measured.isEmpty()) facts.put("item", measured);
+        int safeRequested = Math.max(0, requested);
+        int safeVerified = Math.max(0, verified);
+        String progress = safeRequested > 0
+                ? safeVerified + "/" + safeRequested + " verified"
+                : safeVerified > 0 ? safeVerified + " verified" : "";
         return record(
                 LogEvents.TEAM_OUTCOME,
                 blocked ? LogLevel.WARN : LogLevel.INFO,
@@ -150,7 +155,7 @@ public final class TeamLogEvents {
                 team,
                 assignmentId,
                 job,
-                "team outcome: " + text(disposition) + ", " + verified + "/" + requested + " verified"
+                "team outcome: " + text(disposition) + (progress.isEmpty() ? "" : ", " + progress)
                         + (blocked ? ", blocked" : "") + (measured.isEmpty() ? "" : " for " + measured),
                 facts);
     }

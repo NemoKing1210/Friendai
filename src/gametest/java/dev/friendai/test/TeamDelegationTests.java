@@ -1978,6 +1978,74 @@ public class TeamDelegationTests {
         broken.add("branches", badBranches);
         ToolResult refused = run(runtime, leader, "start_shared_objective", broken, owner);
         h.assertTrue(refused.error(), "a malformed branch is refused: " + refused.content());
+        h.assertTrue(refused.content().contains("role"), "the refusal names the bad field: " + refused.content());
+        h.assertValueEqual(
+                runtime.coordination().sharedObjectiveBranches(owner.getUUID()).size(),
+                0,
+                "a refused objective stores no board");
+        h.succeed();
+    }
+
+    /** Object arguments, derived requested counts and distinct refusal causes for shared objectives. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void sharedObjectiveToolAcceptsObjectArgumentsAndNamesRefusalCauses(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-shared-objects", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        manager.create(owner, "Worker").body().orElseThrow();
+
+        JsonObject branch = new JsonObject();
+        branch.addProperty("role", "GATHER");
+        branch.addProperty("tool", "mine_blocks");
+        branch.addProperty("worker", "Worker");
+        JsonObject arguments = new JsonObject();
+        arguments.addProperty("block", "minecraft:birch_log");
+        arguments.addProperty("count", 3);
+        branch.add("arguments", arguments);
+        JsonArray branches = new JsonArray();
+        branches.add(branch);
+        JsonObject args = new JsonObject();
+        args.addProperty("objective", "gather three birch logs");
+        args.add("branches", branches);
+
+        ToolResult started = run(runtime, leader, "start_shared_objective", args, owner);
+        h.assertTrue(!started.error(), "object arguments are accepted: " + started.content());
+        var stored = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertValueEqual(stored.size(), 1, "one branch admitted");
+        h.assertValueEqual(stored.getFirst().requested(), 3, "requested is read from the branch arguments");
+
+        ToolResult running = run(runtime, leader, "start_shared_objective", args, owner);
+        h.assertTrue(running.error(), "a second objective while one runs is refused");
+        h.assertTrue(
+                running.content().contains("already running"),
+                "the refusal names the running objective: " + running.content());
+        runtime.coordination().stopSharedObjective(owner.getUUID());
+
+        JsonObject forward = new JsonObject();
+        forward.addProperty("objective", "forward prerequisite");
+        JsonArray bad = new JsonArray();
+        JsonObject first = new JsonObject();
+        first.addProperty("role", "GATHER");
+        first.addProperty("tool", "mine_blocks");
+        first.addProperty("arguments", "{}");
+        bad.add(first);
+        JsonObject second = new JsonObject();
+        second.addProperty("role", "CRAFT");
+        second.addProperty("tool", "craft_item");
+        second.addProperty("arguments", "{}");
+        JsonArray prerequisites = new JsonArray();
+        prerequisites.add(1);
+        second.add("prerequisites", prerequisites);
+        bad.add(second);
+        forward.add("branches", bad);
+        ToolResult malformed = run(runtime, leader, "start_shared_objective", forward, owner);
+        h.assertTrue(malformed.error(), "a forward prerequisite is refused");
+        h.assertTrue(
+                malformed.content().contains("prerequisite index 1"),
+                "the refusal names the bad prerequisite: " + malformed.content());
         h.assertValueEqual(
                 runtime.coordination().sharedObjectiveBranches(owner.getUUID()).size(),
                 0,

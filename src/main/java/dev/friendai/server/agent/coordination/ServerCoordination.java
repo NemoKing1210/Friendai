@@ -2584,9 +2584,40 @@ public final class ServerCoordination {
      * its prerequisite branch has verified evidence, and a failed branch keeps the causal blocked remainder.
      */
     public boolean startSharedObjective(ServerPlayer sender, String objective, List<ObjectiveBranch> branches) {
-        if (sender == null || branches == null || branches.isEmpty() || branches.size() > 8) return false;
+        return startSharedObjectiveError(sender, objective, branches).isEmpty();
+    }
+
+    /**
+     * Starts a shared objective and returns why it could not be started, or an empty string on success, so the
+     * tool's refusal names the concrete malformed branch or running objective instead of a generic sentence.
+     */
+    private String startSharedObjectiveError(ServerPlayer sender, String objective, List<ObjectiveBranch> branches) {
+        if (sender == null) return "the owner is not available";
+        if (branches == null || branches.isEmpty() || branches.size() > 8) {
+            return "a shared objective needs 1 to 8 branches";
+        }
         UUID owner = sender.getUUID();
-        if (sharedObjectives.containsKey(owner)) return false;
+        if (sharedObjectives.containsKey(owner)) {
+            return "a shared objective is already running for this owner; stop it before starting another";
+        }
+        for (int i = 0; i < branches.size(); i++) {
+            ObjectiveBranch spec = branches.get(i);
+            if (!spec.prerequisites().isEmpty()) {
+                java.util.Set<Integer> seen = new java.util.HashSet<>();
+                for (int join : spec.prerequisites()) {
+                    if (join < 0 || join >= i) {
+                        return "branch " + i + " lists prerequisite index " + join
+                                + ", which must name an earlier branch (0.." + Math.max(0, i - 1) + ")";
+                    }
+                    if (!seen.add(join)) {
+                        return "branch " + i + " repeats prerequisite index " + join;
+                    }
+                }
+            } else if (spec.prerequisite() >= 0 && spec.prerequisite() >= i) {
+                return "branch " + i + " lists prerequisite index " + spec.prerequisite()
+                        + ", which must name an earlier branch (0.." + Math.max(0, i - 1) + ")";
+            }
+        }
         var board = new dev.friendai.agent.coordination.TeamObjective(owner, objective);
         var run = new ObjectiveRun(board, List.copyOf(branches), teamToken());
         for (int i = 0; i < branches.size(); i++) {
@@ -2594,25 +2625,24 @@ public final class ServerCoordination {
             UUID prerequisite = null;
             java.util.List<UUID> joins = new java.util.ArrayList<>();
             for (int join : spec.prerequisites()) {
-                // A negative or forward index is malformed, not "no prerequisite": accepting it would produce a branch
-                // the owner never asked for. The whole objective is refused with no partial board stored.
-                if (join < 0 || join >= i) return false;
                 UUID resolved = run.branchIds.get(join);
-                if (resolved == null) return false;
-                if (joins.contains(resolved)) return false;
+                if (resolved == null) return "branch " + i + " lists an unknown prerequisite branch " + join;
+                if (joins.contains(resolved)) return "branch " + i + " repeats prerequisite index " + join;
                 joins.add(resolved);
             }
             if (spec.prerequisites().isEmpty() && spec.prerequisite() >= 0) {
-                if (spec.prerequisite() >= i) return false;
                 prerequisite = run.branchIds.get(spec.prerequisite());
             } else if (!joins.isEmpty()) {
                 prerequisite = joins.getFirst();
             }
             try {
-                var branch = board.add(spec.role(), spec.description(), prerequisite, spec.requested(), joins);
+                int requested = spec.requested() > 0
+                        ? spec.requested()
+                        : dev.friendai.execution.BranchEvidence.requestedCount(spec.args());
+                var branch = board.add(spec.role(), spec.description(), prerequisite, requested, joins);
                 run.branchIds.put(i, branch.id());
             } catch (IllegalArgumentException invalid) {
-                return false;
+                return "branch " + i + " is malformed: " + invalid.getMessage();
             }
         }
         sharedObjectives.put(owner, run);
@@ -2622,7 +2652,7 @@ public final class ServerCoordination {
         emitTeam(TeamLogEvents.objective(
                 owner, null, sessionOf(owner), run.team, "shared", objective, branches.size(), 0));
         dispatchObjective(owner);
-        return true;
+        return "";
     }
 
     /**
@@ -2649,9 +2679,9 @@ public final class ServerCoordination {
         } catch (IllegalArgumentException malformed) {
             return ToolResult.error(malformed.getMessage());
         }
-        if (!startSharedObjective(player, text, branches)) {
-            return ToolResult.error("that objective could not be started: it is malformed, already running, or a branch"
-                    + " names an unavailable teammate");
+        String refusal = startSharedObjectiveError(player, text, branches);
+        if (!refusal.isEmpty()) {
+            return ToolResult.error("that objective could not be started: " + refusal);
         }
         return ToolResult.ok("commissioned a shared objective with " + branches.size() + " branch(es): " + text);
     }

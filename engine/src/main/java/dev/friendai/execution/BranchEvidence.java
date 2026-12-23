@@ -97,6 +97,35 @@ public final class BranchEvidence {
         return new Evidence(verdict, item, verified, requested, "");
     }
 
+    /**
+     * The quantity a branch's arguments ask for: a direct {@code count}, or the summed counts in an
+     * {@code obtain_items} batch. Zero when the arguments name no quantity.
+     */
+    public static int requestedCount(com.google.gson.JsonObject args) {
+        if (args == null) return 0;
+        com.google.gson.JsonElement count = args.get("count");
+        if (count != null
+                && count.isJsonPrimitive()
+                && count.getAsJsonPrimitive().isNumber()) {
+            return Math.max(0, count.getAsInt());
+        }
+        com.google.gson.JsonElement items = args.get("items");
+        if (items != null && items.isJsonArray()) {
+            int total = 0;
+            for (com.google.gson.JsonElement entry : items.getAsJsonArray()) {
+                if (!entry.isJsonObject()) continue;
+                com.google.gson.JsonElement itemCount = entry.getAsJsonObject().get("count");
+                total += itemCount != null
+                                && itemCount.isJsonPrimitive()
+                                && itemCount.getAsJsonPrimitive().isNumber()
+                        ? Math.max(0, itemCount.getAsInt())
+                        : 1;
+            }
+            return total;
+        }
+        return 0;
+    }
+
     /** The item a branch asked for, from its own arguments, or empty when they name none. */
     public static String expectedItem(com.google.gson.JsonObject args) {
         if (args == null) return "";

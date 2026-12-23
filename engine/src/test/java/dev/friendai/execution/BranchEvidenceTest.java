@@ -24,6 +24,27 @@ class BranchEvidenceTest {
     }
 
     @Test
+    void requestedCountIsReadFromArgumentsAndBatchItems() {
+        var single = new com.google.gson.JsonObject();
+        single.addProperty("item", "minecraft:cobblestone");
+        single.addProperty("count", 16);
+        assertEquals(16, BranchEvidence.requestedCount(single));
+
+        var batch = new com.google.gson.JsonObject();
+        var items = new com.google.gson.JsonArray();
+        var first = new com.google.gson.JsonObject();
+        first.addProperty("item", "minecraft:oak_log");
+        first.addProperty("count", 4);
+        items.add(first);
+        var second = new com.google.gson.JsonObject();
+        second.addProperty("item", "minecraft:stick");
+        items.add(second);
+        batch.add("items", items);
+        assertEquals(5, BranchEvidence.requestedCount(batch));
+        assertEquals(0, BranchEvidence.requestedCount(new com.google.gson.JsonObject()));
+    }
+
+    @Test
     void aMissingReceiptNeverAdvancesAQuantitativeBranch() {
         var evidence = BranchEvidence.of(
                 TeamObjective.Role.GATHER, 4, "craft_item", "minecraft:oak_planks", true, Optional.empty());

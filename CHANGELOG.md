@@ -19,6 +19,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Free-time plans are now checked against the carried materials before their shift starts, so a plan that asks to craft sticks, tools or other items the companion cannot make is refused instead of failing on its first step.
 - A new free-time activity is now skipped quietly when the queue already holds the companion's free-time work, saving a planner request and a failed shift.
 - A queued order linked to a goal now explains exactly why it was refused when the goal is missing, inactive, already has a live plan or its objective text differs, including the stored objective and the plan number.
+- Starting a shared team objective now accepts branch arguments as an object or a JSON string, explains concretely why a request was refused, and reports the requested quantity from the branch arguments instead of showing `1/0 verified`.
 
 ## [0.390.1] - 2026-12-23
 

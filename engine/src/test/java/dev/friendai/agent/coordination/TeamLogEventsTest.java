@@ -65,6 +65,24 @@ class TeamLogEventsTest {
     }
 
     @Test
+    void anOutcomeWithoutARequestedQuantityOmitsTheRatio() {
+        UUID owner = UUID.randomUUID();
+        UUID worker = UUID.randomUUID();
+        UUID assignment = UUID.randomUUID();
+        CompanionId id = CompanionId.create();
+        var verifiedOnly =
+                TeamLogEvents.outcome(owner, worker, "s", "team-1", assignment, id, 7L, "success", 0, 1, 0, false);
+        var blockedNone =
+                TeamLogEvents.outcome(owner, worker, "s", "team-1", assignment, id, 7L, "failed", 0, 0, 0, true);
+
+        assertTrue(verifiedOnly.message().contains("1 verified"), verifiedOnly.message());
+        assertTrue(!verifiedOnly.message().contains("/0"), verifiedOnly.message());
+        assertTrue(blockedNone.message().contains("blocked"), blockedNone.message());
+        assertTrue(!blockedNone.message().contains("verified"), blockedNone.message());
+        assertTrue(!blockedNone.message().contains("0/0"), blockedNone.message());
+    }
+
+    @Test
     void handoffAndDependencyCarryBoundedIdentity() {
         UUID owner = UUID.randomUUID();
         UUID source = UUID.randomUUID();

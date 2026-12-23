@@ -450,9 +450,19 @@ public final class CoordinationTools implements FeatureToolContributor {
         return SchemaBuilder.object()
                 .string("role", "One of GATHER, CRAFT, DELIVER, BUILD, PROTECT")
                 .string("tool", "A queueable task tool name, such as obtain_item")
-                .string("arguments", "The task tool's arguments as a JSON object")
+                .oneOf(
+                        "arguments",
+                        "The task tool's arguments as a JSON object or a JSON-encoded string",
+                        "object",
+                        "string")
                 .string("worker", "Optional teammate name; empty lets the leader pick")
                 .string("description", "Optional short branch description")
+                .integer(
+                        "requested",
+                        "Expected verified quantity for this branch; omitted or 0 reads the count from arguments",
+                        0,
+                        1000000)
+                .integer("prerequisite", "Optional earlier branch index (0-based) this branch waits for", -1, 7)
                 .array(
                         "prerequisites",
                         "Optional earlier branch indexes (0-based) this branch waits for",
