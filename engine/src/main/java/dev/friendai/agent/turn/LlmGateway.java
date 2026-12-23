@@ -72,4 +72,17 @@ public interface LlmGateway {
             dev.friendai.agent.llm.RequestTelemetry telemetry) {
         return completeJson(system, messages, outputMultiplier);
     }
+
+    /**
+     * The same JSON completion with an explicit output ceiling for callers whose reply has a known bound, such as the
+     * planner's compact single-stage reply. A gateway that cannot lower the room keeps its default behaviour.
+     */
+    default CompletableFuture<LlmResponse> completeJson(
+            String system,
+            List<Message> messages,
+            int outputMultiplier,
+            int maxOutputTokens,
+            dev.friendai.agent.llm.RequestTelemetry telemetry) {
+        return completeJson(system, messages, outputMultiplier, telemetry);
+    }
 }

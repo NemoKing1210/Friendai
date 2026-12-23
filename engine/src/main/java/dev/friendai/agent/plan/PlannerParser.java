@@ -17,7 +17,11 @@ import java.util.function.UnaryOperator;
 /** Turns the planner's text into a validated {@link PlanProposal}, or the failure that rejected it. */
 public final class PlannerParser {
     static final int MAX_NOTE = 240;
-    static final int MAX_REPLY_CHARS = 196608;
+    /** The compact planner reply bound: roughly 3,200 output tokens / 12,000 characters. */
+    static final int MAX_REPLY_TOKENS = 3200;
+
+    static final int MAX_REPLY_CHARS = 12_288;
+    static final int MAX_COMPACT_ACTIONS = 8;
     private static final Gson STRICT =
             new GsonBuilder().setStrictness(Strictness.STRICT).create();
 
@@ -75,7 +79,10 @@ public final class PlannerParser {
             int maxTotal,
             PlanShape shape) {
         if (modelText != null && modelText.length() > MAX_REPLY_CHARS)
-            return failed(PlanFailure.Code.TOO_LARGE, "reply exceeds " + MAX_REPLY_CHARS + " characters");
+            return failed(
+                    PlanFailure.Code.TOO_LARGE,
+                    "reply exceeds " + MAX_REPLY_CHARS + " characters; return the smallest next stage under "
+                            + MAX_REPLY_TOKENS + " output tokens");
         if (modelText == null || modelText.isBlank())
             return failed(PlanFailure.Code.EMPTY_REPLY, "reply contains no answer text");
         JsonElement extracted;

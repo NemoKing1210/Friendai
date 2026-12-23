@@ -12,6 +12,7 @@ import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.turn.LlmGateway;
 import dev.friendai.testutil.FakeGateway;
@@ -38,6 +39,7 @@ class LlmPlannerTest {
     private static final class ScriptedGateway implements LlmGateway {
         final Queue<CompletableFuture<LlmResponse>> queue = new ArrayDeque<>();
         final List<List<Message>> jsonRequests = new ArrayList<>();
+        int maxOutputTokens = -1;
 
         void failNext(Throwable error) {
             queue.add(CompletableFuture.failedFuture(error));
@@ -45,6 +47,10 @@ class LlmPlannerTest {
 
         void enqueue(String json) {
             queue.add(CompletableFuture.completedFuture(FakeGateway.text(json)));
+        }
+
+        void enqueue(LlmResponse response) {
+            queue.add(CompletableFuture.completedFuture(response));
         }
 
         CompletableFuture<LlmResponse> pending() {
@@ -56,6 +62,17 @@ class LlmPlannerTest {
         @Override
         public CompletableFuture<LlmResponse> complete(String system, List<Message> messages, List<ToolSpec> tools) {
             throw new UnsupportedOperationException("the planner only asks for JSON");
+        }
+
+        @Override
+        public CompletableFuture<LlmResponse> completeJson(
+                String system,
+                List<Message> messages,
+                int outputMultiplier,
+                int maxOutputTokens,
+                dev.friendai.agent.llm.RequestTelemetry telemetry) {
+            this.maxOutputTokens = maxOutputTokens;
+            return completeJson(system, messages, outputMultiplier);
         }
 
         @Override
@@ -120,6 +137,52 @@ class LlmPlannerTest {
 
         assertTrue(e.getCause() instanceof PlannerException, String.valueOf(e.getCause()));
         assertEquals(2, gateway.requests.size(), "exactly one repair, then the failure is final");
+    }
+
+    @Test
+    void anOversizedReplyIsRejectedAndRepairedOnceWithinTheTightBound() throws Exception {
+        ScriptedGateway strictGateway = new ScriptedGateway();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        LlmPlanner strict = new LlmPlanner(() -> strictGateway, text -> text, 30, 12, 8192, 49152, 2, events::add);
+        strictGateway.enqueue("{\"rationale\":\"" + "x".repeat(PlannerParser.MAX_REPLY_CHARS + 1)
+                + "\",\"steps\":[{\"tool\":\"jump\"}]}");
+        strictGateway.enqueue(GOOD);
+
+        PlanProposal proposal = strict.propose(input()).get(5, TimeUnit.SECONDS);
+
+        assertEquals("r", proposal.rationale());
+        assertEquals(2, strictGateway.jsonRequests.size(), "one bounded repair follows the oversized reply");
+        assertEquals(
+                PlannerParser.MAX_REPLY_TOKENS,
+                strictGateway.maxOutputTokens,
+                "the planner asks the provider for the compact reply room");
+        assertEquals(PlanFailure.Code.TOO_LARGE, events.getFirst().failure().code());
+        assertTrue(
+                events.getFirst().failure().detail().contains("smallest next stage"),
+                events.getFirst().failure().detail());
+    }
+
+    @Test
+    void aReplyOverTheTokenBudgetIsRejectedAndRepaired() throws Exception {
+        ScriptedGateway strictGateway = new ScriptedGateway();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        LlmPlanner strict = new LlmPlanner(() -> strictGateway, text -> text, 30, 12, 8192, 49152, 2, events::add);
+        strictGateway.enqueue(new LlmResponse(
+                GOOD,
+                List.of(),
+                StopReason.END,
+                new dev.friendai.agent.llm.model.Usage(10, PlannerParser.MAX_REPLY_TOKENS + 1)));
+        strictGateway.enqueue(
+                new LlmResponse(GOOD, List.of(), StopReason.END, new dev.friendai.agent.llm.model.Usage(10, 100)));
+
+        PlanProposal proposal = strict.propose(input()).get(5, TimeUnit.SECONDS);
+
+        assertEquals("r", proposal.rationale());
+        assertEquals(PlanFailure.Code.TOO_LARGE, events.getFirst().failure().code());
+        assertTrue(
+                events.getFirst().failure().detail().contains("output tokens"),
+                events.getFirst().failure().detail());
+        assertEquals(2, strictGateway.jsonRequests.size());
     }
 
     @Test

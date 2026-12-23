@@ -116,6 +116,8 @@ class PlannerPromptTest {
         assertTrue(system.contains("each condition or string argument at most 120 characters"), system);
         assertTrue(system.contains("Omit optional arguments and prose"), system);
         assertTrue(system.contains("Aim for the whole reply under 2000 tokens"), system);
+        assertTrue(system.contains("12,000 characters or 3,200 output tokens is rejected"), system);
+        assertTrue(system.contains("normally 1 to 4 actions, at most 8"), system);
     }
 
     @Test

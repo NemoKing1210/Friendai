@@ -63,7 +63,10 @@ public final class LlmPlanner implements Planner {
      */
     private static final long TRANSPORT_RETRY_MILLIS = 250L;
 
-    /** The normal output room; the planner never asks for a larger one. */
+    /**
+     * The compact planner output room: the prompt asks for under 2000 tokens and one bounded stage, so the provider
+     * is not offered the full chat reply budget.
+     */
     private static final int OUTPUT_MULTIPLIER = 1;
 
     /** A long wait warns at half the deadline, bounded so a short timeout still warns usefully and a long one soon. */
@@ -225,8 +228,8 @@ public final class LlmPlanner implements Planner {
                             requestId, 0L, number, attempt -> {}, "planner", active.providerName(), active.modelName());
                     signal(new Signal(
                             requestId, number, STAGE_START, promptChars, active.modelName(), deadlineEpochMs(), -1L));
-                    request =
-                            Objects.requireNonNull(active.completeJson(system, messages, OUTPUT_MULTIPLIER, telemetry));
+                    request = Objects.requireNonNull(active.completeJson(
+                            system, messages, OUTPUT_MULTIPLIER, PlannerParser.MAX_REPLY_TOKENS, telemetry));
                     pending = request;
                 }
             } catch (RuntimeException error) {
@@ -296,9 +299,16 @@ public final class LlmPlanner implements Planner {
         private void finish(LlmResponse response, int number) {
             PlanFailure failure;
             PlannerParser.Parsed parsed = null;
+            int outputTokens = response.usage() == null ? 0 : response.usage().outputTokens();
             if (response.stopReason() == StopReason.MAX_TOKENS) {
                 failure =
                         new PlanFailure(PlanFailure.Code.TRUNCATED, "reply was cut at the output token limit", number);
+            } else if (outputTokens > PlannerParser.MAX_REPLY_TOKENS) {
+                failure = new PlanFailure(
+                        PlanFailure.Code.TOO_LARGE,
+                        "reply used " + outputTokens + " output tokens; limit " + PlannerParser.MAX_REPLY_TOKENS
+                                + "; return the smallest next stage",
+                        number);
             } else {
                 parsed = PlannerParser.parse(
                         response.text(),
@@ -394,8 +404,12 @@ public final class LlmPlanner implements Planner {
                             requestId, 0L, number, attempt -> {}, "planner", active.providerName(), active.modelName());
                     signal(new Signal(
                             requestId, number, STAGE_START, promptChars, active.modelName(), deadlineEpochMs(), -1L));
-                    request = Objects.requireNonNull(
-                            active.completeJson(system, List.copyOf(corrective), OUTPUT_MULTIPLIER, telemetry));
+                    request = Objects.requireNonNull(active.completeJson(
+                            system,
+                            List.copyOf(corrective),
+                            OUTPUT_MULTIPLIER,
+                            PlannerParser.MAX_REPLY_TOKENS,
+                            telemetry));
                     pending = request;
                 }
             } catch (RuntimeException error) {

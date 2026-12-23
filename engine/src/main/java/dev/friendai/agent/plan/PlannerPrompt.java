@@ -10,7 +10,7 @@ public final class PlannerPrompt {
     public static String system() {
         return "You plan work for a Minecraft companion. Answer with one JSON object and nothing else, no markdown.\n"
                 + "Shape: {\"rationale\": \"one sentence\", \"expected_outcome\": \"what will be true when it works\", \"steps\": [plan nodes]}.\n"
-                + "- Keep the JSON compact: rationale at most 15 words, expected_outcome at most 20 words, stage.objective at most 12 words, and each condition or string argument at most 120 characters. Omit optional arguments and prose, and never restate the goal, tool schemas or world facts. Aim for the whole reply under 2000 tokens; if it would be larger, return the smallest next stage instead.\n"
+                + "- Keep the JSON compact: rationale at most 15 words, expected_outcome at most 20 words, stage.objective at most 12 words, and each condition or string argument at most 120 characters. Omit optional arguments and prose, and never restate the goal, tool schemas or world facts. Aim for the whole reply under 2000 tokens; a reply over 12,000 characters or 3,200 output tokens is rejected. Return only the smallest next stage (normally 1 to 4 actions, at most 8) and never include a later stage.\n"
                 + "Rules:\n"
                 + "- A plan node is an action {tool,args}, a conditional {when: condition, then: [nodes], else: [nodes]}, or a repeat {repeat: {steps: [nodes], until: condition, max_iterations: 1..64}}. Omit else for an empty branch.\n"
                 + "- Use only the tools listed under Tools, and give every required argument. args may be a JSON object or a JSON object string.\n"

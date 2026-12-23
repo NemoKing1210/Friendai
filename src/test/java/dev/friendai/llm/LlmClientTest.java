@@ -118,6 +118,16 @@ class LlmClientTest {
     }
 
     @Test
+    void completeJsonExplicitCeilingLowersTheProfileReplyRoom() throws Exception {
+        server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"{}\"},\"finish_reason\":\"stop\"}]}");
+        client.completeJson("SYS", List.of(Message.user("plan")), 1, 100, dev.friendai.agent.llm.RequestTelemetry.NONE)
+                .get();
+        JsonObject body =
+                JsonParser.parseString(server.requests().get(0).body()).getAsJsonObject();
+        assertEquals(100, body.get("max_tokens").getAsInt(), "the explicit planner ceiling caps the provider room");
+    }
+
+    @Test
     void testConnectionReportsToolCalling() throws Exception {
         server.enqueue(200, """
                 {"choices":[{"message":{"content":null,"tool_calls":[

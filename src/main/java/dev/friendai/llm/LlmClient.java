@@ -134,6 +134,18 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
     }
 
     @Override
+    public CompletableFuture<LlmResponse> completeJson(
+            String system,
+            List<Message> messages,
+            int outputMultiplier,
+            int maxOutputTokens,
+            RequestTelemetry telemetry) {
+        int room = multipliedMaxTokens(profile.maxTokens(), outputMultiplier);
+        if (maxOutputTokens > 0) room = Math.min(room, maxOutputTokens);
+        return complete(system, messages, List.of(), true, room, telemetry);
+    }
+
+    @Override
     public CompletableFuture<LlmResponse> completeStreaming(
             String system,
             List<Message> messages,

@@ -3204,7 +3204,8 @@ blacklists come from `ServerConfig` (the owning server's `ServerSettings` snapsh
 
 Planner-only gateway calls use completeJson: the optional request flag emits JSON mode for OpenAI Chat/Responses,
 Gemini and Ollama; Anthropic and custom gateways retain prompt-only behavior. Ordinary brain turns keep prose/tool
-output. Planner attempt events and queue dispositions use the operator-only PLANNER log kind with bounded redacted
+output. The planner asks for a compact output ceiling (3,200 tokens) and its parser rejects a reply over 12,288
+characters or 3,200 reported output tokens as TOO_LARGE, spending the same one bounded repair. Planner attempt events and queue dispositions use the operator-only PLANNER log kind with bounded redacted
 replies; a model-backed attempt is also written as a durable `planner.attempt` record with its redacted failure detail
 and bounded reply, while owner status and menu diagnostics show the effective planner model. Config schema 15 adds
 total planner attempts and validates profile selection; schema 16 adds the free-time watchdog timeout.
