@@ -176,7 +176,7 @@ public final class SearchTargets {
             for (ResourceObservation observation : resources.confirmedDirectSight(companion, radius)) {
                 if (!family.blockIds().contains(observation.blockId())) continue;
                 var at = observation.location().pos();
-                if (MiningRefusal.check(context, new BlockPos(at.x(), at.y(), at.z()), true) != null) continue;
+                if (MiningRefusal.check(context, new BlockPos(at.x(), at.y(), at.z()), true, true) != null) continue;
                 return true;
             }
             return false;

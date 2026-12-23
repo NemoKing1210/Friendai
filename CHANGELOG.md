@@ -24,6 +24,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Planner requests now ask the provider for a compact reply room, reject replies over 3,200 output tokens or 12,000 characters with one bounded repair, and instruct the planner to return only the smallest next stage.
 - Build plans that split required parts across alternative branches, leave the build only on one branch or hide it in a repeat are now refused before queueing instead of passing admission.
 - A material request for one item now conflicts with a running batch that already includes that item, and the reverse, so free time no longer queues duplicate gathering across the single and batch tools.
+- Generic resource gathering now leaves player and companion builds intact: a house wall or log structure is protected during observation, target selection and breaking, and the companion gathers from natural ground or a real tree instead, or reports honestly when no valid source exists.
 
 ## [0.390.1] - 2026-12-23
 

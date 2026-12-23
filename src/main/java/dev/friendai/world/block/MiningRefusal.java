@@ -45,6 +45,7 @@ public sealed interface MiningRefusal {
             case OutOfReach p -> "out of reach";
             case DropUnprotected p -> "no landing for the drop";
             case WrongTool p -> "no tool that harvests it";
+            case BuildProtected p -> p.detail();
         };
     }
 
@@ -55,6 +56,14 @@ public sealed interface MiningRefusal {
      *     drop is still refused
      */
     static @Nullable MiningRefusal check(TaskContext c, BlockPos pos, boolean allowSupport) {
+        return check(c, pos, allowSupport, false);
+    }
+
+    /**
+     * The same classifier with {@code protectBuilds} for generic resource gathering: a block belonging to a player's
+     * or companion's build is refused with a typed reason, while explicit demolition keeps the older rules.
+     */
+    static @Nullable MiningRefusal check(TaskContext c, BlockPos pos, boolean allowSupport, boolean protectBuilds) {
         var companion = c.companion();
         var level = c.level();
         if (!companion.hands().canInteract(pos)) {
@@ -95,6 +104,12 @@ public sealed interface MiningRefusal {
                     place.radius(),
                     place.anchor().x(),
                     place.anchor().z());
+        }
+        if (protectBuilds) {
+            String built = PlayerBuilds.protectedBuild(c, pos);
+            if (built != null) {
+                return new BuildProtected(pos, built);
+            }
         }
         return null;
     }
@@ -211,6 +226,19 @@ public sealed interface MiningRefusal {
         @Override
         public String remedy() {
             return "choose another block";
+        }
+    }
+
+    /** Generic resource gathering would dismantle part of a player's or companion's build. */
+    record BuildProtected(BlockPos pos, String detail) implements MiningRefusal {
+        @Override
+        public String describe() {
+            return coords(pos) + " is part of a build (" + detail + "); resource gathering leaves builds intact";
+        }
+
+        @Override
+        public String remedy() {
+            return "gather the resource from natural ground or a real tree elsewhere, or ask the owner explicitly to demolish it";
         }
     }
 

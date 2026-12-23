@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "In meinem Inventar ist kein Platz für den erwarteten Drop.",
   "friendai.mining.search_limit": "Ich habe das Suchlimit für den Abbau erreicht.",
   "friendai.mining.unreachable": "Ich komme nicht sicher an die Ressource.",
+  "friendai.mining.build_protected": "Dieser Block gehört zu einem Bauwerk, also lasse ich es unversehrt.",
   "friendai.mining.drop_unprotected": "Der Drop von %s hat keinen sicheren Landeplatz, und ich kann dort keinen Auffangblock setzen.",
   "friendai.trade.authority_denied": "Die Handelsanfrage wurde abgelehnt: %s",
   "friendai.menu.tab.traders": "Händler",

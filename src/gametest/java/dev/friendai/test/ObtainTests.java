@@ -1602,6 +1602,157 @@ public class ObtainTests {
         });
     }
 
+    /** Generic gathering chooses a natural stone source over a closer player house. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void resourceGatheringLeavesAHouseIntactAndUsesNaturalStone(GameTestHelper h) {
+        for (int x = 0; x <= 12; x++) {
+            for (int z = 0; z <= 12; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.OAK_PLANKS);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        BlockPos[] houseStones = {
+            new BlockPos(5, 2, 2), new BlockPos(5, 3, 2), new BlockPos(5, 2, 3), new BlockPos(5, 3, 3),
+        };
+        for (BlockPos stone : houseStones) h.setBlock(stone, Blocks.STONE);
+        for (BlockPos plank : new BlockPos[] {
+            new BlockPos(6, 2, 2),
+            new BlockPos(6, 3, 2),
+            new BlockPos(6, 2, 3),
+            new BlockPos(6, 3, 3),
+            new BlockPos(5, 2, 1),
+            new BlockPos(5, 3, 1),
+            new BlockPos(5, 2, 4),
+            new BlockPos(5, 3, 4),
+            new BlockPos(5, 4, 2),
+            new BlockPos(5, 4, 3),
+        }) {
+            h.setBlock(plank, Blocks.OAK_PLANKS);
+        }
+        for (BlockPos stone : houseStones) {
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, c, h.absolutePos(stone)),
+                    "the house wall should be visible: " + stone);
+        }
+        BlockPos natural = new BlockPos(10, 2, 10);
+        h.setBlock(natural, Blocks.STONE);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(natural)),
+                "the natural stone source should be visible");
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:cobblestone",
+                1,
+                false,
+                true,
+                8,
+                600,
+                16,
+                64,
+                200,
+                "local",
+                null,
+                null,
+                new MinecraftObtainSubtaskFactory());
+        ExecutionCoordinator runner = obtain(c, result, task);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.SUCCESS, "the natural source is mined: " + result.summary);
+            for (BlockPos stone : houseStones) {
+                h.assertTrue(h.getBlockState(stone).is(Blocks.STONE), "a house block was broken: " + stone);
+            }
+            h.assertTrue(h.getBlockState(natural).isAir(), "the natural stone source was not used");
+        });
+    }
+
+    /** With only a build left to mine, the order fails honestly and the house stays intact. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aHouseAsTheOnlyStoneSourceIsRefusedAndLeftIntact(GameTestHelper h) {
+        for (int x = 0; x <= 12; x++) {
+            for (int z = 0; z <= 12; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.OAK_PLANKS);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        BlockPos[] houseStones = {
+            new BlockPos(5, 2, 2), new BlockPos(5, 3, 2), new BlockPos(5, 2, 3), new BlockPos(5, 3, 3),
+        };
+        for (BlockPos stone : houseStones) h.setBlock(stone, Blocks.STONE);
+        for (BlockPos plank : new BlockPos[] {
+            new BlockPos(6, 2, 2),
+            new BlockPos(6, 3, 2),
+            new BlockPos(6, 2, 3),
+            new BlockPos(6, 3, 3),
+            new BlockPos(5, 2, 1),
+            new BlockPos(5, 3, 1),
+            new BlockPos(5, 2, 4),
+            new BlockPos(5, 3, 4),
+        }) {
+            h.setBlock(plank, Blocks.OAK_PLANKS);
+        }
+        for (BlockPos stone : houseStones) {
+            h.assertTrue(
+                    GameTestSupport.observeVisible(h, c, h.absolutePos(stone)),
+                    "the house wall should be visible: " + stone);
+        }
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:cobblestone",
+                1,
+                false,
+                false,
+                8,
+                200,
+                16,
+                64,
+                200,
+                "local",
+                null,
+                null,
+                new MinecraftObtainSubtaskFactory());
+        ExecutionCoordinator runner = obtain(c, result, task);
+
+        // A companion-recorded block is protected even when it looks like natural stone.
+        BlockPos recorded = h.absolutePos(new BlockPos(4, 2, 5));
+        h.setBlock(new BlockPos(4, 2, 5), Blocks.STONE);
+        TaskContext context = new TaskContext(c, h.getLevel());
+        context.placedService().record(c, recorded, Blocks.STONE.defaultBlockState(), "test");
+        var marked = dev.friendai.world.block.MiningRefusal.check(context, recorded, true, true);
+        h.assertTrue(
+                marked instanceof dev.friendai.world.block.MiningRefusal.BuildProtected,
+                "a companion-placed block is protected from generic gathering: " + marked);
+        // A log wall next to planks is a structure; a real tree with leaves is a valid log source.
+        BlockPos logWall = h.absolutePos(new BlockPos(3, 2, 10));
+        h.setBlock(new BlockPos(3, 2, 10), Blocks.OAK_LOG);
+        h.setBlock(new BlockPos(4, 2, 10), Blocks.OAK_PLANKS);
+        h.assertTrue(
+                dev.friendai.world.block.MiningRefusal.check(context, logWall, true, true)
+                        instanceof dev.friendai.world.block.MiningRefusal.BuildProtected,
+                "a log structure is protected from generic gathering");
+        BlockPos tree = h.absolutePos(new BlockPos(12, 2, 12));
+        h.setBlock(new BlockPos(12, 2, 12), Blocks.OAK_LOG);
+        h.setBlock(new BlockPos(12, 3, 12), Blocks.OAK_LEAVES);
+        h.assertTrue(
+                dev.friendai.world.block.MiningRefusal.check(context, tree, true, true) == null,
+                "a real tree remains a valid log source");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "no natural stone exists: " + result.summary);
+            for (BlockPos stone : houseStones) {
+                h.assertTrue(h.getBlockState(stone).is(Blocks.STONE), "a house block was broken: " + stone);
+            }
+            h.assertValueEqual(c.inventory().countItem(Items.COBBLESTONE), 0, "no house block reached the bag");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
     public void aTravelStepIsAuthorizedForTheOwnerAndRefusedForAGuest(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

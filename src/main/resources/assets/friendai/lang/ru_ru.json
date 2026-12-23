@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "В инвентаре нет места для ожидаемой добычи.",
   "friendai.mining.search_limit": "Достигнут лимит поиска при добыче.",
   "friendai.mining.unreachable": "Не могу безопасно добраться до ресурса.",
+  "friendai.mining.build_protected": "Этот блок часть постройки, поэтому я оставлю её целой.",
   "friendai.mining.drop_unprotected": "Добыче %s некуда безопасно упасть, и здесь не из чего построить ловящий блок.",
   "friendai.trade.authority_denied": "Торговая заявка отклонена: %s",
   "friendai.menu.tab.traders": "Торговцы",

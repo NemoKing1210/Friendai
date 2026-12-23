@@ -71,6 +71,8 @@ public final class BlockBreaker {
     private final boolean routeDigging;
     /** Whether water or lava beside the target is plugged before the first break. */
     private final boolean sealFluid;
+    /** Generic resource gathering refuses blocks belonging to a build. */
+    private boolean protectBuilds;
 
     private FluidSealer sealer;
     private BlockPos sealerTarget;
@@ -326,6 +328,12 @@ public final class BlockBreaker {
         }
     }
 
+    /** Generic resource gathering refuses blocks belonging to a player's or companion's build. */
+    public BlockBreaker withBuildProtection(boolean protect) {
+        this.protectBuilds = protect;
+        return this;
+    }
+
     private State walk(TaskContext c) {
         var companion = c.companion();
         if (allGone(c)) {
@@ -368,6 +376,13 @@ public final class BlockBreaker {
                     protectedPlace.anchor().x(),
                     protectedPlace.anchor().z());
             return State.PROTECTED;
+        }
+        if (protectBuilds) {
+            MiningRefusal built = MiningRefusal.check(c, target, true, true);
+            if (built != null) {
+                refusal = built;
+                return State.PROTECTED;
+            }
         }
         if (requireSight && !Sight.canSee(c.level(), companion, target)) {
             // Breaking the cover where the companion stands is one block of work; stepping to another stance can
@@ -543,7 +558,8 @@ public final class BlockBreaker {
             BlockState state = c.level().getBlockState(candidate);
             if (state.getDestroySpeed(c.level(), candidate) < 0
                     || !companion.hands().canInteract(candidate)
-                    || !diggable.test(state)) {
+                    || !diggable.test(state)
+                    || (protectBuilds && MiningRefusal.check(c, candidate, true, true) != null)) {
                 continue;
             }
             obstruction = candidate;

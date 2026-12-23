@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "Meu inventário não tem espaço para o drop esperado.",
   "friendai.mining.search_limit": "Atingi o limite de busca da mineração.",
   "friendai.mining.unreachable": "Não consigo chegar ao recurso com segurança.",
+  "friendai.mining.build_protected": "Esse bloco faz parte de uma construção, então vou deixá-la intacta.",
   "friendai.mining.drop_unprotected": "O drop de %s não tem onde cair com segurança, e não tenho como construir um bloco de apoio ali.",
   "friendai.trade.authority_denied": "O pedido de negociação foi negado: %s",
   "friendai.menu.tab.traders": "Comércio",

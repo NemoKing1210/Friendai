@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "У моєму інвентарі немає місця для очікуваного дропу.",
   "friendai.mining.search_limit": "Я досяг ліміту пошуку для добування.",
   "friendai.mining.unreachable": "Я не можу безпечно дістатися до ресурсу.",
+  "friendai.mining.build_protected": "Цей блок є частиною будівлі, тому я залишу її цілою.",
   "friendai.mining.drop_unprotected": "Дропу %s нікуди безпечно впасти, і я не маю змоги збудувати там перехоплювальний блок.",
   "friendai.trade.authority_denied": "Запит на торгівлю відхилено: %s",
   "friendai.menu.tab.traders": "Торговці",

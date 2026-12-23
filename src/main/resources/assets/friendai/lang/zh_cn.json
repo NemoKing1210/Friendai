@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "我的物品栏里没有空间放下预计的掉落物。",
   "friendai.mining.search_limit": "我已达到挖矿搜索上限。",
   "friendai.mining.unreachable": "我无法安全地到达该资源。",
+  "friendai.mining.build_protected": "这个方块属于建筑的一部分，我会保持它完好无损。",
   "friendai.mining.drop_unprotected": "%s 的掉落物没有安全的落点，我也没办法在那里搭一个承接方块。",
   "friendai.trade.authority_denied": "交易请求被拒绝：%s",
   "friendai.menu.tab.traders": "商人",

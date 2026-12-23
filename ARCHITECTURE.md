@@ -731,6 +731,10 @@ sentence a pointed mine reports: what it mined, took and left, with cells).
     protected place, the inventory has room, the catch plan allows the break and enough carried blocks exist for every
     fluid cell (a missing, protected or unsealable cell refuses with `MiningRefusal.FluidAhead`, its reason and
     `lava-ahead`/`water-ahead`), while `ExcavateTask` turns sealing off and keeps the strict fluid refusal;
+    generic resource gathering (`WorldScan`, `SearchTargets`, `MineBlocksTask` and its `MiningSession`) also passes
+    `protectBuilds`, so `PlayerBuilds` refuses companion-recorded placements, constructed blocks, natural blocks next
+    to a built shell and leaf-less log structures with `MiningRefusal.BuildProtected`, while explicit demolition
+    keeps the older rules and cobblestone generators and real trees remain valid sources;
     `MineBlocksTask.progressStamp()` counts both mined targets and the passage blocks dug to reach them; the count
     miner expands the log it just broke through `TrunkExpansion` and finishes that trunk before searching for another
     tree, and its `MineBlocksCheckpoints` v1 record carries the whole request with the blocks already broken and the

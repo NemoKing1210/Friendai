@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "No queda sitio en mi inventario para el objeto que se espera.",
   "friendai.mining.search_limit": "He alcanzado el límite de búsqueda de minería.",
   "friendai.mining.unreachable": "No puedo llegar al recurso de forma segura.",
+  "friendai.mining.build_protected": "Ese bloque forma parte de una construcción, así que lo dejo intacto.",
   "friendai.mining.drop_unprotected": "El objeto de %s no tiene ningún sitio seguro donde caer, y no tengo forma de construir ahí un bloque de recogida.",
   "friendai.trade.authority_denied": "La solicitud de comercio fue denegada: %s",
   "friendai.menu.tab.traders": "Comercio",

@@ -127,6 +127,8 @@ public final class MineBlocksTask implements Task {
     private final boolean collect;
     /** When true, candidates come only from the placement ledger; unplaced siblings are never mined. */
     private final boolean placedOnly;
+    /** Generic gathering leaves player and companion builds intact; a placed-only cleanup may remove them. */
+    private final boolean protectBuilds;
     /** When true, a block that needs a harvest tool is skipped unless the companion carries one. */
     private final boolean requireTool;
     /** The item goal, or null; {@link #untilCount} is then zero. */
@@ -285,6 +287,7 @@ public final class MineBlocksTask implements Task {
         this.origin = origin;
         this.collect = collect;
         this.placedOnly = placedOnly;
+        this.protectBuilds = !placedOnly;
         this.requireTool = requireTool;
         this.untilMatcher = untilMatcher;
         this.untilCount = untilCount;
@@ -864,7 +867,7 @@ public final class MineBlocksTask implements Task {
         // candidate is no target. Own support stays: the session can move off it or break it safely.
         List<BlockPos> legal = new ArrayList<>(candidates.size());
         for (BlockPos pos : candidates) {
-            MiningRefusal refusal = MiningRefusal.check(c, pos, false);
+            MiningRefusal refusal = MiningRefusal.check(c, pos, false, protectBuilds);
             if (refusal == null || refusal instanceof MiningRefusal.OwnSupport) {
                 legal.add(pos);
             } else {
@@ -1015,7 +1018,8 @@ public final class MineBlocksTask implements Task {
         if (creative) {
             // In creative, mine candidates directly: the survival excavation planner rejects unbreakable states
             // and may plan corridor breaks that have no corresponding creative-player semantics.
-            breaker = new BlockBreaker(candidates, matcher::test, true, false, true, false, placements);
+            breaker = new BlockBreaker(candidates, matcher::test, true, false, true, false, placements)
+                    .withBuildProtection(protectBuilds);
             return TaskStatus.RUNNING;
         }
         boolean logs =
@@ -1030,7 +1034,8 @@ public final class MineBlocksTask implements Task {
                     return TaskStatus.FAILED;
                 }
                 breaker = new BlockBreaker(candidates, matcher::test, true, true, false, false, placements)
-                        .withFluidSealing();
+                        .withFluidSealing()
+                        .withBuildProtection(protectBuilds);
                 return TaskStatus.RUNNING;
             }
             if (miningSession == null) {
@@ -1042,6 +1047,7 @@ public final class MineBlocksTask implements Task {
                         6_000,
                         placements);
             }
+            miningSession.setBuildProtection(protectBuilds);
             miningSession.setTargets(candidates, matcher::test);
             miningSessionActive = true;
             return TaskStatus.RUNNING;
@@ -1053,7 +1059,8 @@ public final class MineBlocksTask implements Task {
             return TaskStatus.FAILED;
         }
         breaker = new BlockBreaker(candidates, matcher::test, true, true, !placedOnly, false, placements)
-                .withFluidSealing();
+                .withFluidSealing()
+                .withBuildProtection(protectBuilds);
         return TaskStatus.RUNNING;
     }
 

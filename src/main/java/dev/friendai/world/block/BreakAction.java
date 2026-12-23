@@ -30,6 +30,8 @@ public final class BreakAction {
     private final BlockPos pos;
     /** Whether this is a cleanup break of a block placed directly under the companion. */
     private final boolean allowBreakingSupport;
+    /** Generic resource gathering refuses blocks belonging to a build. */
+    private final boolean protectBuilds;
     /** Whether the block is already broken: the action then keeps reporting it, however often it is ticked. */
     private boolean broken;
 
@@ -43,8 +45,13 @@ public final class BreakAction {
     }
 
     public BreakAction(BlockPos pos, boolean allowBreakingSupport) {
+        this(pos, allowBreakingSupport, false);
+    }
+
+    public BreakAction(BlockPos pos, boolean allowBreakingSupport, boolean protectBuilds) {
         this.pos = pos;
         this.allowBreakingSupport = allowBreakingSupport;
+        this.protectBuilds = protectBuilds;
     }
 
     public BlockPos pos() {
@@ -63,7 +70,7 @@ public final class BreakAction {
             return State.GONE;
         }
         boolean creative = companion.creativeMode();
-        MiningRefusal blocked = MiningRefusal.check(c, pos, allowBreakingSupport);
+        MiningRefusal blocked = MiningRefusal.check(c, pos, allowBreakingSupport, protectBuilds);
         if (blocked != null) {
             refusal = blocked;
             stop(c);
@@ -72,7 +79,7 @@ public final class BreakAction {
         if (creative) {
             Vec3 center = Vec3.atCenterOf(pos);
             companion.facing().lookAt(center, 3);
-            MiningRefusal recheck = MiningRefusal.check(c, pos, allowBreakingSupport);
+            MiningRefusal recheck = MiningRefusal.check(c, pos, allowBreakingSupport, protectBuilds);
             if (recheck != null) {
                 refusal = recheck;
                 stop(c);
@@ -108,7 +115,7 @@ public final class BreakAction {
             stop(c);
             return State.BLOCKED;
         }
-        MiningRefusal recheck = MiningRefusal.check(c, pos, allowBreakingSupport);
+        MiningRefusal recheck = MiningRefusal.check(c, pos, allowBreakingSupport, protectBuilds);
         if (recheck != null) {
             refusal = recheck;
             stop(c);

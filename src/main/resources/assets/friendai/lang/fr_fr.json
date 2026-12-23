@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "Mon inventaire n'a pas de place pour le butin attendu.",
   "friendai.mining.search_limit": "J'ai atteint la limite de recherche de minage.",
   "friendai.mining.unreachable": "Je ne peux pas atteindre la ressource en sécurité.",
+  "friendai.mining.build_protected": "Ce bloc fait partie d'une construction, je le laisse donc intact.",
   "friendai.mining.drop_unprotected": "Le butin de %s n'a aucun endroit sûr où tomber, et je n'ai aucun moyen de construire un bloc de réception à cet endroit.",
   "friendai.trade.authority_denied": "La demande de commerce a été refusée : %s",
   "friendai.menu.tab.traders": "Marchands",

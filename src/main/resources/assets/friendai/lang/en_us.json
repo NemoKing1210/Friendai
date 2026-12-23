@@ -807,6 +807,7 @@
   "friendai.mining.inventory_full": "My inventory has no room for the expected drop.",
   "friendai.mining.search_limit": "I reached the mining search limit.",
   "friendai.mining.unreachable": "I can't reach the resource safely.",
+  "friendai.mining.build_protected": "That block is part of a build, so I will leave it intact.",
   "friendai.mining.drop_unprotected": "The drop of %s has nowhere safe to land, and I have no way to build a catch block there.",
   "friendai.trade.authority_denied": "The trading request was denied: %s",
   "friendai.menu.tab.traders": "Traders",

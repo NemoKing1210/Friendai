@@ -101,7 +101,7 @@ public final class WorldScan {
             // A visible block the companion cannot use (protected, on the break list, over lava or unbreakable) is
             // not a local source. Counting it made the planner mine the same refused block instead of exploring for
             // an accessible one.
-            if (MiningRefusal.check(context, pos, true) != null) continue;
+            if (MiningRefusal.check(context, pos, true, true) != null) continue;
             blocks.merge(observation.blockId(), 1, Integer::sum);
             visibleSources.add(pos);
             double distance = Math.sqrt(companion.distanceToSqr(at.x() + 0.5, at.y() + 0.5, at.z() + 0.5));

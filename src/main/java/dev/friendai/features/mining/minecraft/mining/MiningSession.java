@@ -139,6 +139,8 @@ public final class MiningSession {
     private List<Pos> sealerCells = List.of();
     /** Target mining seals sealable fluid neighbours by default; excavation keeps its strict fluid refusal. */
     private boolean sealFluid = true;
+    /** Generic resource gathering refuses blocks belonging to a player's or companion's build. */
+    private boolean protectBuilds;
 
     private boolean catchChecked;
     private final PlacementLedger placements;
@@ -195,6 +197,11 @@ public final class MiningSession {
      */
     public void setFluidSealing(boolean enabled) {
         this.sealFluid = enabled;
+    }
+
+    /** Generic resource gathering refuses blocks belonging to a player's or companion's build. */
+    public void setBuildProtection(boolean enabled) {
+        this.protectBuilds = enabled;
     }
 
     /**
@@ -511,7 +518,7 @@ public final class MiningSession {
         if (!descentAllowed(rules, container, !state.getFluidState().isEmpty(), needsTool, hasTool)) {
             return false;
         }
-        if (MiningRefusal.check(context, support, true) != null || !DropRoom.hasRoom(context, support)) {
+        if (MiningRefusal.check(context, support, true, protectBuilds) != null || !DropRoom.hasRoom(context, support)) {
             return false;
         }
         DropGuard.Plan plan = DropGuard.plan(context, support, placements);
@@ -527,7 +534,7 @@ public final class MiningSession {
         catchChecked = true;
         platform = plan.platform();
         diagnostic = "";
-        extraction = new BreakAction(support, true);
+        extraction = new BreakAction(support, true, protectBuilds);
         setPhase("extract");
         return true;
     }
@@ -675,7 +682,7 @@ public final class MiningSession {
                 diagnostic = "refused-" + shortKey(reason.key());
                 return retryPlan(context, reason);
             }
-            extraction = new BreakAction(target);
+            extraction = new BreakAction(target, false, protectBuilds);
             return State.WORKING;
         }
         walkingTarget = passage.end() == null
@@ -1023,7 +1030,8 @@ public final class MiningSession {
 
     private State tickExtraction(TaskContext context) {
         boolean sealPending = sealFluid && !descent;
-        MiningRefusal supportRefusal = descent && target != null ? MiningRefusal.check(context, target, true) : null;
+        MiningRefusal supportRefusal =
+                descent && target != null ? MiningRefusal.check(context, target, true, protectBuilds) : null;
         boolean refused = target == null
                 || (descent
                         ? supportRefusal != null
@@ -1097,7 +1105,7 @@ public final class MiningSession {
                 return refuseExtractionTarget(context, lost, "target-refused-" + shortKey(lost.key()), false);
             }
             if (extraction == null) {
-                extraction = new BreakAction(target);
+                extraction = new BreakAction(target, false, protectBuilds);
             }
         }
         BreakAction.State result = extraction.tick(context, matches);
@@ -1297,6 +1305,7 @@ public final class MiningSession {
             case MiningRefusal.OutOfReach p -> UserMessage.of("friendai.mining.unreachable");
             case MiningRefusal.DropUnprotected p -> UserMessage.of("friendai.mining.drop_unprotected", coords(p.pos()));
             case MiningRefusal.WrongTool p -> UserMessage.of("friendai.mining.no_tool");
+            case MiningRefusal.BuildProtected p -> UserMessage.of("friendai.mining.build_protected");
         };
     }
 
