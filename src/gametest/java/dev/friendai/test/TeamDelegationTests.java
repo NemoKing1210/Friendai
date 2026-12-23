@@ -1212,6 +1212,113 @@ public class TeamDelegationTests {
         });
     }
 
+    /** A teammate request preempts a donor's autonomous free-time plan and completes the physical handover. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aTeammateRequestPreemptsADonorFreeTimePlan(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-request-preempt", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity donor = manager.summon(owner);
+        CompanionEntity receiver = manager.create(owner, "Receiver").body().orElseThrow();
+        var donorSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(4.0, 2, 4.0));
+        donor.teleportTo(donorSpot.x, donorSpot.y, donorSpot.z);
+        var receiverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(7.0, 2, 4.0));
+        receiver.teleportTo(receiverSpot.x, receiverSpot.y, receiverSpot.z);
+        donor.inventory().addItem(new ItemStack(Items.JUNGLE_LOG, 5));
+        long plan = busyPlan(h, runtime, donor, owner.getUUID(), true);
+        h.assertTrue(
+                planStatus(donor, plan) == dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the donor's free-time plan is running before the request");
+        JsonObject args = new JsonObject();
+        args.addProperty("name", donor.getName().getString());
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult requested = run(runtime, receiver, "request_team_item", args, owner);
+        h.assertFalse(requested.error(), "the request preempts free time: " + requested.content());
+        h.assertTrue(
+                planStatus(donor, plan) != dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the donor's autonomous plan was stopped for the handoff");
+        var matcher = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        TaskTrace.of(h, donor.executionCoordinator(), donor).succeedWhen(() -> {
+            donor.executionCoordinator().tick();
+            receiver.executionCoordinator().tick();
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(receiver.inventory(), matcher),
+                    3,
+                    "the requester picked up the exact amount");
+        });
+    }
+
+    /** Owner-ordered donor work is not preempted: the refusal names the blocking task or plan. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aTeammateRequestNamesOwnerOrderedBlocker(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-request-blocker", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity donor = manager.summon(owner);
+        CompanionEntity receiver = manager.create(owner, "Receiver").body().orElseThrow();
+        donor.inventory().addItem(new ItemStack(Items.JUNGLE_LOG, 5));
+        long ownerPlan = busyPlan(h, runtime, donor, owner.getUUID(), false);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", donor.getName().getString());
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult refused = run(runtime, receiver, "request_team_item", args, owner);
+        h.assertTrue(refused.error(), "owner-ordered work is protected");
+        h.assertTrue(refused.content().contains("donor_busy"), refused.content());
+        h.assertTrue(
+                refused.content().contains("busy with task")
+                        || refused.content().contains("busy with plan #"),
+                "the refusal names the blocker: " + refused.content());
+        h.assertTrue(refused.content().contains("retry"), "the refusal gives a retry hint: " + refused.content());
+        h.assertTrue(
+                planStatus(donor, ownerPlan) == dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the owner's plan stays active");
+        h.succeed();
+    }
+
+    /** The leader's assignment preempts a teammate's free-time plan and names an owner-ordered blocker. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aLeaderAssignmentPreemptsFreeTimeAndNamesOwnerWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-assign-preempt", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Worker").body().orElseThrow();
+        long freePlan = busyPlan(h, runtime, worker, owner.getUUID(), true);
+        runtime.sessions()
+                .setGatewayOverride(
+                        worker.companionId().orElseThrow(),
+                        (system, messages, tools) -> workerAck(leader.getName().getString(), "taking the wait."));
+        JsonObject args = new JsonObject();
+        args.addProperty("seconds", 1);
+        ToolResult assigned = run(runtime, leader, "assign_task", assignArgs("Worker", "wait", args), owner);
+        h.assertFalse(assigned.error(), "the leader's assignment preempts free time: " + assigned.content());
+        h.assertTrue(
+                planStatus(worker, freePlan) != dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the worker's autonomous plan is stopped for the assignment");
+
+        // An owner-ordered plan stays protected and the refusal names it.
+        long ownerPlan = busyPlan(h, runtime, worker, owner.getUUID(), false);
+        ToolResult refused = run(runtime, leader, "assign_task", assignArgs("Worker", "wait", args), owner);
+        h.assertTrue(refused.error(), "an owner-ordered plan is not preempted");
+        h.assertTrue(
+                refused.content().contains("busy with task")
+                        || refused.content().contains("busy with plan #"),
+                "the refusal names the blocking work: " + refused.content());
+        h.assertTrue(
+                planStatus(worker, ownerPlan) == dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the owner's plan stays active");
+        h.succeed();
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
     public void aTeammateRequestReceivesTheExactDroppedStackNormally(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

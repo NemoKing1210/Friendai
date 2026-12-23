@@ -20,6 +20,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A new free-time activity is now skipped quietly when the queue already holds the companion's free-time work, saving a planner request and a failed shift.
 - A queued order linked to a goal now explains exactly why it was refused when the goal is missing, inactive, already has a live plan or its objective text differs, including the stored objective and the plan number.
 - Starting a shared team objective now accepts branch arguments as an object or a JSON string, explains concretely why a request was refused, and reports the requested quantity from the branch arguments instead of showing `1/0 verified`.
+- Teammate item requests and leader assignments now preempt a teammate's autonomous free-time plan, while owner-ordered work stays protected and refusals name the blocking task or plan and suggest retrying.
 
 ## [0.390.1] - 2026-12-23
 

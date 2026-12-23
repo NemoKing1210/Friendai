@@ -286,6 +286,11 @@ public final class ServerCoordination {
         }
         var server = requester.level().getServer();
         boolean ownerOnline = server != null && server.getPlayerList().getPlayer(owner) != null;
+        // A teammate's request preempts the donor's autonomous free-time work the same way the owner's share order
+        // does, while owner-ordered plans and safety shifts stay protected and are named in the refusal.
+        if (!canShareNow(donor)) {
+            preemptAutonomousWork(donor, owner);
+        }
         ItemMatcher matcher = item == null || item.length() > HandoffRequest.MAX_TEXT
                 ? null
                 : ItemMatcher.parse(item)
@@ -296,9 +301,8 @@ public final class ServerCoordination {
         // The donor's own active task and queued plan may need this item; handing it away would break that work.
         int donorReserved = donorReservedFor(donor, matcher);
         boolean room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), matcher, count);
-        boolean donorBusy = !canShareNow(donor) || donor.executionCoordinator().hasWork();
-        boolean requesterBusy =
-                !canShareNow(requester) || requester.executionCoordinator().hasWork();
+        boolean donorBusy = !canShareNow(donor);
+        boolean requesterBusy = !canShareNow(requester);
         boolean allowed = count >= 1
                 && count <= HandoffRequest.MAX_COUNT
                 && CreativeModeService.mayStartWorldChangingTask(donor, owner)
@@ -325,6 +329,16 @@ public final class ServerCoordination {
                 request.count(),
                 decision.name().toLowerCase(java.util.Locale.ROOT)));
         if (decision != dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT) {
+            if (decision == dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_DONOR_BUSY) {
+                return ToolResult.error(
+                        "request refused: donor_busy: " + donor.getName().getString() + " is busy with "
+                                + blockingWork(donor) + "; retry after it finishes");
+            }
+            if (decision == dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_RECEIVER_BUSY) {
+                return ToolResult.error(
+                        "request refused: receiver_busy: " + requester.getName().getString() + " is busy with "
+                                + blockingWork(requester) + "; retry after it finishes");
+            }
             return ToolResult.error("request refused: "
                     + decision.name().toLowerCase(java.util.Locale.ROOT).replace("refuse_", ""));
         }
@@ -415,6 +429,33 @@ public final class ServerCoordination {
         var reserve = donor.materialReserve();
         if (reserve == null) return 0;
         return reserve.reserved(matcher.label());
+    }
+
+    /**
+     * A short description of the work that keeps a body from a handoff or assignment, naming the running task or the
+     * active plan so a refusal can say what to wait for or clear.
+     */
+    static String blockingWork(CompanionEntity body) {
+        ExecutionCoordinator runner = body.executionCoordinator();
+        String tool = runner.currentToolName();
+        if (!tool.isBlank()) return "task " + tool;
+        var queue = runner.queue();
+        for (var plan : queue.plans()) {
+            var status = queue.planStatus(plan.id());
+            if (status == dev.friendai.execution.queue.PlanStatus.ACTIVE
+                    || status == dev.friendai.execution.queue.PlanStatus.NEEDS_DECISION) {
+                String goal = plan.goal() == null ? "" : plan.goal().strip();
+                return "plan #" + plan.id() + (goal.isBlank() ? "" : " (\"" + goal + "\")");
+            }
+        }
+        for (var job : queue.jobs()) {
+            if (!dev.friendai.execution.queue.JobQueue.terminal(job)) return "queued job " + job.tool();
+        }
+        if (runner.paused()) return "the owner's pause";
+        if (runner.suspended()) return "the owner's presence rule";
+        if (runner.stoppedByOrder()) return "the owner's stop order";
+        if (!runner.holdReason().isEmpty()) return "a hold";
+        return "another task";
     }
 
     /** Shared dispatch after either two-owner acceptance or same-owner instruction has been validated. */
@@ -1257,6 +1298,18 @@ public final class ServerCoordination {
         }
         AssignmentReadiness.Result readiness = readiness(worker, name, args);
         if (!readiness.isReady()) {
+            if (readiness.status() == AssignmentReadiness.Status.BUSY) {
+                // The leader's assignment is owner-authorized work: it preempts an autonomous free-time plan or
+                // shift first, and only names what still blocks the worker after that.
+                preemptAutonomousWork(worker, owner);
+                readiness = readiness(worker, name, args);
+            }
+        }
+        if (!readiness.isReady()) {
+            if (readiness.status() == AssignmentReadiness.Status.BUSY) {
+                return ToolResult.error(
+                        target.name() + " is busy with " + blockingWork(worker) + "; retry after it finishes");
+            }
             String prefix = switch (readiness.status()) {
                 case MISSING_PREREQUISITE -> "is not ready for that work: ";
                 case BUSY -> "is busy: ";
