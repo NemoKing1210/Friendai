@@ -261,7 +261,7 @@ final class FreeTimePlanGate {
         for (String candidate : FOOD_FALLBACKS) {
             if (!isSafeFood(companion, candidate)) continue;
             ObtainPlan plan = ObtainPlanner.plan(candidate, count, inventory, book, drops, facts, null, allowance);
-            if (!feasible(plan)) continue;
+            if (!acceptableFoodPlan(plan, candidate, drops)) continue;
             JsonObject replacement = new JsonObject();
             replacement.addProperty("item", candidate);
             replacement.addProperty("count", count);
@@ -297,7 +297,7 @@ final class FreeTimePlanGate {
             if (candidate.equals(target.item) || !isSafeFood(companion, candidate)) continue;
             ObtainPlan plan =
                     ObtainPlanner.plan(candidate, target.count, inventory, book, drops, facts, null, allowance);
-            if (!feasible(plan)) continue;
+            if (!acceptableFoodPlan(plan, candidate, drops)) continue;
             for (JsonElement element : args.getAsJsonArray("items")) {
                 if (!element.isJsonObject()) continue;
                 JsonObject entry = element.getAsJsonObject();
@@ -316,8 +316,45 @@ final class FreeTimePlanGate {
         return "obtain_item".equals(tool) || "obtain_items".equals(tool);
     }
 
+    private static final int MAX_FOOD_SEARCH_STEPS = 8;
+
     private static boolean feasible(ObtainPlan plan) {
         return !plan.limited() && (plan.ok() || plan.actionable());
+    }
+
+    /**
+     * Whether a rewritten food candidate's plan is bounded and stays in food sources: it never crafts a tool,
+     * station or other intermediate item, never explores or mines a block that does not yield the candidate, and
+     * keeps within {@link #MAX_FOOD_SEARCH_STEPS}. A candidate whose only plan is a tool chain is not a food
+     * fallback and is skipped in favour of the next safe food.
+     */
+    static boolean acceptableFoodPlan(
+            ObtainPlan plan, String candidate, java.util.function.Predicate<String> blockYieldsCandidate) {
+        if (plan == null || !feasible(plan) || plan.steps().size() > MAX_FOOD_SEARCH_STEPS) return false;
+        for (ObtainStep step : plan.steps()) {
+            switch (step) {
+                case ObtainStep.Craft craft -> {
+                    if (!craft.item().equals(candidate)) return false;
+                }
+                case ObtainStep.Explore explore -> {
+                    if (!explore.block().equals(candidate) && !blockYieldsCandidate.test(explore.block())) return false;
+                }
+                case ObtainStep.Mine mine -> {
+                    if (!mine.block().equals(candidate) && !blockYieldsCandidate.test(mine.block())) return false;
+                    if (mine.tool().kind() != dev.friendai.features.acquisition.ToolKind.HAND) return false;
+                }
+                case ObtainStep.VisitResource visit -> {
+                    if (!visit.block().equals(candidate) && !blockYieldsCandidate.test(visit.block())) return false;
+                }
+                default -> {}
+            }
+        }
+        return true;
+    }
+
+    private static boolean acceptableFoodPlan(ObtainPlan plan, String candidate, DropIndex drops) {
+        java.util.Set<String> yielding = new java.util.HashSet<>(drops.blocksYielding(candidate));
+        return acceptableFoodPlan(plan, candidate, yielding::contains);
     }
 
     /** A normalized copy of a plan tree: acquisition steps in it leave exploration enabled. */

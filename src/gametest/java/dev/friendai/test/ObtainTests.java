@@ -30,6 +30,7 @@ import dev.friendai.features.acquisition.CandidateWindow;
 import dev.friendai.features.acquisition.NeedAllocation;
 import dev.friendai.features.acquisition.ObtainPlan;
 import dev.friendai.features.acquisition.ObtainPlanner;
+import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.Source;
 import dev.friendai.features.acquisition.ToolKind;
 import dev.friendai.features.acquisition.ToolNeed;
@@ -1512,6 +1513,50 @@ public class ObtainTests {
         public String resultSummary() {
             return summary;
         }
+    }
+
+    /** An apple source must be a hand-harvested leaf, so the plan never asks for a pickaxe or iron ore. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void applePlanNeverPlansPickaxeOrIronOre(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        var drops = DropIndex.of(h.getLevel());
+        for (var source : drops.sourcesOf("minecraft:apple")) {
+            if (source instanceof Source.Mine mine) {
+                h.assertTrue(
+                        mine.tool().equals(ToolNeed.HAND),
+                        "an apple leaf source must not carry a tool requirement: " + mine);
+                h.assertTrue(mine.surface(), "apple leaves are a surface source: " + mine);
+            }
+        }
+        WorldFacts facts = new WorldFacts(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), true, true);
+        ObtainPlan plan =
+                ObtainPlanner.plan("minecraft:apple", 4, Map.of(), RecipeIndex.of(h.getLevel()), drops, facts);
+        for (var step : plan.steps()) {
+            h.assertTrue(
+                    !(step instanceof dev.friendai.features.acquisition.ObtainStep.Craft craft
+                            && !craft.item().equals("minecraft:apple")),
+                    "apple plan must not craft tools or stations: " + plan.steps());
+            h.assertTrue(
+                    !(step instanceof ObtainStep.Explore explore
+                            && !explore.block().equals("minecraft:apple")
+                            && !explore.block().endsWith("_leaves")),
+                    "apple plan must not explore for unrelated blocks: " + plan.steps());
+            h.assertTrue(
+                    !(step instanceof ObtainStep.Mine mine && !mine.block().endsWith("_leaves")),
+                    "apple plan must not mine unrelated blocks: " + plan.steps());
+        }
+        if (!drops.sourcesOf("minecraft:apple").isEmpty()) {
+            h.assertTrue(
+                    plan.ok() || plan.actionable(),
+                    "a known apple source must plan an apple meal: " + plan.steps() + " missing=" + plan.missing());
+            h.assertTrue(
+                    plan.steps().stream()
+                            .anyMatch(step -> step instanceof ObtainStep.Mine mine
+                                    && mine.block().endsWith("_leaves")),
+                    "the apple plan mines leaves by hand: " + plan.steps());
+        }
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)

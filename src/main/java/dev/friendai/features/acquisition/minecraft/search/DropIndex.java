@@ -348,11 +348,30 @@ public final class DropIndex implements SourceBook {
     }
 
     private static Map<String, Drop> probeBlock(ServerLevel level, BlockPos pos, BlockState state) {
-        Map<String, Drop> drops = new LinkedHashMap<>();
+        boolean needsCorrectTool = state.requiresCorrectToolForDrops();
+        ToolNeed baseNeed = null;
+        if (!needsCorrectTool) {
+            baseNeed = ToolNeed.HAND;
+        } else {
+            for (ReferenceTool tool : REFERENCE_TOOLS) {
+                if (tool.stack.isCorrectToolForDrops(state)) {
+                    baseNeed = tool.need;
+                    break;
+                }
+            }
+        }
+        if (baseNeed == null) {
+            return Map.of();
+        }
+        Map<String, Integer> baseCounts = new LinkedHashMap<>();
+        int baseRolls = 0;
+        Map<String, Integer> shearCounts = new LinkedHashMap<>();
+        int shearRolls = 0;
         for (ReferenceTool tool : REFERENCE_TOOLS) {
-            if (state.requiresCorrectToolForDrops() && !tool.stack.isCorrectToolForDrops(state)) {
+            if (needsCorrectTool && !tool.stack.isCorrectToolForDrops(state)) {
                 continue;
             }
+            boolean shears = tool.need.kind() == ToolKind.SHEARS;
             Map<String, Integer> counts = new LinkedHashMap<>();
             for (int roll = 0; roll < ROLLS; roll++) {
                 try {
@@ -365,12 +384,31 @@ public final class DropIndex implements SourceBook {
                     return Map.of();
                 }
             }
-            for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-                if (!drops.containsKey(entry.getKey())) {
-                    double perBlock = entry.getValue() / (double) ROLLS;
-                    if (perBlock > 0) {
-                        drops.put(entry.getKey(), new Drop(tool.need, perBlock));
-                    }
+            if (shears) {
+                counts.forEach((item, count) -> shearCounts.merge(item, count, Integer::sum));
+                shearRolls += ROLLS;
+            } else {
+                counts.forEach((item, count) -> baseCounts.merge(item, count, Integer::sum));
+                baseRolls += ROLLS;
+            }
+        }
+        Map<String, Drop> drops = new LinkedHashMap<>();
+        if (baseRolls > 0) {
+            for (Map.Entry<String, Integer> entry : baseCounts.entrySet()) {
+                double perBlock = entry.getValue() / (double) baseRolls;
+                if (perBlock > 0) {
+                    drops.put(entry.getKey(), new Drop(baseNeed, perBlock));
+                }
+            }
+        }
+        if (shearRolls > 0) {
+            for (Map.Entry<String, Integer> entry : shearCounts.entrySet()) {
+                if (drops.containsKey(entry.getKey())) {
+                    continue;
+                }
+                double perBlock = entry.getValue() / (double) shearRolls;
+                if (perBlock > 0) {
+                    drops.put(entry.getKey(), new Drop(new ToolNeed(ToolKind.SHEARS, Tier.NONE), perBlock));
                 }
             }
         }

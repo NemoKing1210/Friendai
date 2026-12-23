@@ -10,7 +10,6 @@ import dev.friendai.features.trading.TradePlan;
 import dev.friendai.features.trading.TradePlanner;
 import dev.friendai.features.trading.TradeQuery;
 import dev.friendai.features.trading.TraderRecord;
-import dev.friendai.foundation.item.OreDepths;
 import dev.friendai.foundation.item.Tier;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Set;
 
 /**
@@ -635,7 +633,7 @@ public final class ObtainPlanner {
                             .sorted(ResourceCandidateRanker.comparator())
                             .forEach(candidate -> providers.add(new VisitProvider(item, mine, candidate)));
                 }
-                if (allowExplore && world.exploreAllowed() && explorable(item, mine) && !selfSourceWithAlternative) {
+                if (allowExplore && world.exploreAllowed() && explorable(mine) && !selfSourceWithAlternative) {
                     boolean hasRememberedSite = world.resourceCandidates().stream()
                             .anyMatch(candidate -> !candidate.visibleNow()
                                     && candidate.blockId().equals(mine.block())
@@ -763,11 +761,11 @@ public final class ObtainPlanner {
             return (int) Math.min(Integer.MAX_VALUE, route + wear);
         }
 
-        private boolean explorable(String item, Source.Mine mine) {
+        private boolean explorable(Source.Mine mine) {
             if (mine.surface()) {
                 return true;
             }
-            return world.dimensionHasOre() && OreDepths.depthFor(item).isPresent();
+            return world.dimensionHasOre();
         }
 
         /**
@@ -1360,14 +1358,7 @@ public final class ObtainPlanner {
                     return null;
                 }
                 if (explore) {
-                    int depthY = 0;
-                    if (!source.surface()) {
-                        OptionalInt ore = OreDepths.depthFor(item);
-                        if (ore.isEmpty()) {
-                            return null;
-                        }
-                        depthY = ore.getAsInt();
-                    }
+                    int depthY = source.surface() ? 0 : source.depthY();
                     attempt.add(new ObtainStep.Explore(source.block(), !source.surface(), depthY));
                     // A search is never cheaper than mining a block the companion can see: it must walk an unknown
                     // distance to find one, so it pays the conservative route estimate instead of a flat action cost.
