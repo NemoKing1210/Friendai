@@ -16,7 +16,6 @@ import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ResourceSearchDriver;
 import dev.friendai.features.knowledge.ResourceObservation;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
-import dev.friendai.features.knowledge.search.SearchCoverage;
 import dev.friendai.features.knowledge.search.SearchPlanner;
 import dev.friendai.features.knowledge.search.SearchSession;
 import dev.friendai.features.knowledge.search.TargetKind;
@@ -1295,6 +1294,8 @@ public final class ResourceSearchTests {
         var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         companion.setOwner(owner.getUUID());
+        // The fallback requires a deep-mine pickaxe; this iron pickaxe covers the stage, so the cave leg is admitted.
+        companion.inventory().setItem(0, Items.IRON_PICKAXE.getDefaultInstance());
         var state = GameTestSupport.runtime(h.getLevel().getServer());
         String dimension = h.getLevel().dimension().identifier().toString();
         long now = h.getLevel().getServer().overworld().getGameTime();
@@ -1340,12 +1341,14 @@ public final class ResourceSearchTests {
         h.succeed();
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
-    public void caveScanWithoutEvidenceNamesTheCaveInspectionAndRecordsCoverage(GameTestHelper h) {
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void caveSearchWithoutASuitablePickaxeIsRefusedBeforeAcquiringBudget(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
         var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         companion.setOwner(owner.getUUID());
+        // One full stone pickaxe has 131 durability; a deep mining fallback needs 160, so the cave leg is refused.
+        companion.inventory().setItem(0, Items.STONE_PICKAXE.getDefaultInstance());
         var state = GameTestSupport.runtime(h.getLevel().getServer());
         String dimension = h.getLevel().dimension().identifier().toString();
         BlockPos base = companion.blockPosition();
@@ -1359,8 +1362,6 @@ public final class ResourceSearchTests {
                                 entrance,
                                 entrance,
                                 h.getLevel().getServer().overworld().getGameTime()));
-        Result result = new Result();
-        companion.executionCoordinator().setEventSink(result);
 
         var started = GameTestToolRegistry.create(companion, () -> 16, MemoryAccess.DISABLED)
                 .bind(companion)
@@ -1368,23 +1369,185 @@ public final class ResourceSearchTests {
                         searchCall("minecraft:coal_ore", "cave", "local"),
                         new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER));
 
-        h.assertTrue(!started.error(), "an observed cave entrance should start: " + started.content());
-        h.succeedWhen(() -> {
-            h.assertTrue(result.status != null, "the cave scan should finish");
-            h.assertTrue(
-                    result.status == TaskStatus.FAILED, "no coal is present: " + result.status + " " + result.summary);
-            h.assertTrue(result.summary.contains("cave inspection"), result.summary);
-            h.assertTrue(result.summary.contains("minecraft:coal"), result.summary);
-            h.assertFalse(result.summary.contains("after 0 viewpoints"), result.summary);
-            var visits =
-                    state.knowledge().book(owner.getUUID()).searchCoverage().snapshot();
-            h.assertTrue(
-                    visits.stream()
-                            .anyMatch(v -> v.strategy() == ResourceSearchProfile.Strategy.CAVE
-                                    && v.viewpoint().equals(entrance)
-                                    && v.outcome() == SearchCoverage.Outcome.INSPECTED),
-                    "the scanned cave viewpoint must be recorded as inspected: " + visits);
-        });
+        h.assertTrue(!started.error(), "the refusal should be reported as task status");
+        h.assertTrue(
+                state.knowledge()
+                        .book(owner.getUUID())
+                        .searchLedger()
+                        .snapshot()
+                        .isEmpty(),
+                "a cave search that cannot fall back must not acquire or spend a session");
+        String summary = companion
+                .executionCoordinator()
+                .current()
+                .map(task -> task.resultSummary())
+                .orElse("");
+        h.assertTrue(summary.contains("no mining fallback"), summary);
+        h.assertTrue(summary.contains("durable pickaxe"), summary);
+        h.assertTrue(summary.contains("131 of 160"), summary);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
+    public void caveDriverRefusesWithoutAFallbackPickaxe(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().setItem(0, Items.STONE_PICKAXE.getDefaultInstance());
+        String dimension = h.getLevel().dimension().identifier().toString();
+        BlockPos at = companion.blockPosition();
+        Pos here = new Pos(at.getX(), at.getY(), at.getZ());
+        var profile = new ResourceSearchProfile(
+                "minecraft:iron_ore",
+                Set.of(dimension),
+                OptionalInt.of(16),
+                Set.of(ResourceSearchProfile.Strategy.CAVE, ResourceSearchProfile.Strategy.MINE));
+        var target = new TargetKind.BlockFamily(
+                "minecraft:iron_ore", Set.of("minecraft:iron_ore", "minecraft:deepslate_iron_ore"), profile);
+        var session = new SearchSession(
+                UUID.randomUUID(),
+                dimension,
+                "minecraft:iron_ore",
+                here,
+                new SearchSession.Limits(64, 256, 12000, 128),
+                1);
+        ExploreTaskFactory factory =
+                (blocks, down, depthY, radius, maxBlocks, maxTicks) -> new ExploreTaskFactory.MiningTask() {
+                    @Override
+                    public int excavationBlocks() {
+                        return 0;
+                    }
+
+                    @Override
+                    public String type() {
+                        return "unused_fallback";
+                    }
+
+                    @Override
+                    public void start(TaskContext context) {}
+
+                    @Override
+                    public TaskStatus tick(TaskContext context) {
+                        return TaskStatus.RUNNING;
+                    }
+
+                    @Override
+                    public void stop(TaskContext context) {}
+
+                    @Override
+                    public String describe() {
+                        return "unused fallback";
+                    }
+
+                    @Override
+                    public String resultSummary() {
+                        return "unused";
+                    }
+                };
+        var driver = new ResourceSearchDriver(
+                session,
+                target,
+                profile,
+                64,
+                false,
+                ResourceSearchProfile.Strategy.CAVE,
+                null,
+                new CaveEntranceObservation(dimension, here, here, here, 1),
+                null,
+                false,
+                factory);
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        driver.start(context);
+        TaskStatus status = driver.tick(context);
+        h.assertValueEqual(status, TaskStatus.FAILED, "the cave leg is refused up front: " + driver.resultSummary());
+        h.assertTrue(driver.resultSummary().contains("no mining fallback"), driver.resultSummary());
+        h.assertTrue(driver.resultSummary().contains("durable pickaxe"), driver.resultSummary());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void caveDriverWithSuitablePickaxeFallsBackToMining(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().setItem(0, Items.IRON_PICKAXE.getDefaultInstance());
+        String dimension = h.getLevel().dimension().identifier().toString();
+        BlockPos at = companion.blockPosition();
+        Pos here = new Pos(at.getX(), at.getY(), at.getZ());
+        var profile = new ResourceSearchProfile(
+                "minecraft:iron_ore",
+                Set.of(dimension),
+                OptionalInt.of(16),
+                Set.of(ResourceSearchProfile.Strategy.CAVE, ResourceSearchProfile.Strategy.MINE));
+        var target = new TargetKind.BlockFamily(
+                "minecraft:iron_ore", Set.of("minecraft:iron_ore", "minecraft:deepslate_iron_ore"), profile);
+        var session = new SearchSession(
+                UUID.randomUUID(),
+                dimension,
+                "minecraft:iron_ore",
+                here,
+                new SearchSession.Limits(64, 256, 12000, 128),
+                1);
+        boolean[] fallbackCreated = {false};
+        ExploreTaskFactory factory = (blocks, down, depthY, radius, maxBlocks, maxTicks) -> {
+            fallbackCreated[0] = true;
+            return new ExploreTaskFactory.MiningTask() {
+                @Override
+                public int excavationBlocks() {
+                    return 0;
+                }
+
+                @Override
+                public String type() {
+                    return "stub_fallback";
+                }
+
+                @Override
+                public void start(TaskContext context) {}
+
+                @Override
+                public TaskStatus tick(TaskContext context) {
+                    return TaskStatus.RUNNING;
+                }
+
+                @Override
+                public void stop(TaskContext context) {}
+
+                @Override
+                public String describe() {
+                    return "stub fallback";
+                }
+
+                @Override
+                public String resultSummary() {
+                    return "stub fallback";
+                }
+            };
+        };
+        var driver = new ResourceSearchDriver(
+                session,
+                target,
+                profile,
+                64,
+                false,
+                ResourceSearchProfile.Strategy.CAVE,
+                null,
+                new CaveEntranceObservation(dimension, here, here, here, 1),
+                null,
+                false,
+                factory);
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        driver.start(context);
+        TaskStatus status = TaskStatus.RUNNING;
+        for (int i = 0; i < 300 && status == TaskStatus.RUNNING; i++) {
+            status = driver.tick(context);
+        }
+        h.assertValueEqual(status, TaskStatus.RUNNING, "the cave scan hands over to the mining leg");
+        h.assertTrue(fallbackCreated[0], "the mining fallback child was created");
+        h.assertTrue(driver.resultSummary().contains("switching to a mining leg"), driver.resultSummary());
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 80)

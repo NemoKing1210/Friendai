@@ -12,6 +12,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 - A material search that reports success without uncovering a usable source now stops once with a clear reason instead of repeating the same search until the step budget runs out, and visible stone is mined directly instead of searched for again.
+- A cave search now refuses to start when the carried pickaxe cannot cover its mining fallback, naming the missing durability up front instead of spending a search budget and failing after one viewpoint.
 
 ## [0.390.1] - 2026-12-23
 

@@ -246,35 +246,47 @@ public final class ResourceSearchDriver implements Task {
                 startupFailure = "observed cave entrance is unavailable in this dimension";
                 session.interrupt();
             } else {
-                Pos interior = caveEntrance.interior();
-                activeFrontier = new SearchPlanner.Frontier(
-                        interior,
-                        caveEntrance.approach(),
-                        ResourceSearchProfile.Strategy.CAVE,
-                        1,
-                        Math.max(1, Math.round(distance(origin, interior) * 2)));
-                if (!resumed && !approveFrontier(context, origin, caveEntrance.dimension(), activeFrontier)) {
-                    // The session refused the entrance (outside the radius or unaffordable): walking to it
-                    // anyway would start a leg the budget was never meant to cover.
-                    activeFrontier = null;
-                    if (session.snapshot().phase() == SearchSession.Phase.RETURN) {
-                        returnFailureReason =
-                                "the search budget cannot cover the approach to the observed cave entrance";
-                        returning = true;
-                        summary = diagnostic(returnFailureReason);
-                        return;
-                    } else {
-                        startupFailure = "the observed cave entrance is outside the search radius";
-                        session.interrupt();
-                    }
+                int remainingExcavation = Math.max(
+                        0,
+                        session.snapshot().limits().excavationBlocks()
+                                - session.snapshot().excavationBlocks());
+                String fallbackRefusal = caveFallbackRefusal(context, caveEntrance.dimension(), remainingExcavation);
+                if (!fallbackRefusal.isEmpty()) {
+                    // A cave scan that can never hand over to the mining fallback would spend its whole budget and
+                    // then fail without a usable outcome; refuse the leg up front with the concrete cause instead.
+                    startupFailure = "cave search has no mining fallback: " + fallbackRefusal;
+                    session.interrupt();
                 } else {
-                    journey = new ResourceJourney(
-                            context,
-                            caveEntrance.dimension(),
+                    Pos interior = caveEntrance.interior();
+                    activeFrontier = new SearchPlanner.Frontier(
                             interior,
-                            session,
-                            context.ownerKnowledge().trails(),
-                            expedition);
+                            caveEntrance.approach(),
+                            ResourceSearchProfile.Strategy.CAVE,
+                            1,
+                            Math.max(1, Math.round(distance(origin, interior) * 2)));
+                    if (!resumed && !approveFrontier(context, origin, caveEntrance.dimension(), activeFrontier)) {
+                        // The session refused the entrance (outside the radius or unaffordable): walking to it
+                        // anyway would start a leg the budget was never meant to cover.
+                        activeFrontier = null;
+                        if (session.snapshot().phase() == SearchSession.Phase.RETURN) {
+                            returnFailureReason =
+                                    "the search budget cannot cover the approach to the observed cave entrance";
+                            returning = true;
+                            summary = diagnostic(returnFailureReason);
+                            return;
+                        } else {
+                            startupFailure = "the observed cave entrance is outside the search radius";
+                            session.interrupt();
+                        }
+                    } else {
+                        journey = new ResourceJourney(
+                                context,
+                                caveEntrance.dimension(),
+                                interior,
+                                session,
+                                context.ownerKnowledge().trails(),
+                                expedition);
+                    }
                 }
             }
         } else if (selectedStrategy == ResourceSearchProfile.Strategy.MINE) {
@@ -621,7 +633,8 @@ public final class ResourceSearchDriver implements Task {
                     0,
                     session.snapshot().limits().excavationBlocks()
                             - session.snapshot().excavationBlocks());
-            if (canFallBackToMining(context, dimension, remainingExcavation)) {
+            String fallbackRefusal = caveFallbackRefusal(context, dimension, remainingExcavation);
+            if (fallbackRefusal.isEmpty()) {
                 activeStrategy = ResourceSearchProfile.Strategy.MINE;
                 startMiningSearch(context, remainingExcavation);
                 summary = diagnostic("cave inspection ended without confirmed evidence; switching to a mining leg");
@@ -630,7 +643,7 @@ public final class ResourceSearchDriver implements Task {
             returning = true;
             returnFailureReason = "cave inspection ended without confirmed evidence for " + target.label()
                     + " after " + caveScanTicks + " scan ticks at " + inspected + " inspected viewpoint"
-                    + (inspected == 1 ? "" : "s");
+                    + (inspected == 1 ? "" : "s") + "; no mining fallback: " + fallbackRefusal;
             summary = diagnostic(returnFailureReason + "; returning to origin");
             if (distance(position, origin) <= 2) return finishReturn(context);
             journey = returnJourney(context);
@@ -737,22 +750,30 @@ public final class ResourceSearchDriver implements Task {
     }
 
     /**
-     * A cave scan that found nothing may spend the remaining budget on the mining strategy when the target allows
-     * it and the carried pickaxes still cover the stage. Without a usable pickaxe the scan returns home instead of
-     * starting a dig it cannot finish.
+     * Why a cave inspection cannot hand over to the mining fallback, or empty when it can. The cause is kept concrete
+     * so a refused cave leg names the missing pickaxe or strategy instead of only reporting an exhausted scan.
      */
-    private boolean canFallBackToMining(TaskContext context, String dimension, int remainingExcavation) {
-        if (!(target instanceof TargetKind.BlockFamily family)
-                || exploreTaskFactory == ExploreTaskFactory.UNAVAILABLE
-                || remainingExcavation <= 0
-                || session.snapshot().limits().ticks() <= session.snapshot().spentTicks()
-                || !profile.allows(dimension, ResourceSearchProfile.Strategy.MINE)) {
-            return false;
+    private String caveFallbackRefusal(TaskContext context, String dimension, int remainingExcavation) {
+        if (!(target instanceof TargetKind.BlockFamily family)) {
+            return "only block-family targets have a mining fallback";
+        }
+        if (exploreTaskFactory == ExploreTaskFactory.UNAVAILABLE) {
+            return "no mining fallback task is available";
+        }
+        if (remainingExcavation <= 0) {
+            return "excavation budget is spent";
+        }
+        if (session.snapshot().limits().ticks() <= session.snapshot().spentTicks()) {
+            return "tick budget is spent";
+        }
+        if (!profile.allows(dimension, ResourceSearchProfile.Strategy.MINE)) {
+            return "mining strategy is not allowed for " + target.label();
         }
         ExpeditionKitPolicy.Stage stage =
                 profile.shallowStone() ? ExpeditionKitPolicy.Stage.MINE_SHALLOW : ExpeditionKitPolicy.Stage.MINE_DEEP;
-        return ExpeditionKitPolicy.hasPickaxe(
+        String problem = ExpeditionKitPolicy.pickaxeProblem(
                 stage, new ExpeditionKit(context.companion(), family.blockIds()).facts(expedition));
+        return problem == null ? "" : problem;
     }
 
     private SearchPlanner.Request plannerRequest(TaskContext context, long now) {

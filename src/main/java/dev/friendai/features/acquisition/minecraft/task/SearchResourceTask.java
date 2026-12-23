@@ -256,6 +256,16 @@ public final class SearchResourceTask implements Task {
             summary = "not ready for resource search: " + ExpeditionKitPolicy.refusal(kitProblems);
             return;
         }
+        if (strategy == ResourceSearchProfile.Strategy.CAVE && target instanceof TargetKind.BlockFamily family) {
+            // A cave scan is only useful when its unsuccessful end can hand over to mining; otherwise it would spend
+            // a session and finish with no usable outcome, so refuse the leg before a session is acquired.
+            String fallbackRefusal = caveFallbackRefusal(profile, dimension, family, kit, expedition, shallow);
+            if (!fallbackRefusal.isEmpty()) {
+                summary = "not ready for resource search: cave search for " + target.label()
+                        + " has no mining fallback: " + fallbackRefusal;
+                return;
+            }
+        }
         kitSupplies = kit.suppliesToKeep(kitStage);
         radius = expedition ? policy.expeditionRadius() : policy.localRadius();
         int ticks = expedition ? policy.expeditionTicks() : policy.localTicks();
@@ -809,5 +819,22 @@ public final class SearchResourceTask implements Task {
         return strategy == ResourceSearchProfile.Strategy.CAVE
                 ? ExpeditionKitPolicy.Stage.CAVE
                 : ExpeditionKitPolicy.Stage.SURFACE;
+    }
+
+    /** Why a cave search cannot hand over to mining when its scan finds nothing, or empty when it can. */
+    private static String caveFallbackRefusal(
+            ResourceSearchProfile profile,
+            String dimension,
+            TargetKind.BlockFamily family,
+            ExpeditionKit kit,
+            boolean expedition,
+            boolean shallow) {
+        if (!profile.allows(dimension, ResourceSearchProfile.Strategy.MINE)) {
+            return "mining strategy is not allowed for " + family.label();
+        }
+        ExpeditionKitPolicy.Stage stage =
+                shallow ? ExpeditionKitPolicy.Stage.MINE_SHALLOW : ExpeditionKitPolicy.Stage.MINE_DEEP;
+        String problem = ExpeditionKitPolicy.pickaxeProblem(stage, kit.facts(expedition));
+        return problem == null ? "" : problem;
     }
 }
