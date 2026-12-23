@@ -44,6 +44,83 @@ class GoalCoverageTest {
         return new Criterion(text, Optional.ofNullable(guard));
     }
 
+    private static QueuedStep buildStep(String... parts) {
+        JsonObject args = new JsonObject();
+        args.addProperty("generator", "{\"type\":\"house\"}");
+        if (parts != null) {
+            JsonArray array = new JsonArray();
+            for (String part : parts) array.add(part);
+            args.add("parts", array);
+        }
+        return new QueuedStep("build_structure", args, 0, List.of(), null, null, 1, List.of());
+    }
+
+    private static PlanNode conditional(PlanNode thenNode, PlanNode elseNode) {
+        return new PlanNode.Conditional(
+                new Guard.HasItem("minecraft:oak_planks", 1), List.of(thenNode), List.of(elseNode));
+    }
+
+    @Test
+    void aSplitBuildAcrossConditionalArmsIsRefused() {
+        OrderIntent intent = OrderIntent.parse("build a small house with a roof and a door");
+        var split = new PlanDefinition(List.of(
+                conditional(new PlanNode.Action(buildStep("roof")), new PlanNode.Action(buildStep("entrance")))));
+
+        var result = GoalCoverage.checkPlan(intent, split);
+
+        assertFalse(result.covered(), "one arm builds the roof and the other the door: no path builds both");
+        assertTrue(result.describeMissing().contains("roof"), result.describeMissing());
+        assertTrue(result.describeMissing().contains("entrance"), result.describeMissing());
+    }
+
+    @Test
+    void aBuildOnlyOnOneArmOrInsideARepeatIsNotGuaranteed() {
+        OrderIntent intent = OrderIntent.parse("build a small house with a roof and a door");
+        var buildOrJump = new PlanDefinition(List.of(conditional(
+                new PlanNode.Action(buildStep("roof", "entrance")), new PlanNode.Action(step("jump", "{}")))));
+        var buildOrJumpResult = GoalCoverage.checkPlan(intent, buildOrJump);
+        assertFalse(buildOrJumpResult.covered(), "the else arm jumps without building");
+        assertTrue(buildOrJumpResult.describeMissing().contains("no build step"), buildOrJumpResult.describeMissing());
+
+        var repeated = new PlanDefinition(List.of(new PlanNode.Repeat(
+                List.of(new PlanNode.Action(buildStep("roof", "entrance"))),
+                new Guard.HasItem("minecraft:oak_planks", 4),
+                4)));
+        var repeatedResult = GoalCoverage.checkPlan(intent, repeated);
+        assertFalse(repeatedResult.covered(), "a repeat may exit before its body builds");
+        assertTrue(repeatedResult.describeMissing().contains("no build step"), repeatedResult.describeMissing());
+    }
+
+    @Test
+    void completeAlternativesAndCommonWorkAfterABranchCoverTheBuild() {
+        OrderIntent intent = OrderIntent.parse("build a small house with a roof and a door");
+        var alternatives = new PlanDefinition(List.of(conditional(
+                new PlanNode.Action(buildStep("roof", "entrance")),
+                new PlanNode.Action(buildStep("roof", "entrance")))));
+        assertTrue(GoalCoverage.checkPlan(intent, alternatives).covered(), "both arms build every part");
+
+        var commonAfter = new PlanDefinition(List.of(
+                conditional(new PlanNode.Action(step("jump", "{}")), new PlanNode.Action(step("wait", "{}"))),
+                new PlanNode.Action(buildStep("roof", "entrance"))));
+        assertTrue(GoalCoverage.checkPlan(intent, commonAfter).covered(), "the common build runs on every path");
+    }
+
+    @Test
+    void aStageClaimingTheBuildUsesTheSamePathRule() {
+        OrderIntent intent = OrderIntent.parse("build a small house with a roof and a door");
+        GoalStage buildStage = new GoalStage("build the house", new Guard.BlockAt("minecraft:oak_planks", 0, 64, 0));
+        var split = new PlanDefinition(List.of(
+                conditional(new PlanNode.Action(buildStep("roof")), new PlanNode.Action(buildStep("entrance")))));
+        var complete = new PlanDefinition(List.of(conditional(
+                new PlanNode.Action(buildStep("roof", "entrance")),
+                new PlanNode.Action(buildStep("roof", "entrance")))));
+
+        assertFalse(
+                GoalCoverage.checkPlan(intent, split, buildStage).covered(),
+                "a stage claiming the build needs every part on every path");
+        assertTrue(GoalCoverage.checkPlan(intent, complete, buildStage).covered(), "both complete arms pass");
+    }
+
     @Test
     void oneToolCannotCoverAFourToolOrderEvenWhenTheModelSaysSo() {
         OrderIntent intent = OrderIntent.parse("make one stone tool set for each of us");

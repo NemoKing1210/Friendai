@@ -1,5 +1,6 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.llm.model.ToolCall;
@@ -889,6 +890,47 @@ public class GoalTests {
                         + "\\\"parts\\\":[\\\"floor\\\",\\\"walls\\\"]}\"}]}");
         h.assertTrue(refused.error(), "a plan that omits the roof must not enter the queue");
         h.assertTrue(refused.content().contains("roof"), "the refusal names the missing part: " + refused.content());
+        h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "nothing was queued");
+        h.succeed();
+    }
+
+    /** A conditional that splits the roof and the entrance across its arms cannot cover either path. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void splitBuildAcrossConditionalArmsIsRefusedBeforeQueueing(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        Caller owner = owner(player);
+        JsonObject when = new JsonObject();
+        when.addProperty("type", "has_item");
+        when.addProperty("item", "minecraft:oak_planks");
+        when.addProperty("count", 1);
+        JsonObject thenBuild = new JsonObject();
+        thenBuild.addProperty("tool", "build_structure");
+        thenBuild.addProperty("args", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"parts\":[\"roof\"]}");
+        JsonObject elseBuild = new JsonObject();
+        elseBuild.addProperty("tool", "build_structure");
+        elseBuild.addProperty("args", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"parts\":[\"entrance\"]}");
+        JsonObject conditional = new JsonObject();
+        conditional.add("when", when);
+        JsonArray thenSteps = new JsonArray();
+        thenSteps.add(thenBuild);
+        conditional.add("then", thenSteps);
+        JsonArray elseSteps = new JsonArray();
+        elseSteps.add(elseBuild);
+        conditional.add("else", elseSteps);
+        JsonArray steps = new JsonArray();
+        steps.add(conditional);
+        JsonObject plan = new JsonObject();
+        plan.addProperty("goal", "build a small house with a roof and a door");
+        plan.add("steps", steps);
+
+        ToolResult refused = call(c, owner, "queue_add", plan.toString());
+
+        h.assertTrue(refused.error(), "a split build cannot be approved: " + refused.content());
+        h.assertTrue(refused.content().contains("roof"), "the refusal names the missing part: " + refused.content());
+        h.assertTrue(
+                refused.content().contains("entrance"), "the refusal names the missing part: " + refused.content());
         h.assertValueEqual(c.executionCoordinator().queue().planCount(), 0, "nothing was queued");
         h.succeed();
     }

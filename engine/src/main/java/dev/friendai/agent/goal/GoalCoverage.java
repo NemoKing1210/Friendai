@@ -99,7 +99,6 @@ public final class GoalCoverage {
     public static Result checkPlan(OrderIntent intent, PlanDefinition plan, GoalStage stage) {
         if (stage != null) return checkStage(intent, plan, stage);
         List<Missing> missing = new ArrayList<>();
-        List<QueuedStep> steps = plan == null ? List.of() : actions(plan.nodes());
         for (OrderIntent.ItemNeed need : intent.items()) {
             // A possession question is answered from the owner's inventory, so no plan step is required.
             if (intent.possession() || need.ownerCount() == 0) continue;
@@ -120,20 +119,18 @@ public final class GoalCoverage {
         }
         // A build is proven by the plan's own step; criteria alone cannot describe a structure's parts. A plain
         // "build a house" names no parts, and it still needs a build step: criteria cannot make one exist.
-        checkBuilds(intent.builds(), steps, missing);
+        checkBuilds(intent.builds(), plan, missing);
         return new Result(missing, intent.unresolved());
     }
 
     /** Checks a stage's done_when against the plan: item deliveries and build steps the stage claims. */
     private static Result checkStage(OrderIntent intent, PlanDefinition plan, GoalStage stage) {
         List<Missing> missing = new ArrayList<>();
-        List<QueuedStep> steps = plan == null ? List.of() : actions(plan.nodes());
-        checkStageGuard(stage.doneWhen(), intent, plan, steps, missing);
+        checkStageGuard(stage.doneWhen(), intent, plan, missing);
         return new Result(missing, intent == null ? List.of() : intent.unresolved());
     }
 
-    private static void checkStageGuard(
-            Guard guard, OrderIntent intent, PlanDefinition plan, List<QueuedStep> steps, List<Missing> missing) {
+    private static void checkStageGuard(Guard guard, OrderIntent intent, PlanDefinition plan, List<Missing> missing) {
         switch (guard) {
             case Guard.HandedOver handover -> requireStageDelivery(plan, handover.item(), handover.count(), missing);
             case Guard.PickedUp pickup -> requireStageDelivery(plan, pickup.item(), pickup.count(), missing);
@@ -142,11 +139,15 @@ public final class GoalCoverage {
             // Companion stock is a share the stage's live fact confirms at the boundary, like any companion-only
             // share in an order: the plan is not required to produce it itself.
             case Guard.HasItem ignored -> {}
-            case Guard.BlockAt ignored -> requireStageBuild(intent, steps, missing);
-            case Guard.BlockWithin ignored -> requireStageBuild(intent, steps, missing);
+            case Guard.BlockAt ignored -> requireStageBuild(intent, plan, missing);
+            case Guard.BlockWithin ignored -> requireStageBuild(intent, plan, missing);
             case Guard.AllOf all -> {
                 for (Guard condition : all.conditions()) {
-                    checkStageGuard(condition, intent, plan, steps, missing);
+                    if (condition instanceof Guard.AnyOf any) {
+                        checkStageGuard(any, intent, plan, missing);
+                    } else {
+                        checkStageGuard(condition, intent, plan, missing);
+                    }
                 }
             }
             case Guard.AnyOf any -> {
@@ -154,7 +155,7 @@ public final class GoalCoverage {
                 List<Missing> fallback = List.of();
                 for (Guard condition : any.conditions()) {
                     List<Missing> arm = new ArrayList<>();
-                    checkStageGuard(condition, intent, plan, steps, arm);
+                    checkStageGuard(condition, intent, plan, arm);
                     if (arm.isEmpty()) return;
                     if (fallback.isEmpty()) fallback = arm;
                 }
@@ -254,32 +255,79 @@ public final class GoalCoverage {
         }
     }
 
-    private static void requireStageBuild(OrderIntent intent, List<QueuedStep> steps, List<Missing> missing) {
+    private static void requireStageBuild(OrderIntent intent, PlanDefinition plan, List<Missing> missing) {
         List<OrderIntent.BuildNeed> builds = intent == null ? List.of() : intent.builds();
-        checkBuilds(builds.isEmpty() ? List.of(new OrderIntent.BuildNeed("", Set.of())) : builds, steps, missing);
+        checkBuilds(builds.isEmpty() ? List.of(new OrderIntent.BuildNeed("", Set.of())) : builds, plan, missing);
     }
 
-    private static void checkBuilds(List<OrderIntent.BuildNeed> builds, List<QueuedStep> steps, List<Missing> missing) {
-        for (OrderIntent.BuildNeed build : builds) {
-            Set<String> planned = new LinkedHashSet<>();
-            boolean hasBuild = false;
-            for (QueuedStep step : steps) {
-                if (!step.tool().equals("build_structure")) continue;
-                hasBuild = true;
-                JsonObject args = step.args();
-                if (!args.has("parts") || !args.get("parts").isJsonArray()) {
-                    planned.addAll(build.parts());
-                    continue;
-                }
-                for (JsonElement part : args.getAsJsonArray("parts")) {
-                    planned.add(part.getAsString().toLowerCase(java.util.Locale.ROOT));
+    /**
+     * What a plan promises a build from, along every executable path: whether a build step runs and which parts are
+     * guaranteed. A sequence accumulates parts; a conditional keeps only what both arms guarantee; a repeat may run
+     * zero times and adds nothing. An action whose parts are omitted is universal: it claims every requested part.
+     */
+    private record BuildCoverage(boolean hasBuild, boolean universal, Set<String> parts) {
+        static final BuildCoverage NONE = new BuildCoverage(false, false, Set.of());
+
+        BuildCoverage with(QueuedStep step) {
+            if (!step.args().has("parts") || !step.args().get("parts").isJsonArray()) {
+                return new BuildCoverage(true, true, Set.of());
+            }
+            if (universal) return this;
+            Set<String> merged = new LinkedHashSet<>(parts);
+            for (JsonElement part : step.args().getAsJsonArray("parts")) {
+                if (part.isJsonPrimitive()) {
+                    merged.add(part.getAsString().toLowerCase(java.util.Locale.ROOT));
                 }
             }
-            if (!hasBuild) {
+            return new BuildCoverage(true, false, Set.copyOf(merged));
+        }
+
+        static BuildCoverage intersect(BuildCoverage left, BuildCoverage right) {
+            if (!left.hasBuild || !right.hasBuild) return NONE;
+            if (left.universal && right.universal) return left;
+            if (left.universal) return new BuildCoverage(true, false, right.parts);
+            if (right.universal) return new BuildCoverage(true, false, left.parts);
+            Set<String> common = new LinkedHashSet<>(left.parts);
+            common.retainAll(right.parts);
+            return new BuildCoverage(true, false, Set.copyOf(common));
+        }
+    }
+
+    private static BuildCoverage buildCoverage(List<PlanNode> nodes) {
+        return buildCoverage(nodes, BuildCoverage.NONE);
+    }
+
+    private static BuildCoverage buildCoverage(List<PlanNode> nodes, BuildCoverage incoming) {
+        BuildCoverage current = incoming;
+        for (PlanNode node : nodes) {
+            switch (node) {
+                case PlanNode.Action action -> {
+                    if ("build_structure".equals(action.step().tool())) {
+                        current = current.with(action.step());
+                    }
+                }
+                case PlanNode.Conditional branch -> {
+                    BuildCoverage thenCoverage = buildCoverage(branch.thenNodes(), current);
+                    BuildCoverage elseCoverage = buildCoverage(branch.elseNodes(), current);
+                    current = BuildCoverage.intersect(thenCoverage, elseCoverage);
+                }
+                // A repeat checks until before its body, so it may run zero times and promises no build.
+                case PlanNode.Repeat ignored -> {}
+            }
+        }
+        return current;
+    }
+
+    private static void checkBuilds(List<OrderIntent.BuildNeed> builds, PlanDefinition plan, List<Missing> missing) {
+        BuildCoverage coverage = buildCoverage(plan == null ? List.of() : plan.nodes());
+        for (OrderIntent.BuildNeed build : builds) {
+            if (!coverage.hasBuild()) {
                 missing.add(new Missing(build.structure(), 0, 0, "no build step plans it"));
-            } else if (!build.parts().isEmpty() && !planned.containsAll(build.parts())) {
+            } else if (!build.parts().isEmpty()
+                    && !coverage.universal()
+                    && !coverage.parts().containsAll(build.parts())) {
                 Set<String> absent = new LinkedHashSet<>(build.parts());
-                absent.removeAll(planned);
+                absent.removeAll(coverage.parts());
                 missing.add(new Missing(build.structure(), 0, 0, "the build omits " + String.join(", ", absent)));
             }
         }
