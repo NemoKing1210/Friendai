@@ -6,6 +6,7 @@ import dev.friendai.foundation.targeting.ThreatRules;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import net.fabricmc.fabric.api.entity.FakePlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -162,9 +163,10 @@ public final class Threats {
 
     /** A player may be fought only when the owner is allowed to hurt them here. */
     public static boolean mayFightPlayer(CompanionEntity companion, ServerPlayer target) {
-        return companion
-                .owner()
-                .map(owner -> owner != target && owner.canHarmPlayer(target))
-                .orElse(false);
+        return !(target instanceof FakePlayer)
+                && companion
+                        .owner()
+                        .map(owner -> owner != target && owner.canHarmPlayer(target))
+                        .orElse(false);
     }
 }

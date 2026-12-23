@@ -262,7 +262,10 @@ public class CombatTests {
         Notices notices = listen(c);
         Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 2);
         zombie.setCustomName(Component.literal("test-fight-zombie"));
-        roof(h, 5, 2);
+        // Isolate melee from sunlight even after the first full-reach sword hit knocks the zombie back.
+        for (int x = 3; x <= 10; x++) {
+            for (int z = 0; z <= 5; z++) h.setBlock(x, 6, z, Blocks.STONE);
+        }
         h.runAfterDelay(
                 20,
                 () -> c.hurtServer(h.getLevel(), h.getLevel().damageSources().mobAttack(zombie), 1.0F));
@@ -1403,6 +1406,101 @@ public class CombatTests {
             h.assertValueEqual(raid[0].getTotalRaidersAlive(), 0, "no raiders remain");
             h.assertValueEqual(c.getHealth(), 200.0F, "the companion survived the raid");
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 160)
+    public void swordFightHitsAtPlayerReach(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.inventory().addItem(new ItemStack(Items.IRON_SWORD));
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 7, 2, 4);
+        zombie.setNoAi(true);
+        roof(h, 7, 4);
+        var start = c.position();
+        float health = zombie.getHealth();
+        c.combatController().fight(zombie);
+        h.succeedWhen(() -> {
+            // Keep the attacker outside the old mob-distance cutoff while its combat controller ticks.
+            c.setPos(start.x, start.y, start.z);
+            c.setDeltaMovement(0, 0, 0);
+            h.assertTrue(zombie.getHealth() < health, "sword did not hit from player reach");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void meleeCannotHitThroughWallButHitsWhenOpened(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        ItemStack sword = new ItemStack(Items.IRON_SWORD);
+        c.setItemSlot(EquipmentSlot.MAINHAND, sword);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 6, 2, 4);
+        zombie.setNoAi(true);
+        h.setBlock(5, 2, 4, Blocks.STONE);
+        h.setBlock(5, 3, 4, Blocks.STONE);
+        float health = zombie.getHealth();
+        int damage = sword.getDamageValue();
+        h.assertFalse(c.hands().attack(zombie), "wall should block melee");
+        h.assertValueEqual(zombie.getHealth(), health, "blocked target health");
+        h.assertValueEqual(sword.getDamageValue(), damage, "blocked sword durability");
+        h.setBlock(5, 2, 4, Blocks.AIR);
+        h.setBlock(5, 3, 4, Blocks.AIR);
+        h.assertTrue(c.hands().attack(zombie), "open melee should hit");
+        h.assertTrue(zombie.getHealth() < health, "open melee damaged the zombie");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void swordFightPathsAroundAWall(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 6, 2, 4);
+        zombie.setNoAi(true);
+        roof(h, 6, 4);
+        for (int z = 3; z <= 5; z++) {
+            for (int y = 2; y <= 4; y++) h.setBlock(5, y, z, Blocks.STONE);
+        }
+        double startZ = c.getZ();
+        float health = zombie.getHealth();
+        boolean[] wentAround = {false};
+        c.combatController().fight(zombie);
+        h.succeedWhen(() -> {
+            wentAround[0] |= Math.abs(c.getZ() - startZ) > 1.25;
+            h.assertTrue(
+                    wentAround[0],
+                    "the companion should walk around the wall: state "
+                            + c.combatController().state() + ", decision "
+                            + c.combatController().decision()
+                            + ", offset " + (c.getZ() - startZ) + ", path "
+                            + c.getNavigation().getPath()
+                            + ", target health " + zombie.getHealth());
+            h.assertTrue(
+                    zombie.getHealth() < health,
+                    "the companion should land a hit after going around the wall: "
+                            + c.combatController().state() + ", position " + c.position() + ", visible "
+                            + c.hasLineOfSight(zombie) + ", separation " + c.distanceTo(zombie));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void swordSweepProtectsCompanionsAndCreditsAggroToTheBody(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        c.setOnGround(true);
+        c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.IRON_SWORD));
+        var sibling = h.spawn(FriendaiEntities.COMPANION, 5, 2, 5);
+        Zombie zombie = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 4);
+        Zombie other = h.spawnWithNoFreeWill(EntityTypes.ZOMBIE, 5, 2, 3);
+        float attackerHealth = c.getHealth();
+        float siblingHealth = sibling.getHealth();
+        float otherHealth = other.getHealth();
+        h.assertTrue(c.hands().attack(zombie), "the sword should swing at the zombie");
+        h.assertValueEqual(c.getHealth(), attackerHealth, "sweeps should spare the attacking body");
+        h.assertValueEqual(sibling.getHealth(), siblingHealth, "sweeps should spare teammates");
+        h.assertTrue(other.getHealth() < otherHealth, "a real sweep should still damage a nearby zombie");
+        h.assertTrue(zombie.getLastHurtByMob() == c, "the target should retaliate against the companion");
+        h.assertTrue(other.getLastHurtByMob() == c, "a sweep victim should also see the companion as its attacker");
+        h.succeed();
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)

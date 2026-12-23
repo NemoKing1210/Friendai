@@ -57,7 +57,7 @@ const CATS = [
       "attack|Attack a chosen mob.", "attack_player|Attack a player (owner approval).", "fight_dragon|Fight the Ender Dragon and destroy its healing crystals.",
       "defend_village|Fight a live raid at a village and report a real victory.", "trigger_raid|Start a vanilla raid at a village center by spending a carried ominous bottle.", "complete_trial_chamber|Fight a trial spawner and collect the ejected trial key.", "defeat_wither|Fight the nearest Wither and collect its Nether Star.",
       "get_combat_settings|Read the current style.", "set_combat_settings|Fighting style and retreat preference.",
-      "~Shield timing|Raises on a draw or arrow, lowers to swing.", "~Bow aim with lead|Bounded predictive aim.", "~Potion use|Drinks the right potion at the right time.",
+      "~Melee|Turns before swinging, uses the weapon's reach and walks around cover.", "~Shield timing|Raises on a draw or arrow, lowers to swing.", "~Bow aim with lead|Bounded predictive aim.", "~Potion use|Drinks the right potion at the right time.",
       "~Weapon choice|Scores weapons by damage and reach, and uses one down to its last durability.", "~Group pressure|Sidesteps away from a second attacker.", "~Hostiles target it|Mobs treat it like a player." ] },
   { id: "survival", domain: "hands", name: "Survival", icon: "🍖", color: COLORS.gold,
     desc: "Hunger, food rules, sleep, fire handling and recovery of dropped inventory after death.",

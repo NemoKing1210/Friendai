@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.390.1] - 2026-12-23
+
+### Fixed
+- Companions use the sword's full reach, turn toward the target before swinging, and path around cover or disengage when they cannot land a hit.
+
 ## [0.390.0] - 2026-12-23
 
 ### Added

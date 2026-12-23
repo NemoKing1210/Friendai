@@ -199,6 +199,8 @@ const RU = {
   "Self only, bodyguard, guard or avoid combat.": "Только себя, телохранитель, страж или избегать боя.",
   "Read the current style.": "Прочитать текущий стиль.",
   "Fighting style and retreat preference.": "Стиль боя и предпочтение отступления.",
+  "Melee": "Ближний бой",
+  "Turns before swinging, uses the weapon's reach and walks around cover.": "Перед ударом поворачивается к цели, использует дальность оружия и обходит препятствия.",
   "Shield timing": "Тайминг щита",
   "Raises on a draw or arrow, lowers to swing.": "Поднимает при натяжении лука или стреле, опускает для удара.",
   "Bow aim with lead": "Прицел с упреждением",

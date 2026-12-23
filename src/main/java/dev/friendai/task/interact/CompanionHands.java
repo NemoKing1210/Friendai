@@ -5,13 +5,16 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.placements.minecraft.PlacedService;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.targeting.Threats;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.entity.FakePlayer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,8 +25,10 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -60,6 +65,33 @@ public final class CompanionHands {
 
     private static final ItemMatcher ARROW_MATCHER =
             ItemMatcher.parse("minecraft:arrow").orElseThrow();
+
+    private static final ThreadLocal<MeleeStrike> ACTIVE_STRIKE = new ThreadLocal<>();
+
+    private record MeleeStrike(CompanionEntity companion, FakePlayer attacker, Entity target) {}
+
+    /** Keeps collateral damage and retaliation associated with the body during a synchronous vanilla swing. */
+    public static void registerMeleeHooks() {
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((victim, source, amount) -> {
+            MeleeStrike strike = ACTIVE_STRIKE.get();
+            return strike == null
+                    || source.getEntity() != strike.attacker()
+                    || strike.target().is(victim)
+                    || (!Threats.isProtected(victim, strike.companion())
+                            && strike.companion().hasLineOfSight(victim));
+        });
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, baseDamage, damage, blocked) -> {
+            MeleeStrike strike = ACTIVE_STRIKE.get();
+            if (strike != null
+                    && source.getEntity() == strike.attacker()
+                    && victim.getLastHurtByMob() == strike.attacker()) {
+                victim.setLastHurtByMob(strike.companion());
+                if (victim instanceof Mob mob && mob.getTarget() == strike.attacker()) {
+                    mob.setTarget(strike.companion());
+                }
+            }
+        });
+    }
 
     private final CompanionEntity companion;
     private final PlacedService placed;
@@ -263,17 +295,38 @@ public final class CompanionHands {
         return attack(target, companion.getMainHandItem());
     }
 
+    /** Player weapon reach measured from the companion's eyes to the target's hitbox. */
+    public boolean inAttackRange(Entity target, ItemStack weapon) {
+        var range = weapon.get(DataComponents.ATTACK_RANGE);
+        boolean creative = companion.creativeMode();
+        double near = 0.0;
+        double far = Player.DEFAULT_ENTITY_INTERACTION_RANGE;
+        if (range != null) {
+            near = (creative ? range.minCreativeReach() : range.minReach()) - range.hitboxMargin();
+            far = (creative ? range.maxCreativeReach() : range.maxReach()) + range.hitboxMargin();
+        } else if (creative) {
+            far += Player.CREATIVE_ENTITY_INTERACTION_RANGE_MODIFIER_VALUE;
+        }
+        double distance = target.getBoundingBox().distanceToSqr(companion.getEyePosition());
+        return distance <= far * far && (near <= 0.0 || distance >= near * near);
+    }
+
     /** One player-style attack with an explicit weapon stack; the stack wears through the fake player's attack. */
     public boolean attack(Entity target, ItemStack weapon) {
-        if (target == null || target.level() != companion.level() || !target.isAlive() || target.isRemoved()) {
+        if (target == null
+                || target.level() != companion.level()
+                || !target.isAlive()
+                || target.isRemoved()
+                || !target.isAttackable()
+                || !companion.hasLineOfSight(target)) {
             return false;
         }
+        ItemStack held = weapon == null ? ItemStack.EMPTY : weapon;
+        if (!inAttackRange(target, held)) return false;
         Vec3 center = target.getBoundingBox().getCenter();
-        if (Math.sqrt(target.getBoundingBox().distanceToSqr(companion.getEyePosition())) > 4.5) return false;
         FakePlayer hands = handsPlayer();
         sync(hands, center);
-        boolean holdsWeapon = weapon != null && !weapon.isEmpty();
-        if (holdsWeapon) hands.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+        if (!held.isEmpty()) hands.setItemInHand(InteractionHand.MAIN_HAND, held);
         // The companion is a mob, not a ticked ServerPlayer: its weapon damage, a full attack-strength swing and the
         // falling state a player critical hit, sweep or mace smash reads are carried over explicitly so the hit
         // matches an owner swinging the same weapon in the same situation.
@@ -285,9 +338,13 @@ public final class CompanionHands {
         boolean oldGround = hands.onGround();
         hands.fallDistance = companion.fallDistance;
         hands.setOnGround(companion.onGround());
+        MeleeStrike previous = ACTIVE_STRIKE.get();
+        ACTIVE_STRIKE.set(new MeleeStrike(companion, hands, target));
         try {
             hands.attack(target);
         } finally {
+            if (previous == null) ACTIVE_STRIKE.remove();
+            else ACTIVE_STRIKE.set(previous);
             hands.fallDistance = oldFall;
             hands.setOnGround(oldGround);
             hands.getInventory().clearContent();

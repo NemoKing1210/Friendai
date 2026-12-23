@@ -21,12 +21,14 @@ import dev.friendai.features.combat.ThreatTable;
 import dev.friendai.features.combat.WeaponPolicy;
 import dev.friendai.foundation.body.HungerModel;
 import dev.friendai.foundation.movement.Facing;
+import dev.friendai.foundation.spatial.GoalPoint;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskExecutionPort;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.world.equipment.Equipment;
 import dev.friendai.world.food.EatingController;
 import dev.friendai.world.food.Food;
+import dev.friendai.world.movement.Navigator;
 import dev.friendai.world.targeting.Threats;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -67,7 +69,6 @@ import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.PotionContents;
-import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
@@ -159,6 +160,9 @@ public final class CombatController implements EatingController {
     private int nextScan;
     private int attackCooldown;
     private int repathTicks;
+    private Navigator meleeDetour;
+    private TaskContext meleeDetourContext;
+    private BlockPos meleeDetourTarget;
     private int lastSeenTick;
     private boolean taskDriven;
     /** The current task-driven fight targets the owner, who asked for it, so the self-protection check is waived. */
@@ -346,7 +350,8 @@ public final class CombatController implements EatingController {
             // attack after the meal with no task behind it.
             interruptEating();
         }
-        companion.getNavigation().stop();
+        stopMeleeDetour();
+        companion.withdrawMovement();
         companion.stopUsingItem();
         usingBow = false;
         drawTicks = 0;
@@ -531,6 +536,7 @@ public final class CombatController implements EatingController {
         if (food.isEmpty()) {
             return;
         }
+        stopMeleeDetour();
         eatingPotion = isHealingPotion(food);
         eatingResumeFight = resumeFight;
         eatingItem = food.copy();
@@ -1578,7 +1584,8 @@ public final class CombatController implements EatingController {
             endFight(level, enemy);
             return;
         }
-        if (companion.hasLineOfSight(enemy)) {
+        boolean visible = companion.hasLineOfSight(enemy);
+        if (visible) {
             lastSeenTick = now;
         } else if (now - lastSeenTick > OUT_OF_SIGHT_TICKS) {
             endFight(level, enemy);
@@ -1603,13 +1610,16 @@ public final class CombatController implements EatingController {
             if (better != null && better.entity() != enemy) {
                 switchTarget(better);
                 enemy = target;
+                visible = companion.hasLineOfSight(enemy);
             }
         }
 
-        companion.facing().lookAt(enemy, 2);
+        Vec3 aim = enemy.getBoundingBox().getCenter();
+        companion.facing().lookAt(aim, 2);
+        if (visible) stopMeleeDetour();
         double distance = companion.distanceTo(enemy);
         double reach = meleeReach(enemy);
-        boolean inReach = companion.isWithinMeleeAttackRange(enemy) || distance * distance <= 3.0625;
+        boolean inReach = visible && companion.hands().inAttackRange(enemy, companion.getMainHandItem());
         CombatSettings settings = companion.combatSettings();
         if (settings.retreatPreference() == RetreatPreference.CONSERVATIVE
                 && companion.getHealth() <= companion.getMaxHealth() * CombatPolicy.CONSERVATIVE_RETREAT_HEALTH) {
@@ -1679,7 +1689,7 @@ public final class CombatController implements EatingController {
                                 windup != null),
                         new CombatSnapshot.Target(
                                 true,
-                                companion.hasLineOfSight(enemy),
+                                visible,
                                 validAttacker(enemy),
                                 targetKind == Kind.SELF,
                                 targetKind == Kind.OWNER || targetKind == Kind.TEAM,
@@ -1713,7 +1723,7 @@ public final class CombatController implements EatingController {
         }
 
         boolean ranged = shouldUseBow(enemy, bowHeld, bowAvailable, laneClear);
-        if (ranged && companion.hasLineOfSight(enemy)) {
+        if (ranged && visible) {
             decision = new CombatDecision(CombatDecision.Action.FIRE_BOW, reasonFor(targetKind));
             tickRanged(level, enemy);
             return;
@@ -1731,39 +1741,38 @@ public final class CombatController implements EatingController {
         } else {
             unreachableTicks++;
         }
-        if (unreachableTicks > OUT_OF_SIGHT_TICKS && !bowAvailable) {
+        if (unreachableTicks > OUT_OF_SIGHT_TICKS) {
             endFight(level, enemy);
             return;
         }
         double distanceSqr = distance * distance;
         band = WeaponPolicy.band(distance, reach, band);
+        // A weapon may have been swapped or replaced since the arbiter took its snapshot.
+        inReach = visible && companion.hands().inAttackRange(enemy, companion.getMainHandItem());
         if (inReach) {
             lowerShield();
             companion.getNavigation().stop();
-            unreachableTicks = 0;
-            lastDistance = distance;
-            if (attackCooldown <= 0) {
+            boolean facing = attackCooldown <= 0 && facingMelee(aim);
+            if (facing && enemy.getInvulnerableTime() <= 10) {
                 // Permission is rechecked at the action, not only when the target was selected.
                 if (!validAttacker(enemy) && !(ownerConsent && isOwner(enemy))) {
                     endFight(level, enemy);
                     return;
                 }
-                // The blow is rechecked against the same reach the in-reach decision used: a wide mob is legitimately
-                // outside vanilla's player reach, so `isWithinMeleeAttackRange` alone refused hits the fight itself
-                // had already decided were in range.
-                if (distance > reach + 0.5) {
-                    decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, CombatDecision.Reason.POSITION);
-                    return;
-                }
                 decision = new CombatDecision(CombatDecision.Action.ATTACK, reasonFor(targetKind));
-                companion.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT);
+                float vitality = enemy.getHealth() + enemy.getAbsorptionAmount();
                 if (companion.hands().attack(enemy)) {
                     companion.hunger().addExhaustion(CompanionEntity.EXHAUSTION_ATTACK);
+                    attackCooldown = attackInterval();
+                    if (enemy.getHealth() + enemy.getAbsorptionAmount() < vitality) {
+                        unreachableTicks = 0;
+                        lastDistance = distance;
+                        crowdStep(level, enemy);
+                    }
                 }
-                attackCooldown = attackInterval();
-                crowdStep(level, enemy);
             } else {
-                boolean moved = spacingMove(level, enemy, distance, reach);
+                // Finish turning or recharging before taking the next step out of sword reach.
+                boolean moved = !facing && spacingMove(level, enemy, distance, reach);
                 boolean cautiousShield =
                         settings.style() == dev.friendai.features.combat.FightingStyle.CAUTIOUS && hasShield;
                 if (cautiousShield) {
@@ -1780,8 +1789,23 @@ public final class CombatController implements EatingController {
                 && distance < 5.0
                 && backOff(level, enemy)) {
             decision = new CombatDecision(CombatDecision.Action.KEEP_RANGE, CombatDecision.Reason.STYLE_RANGE);
+        } else if (!visible) {
+            decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(targetKind));
+            BlockPos feet = enemy.blockPosition();
+            if (meleeDetour == null || meleeDetourTarget.distSqr(feet) > 4.0) {
+                stopMeleeDetour();
+                companion.getNavigation().stop();
+                meleeDetourContext = new TaskContext(companion, level);
+                meleeDetour = new Navigator(
+                        meleeDetourContext,
+                        false,
+                        meleeDetourContext.pathingConfig().withActions(false, false));
+                meleeDetourTarget = feet.immutable();
+                meleeDetour.setGoal(new GoalPoint(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 0.75, 0.75));
+            }
+            if (meleeDetour.tick(meleeDetourContext) == Navigator.State.UNREACHABLE) endFight(level, enemy);
         } else if (distanceSqr <= 9.0) {
-            // Pathfinding stops just outside the reach of a small mob; the move control closes the last step.
+            // Close the last step only on a visible target. Use navigation to go around opaque cover.
             decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(targetKind));
             companion.getNavigation().stop();
             Vec3 approach = approachPoint(level, enemy, distance, reach);
@@ -1792,6 +1816,24 @@ public final class CombatController implements EatingController {
             repathTicks = 10;
         } else {
             decision = new CombatDecision(CombatDecision.Action.MELEE_APPROACH, reasonFor(targetKind));
+        }
+    }
+
+    private boolean facingMelee(Vec3 aim) {
+        // Vanilla's look controller resets pitch before the combat tick. The hands supply the actual strike pitch.
+        double dx = aim.x - companion.getX();
+        double dz = aim.z - companion.getZ();
+        double distance = Math.hypot(dx, dz);
+        Vec3 heading = Vec3.directionFromRotation(0.0F, companion.getYHeadRot());
+        return distance < 1.0E-6 || heading.x * dx + heading.z * dz >= distance * 0.70710678;
+    }
+
+    private void stopMeleeDetour() {
+        if (meleeDetour != null) {
+            meleeDetour.stop(meleeDetourContext);
+            meleeDetour = null;
+            meleeDetourContext = null;
+            meleeDetourTarget = null;
         }
     }
 
@@ -1849,6 +1891,7 @@ public final class CombatController implements EatingController {
      * so two mobs do not hit together. Returns true when a movement step was requested this tick.
      */
     private boolean spacingMove(ServerLevel level, LivingEntity enemy, double distance, double reach) {
+        if (strafeMoveTicks > 0) return true;
         List<LivingEntity> near = threatsNear(level);
         int threatsInReach = 1;
         LivingEntity other = null;
@@ -1914,9 +1957,6 @@ public final class CombatController implements EatingController {
         boolean safeAway = backDirection.horizontalDistanceSqr() > 1.0E-6 && safeStep(level, backPoint);
         SpacingPolicy.Output spacing = SpacingPolicy.decide(
                 new SpacingPolicy.Input(distance, reach, false, threatsInReach, safeAway, safeSide));
-        if (strafeMoveTicks > 0) {
-            return true;
-        }
         switch (spacing.mode()) {
             case STRAFE -> {
                 if (safeSide) {
@@ -2554,6 +2594,7 @@ public final class CombatController implements EatingController {
     }
 
     private void abandonFight() {
+        stopMeleeDetour();
         LivingEntity ended = target;
         settleKill(ended);
         companion.getNavigation().stop();
@@ -2576,8 +2617,7 @@ public final class CombatController implements EatingController {
     }
 
     private int attackInterval() {
-        return Math.max(1, (int)
-                Math.round(20.0 / Math.max(0.1, companion.getAttributeValue(Attributes.ATTACK_SPEED))));
+        return Math.max(1, (int) Math.ceil(20.0 / Math.max(0.1, companion.getAttributeValue(Attributes.ATTACK_SPEED))));
     }
 
     private static boolean confirmedDead(LivingEntity ended) {
@@ -2625,10 +2665,11 @@ public final class CombatController implements EatingController {
     }
 
     private void endFight(ServerLevel level, LivingEntity ended) {
+        stopMeleeDetour();
         settleKill(ended);
         // The loot is on the ground where the fight ended: walk to it once the fight is over.
         loot = new DropCollector(companion.position(), (int) LOOT_RADIUS);
-        companion.getNavigation().stop();
+        companion.withdrawMovement();
         companion.stopUsingItem();
         usingBow = false;
         drawTicks = 0;

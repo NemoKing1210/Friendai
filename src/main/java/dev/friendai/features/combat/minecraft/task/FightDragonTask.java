@@ -286,9 +286,10 @@ public final class FightDragonTask implements Task {
             EnderDragonPart part = meleePart(dragon, eye);
             if (part != null) {
                 ensureMelee(c);
-                companion.hands().attack(part);
-                nextMeleeTick = ticks + MELEE_INTERVAL;
-                return TaskStatus.RUNNING;
+                if (companion.hands().attack(part)) {
+                    nextMeleeTick = ticks + MELEE_INTERVAL;
+                    return TaskStatus.RUNNING;
+                }
             }
         }
         if (ticks < nextShotTick) return TaskStatus.RUNNING;

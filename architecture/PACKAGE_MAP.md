@@ -190,7 +190,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/brewing/minecraft/task` | Brewing task and checkpoint | `BrewTask`, `BrewCheckpoints` |
 | `features/brewing/minecraft/tool` | Brewing tool contributor | `BrewTools` |
 | `features/cartography/minecraft` | Terrain source adapter | `MinecraftTerrainSource` |
-| `features/combat/minecraft` | Reflex combat controller and hand swap | `CombatController`, `HandSwap` |
+| `features/combat/minecraft` | Reflex combat, pursuit, melee timing and hand swap | `CombatController`, `HandSwap` |
 | `features/combat/minecraft/task` | Combat tasks and checkpoints | `AttackPlayerTask`, `DefendVillageTask`, `FightDragonTask`, `HuntTask`, `HuntCheckpoints` |
 | `features/combat/minecraft/tool` | Combat tool contributor | `CombatTools` |
 | `features/construction/minecraft/build` | Blueprint resolution, placement, preview, site search, local palette, reach, materials | `BlueprintResolver`, `PreviewIntent`, `Placement`, `SiteFinder`, `LocalPalette`, `NaturalBlocks`, `Materials`, `ClearScan`, `BuildSiteBoard`, `BuildSiteChest` |
@@ -276,7 +276,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `server/trading` | Idle trader refresh service | `TraderRefreshService` |
 | `task` | Task contract, context, state and ports | `Task`, `TaskContext`, `TaskState`, `TaskStatus`, `TaskExecutionPort`, `BlockSearchTaskFactory`, `PlaceLookup`, `EndPresence`, `PortalTrips` |
 | `task/autonomy` | Place guard and protection text | `PlaceGuard`, `ProtectionText` |
-| `task/interact` | Fake-player hands, container sessions/transfers, menu-block and placement helpers | `CompanionHands`, `ContainerSession`, `ContainerTransfer`, `ContainerAccess`, `ContainerTour`, `MenuBlockTask`, `PlaceSpot`, `MakeRoomTask` |
+| `task/interact` | Fake-player hands and melee hooks, container sessions/transfers, menu-block and placement helpers | `CompanionHands`, `ContainerSession`, `ContainerTransfer`, `ContainerAccess`, `ContainerTour`, `MenuBlockTask`, `PlaceSpot`, `MakeRoomTask` |
 | `task/inventory` | Inventory operations, drop collection, item matching | `InventoryOps`, `ItemMatcher`, `DropCollector`, `DropSettle`, `KeepPolicy`, `CreativeItemLease` |
 | `task/plan` | Sequential plans and step factories | `SequenceTask`, `PlanSave`, `PlanEntry`, `StepFactory`, `PlanStepFactory` |
 | `task/queue` | Queue guard facts from the world | `CompanionGuardFacts` |

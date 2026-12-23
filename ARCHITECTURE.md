@@ -1550,7 +1550,11 @@ accounting paths (v3 checkpoints for mobile moves). `features/farming/minecraft/
 - `features/combat/minecraft/` — `CombatController` (reflex combat ticked before the task runner; one action arbiter
 for movement, shields, bow, potions and retreat, with a short cached threat scan invalidated by a fresh hit, melee
 spacing/kiting, creeper rules, in-combat healing, conservative retreat and target-aware weapon selection through
-`WeaponChoice.targetTraits`; mob melee critical hits and sprint knockback stay pinned to the PathfinderMob limitation),
+`WeaponChoice.targetTraits`). Melee checks the held weapon's player range against the target hitbox, turns toward it
+and lets `CompanionHands.attack` apply the vanilla swing and damage only through a clear sight line. Scoped damage
+hooks protect teammates and other protected entities from sweep damage and direct retaliation to the companion.
+The controller uses the body weapon's recharge, waits out the target's protected hurt window and steers around cover. Closing
+distance or dealing damage renews the pursuit window, so a failed approach or repeated ineffective swings end it.
 `HandSwap` (a temporary equipment swap whose displaced stack waits in the inventory slot the incoming stack came from,
 so death, saving and the menu still own it),
 `task/AttackPlayerTask`, `HuntTask`, `DefeatWitherTask`, `FightDragonTask` (live dragon-fight crystals, bow and melee

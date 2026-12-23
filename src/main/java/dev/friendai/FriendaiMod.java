@@ -7,6 +7,7 @@ import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.net.FriendaiNetworking;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
+import dev.friendai.task.interact.CompanionHands;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
@@ -32,6 +33,7 @@ public class FriendaiMod implements ModInitializer {
         FriendaiEntities.register();
         FriendaiMenus.register();
         FriendaiCommands.register();
+        CompanionHands.registerMeleeHooks();
         ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
             ServerRuntimeRegistry.getOrCreate(level.getServer()).onEntityLoaded(entity);
         });
