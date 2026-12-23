@@ -102,6 +102,8 @@ public final class ObtainTask implements Task {
 
     private final List<String> history = new ArrayList<>();
     private final Set<Long> excludedSiteIds = new LinkedHashSet<>();
+    /** Items whose ground pickup failed in this acquisition, so a still-visible drop is not picked again. */
+    private final Set<String> excludedPickupItems = new LinkedHashSet<>();
     /** Containers this acquisition found unusable, so a later step does not walk back to them. */
     private final Set<Long> unusableContainers = new LinkedHashSet<>();
 
@@ -401,6 +403,7 @@ public final class ObtainTask implements Task {
         childTicks = 0;
         history.clear();
         excludedSiteIds.clear();
+        excludedPickupItems.clear();
         unusableContainers.clear();
         roomRefusals.clear();
         roomTask = null;
@@ -529,6 +532,11 @@ public final class ObtainTask implements Task {
                                 != dev.friendai.perception.resource.ResourceCandidates.Verification.PRESENT) {
                     excludedSiteIds.add(visit.siteId());
                 }
+                if (step instanceof ObtainStep.Pickup pickup) {
+                    // The drop this step was planned for yielded nothing; do not plan another pickup of the same item
+                    // from the same visible ground while an alternate source can be mined or crafted.
+                    excludedPickupItems.add(pickup.item());
+                }
                 recordFailedSource(step, subSummary);
                 failedSteps++;
                 escalateIfLocalSearchExhausted(c, step, subSummary);
@@ -597,6 +605,13 @@ public final class ObtainTask implements Task {
                 && destinationDimension.equals(level.dimension().identifier().toString())) {
             facts = facts.withHintedSources(Set.of(destinationSourceBlock));
         }
+        if (!excludedPickupItems.isEmpty() && !facts.groundItems().isEmpty()) {
+            Map<String, Integer> remaining = new LinkedHashMap<>(facts.groundItems());
+            remaining.keySet().removeAll(excludedPickupItems);
+            if (remaining.size() != facts.groundItems().size()) {
+                facts = facts.withGroundItems(remaining);
+            }
+        }
         lastScanNanos = System.nanoTime() - scanStart;
         Map<String, Integer> bag = Map.copyOf(AcquiredItems.inventoryMap(companion));
         if (settledStep != null) {
@@ -641,6 +656,9 @@ public final class ObtainTask implements Task {
                 String key = stepKey(step);
                 if (step instanceof ObtainStep.VisitResource visit && !settledVisitPresent) {
                     excludedSiteIds.add(visit.siteId());
+                }
+                if (step instanceof ObtainStep.Pickup pickup) {
+                    excludedPickupItems.add(pickup.item());
                 }
                 recordFailedSource(step, "the step reported success but nothing changed");
                 failedSteps++;

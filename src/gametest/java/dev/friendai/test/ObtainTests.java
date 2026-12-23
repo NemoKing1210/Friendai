@@ -1559,6 +1559,49 @@ public class ObtainTests {
         h.succeed();
     }
 
+    /** A pickup step that collects nothing must be charged once and replanned to an ordinary source. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1000)
+    public void aFailedGroundPickupReplansToMining(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        h.setBlock(new BlockPos(4, 2, 3), Blocks.STONE);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(4, 2, 3))),
+                "the stone source should be visible");
+        Vec3 point = h.absoluteVec(new Vec3(4.5, 2.0, 2.5));
+        ItemEntity drop = new ItemEntity(h.getLevel(), point.x, point.y, point.z, new ItemStack(Items.COBBLESTONE, 1));
+        drop.setDeltaMovement(Vec3.ZERO);
+        drop.setNoPickUpDelay();
+        drop.setThrower(c);
+        h.getLevel().addFreshEntity(drop);
+        int[] pickups = {0};
+        var real = new MinecraftObtainSubtaskFactory();
+        var factory = (dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory) (context, step, options) -> {
+            if (step instanceof ObtainStep.Pickup) pickups[0]++;
+            return real.create(context, step, options);
+        };
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:cobblestone", 1, false, true, 8, 900, 16, 64, 200, "local", null, null, factory);
+        ExecutionCoordinator runner = obtain(c, result, task);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(
+                    result.status, TaskStatus.SUCCESS, "the order must mine after the empty pickup: " + result.summary);
+            h.assertTrue(pickups[0] >= 1, "the ground pickup step was attempted");
+            h.assertTrue(
+                    result.summary != null && result.summary.contains("mined 1 minecraft:stone"),
+                    "the next plan mined the visible stone: " + result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COBBLESTONE), 1, "mined cobblestone reached the bag");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
     public void aTravelStepIsAuthorizedForTheOwnerAndRefusedForAGuest(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

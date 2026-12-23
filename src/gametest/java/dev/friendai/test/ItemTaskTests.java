@@ -152,6 +152,55 @@ public class ItemTaskTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void pickupWithAFilterFailsWhenItsOwnDropCannotBeTaken(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemEntity own = dropItem(h, 4.5, 2, 2.5, new ItemStack(Items.COBBLESTONE, 1));
+        own.setThrower(c);
+        own.setNoPickUpDelay();
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        var matcher = ItemMatcher.parse("minecraft:cobblestone").orElseThrow();
+        runner.start(new PickupItemsTask(6, matcher), "pickup_items");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status != null, "waiting for pickup to finish");
+            h.assertValueEqual(
+                    result.status,
+                    TaskStatus.FAILED,
+                    "a selected pickup that collected nothing must fail: " + result.summary);
+            h.assertTrue(result.summary.contains("picked up 0"), result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COBBLESTONE), 0, "took its own drop");
+            h.assertTrue(!own.isRemoved(), "the own drop must stay on the ground");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void pickupWithAFilterFailsWhenTheDropVanishesWhileWaiting(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemEntity delayed = dropItem(h, 4.5, 2, 2.5, new ItemStack(Items.COBBLESTONE, 1));
+        delayed.setDefaultPickUpDelay();
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        var matcher = ItemMatcher.parse("minecraft:cobblestone").orElseThrow();
+        runner.start(new PickupItemsTask(6, matcher), "pickup_items");
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            if (ticks[0] == 3 && !delayed.isRemoved()) delayed.discard();
+            runner.tick();
+            h.assertTrue(result.status != null, "waiting for pickup to finish");
+            h.assertValueEqual(
+                    result.status,
+                    TaskStatus.FAILED,
+                    "a pickup whose drop vanished collected nothing: " + result.summary);
+            h.assertTrue(result.summary.contains("picked up 0"), result.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.COBBLESTONE), 0, "collected a vanished drop");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void pickupSkipsUnreachableDrop(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

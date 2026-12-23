@@ -83,6 +83,14 @@ public final class PickupItemsTask implements Task {
                     + " left on the ground where I could not reach them in time";
             return TaskStatus.FAILED;
         }
+        if (collector.collected() == 0 && filter != null) {
+            // A selected pickup step that promised this item and collected none changed nothing: report a failed
+            // attempt so the acquisition replans to another source instead of repeating an empty pickup.
+            summary = full
+                    ? "inventory full; picked up 0 " + filter.label()
+                    : "picked up 0 items; no " + filter.label() + " drop was left to collect";
+            return TaskStatus.FAILED;
+        }
         summary = (full ? "inventory full, picked up " : "picked up ") + collector.collected() + " items";
         return TaskStatus.SUCCESS;
     }
