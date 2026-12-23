@@ -520,12 +520,8 @@ public final class ObtainTask implements Task {
             if (status == TaskStatus.SUCCESS) {
                 // The step is credited only after the replan's scan shows it changed the bag or the evidence.
                 settledStep = step;
-                // A successful search (Explore) only reports success when it confirmed the target, so it counts as
-                // verified evidence just as a present resource visit does; otherwise the next plan would mine the
-                // known source but this step was charged as unchanged and retried.
-                settledVisitPresent = step instanceof ObtainStep.Explore
-                        || visitVerification
-                                == dev.friendai.perception.resource.ResourceCandidates.Verification.PRESENT;
+                settledVisitPresent =
+                        visitVerification == dev.friendai.perception.resource.ResourceCandidates.Verification.PRESENT;
                 settledEvidence = stepStart;
             } else {
                 if (step instanceof ObtainStep.VisitResource visit
@@ -609,12 +605,22 @@ public final class ObtainTask implements Task {
             StepVerification.Evidence now = evidenceOf(level, step, bag, facts);
             boolean progressed = StepVerification.progressed(
                     step, StepVerification.between(settledEvidence, now, settledVisitPresent));
+            boolean confirmedUsable = false;
+            if (!progressed && step instanceof ObtainStep.Explore explore) {
+                // A search that confirmed its target from existing evidence still counts when the refreshed scan can
+                // offer that source to the next plan; otherwise it changed nothing the planner can use.
+                confirmedUsable = exploreConfirmedUsable(level, explore, facts);
+                progressed = confirmedUsable;
+            }
             java.util.Map<String, String> verdictFacts = new java.util.LinkedHashMap<>();
             verdictFacts.put("step", step.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT));
             verdictFacts.put("stepNumber", Integer.toString(stepsRun + 1));
             verdictFacts.put("verified", Boolean.toString(progressed));
             verdictFacts.put("have", Integer.toString(have(companion)));
             verdictFacts.put("visitPresent", Boolean.toString(settledVisitPresent));
+            if (step instanceof ObtainStep.Explore) {
+                verdictFacts.put("confirmedUsable", Boolean.toString(confirmedUsable));
+            }
             c.decision(
                     dev.friendai.foundation.diagnostics.LogEvents.OUTCOME_CHECK,
                     progressed ? "child_effect_verified" : "child_effect_unchanged",
@@ -642,6 +648,12 @@ public final class ObtainTask implements Task {
                         (key.equals(noYieldKey) && !now.betterThan(noYieldEvidence)) || attempts.noteFailedStep(key);
                 noYieldKey = key;
                 noYieldEvidence = now;
+                if (step instanceof ObtainStep.Explore explore) {
+                    // A successful search that leaves the planner the same search again would repeat identically
+                    // until the step budget is spent; stop once with the concrete blocker instead.
+                    return fail("explored for " + explore.block() + " but no usable source was confirmed; have "
+                            + have(companion) + " of " + count + " " + item);
+                }
                 if (repeated && !StepVerification.yieldMayMiss(step)) {
                     return fail("repeat of " + ObtainText.stepText(step) + " changed nothing; have " + have(companion)
                             + " of " + count + " " + item);
@@ -784,6 +796,20 @@ public final class ObtainTask implements Task {
         int visible = StepEvidence.blocksInSight(blocks, facts.blocksNearby());
         return StepVerification.Evidence.of(
                 bag, StepEvidence.products(step, item, level, tradingContext), visible, sites);
+    }
+
+    /**
+     * True when the refreshed scan exposes a usable source for an Explore step: a directly visible block of the
+     * explored block or its resolved source blocks, or a planner candidate site for one of them. This is the same
+     * evidence the next plan reads, so a confirmation that exposes nothing the planner can mine or visit is not
+     * credited and cannot repeat until the step budget is spent.
+     */
+    private boolean exploreConfirmedUsable(ServerLevel level, ObtainStep.Explore explore, WorldFacts facts) {
+        Set<String> blocks = StepEvidence.blocks(explore, level);
+        if (StepEvidence.blocksInSight(blocks, facts.blocksNearby()) > 0) {
+            return true;
+        }
+        return !StepEvidence.sites(blocks, facts.resourceCandidates()).isEmpty();
     }
 
     /** Already-computed evidence: no second scan, no candidate graph, bounded text. */

@@ -1390,6 +1390,130 @@ public class ObtainTests {
         });
     }
 
+    /**
+     * A successful Explore that exposes no usable source must fail once with a typed blocker instead of repeating the
+     * same unchanged search until the step budget is spent.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aNoOpExploreFailsOnceInsteadOfBurningTheStepBudget(GameTestHelper h) {
+        GameTestSupport.keepLoaded(h, 0, 0, 16, 16);
+        for (int x = 4; x <= 8; x++) {
+            for (int z = 4; z <= 8; z++) {
+                h.setBlock(x, 1, z, Blocks.OAK_PLANKS);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 2, 6);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_PICKAXE));
+        List<String> seen = new ArrayList<>();
+        var factory = (dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory) (context, step, options) -> {
+            seen.add(step.getClass().getSimpleName());
+            return dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory.Created.task(
+                    new ImmediateStep("minecraft:stone".equals(stepBlock(step)) ? "no-op explore" : "no-op"));
+        };
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:cobblestone", 1, false, true, 12, 400, 16, 64, 200, "local", null, null, factory);
+        ExecutionCoordinator runner = obtain(c, result, task);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "a no-op search fails instead of looping");
+            long explores = seen.stream().filter("Explore"::equals).count();
+            h.assertTrue(explores <= 1, "at most one Explore ran, saw " + seen);
+            h.assertTrue(
+                    result.summary != null
+                            && (result.summary.contains("no usable source")
+                                    || result.summary.contains("changed nothing")),
+                    "the blocker names the no-op search: " + result.summary);
+        });
+    }
+
+    /** Visible stone with a carried pickaxe is mined directly, not explored for again. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void visibleStoneIsMinedInsteadOfExploredFor(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        c.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.WOODEN_PICKAXE));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(2, 1, 2))),
+                "the stone floor should be visible");
+        List<String> seen = new ArrayList<>();
+        var factory = (dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory) (context, step, options) -> {
+            seen.add(step.getClass().getSimpleName());
+            Task child = step instanceof dev.friendai.features.acquisition.ObtainStep.Mine
+                    ? new ImmediateStep("mined") {
+                        @Override
+                        public TaskStatus tick(TaskContext ctx) {
+                            ctx.companion().inventory().addItem(new ItemStack(Items.COBBLESTONE, 1));
+                            return TaskStatus.SUCCESS;
+                        }
+                    }
+                    : new ImmediateStep("stub");
+            return dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory.Created.task(child);
+        };
+        Result result = new Result();
+        ObtainTask task = new ObtainTask(
+                "minecraft:cobblestone", 1, false, true, 12, 400, 16, 64, 200, "local", null, null, factory);
+        ExecutionCoordinator runner = obtain(c, result, task);
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "waiting for the order to settle: " + result.status + " " + result.summary);
+            h.assertValueEqual(result.status, TaskStatus.SUCCESS, "visible stone is mined: " + result.summary);
+            h.assertTrue(seen.stream().noneMatch("Explore"::equals), "a visible source is never explored for: " + seen);
+            h.assertTrue(seen.stream().anyMatch("Mine"::equals), "the plan mined the visible stone: " + seen);
+        });
+    }
+
+    private static String stepBlock(dev.friendai.features.acquisition.ObtainStep step) {
+        return switch (step) {
+            case dev.friendai.features.acquisition.ObtainStep.Mine mine -> mine.block();
+            case dev.friendai.features.acquisition.ObtainStep.Explore explore -> explore.block();
+            default -> "";
+        };
+    }
+
+    private static class ImmediateStep implements Task {
+        private final String summary;
+
+        ImmediateStep(String summary) {
+            this.summary = summary;
+        }
+
+        @Override
+        public String type() {
+            return "stub";
+        }
+
+        @Override
+        public void start(TaskContext c) {}
+
+        @Override
+        public TaskStatus tick(TaskContext c) {
+            return TaskStatus.SUCCESS;
+        }
+
+        @Override
+        public void stop(TaskContext c) {}
+
+        @Override
+        public String describe() {
+            return "stub step";
+        }
+
+        @Override
+        public String resultSummary() {
+            return summary;
+        }
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 60)
     public void aTravelStepIsAuthorizedForTheOwnerAndRefusedForAGuest(GameTestHelper h) {
         GameTestSupport.platform(h, 15);

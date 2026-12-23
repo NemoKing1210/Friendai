@@ -89,10 +89,11 @@ public final class StepVerification {
             // A trader inspection succeeds by reading the offers, which the plan reads in its own place; it has no
             // carried or source effect the acquisition can see, so it is not judged here.
             case ObtainStep.InspectTrader ignored -> true;
-            // A search is credited by a source it revealed, by the item it went for when it also gathered it, or by a
-            // target the search itself confirmed from existing evidence — otherwise a known nearby log that the driver
-            // reports as found with 0 viewpoints would read as "nothing changed" and be retried forever.
-            case ObtainStep.Explore ignored -> effect.revealed() || effect.produced() || effect.verified();
+            // A search is credited by a source it revealed, or by the item it went for when it also gathered it. A
+            // confirmation from existing evidence is not progress on its own: the acquisition credits it only when the
+            // refreshed facts expose a usable source for the next plan, otherwise the same search would be repeated
+            // until the step budget is spent.
+            case ObtainStep.Explore ignored -> effect.revealed() || effect.produced();
             // A mine can also reveal the next source of its block; every other step is judged by what it produced.
             case ObtainStep.Mine ignored -> effect.produced() || effect.revealed();
             // Arriving in the destination dimension is the trip's own result: it produces no carried item, so judging

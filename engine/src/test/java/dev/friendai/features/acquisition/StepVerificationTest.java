@@ -189,18 +189,15 @@ class StepVerificationTest {
     }
 
     @Test
-    void anExploreThatConfirmsAKnownTargetIsProgress() {
+    void anExploreConfirmedOnlyByExistingEvidenceIsNotProgressOnItsOwn() {
         ObtainStep explore = new ObtainStep.Explore("minecraft:spruce_log", true, 16);
         Map<String, Integer> products = new LinkedHashMap<>();
         products.put("minecraft:spruce_log", 0);
         Evidence same = new Evidence(products, 0, Set.of());
 
-        // The search confirmed the target from existing evidence (0 viewpoints, no new block): verified=true.
-        assertTrue(
-                StepVerification.progressed(explore, StepVerification.between(same, same, true)),
-                "a search that confirmed a known target is progress, so the next plan can mine it");
-        assertFalse(
-                StepVerification.progressed(explore, StepVerification.between(same, same, false)),
-                "an unverified search over the same evidence is still not progress");
+        // The pure rule does not credit a bare confirmation flag: ObtainTask credits an Explore only when the
+        // refreshed world scan exposes a usable source for the next plan, so a no-op search cannot loop.
+        assertFalse(StepVerification.progressed(explore, StepVerification.between(same, same, true)));
+        assertFalse(StepVerification.progressed(explore, StepVerification.between(same, same, false)));
     }
 }
