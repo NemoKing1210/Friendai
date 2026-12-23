@@ -16,6 +16,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Apples and other leaf drops are now gathered by hand instead of being planned behind a pickaxe and iron-ore chain, and a free-time food search refuses a candidate whose plan would craft tools or search unrelated blocks.
 - When a walk to a mining target fails, the companion now excludes that target and tries the remaining candidates instead of stopping early with available blocks still listed.
 - A ground pickup that collects nothing now fails that step and the material order replans to mining or crafting instead of repeating an empty pickup.
+- Free-time plans are now checked against the carried materials before their shift starts, so a plan that asks to craft sticks, tools or other items the companion cannot make is refused instead of failing on its first step.
 
 ## [0.390.1] - 2026-12-23
 

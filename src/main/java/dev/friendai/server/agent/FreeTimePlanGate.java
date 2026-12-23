@@ -16,8 +16,16 @@ import dev.friendai.features.acquisition.WorkAllowance;
 import dev.friendai.features.acquisition.WorldFacts;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
 import dev.friendai.features.acquisition.minecraft.search.WorldScan;
+import dev.friendai.features.crafting.CraftPlan;
+import dev.friendai.features.crafting.CraftPlanner;
+import dev.friendai.features.crafting.CraftStep;
+import dev.friendai.features.crafting.CraftText;
+import dev.friendai.features.crafting.Ingredient;
 import dev.friendai.features.crafting.Recipe;
+import dev.friendai.features.crafting.RecipeBook;
+import dev.friendai.features.crafting.Station;
 import dev.friendai.features.crafting.minecraft.RecipeIndex;
+import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.task.TaskContext;
@@ -168,6 +176,11 @@ final class FreeTimePlanGate {
         if (nightUnsheltered && actions.stream().anyMatch(FreeTimePlanGate::isSearchNode)) {
             return Outcome.refuse("night-unsheltered", NIGHT_SEARCH_REASON);
         }
+        String craftProblem = craftPreflight(
+                actions, inventory(companion), RecipeIndex.of(level), Stations.available(level, companion));
+        if (!craftProblem.isEmpty()) {
+            return Outcome.refuse("craft-missing", craftProblem);
+        }
         boolean scouted = false;
         List<JsonObject> foodActions = new ArrayList<>();
         JsonObject action = null;
@@ -317,6 +330,126 @@ final class FreeTimePlanGate {
     }
 
     private static final int MAX_FOOD_SEARCH_STEPS = 8;
+
+    /** Tools that neither add to nor take from the inventory, so a craft preflight can look past them. */
+    private static final java.util.Set<String> NEUTRAL_TOOLS = java.util.Set.of(
+            "go_to", "move_to", "look_around", "wait", "equip_item", "sleep", "set_home", "follow_player", "stay");
+
+    /**
+     * Simulates the plan's {@code craft_item} steps against the carried inventory, bounded to the actions before the
+     * first step that can change the inventory in a way the gate cannot predict (an obtain, pickup, drop, smelt or
+     * trade). Returns the reason a craft step cannot run, or empty when every checked craft fits carried stock and
+     * earlier crafts in the same plan. A step that lacks ingredients with no earlier supply is refused before the
+     * shift starts instead of failing its first active tick.
+     */
+    static String craftPreflight(
+            JsonArray steps, Map<String, Integer> inventory, RecipeBook book, java.util.Set<Station> stationsNearby) {
+        List<JsonObject> actions = new ArrayList<>();
+        collectActions(steps, actions);
+        return craftPreflight(actions, inventory, book, stationsNearby);
+    }
+
+    static String craftPreflight(
+            List<JsonObject> actions,
+            Map<String, Integer> inventory,
+            RecipeBook book,
+            java.util.Set<Station> stationsNearby) {
+        if (actions == null || actions.isEmpty() || book == null) return "";
+        Map<String, Integer> sim = new LinkedHashMap<>();
+        if (inventory != null) {
+            inventory.forEach((item, amount) -> {
+                if (item != null && amount != null && amount > 0) sim.put(item, amount);
+            });
+        }
+        java.util.EnumSet<Station> stations = java.util.EnumSet.noneOf(Station.class);
+        if (stationsNearby != null) stations.addAll(stationsNearby);
+        for (JsonObject action : actions) {
+            String tool = toolOf(action);
+            if (tool == null) continue;
+            JsonObject args = args(action);
+            if ("craft_item".equals(tool)) {
+                String item = optionalString(args, "item");
+                if (item.isBlank()) continue;
+                int count = Math.max(1, intValue(args, "count", 1));
+                CraftPlan plan = CraftPlanner.planNew(item, count, sim, book, stations);
+                if (!plan.ok()) {
+                    return "the plan's craft_item " + item + " ×" + count + " is missing "
+                            + CraftText.missingText(plan.missing());
+                }
+                applyCraftPlan(plan, sim);
+                continue;
+            }
+            if ("smelt_items".equals(tool)) {
+                String item = optionalString(args, "item");
+                int count = Math.max(1, intValue(args, "count", 1));
+                if (!item.isBlank() && !item.startsWith("#")) {
+                    int have = sim.getOrDefault(item, 0);
+                    if (have < count) {
+                        return "the plan's smelt_items " + item + " ×" + count + " needs " + count + " carried but has "
+                                + have;
+                    }
+                    consume(sim, item, count);
+                }
+                // What the smelt produces is not predicted here; later crafts are left to live replanning.
+                return "";
+            }
+            if ("place_block".equals(tool)) {
+                Station station = stationFor(optionalString(args, "block"), book);
+                if (station != Station.INVENTORY) stations.add(station);
+                continue;
+            }
+            if (NEUTRAL_TOOLS.contains(tool)) continue;
+            // Any other action can add or take items in ways this bounded preflight cannot know; stop predicting
+            // instead of refusing a plan the live inventory may satisfy.
+            return "";
+        }
+        return "";
+    }
+
+    private static Station stationFor(String block, RecipeBook book) {
+        if (block == null || block.isBlank()) return Station.INVENTORY;
+        for (Station station : Station.values()) {
+            if (station == Station.INVENTORY) continue;
+            if (block.equals(book.stationItem(station))) return station;
+        }
+        return Station.INVENTORY;
+    }
+
+    private static void applyCraftPlan(CraftPlan plan, Map<String, Integer> sim) {
+        for (CraftStep step : plan.steps()) {
+            Recipe recipe = step.recipe();
+            for (int run = 0; run < step.times(); run++) {
+                java.util.List<String> chosen = new ArrayList<>();
+                for (Ingredient ingredient : recipe.ingredients()) {
+                    String pick = null;
+                    for (String candidate : ingredient.items()) {
+                        if (sim.getOrDefault(candidate, 0) > 0) {
+                            pick = candidate;
+                            break;
+                        }
+                    }
+                    if (pick == null) return;
+                    chosen.add(pick);
+                }
+                for (int i = 0; i < chosen.size(); i++) {
+                    consume(sim, chosen.get(i), 1);
+                    if (i < recipe.remainders().size()) {
+                        String remainder = recipe.remainders().get(i);
+                        if (remainder != null && !remainder.isEmpty()) {
+                            sim.merge(remainder, 1, Integer::sum);
+                        }
+                    }
+                }
+                sim.merge(recipe.output(), recipe.outputCount(), Integer::sum);
+            }
+        }
+    }
+
+    private static void consume(Map<String, Integer> sim, String item, int count) {
+        int left = sim.getOrDefault(item, 0) - count;
+        if (left > 0) sim.put(item, left);
+        else sim.remove(item);
+    }
 
     private static boolean feasible(ObtainPlan plan) {
         return !plan.limited() && (plan.ok() || plan.actionable());

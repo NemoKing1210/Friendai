@@ -44,6 +44,77 @@ class FreeTimePlanGateFallbackTest {
     }
 
     @Test
+    void aCraftPlanThatExceedsCarriedIngredientsIsRefusedBeforeQueueing() {
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject craft = new com.google.gson.JsonObject();
+        craft.addProperty("tool", "craft_item");
+        com.google.gson.JsonObject args = new com.google.gson.JsonObject();
+        args.addProperty("item", "minecraft:stick");
+        args.addProperty("count", 6);
+        craft.add("args", args);
+        steps.add(craft);
+        var book = dev.friendai.features.crafting.FakeRecipeBook.vanillaLike();
+        String missing = FreeTimePlanGate.craftPreflight(
+                steps, Map.of("minecraft:stick", 2), book, Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertFalse(missing.isBlank(), "crafting 6 sticks with 2 sticks and no planks must be refused");
+        assertTrue(missing.contains("minecraft:stick"), missing);
+        assertTrue(missing.contains("planks"), missing);
+
+        String supplied = FreeTimePlanGate.craftPreflight(
+                steps,
+                Map.of("minecraft:stick", 2, "minecraft:oak_planks", 4),
+                book,
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertTrue(supplied.isBlank(), "four planks cover six sticks: " + supplied);
+    }
+
+    @Test
+    void aLaterCraftSeesWhatEarlierCraftsConsumed() {
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        for (int i = 0; i < 2; i++) {
+            com.google.gson.JsonObject craft = new com.google.gson.JsonObject();
+            craft.addProperty("tool", "craft_item");
+            com.google.gson.JsonObject args = new com.google.gson.JsonObject();
+            args.addProperty("item", "minecraft:stick");
+            args.addProperty("count", 4);
+            craft.add("args", args);
+            steps.add(craft);
+        }
+        var book = dev.friendai.features.crafting.FakeRecipeBook.vanillaLike();
+        String missing = FreeTimePlanGate.craftPreflight(
+                steps,
+                Map.of("minecraft:oak_planks", 2),
+                book,
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertFalse(missing.isBlank(), "the second stick batch has no planks left");
+        assertTrue(missing.contains("minecraft:stick"), missing);
+    }
+
+    @Test
+    void aCraftAfterAnUnknownSupplyStepIsLeftToLiveReplanning() {
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject obtain = new com.google.gson.JsonObject();
+        obtain.addProperty("tool", "obtain_item");
+        com.google.gson.JsonObject obtainArgs = new com.google.gson.JsonObject();
+        obtainArgs.addProperty("item", "minecraft:oak_log");
+        obtain.add("args", obtainArgs);
+        steps.add(obtain);
+        com.google.gson.JsonObject craft = new com.google.gson.JsonObject();
+        craft.addProperty("tool", "craft_item");
+        com.google.gson.JsonObject craftArgs = new com.google.gson.JsonObject();
+        craftArgs.addProperty("item", "minecraft:stick");
+        craftArgs.addProperty("count", 4);
+        craft.add("args", craftArgs);
+        steps.add(craft);
+        String problem = FreeTimePlanGate.craftPreflight(
+                steps,
+                Map.of(),
+                dev.friendai.features.crafting.FakeRecipeBook.vanillaLike(),
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertTrue(problem.isBlank(), "the earlier obtain may supply the log: " + problem);
+    }
+
+    @Test
     void aToolChainOrUnrelatedSearchIsNotAFoodPlan() {
         assertFalse(acceptable(
                 "minecraft:apple",
