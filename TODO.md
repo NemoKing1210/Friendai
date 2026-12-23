@@ -316,3 +316,83 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Reuse the existing template and plan admission paths. Add conservative eligibility checks for one concrete recipe or station action, ingredient and fuel surplus, location, ownership and safety. Submit verified work through the normal shift and queue. Reread live facts before enqueue and execution, preserving planner and cooldown behavior when the case needs a choice. Keep the owner-wish path intact.
 
   **Done when.** FreeTimeTests compares the same ready-to-craft and ready-to-smelt scenarios before and after the change. Measure provider requests per verified milestone and milliseconds from an eligible shift to its first task. Both fixtures complete the expected work without a provider request after the change. Missing inputs, an invalid station, ambiguous choices and explicit wishes take their existing safe paths.
+
+- [ ] **837. Protect livestock in marked pens from autonomous hunting.**
+
+  **Problem and observable result.** Companions can breed livestock and hunt for food. An unnamed farm animal can be selected as prey even inside a designated pen, because the target checks do not protect the pen itself. Let the owner mark a pen as off-limits to autonomous hunting. Breeding and collecting animal products inside remain available, and eligible wild animals outside can still be hunted.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/GetFoodTask.java:388-395,523-531` and `src/main/java/dev/friendai/features/combat/minecraft/task/HuntTask.java:121-145` choose prey using `src/main/java/dev/friendai/world/targeting/Threats.java:138-160`. `src/main/java/dev/friendai/features/animals/minecraft/task/BreedTask.java:167-178` limits breeding density. Item 832 defines approved work areas and travel bounds, without an animal-protection rule.
+
+  **Mini-plan.** Extend the existing named-place protection and target eligibility mechanisms. Exclude animals inside a marked pen from autonomous food search, hunt planning and final attack eligibility, including when prey moves into the pen after selection. Use the same rule for animal source admission so an autonomous obtain plan cannot keep selecting a protected herd.
+
+  **Done when.** Add a focused world test to `AnimalTests` or `ObtainTests` with two unnamed adult animals in the marked pen and an eligible wild animal outside. The autonomous food path leaves the herd untouched, can take the wild source, stops an attack if the target enters the pen, and still allows an authorized breeding or product-collection task inside.
+
+- [ ] **838. Link task history to the request that admitted the work.**
+
+  **Problem and observable result.** The Tasks tab already opens a transcript line from a history row. The server currently derives the link from the latest visible owner line at task start or job settlement, so an unrelated later conversation can appear as the reason for an earlier order. A history row should open the actual initiating request, or show that the work has no player request link.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/ui/TasksTab.java:195-212` opens the transcript by `sourceRequestId`. `src/main/java/dev/friendai/server/agent/CompanionSessions.java:139-153,2295-2297,2400-2406,2550-2555` derives it from recent transcript entries and execution callbacks. `engine/src/main/java/dev/friendai/execution/history/TaskRecord.java:8-48` already has an optional source ID.
+
+  **Mini-plan.** Bind the initiating transcript reference when admitting a direct task or queued plan and carry it through the existing execution and restore paths. Preserve the reference on retry or resumed work whose source is known. Leave it absent for autonomous work, old records without a reliable reference, or non-chat entry points with no transcript source. Keep transcript ownership, visibility and retention checks on the existing read path.
+
+  **Done when.** A focused plan or task-history GameTest queues work from one owner request, records a second unrelated line, and finishes the first task. The first history row opens the first line after delayed activation or reload. An autonomous run carries no unrelated owner line and an expired or invisible transcript reference follows the existing safe behavior.
+
+- [ ] **839. Give each companion its own respawn checkpoint.**
+
+  **Problem and observable result.** Siblings respawn as distinct companions, but their saved bed or respawn anchor is shared through the owner's state. Two companions assigned separate beds should each return to their own checkpoint, including after reload. A legacy shared point should remain available as a fallback.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/SleepTask.java:141-149` and `src/main/java/dev/friendai/features/survival/minecraft/task/ChargeRespawnAnchorTask.java:91-100` write a point for the owner. `src/main/java/dev/friendai/entity/CompanionLifeData.java:70-77,107-117` reads and writes that field. `src/main/java/dev/friendai/entity/CompanionManager.java:432-450` receives the companion identity but reads the checkpoint by owner.
+
+  **Mini-plan.** Extend the existing life state with a checkpoint keyed by logical `CompanionId`. Resolve the same personal checkpoint for the death record and actual respawn. Preserve the shared legacy data and the existing safe-spawn fallback when a checkpoint is unavailable or invalid. Keep vanilla bed and anchor validation at both write and use.
+
+  **Done when.** `CompanionDeathTests` sets distinct beds for two siblings, reloads the relevant saved state and verifies that each respawns by its own bed. Removing one bed leaves the other sibling's point intact. Existing tests for shared legacy checkpoints, anchors and safe spawn still pass.
+
+- [ ] **840. Show the validated pending plan in the menu before approval.**
+
+  **Problem and observable result.** The companion can present a proposed plan in dialogue and the owner can approve it by ID through a command. Give the owner a card in the companion menu that shows the actual validated steps and lets them approve or reject that exact proposal.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2105-2174` stores and approves a bounded, expiring proposal. `src/main/java/dev/friendai/command/FriendaiCommands.java:865-887` resolves and sends command approval. `src/client/java/dev/friendai/client/ui/ControlTab.java:103-149` and `engine/src/main/java/dev/friendai/protocol/control/ControlRequest.java` expose other work controls but have no pending proposal view or action. Item 814 covers validation of build paths.
+
+  **Mini-plan.** Project the existing proposal, including its identity and validated steps, into a typed owner-only view. Reuse approval checks, expiry and post-approval queue admission. Add a scoped rejection for the exact pending ID. A stale card should refresh or show the refusal from the existing authority model. Keep the command path compatible.
+
+  **Done when.** Extend `CompanionBrainProposalTest` and the relevant menu fixture to show the actual structured steps, approve a proposal once, reject the exact displayed entry, and safely handle an expired or replaced card. An unauthorized player or a card belonging to another companion cannot act on the proposal.
+
+- [ ] **841. Keep several independent named routines per owner.**
+
+  **Problem and observable result.** The owner can schedule a recurring set of steps, but only one routine fits in the owner's record. Morning feeding and evening torch replenishment should coexist. The owner should be able to list and cancel each routine independently.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/tools/RoutineTools.java:21-90` registers set, list and cancel. `engine/src/main/java/dev/friendai/infrastructure/persistence/routines/RoutineStore.java:33-50` reads and writes one routine per owner. `src/main/java/dev/friendai/server/agent/RoutineDriver.java:592-598,645-666` manages that entry. `RoutineTests` already covers a single recurring schedule and restart. Item 836 concerns free-time templates.
+
+  **Mini-plan.** Extend the existing routine store and driver to a bounded collection with stable routine identities and distinct names. Load a legacy single routine as one entry. Resolve list, update and cancel against explicit routine identity, preserve the normal plan admission checks, and keep a predictable order for simultaneous due work. Maintain each routine's existing missed-window and at-most-once behavior on restart.
+
+  **Done when.** `RoutineTests` runs dawn feeding and evening torch replenishment independently, cancels one without removing the other, and covers simultaneous due routines competing for a busy companion. Reload preserves separate due times and introduces no duplicate occurrence. An existing single-routine save still works.
+
+- [ ] **842. Pause, resume or defer one pending job from the menu.**
+
+  **Problem and observable result.** The menu can pause or resume a whole plan and retry a selected history row. The owner should also be able to open the live queue and defer just one pending job, such as a smelting step, while unrelated eligible work continues. The action should work without an available model provider.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/protocol/control/ControlRequest.java:165-180` supports a job ID in queue edits. `src/main/java/dev/friendai/server/net/CompanionRequestHandler.java:267-283` handles resume, pause and defer through queue holds. `src/client/java/dev/friendai/client/ui/ControlTab.java:132-147` sends plan-level edits. `src/client/java/dev/friendai/client/ui/TasksTab.java:215-219` retries a history row.
+
+  **Mini-plan.** Add a bounded live-job view and the existing pause, resume and defer actions by job ID. Show which job is held and the current delay or release state. Recheck the selected companion, identity and live job state before applying the existing hold operation. Keep plan-level controls and dependency semantics.
+
+  **Done when.** A focused menu and queue fixture with the provider disabled defers only a pending smelt job, lets a separate eligible job run, and resumes the deferred job at the requested time or by explicit action. Clicking a stale row cannot affect a different job or another companion.
+
+- [ ] **843. Use a carried boat for a water leg within one ordinary travel order.**
+
+  **Problem and observable result.** A companion can already follow an explicit boat trip. An ordinary order to a destination across a wide river should also work as one route that walks to shore, launches a carried boat, rows, docks, recovers the boat and continues on foot. Completion means reaching the destination on land.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java:76-91,109-130,258-271` registers separate `go_to` and `ride_to` paths. `src/main/java/dev/friendai/features/navigation/minecraft/task/GoToTask.java:94-117` chooses a local mover or `src/main/java/dev/friendai/features/navigation/minecraft/nav/ResourceJourney.java`, without a vehicle handoff. `src/gametest/java/dev/friendai/test/BoatTests.java:91-121` covers the explicit launch and crossing path.
+
+  **Mini-plan.** Add a bounded water-leg choice within the existing navigation and task lifecycle, requiring a usable landing and an eligible carried boat. Reuse `RideVehicleTask` and its normal approach, collision, boarding, docking and pickup behavior. Hand control back to the original land destination. On unsafe landing, interruption or unavailable boat, settle with an honest result and the existing safe cleanup. Do not select or break someone else's boat for the automatic leg.
+
+  **Done when.** `BoatTests` starts a single `go_to` across a wide river and observes land approach, a real owned boat crossing, physical docking and travel beyond the far bank. Add cases for no viable landing and cancellation. A refusal or aborted leg cannot claim arrival, duplicate the boat or leave an active vehicle-control override.
+
+- [ ] **844. Offer optional owner review of inferred conversational memories.**
+
+  **Problem and observable result.** The owner can edit or forget a fact after extraction stores it. Add an opt-in review mode that lets the owner approve or reject an inferred fact before it becomes active and can influence a reply. Explicit remember commands should still take effect immediately.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/ConversationExtractionCoordinator.java:425-449` writes supported proposals once filtered. `engine/src/main/java/dev/friendai/features/memory/MemoryActions.java:103-104` and `Fact.java:15-35` distinguish inferred provenance. `engine/src/main/java/dev/friendai/protocol/memory/MemoryRequest.java:7-16` and `src/client/java/dev/friendai/client/ui/MemoryTab.java:130-153,413-424` support existing fact management after insertion.
+
+  **Mini-plan.** Reuse the memory store, provenance rules, extraction limits and owner menu. In opt-in review mode, retain a small bounded set of pending inferred proposals outside active retrieval, with safe source links when eligible transcript lines remain available. Let the owner approve or reject by stable identity. Approval inserts through the existing memory validation path. Respect transcript retention and clearing without restoring old content or exposing private lines. Keep current extraction behavior for owners who do not enable review.
+
+  **Done when.** `ConversationExtractionCoordinatorTest` proves that unreviewed and rejected proposals never enter retrieval, approval admits only the chosen proposal, and direct facts still write immediately. `MemoryMenuTests` covers owner-only review, stale actions and a source cleared or no longer visible.
