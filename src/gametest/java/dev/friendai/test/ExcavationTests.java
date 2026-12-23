@@ -222,6 +222,171 @@ public class ExcavationTests {
         }
     }
 
+    /** Drives one real session and lets the test act between ticks (for example, interrupting a walk). */
+    private static final class TargetProbe implements Task {
+        final MiningSession session;
+        final java.util.function.Consumer<MiningSession> afterTick;
+
+        TargetProbe(MiningSession session, java.util.function.Consumer<MiningSession> afterTick) {
+            this.session = session;
+            this.afterTick = afterTick;
+        }
+
+        @Override
+        public String type() {
+            return "mine_block_at";
+        }
+
+        @Override
+        public void start(TaskContext context) {}
+
+        @Override
+        public TaskStatus tick(TaskContext context) {
+            MiningSession.State state = session.tick(context);
+            afterTick.accept(session);
+            return switch (state) {
+                case WORKING -> TaskStatus.RUNNING;
+                case FAILED -> TaskStatus.FAILED;
+                case EXTRACTED, EXHAUSTED -> TaskStatus.SUCCESS;
+            };
+        }
+
+        @Override
+        public void stop(TaskContext context) {
+            session.stop(context);
+        }
+
+        @Override
+        public String describe() {
+            return "mining target probe";
+        }
+
+        @Override
+        public String resultSummary() {
+            return session.failure() == null ? "mined" : session.failure().key();
+        }
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 800)
+    public void miningContinuesPastAWalkFailedTarget(GameTestHelper h) {
+        CompanionEntity c = companion(h);
+        BlockPos firstRelative = new BlockPos(9, 2, 2);
+        BlockPos secondRelative = new BlockPos(16, 2, 10);
+        h.setBlock(firstRelative, Blocks.STONE);
+        h.setBlock(secondRelative, Blocks.STONE);
+        BlockPos first = h.absolutePos(firstRelative);
+        BlockPos second = h.absolutePos(secondRelative);
+        BlockPos start = c.blockPosition();
+        MiningSession session =
+                new MiningSession(c, new MiningBounds(new Node(start.getX(), start.getY(), start.getZ()), 20), 2, 800);
+        session.setTargets(List.of(first, second), state -> state.is(Blocks.STONE));
+        BlockPos away = h.absolutePos(new BlockPos(14, 2, 10));
+        boolean[] interrupted = {false};
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new TargetProbe(session, s -> {
+                    if (!interrupted[0] && s.walkTicks() > 0) {
+                        c.teleportTo(away.getX() + 0.5, away.getY(), away.getZ() + 0.5);
+                        interrupted[0] = true;
+                    }
+                }),
+                "mine_block_at");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "mining should settle: " + session.debugReason());
+            h.assertValueEqual(
+                    result.status,
+                    TaskStatus.SUCCESS,
+                    "a reachable candidate is mined after the first walk fails: " + session.debugReason());
+            String detail = "status=" + result.status + " summary=" + result.summary + " reason="
+                    + session.debugReason()
+                    + " diag=" + result.diagnostics + " pos=" + c.blockPosition()
+                    + " first=" + h.getBlockState(firstRelative) + " second=" + h.getBlockState(secondRelative);
+            h.assertTrue(h.getBlockState(firstRelative).is(Blocks.STONE), "the failed target was changed: " + detail);
+            h.assertTrue(
+                    h.getBlockState(secondRelative).isAir(), "the second reachable target was not mined: " + detail);
+            TaskLogEvent walk = result.diagnostics.stream()
+                    .filter(event -> "diagnostic".equals(event.facts().get("reason"))
+                            && "walk-failed".equals(event.facts().get("diagnostic")))
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(walk != null, "a walk-failure diagnostic must be recorded: " + result.diagnostics);
+            h.assertTrue(
+                    (first.getX() + " " + first.getY() + " " + first.getZ())
+                            .equals(walk.facts().get("target")),
+                    "the diagnostic names the attempted coordinate: " + walk);
+            h.assertTrue(
+                    "1".equals(walk.facts().get("excludedTargets")),
+                    "the failed target is excluded before the retry: " + walk);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 1200)
+    public void anAllBlockedWalkKeepsExcludingTargetsAndNamesThem(GameTestHelper h) {
+        CompanionEntity c = companion(h);
+        BlockPos firstRelative = new BlockPos(9, 2, 2);
+        BlockPos secondRelative = new BlockPos(9, 2, 6);
+        h.setBlock(firstRelative, Blocks.STONE);
+        h.setBlock(secondRelative, Blocks.STONE);
+        BlockPos first = h.absolutePos(firstRelative);
+        BlockPos second = h.absolutePos(secondRelative);
+        BlockPos start = c.blockPosition();
+        MiningSession session =
+                new MiningSession(c, new MiningBounds(new Node(start.getX(), start.getY(), start.getZ()), 20), 2, 1200);
+        session.setTargets(List.of(first, second), state -> state.is(Blocks.STONE));
+        BlockPos[] anchors = {
+            h.absolutePos(new BlockPos(2, 2, 14)), h.absolutePos(new BlockPos(14, 2, 2)),
+        };
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new TargetProbe(session, s -> {
+                    if (s.walkTicks() <= 0) return;
+                    long failures = result.diagnostics.stream()
+                            .filter(event -> "diagnostic".equals(event.facts().get("reason")))
+                            .count();
+                    BlockPos anchor = anchors[(int) Math.min(failures, anchors.length - 1)];
+                    if (c.blockPosition().distSqr(anchor) > 4) {
+                        c.teleportTo(anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5);
+                    }
+                }),
+                "mine_block_at");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "the all-blocked session should fail: " + session.debugReason());
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "no candidate is reachable");
+            List<TaskLogEvent> retries = result.diagnostics.stream()
+                    .filter(event -> "diagnostic".equals(event.facts().get("reason")))
+                    .toList();
+            List<TaskLogEvent> walks = retries.stream()
+                    .filter(event -> "walk-failed".equals(event.facts().get("diagnostic")))
+                    .toList();
+            h.assertTrue(walks.size() >= 2, "both blocked targets should report a walk failure: " + retries);
+            String firstCoords = first.getX() + " " + first.getY() + " " + first.getZ();
+            String secondCoords = second.getX() + " " + second.getY() + " " + second.getZ();
+            for (TaskLogEvent walk : walks) {
+                String target = walk.facts().get("target");
+                h.assertTrue(
+                        firstCoords.equals(target) || secondCoords.equals(target),
+                        "each walk diagnostic names the attempted coordinate: " + walk);
+            }
+            h.assertTrue(
+                    retries.stream().anyMatch(event -> "2".equals(event.facts().get("excludedTargets"))),
+                    "excludedTargets grows across retries: " + retries);
+            h.assertTrue(
+                    h.getBlockState(firstRelative).is(Blocks.STONE), "a blocked target was broken: " + firstRelative);
+            h.assertTrue(
+                    h.getBlockState(secondRelative).is(Blocks.STONE), "a blocked target was broken: " + secondRelative);
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 300)
     public void miningRetriesReportOwnedRefusalFacts(GameTestHelper h) {
         CompanionEntity c = companion(h);

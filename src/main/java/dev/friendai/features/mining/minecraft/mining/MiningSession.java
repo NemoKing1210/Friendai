@@ -116,6 +116,8 @@ public final class MiningSession {
     private int noProgressPlans;
     /** The target the walking route was planned for, so a failed walk can exclude it rather than retry it. */
     private Pos walkingTarget;
+    /** The concrete target the last failed walk aimed at, kept for diagnostics after extraction state clears. */
+    private BlockPos attemptedTarget;
     /** How many times one target was refused for unsafe support from different stances. */
     private final Map<Pos, Integer> unsafeSupportRefusals = new HashMap<>();
 
@@ -209,6 +211,7 @@ public final class MiningSession {
         this.matches = matches;
         this.stepDownTargets = stepDownTargets;
         this.target = null;
+        this.attemptedTarget = null;
         this.failure = null;
         this.primaryFailure = null;
         this.primaryDiagnostic = "";
@@ -245,6 +248,7 @@ public final class MiningSession {
         this.targets = List.of();
         this.stepDownTargets = false;
         this.target = null;
+        this.attemptedTarget = null;
         this.failure = null;
         this.primaryFailure = null;
         this.primaryDiagnostic = "";
@@ -676,7 +680,7 @@ public final class MiningSession {
         }
         walkingTarget = passage.end() == null
                 ? null
-                : goal.targetAt(passage.end(), ExcavationGuard.planningView(context, context.pathingConfig()))
+                : goal.plannedTarget(passage.end(), ExcavationGuard.planningView(context, context.pathingConfig()))
                         .orElse(null);
         return executeSteps(context, passage.steps());
     }
@@ -769,8 +773,21 @@ public final class MiningSession {
             if (mode == Mode.TARGETS) {
                 // The route to this target failed: exclude it, or at least the stance it aimed for, so the next
                 // plan tries another remaining candidate instead of walking the same way three times.
-                if (walkingTarget != null) {
-                    excludedTargets.add(walkingTarget);
+                Pos attempted = walkingTarget;
+                if (attempted == null && goal != null) {
+                    Node end = activeSteps.isEmpty()
+                            ? node()
+                            : activeSteps.getLast().to();
+                    attempted = goal.plannedTarget(end, ExcavationGuard.planningView(context, context.pathingConfig()))
+                            .orElse(null);
+                }
+                if (attempted != null) {
+                    attemptedTarget = blockPos(attempted);
+                    if (excludedTargets.add(attempted)) {
+                        // Excluding another concrete candidate is progress: keep trying remaining candidates instead
+                        // of letting the unchanged-plan retry cap end the session with targets left.
+                        noProgressPlans = Math.max(0, noProgressPlans - 1);
+                    }
                 }
                 for (PathStep step : activeSteps) {
                     excludedStances.add(step.to());
@@ -1095,6 +1112,7 @@ public final class MiningSession {
             brokenBlocks++;
             noProgressPlans = 0;
             diagnostic = "";
+            attemptedTarget = null;
             unsafeSupportRefusals.clear();
             search = null;
             descent = false;
@@ -1432,7 +1450,9 @@ public final class MiningSession {
         if (!diagnostic.isEmpty()) {
             Map<String, String> facts = new java.util.LinkedHashMap<>();
             facts.put("diagnostic", diagnostic);
-            facts.put("target", target == null ? "none" : coords(target));
+            facts.put(
+                    "target",
+                    target != null ? coords(target) : attemptedTarget != null ? coords(attemptedTarget) : "none");
             facts.put("excludedTargets", Integer.toString(excludedTargets.size()));
             facts.put("excludedStances", Integer.toString(excludedStances.size()));
             facts.put("candidates", Integer.toString(targets.size()));
@@ -1510,6 +1530,7 @@ public final class MiningSession {
     /** The block this session was working on, or the depth it was exploring when no single target is active. */
     private String failureTarget() {
         if (target != null) return coords(target);
+        if (attemptedTarget != null) return coords(attemptedTarget);
         if (!targets.isEmpty()) return coords(targets.getFirst());
         if (mode == Mode.EXPLORE) return "explore y=" + targetY + " heading=" + heading;
         return "none";

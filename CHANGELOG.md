@@ -14,6 +14,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - A material search that reports success without uncovering a usable source now stops once with a clear reason instead of repeating the same search until the step budget runs out, and visible stone is mined directly instead of searched for again.
 - A cave search now refuses to start when the carried pickaxe cannot cover its mining fallback, naming the missing durability up front instead of spending a search budget and failing after one viewpoint.
 - Apples and other leaf drops are now gathered by hand instead of being planned behind a pickaxe and iron-ore chain, and a free-time food search refuses a candidate whose plan would craft tools or search unrelated blocks.
+- When a walk to a mining target fails, the companion now excludes that target and tries the remaining candidates instead of stopping early with available blocks still listed.
 
 ## [0.390.1] - 2026-12-23
 

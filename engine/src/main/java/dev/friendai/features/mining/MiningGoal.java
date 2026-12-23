@@ -151,6 +151,38 @@ public final class MiningGoal implements PathGoal {
         return Optional.empty();
     }
 
+    /**
+     * The target a route ending at {@code node} aimed at: the directly breakable target, the close-approach
+     * target when occluded approach is allowed, or the nearest candidate in reach when a world change hid its face
+     * between planning and arrival. The last case keeps a failed walk attributable to a concrete target instead of
+     * leaving the session to retry it blindly.
+     */
+    public Optional<Pos> plannedTarget(Node node, CellView view) {
+        Optional<Pos> direct = targetAt(node, view);
+        if (direct.isPresent()) {
+            return direct;
+        }
+        if (allowOccludedApproach) {
+            Optional<Pos> approach = approachAt(node, view);
+            if (approach.isPresent()) {
+                return approach;
+            }
+        }
+        Pos nearest = null;
+        double nearestSquared = Double.MAX_VALUE;
+        for (Pos target : targets) {
+            double dx = target.x() + 0.5 - (node.x() + 0.5);
+            double dy = target.y() + 0.5 - (node.y() + eyeHeight);
+            double dz = target.z() + 0.5 - (node.z() + 0.5);
+            double distance = dx * dx + dy * dy + dz * dz;
+            if (distance <= reach * reach && distance < nearestSquared) {
+                nearest = target;
+                nearestSquared = distance;
+            }
+        }
+        return Optional.ofNullable(nearest);
+    }
+
     @Override
     public double heuristic(Node node, CostModel costs) {
         return new GoalReach(targets, reach, eyeHeight).heuristic(node, costs);
