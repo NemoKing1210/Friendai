@@ -793,7 +793,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** TradingTaskTests. Cache an in-stock quote, exhaust it in the world, and issue restock via the real task factory. Success waits for verified available stock.
 
-- [ ] **878. Validate anvil rename results before spending items and experience.**
+- [x] **878. Validate anvil rename results before spending items and experience.**
 
   **Priority.** Major. Follow-up audit B11 at `f2e591708`.
 

@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; WaitForRestockTask treats any cached offer quote only as a comparison baseline and requires a fresh live
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; AnvilItemTask verifies the actual anvil preview name matches the requested rename before taking the output; a
+    filtered/overlong name fails before XP or materials are spent, while an already-correct name with a valid repair
+    still succeeds. WaitForRestockTask treats any cached offer quote only as a comparison baseline and requires a fresh live
     inspection proving the exact offer has available uses (or a real use drop) before reporting success; a quote
     exhausted in the meantime becomes the new wait baseline. TradePolicy preflights known merchant stock for exact (non-partial) orders: the required fills must fit the live
     offer's remaining uses before any payment or use is committed, while partial mode still permits one verified fill. A villager leveling order carries the trader revision verified by its preceding completed fill into the next

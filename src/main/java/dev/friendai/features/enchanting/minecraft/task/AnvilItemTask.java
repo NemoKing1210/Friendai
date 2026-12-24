@@ -88,6 +88,12 @@ public final class AnvilItemTask extends MenuBlockTask {
                     "the anvil can't do anything with " + left.label() + (right == null ? "" : " and " + right.label());
             return TaskStatus.FAILED;
         }
+        if (rename != null && !rename.equals(result.getHoverName().getString())) {
+            // Vanilla filtered, truncated or rejected the requested name; never charge for a repair that lost the
+            // rename.
+            summary = "the anvil rejected the name \"" + rename + "\"";
+            return TaskStatus.FAILED;
+        }
         int cost = menu.getCost();
         if (!menu.getSlot(RESULT_SLOT).mayPickup(player)) {
             summary = player.experienceLevel < cost

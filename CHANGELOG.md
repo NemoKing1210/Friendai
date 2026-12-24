@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.435.0] - 2026-12-24
+
+### Fixed
+- An anvil order now verifies the actual preview name matches the requested rename before collecting the result, so a rejected or overlong name fails without spending experience or repair materials while an already-correct name with a valid repair still completes.
+
 ## [0.434.0] - 2026-12-24
 
 ### Fixed
