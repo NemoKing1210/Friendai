@@ -335,13 +335,6 @@ public final class TradeAuthority implements TradingTurnPort {
         return scope.verifiedTraderRevisions.getOrDefault(order.trader(), -1L);
     }
 
-    private Scope validScope(TradeOrder order) {
-        UUID scopeId = orderScopes.get(order.orderId());
-        if (scopeId == null || !scopeId.equals(order.scopeId()) || !owner.equals(order.owner())) return null;
-        Scope scope = scopes.get(scopeId);
-        return scope == null || !scope.active ? null : scope;
-    }
-
     /** Runtime progress for an order authorized by this owner ledger; persisted history is not authority. */
     public synchronized Optional<TradeProgress> progress(UUID orderId) {
         if (orderId == null || !orders.containsKey(orderId)) return Optional.empty();
