@@ -4,6 +4,7 @@ import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.FarmRef;
 import dev.friendai.agent.autonomy.PlaceRef;
 import dev.friendai.agent.autonomy.SelfFacts;
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.agent.autonomy.StockKind;
 import dev.friendai.agent.autonomy.TradeRef;
 import dev.friendai.entity.CompanionEntity;
@@ -147,6 +148,18 @@ final class AutonomyFactsBuilder {
             if (stack.is(Items.COBBLESTONE)) cobblestone += stack.getCount();
             if (stack.is(Items.DIRT)) dirt += stack.getCount();
             wear = Math.min(wear, wear(stack));
+        }
+        var configuredFloors = SpendingFloors.of(companion.serverSettings().autonomy());
+        if (!configuredFloors.isEmpty()) {
+            for (Map.Entry<String, Integer> floor : configuredFloors.entrySet()) {
+                var id = net.minecraft.resources.Identifier.tryParse(floor.getKey());
+                if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) continue;
+                var kind = stockOf(new ItemStack(BuiltInRegistries.ITEM.getValue(id)));
+                if (kind.isEmpty()) continue;
+                int left = Math.max(0, stock.getOrDefault(kind.get(), 0) - floor.getValue());
+                if (left == 0) stock.remove(kind.get());
+                else stock.put(kind.get(), left);
+            }
         }
         table |= !Stations.nearbyAll(companion, Station.CRAFTING_TABLE, 1).isEmpty();
         furnace |= !Stations.nearbyAll(companion, Station.FURNACE, 1).isEmpty();

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.398.0] - 2026-12-24
+
+### Added
+- Owners can set minimum stock to keep with `autonomy.spendFloors`, such as keeping 16 coal for later work: autonomous crafting, smelting input and fuel, shared-storage withdrawals and deposits only spend the surplus above each floor, two siblings share that same surplus, and the usable stock is exposed to free-time planning. Owner orders, item handovers and urgent self-care keep their normal access, and an empty map preserves the previous behavior.
+
 ## [0.397.0] - 2026-12-24
 
 ### Added

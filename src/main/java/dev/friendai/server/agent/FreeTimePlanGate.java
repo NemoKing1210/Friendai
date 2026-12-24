@@ -8,6 +8,7 @@ import dev.friendai.agent.autonomy.AutonomyBounds;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.Shift;
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.acquisition.ObtainPlan;
 import dev.friendai.features.acquisition.ObtainPlanner;
@@ -197,6 +198,12 @@ final class FreeTimePlanGate {
         return "";
     }
 
+    private static Map<String, Integer> autonomousInventory(CompanionEntity companion, ServerConfig config) {
+        var autonomy = config == null ? companion.serverSettings().autonomy() : config.autonomy.toSettings();
+        return SpendingFloors.usableInventory(
+                inventory(companion), companion.materialReserve().asMap(), SpendingFloors.of(autonomy));
+    }
+
     private static String toolOf(JsonObject node) {
         return node != null && node.has("tool") && node.get("tool").isJsonPrimitive()
                 ? node.get("tool").getAsString()
@@ -272,7 +279,7 @@ final class FreeTimePlanGate {
         boolean containers = flag(args, "use_containers", true);
         boolean explore = flag(args, "explore", true);
         WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, containers, explore);
-        Map<String, Integer> inventory = inventory(companion);
+        Map<String, Integer> inventory = autonomousInventory(companion, config);
         RecipeIndex book = RecipeIndex.of(level);
         DropIndex drops = DropIndex.of(level);
         WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
@@ -307,7 +314,7 @@ final class FreeTimePlanGate {
         JsonObject oldArgs = args(action);
         int count = Math.max(1, Math.min(16, intValue(oldArgs, "count", 4)));
         WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, true, true);
-        Map<String, Integer> inventory = inventory(companion);
+        Map<String, Integer> inventory = autonomousInventory(companion, null);
         RecipeIndex book = RecipeIndex.of(level);
         DropIndex drops = DropIndex.of(level);
         WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
@@ -345,7 +352,7 @@ final class FreeTimePlanGate {
                 && action.get("args").isJsonPrimitive()
                 && action.get("args").getAsJsonPrimitive().isString();
         WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, true, true);
-        Map<String, Integer> inventory = inventory(companion);
+        Map<String, Integer> inventory = autonomousInventory(companion, null);
         RecipeIndex book = RecipeIndex.of(level);
         DropIndex drops = DropIndex.of(level);
         WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);

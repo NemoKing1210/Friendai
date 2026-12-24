@@ -37,7 +37,8 @@ public final class ConfigStores {
                     ADDITIVE, // 24 -> 25: per-profile context window override, automatic by default
                     ADDITIVE, // 25 -> 26: opt-in conversation memory extraction, off by default
                     ADDITIVE, // 26 -> 27: per-profile reasoning effort and opt-in local control intents, off by default
-                    ADDITIVE)); // 27 -> 28: approved autonomous places and travel limit, unrestricted by default
+                    ADDITIVE, // 27 -> 28: approved autonomous places and travel limit, unrestricted by default
+                    ADDITIVE)); // 28 -> 29: autonomous spending floors, empty by default
     private static final ConfigMigration CLIENT = new ConfigMigration(
             1,
             List.of(

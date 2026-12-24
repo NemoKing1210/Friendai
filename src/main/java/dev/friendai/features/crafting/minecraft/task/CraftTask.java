@@ -1,5 +1,6 @@
 package dev.friendai.features.crafting.minecraft.task;
 
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.entity.CompanionEntity;
@@ -97,6 +98,7 @@ public final class CraftTask implements Task {
     private int stepTicks;
     private int craftsDone;
     private String summary = "";
+    private String floorFailure = "";
 
     private StationPhase phase = StationPhase.NONE;
     private int stationStep = -1;
@@ -267,7 +269,8 @@ public final class CraftTask implements Task {
         stepTicks = 0;
         swing(c.companion());
         if (!craftOnce(c, step)) {
-            summary = remainingMissing(c);
+            summary = floorFailure.isBlank() ? remainingMissing(c) : floorFailure;
+            floorFailure = "";
             return TaskStatus.FAILED;
         }
         craftsDone++;
@@ -532,7 +535,8 @@ public final class CraftTask implements Task {
             case FURNACE, SMOKER, BLAST_FURNACE, CAMPFIRE, LOOM, CARTOGRAPHY_TABLE -> false;
         };
         if (!crafted) {
-            summary = remainingMissing(c);
+            summary = floorFailure.isBlank() ? remainingMissing(c) : floorFailure;
+            floorFailure = "";
             return TaskStatus.FAILED;
         }
         craftsDone++;
@@ -564,6 +568,7 @@ public final class CraftTask implements Task {
         if (result.isEmpty()) {
             return false;
         }
+        if (!floorAllows(c, taken)) return false;
         consume(companion, taken);
         InventoryOps.insertOrDrop(companion, result);
         return true;
@@ -603,6 +608,7 @@ public final class CraftTask implements Task {
         if (result.isEmpty()) {
             return false;
         }
+        if (!floorAllows(c, taken)) return false;
         consume(companion, taken);
         InventoryOps.insertOrDrop(companion, result);
         return true;
@@ -873,6 +879,7 @@ public final class CraftTask implements Task {
         }
         ItemStack result = recipe.assemble(input);
         NonNullList<ItemStack> remaining = recipe.getRemainingItems(input);
+        if (!floorAllows(c, taken)) return false;
         consume(companion, taken);
         InventoryOps.insertOrDrop(companion, result);
         for (ItemStack stack : remaining) {
@@ -884,7 +891,7 @@ public final class CraftTask implements Task {
     }
 
     /** One plain firework rocket craft: one carried paper and one gunpowder produce three rockets with flight 1. */
-    private static boolean fireworkOnce(TaskContext c, FireworkRocketRecipe recipe) {
+    private boolean fireworkOnce(TaskContext c, FireworkRocketRecipe recipe) {
         CompanionEntity companion = c.companion();
         int[] taken = new int[companion.inventory().getContainerSize() + 1];
         var paperIngredient = net.minecraft.world.item.crafting.Ingredient.of(net.minecraft.world.item.Items.PAPER);
@@ -898,6 +905,7 @@ public final class CraftTask implements Task {
         if (!recipe.matches(input, c.level())) return false;
         ItemStack result = recipe.assemble(input);
         if (result.isEmpty()) return false;
+        if (!floorAllows(c, taken)) return false;
         consume(companion, taken);
         InventoryOps.insertOrDrop(companion, result);
         return true;
@@ -938,6 +946,43 @@ public final class CraftTask implements Task {
             return hand.copyWithCount(1);
         }
         return ItemStack.EMPTY;
+    }
+
+    /** True when consuming the items counted in {@code taken} leaves every owner spending floor intact. */
+    private boolean floorAllows(TaskContext c, int[] taken) {
+        if (!c.autonomous()) return true;
+        Map<String, Integer> floors =
+                SpendingFloors.of(c.companion().serverSettings().autonomy());
+        if (floors.isEmpty()) return true;
+        SimpleContainer inventory = c.companion().inventory();
+        Map<String, Integer> held = new LinkedHashMap<>();
+        Map<String, Integer> spent = new LinkedHashMap<>();
+        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (stack.isEmpty()) continue;
+            String id = idOf(stack);
+            held.merge(id, stack.getCount(), Integer::sum);
+            if (taken[slot] > 0) spent.merge(id, taken[slot], Integer::sum);
+        }
+        ItemStack hand = c.companion().getMainHandItem();
+        if (!hand.isEmpty()) {
+            String id = idOf(hand);
+            held.merge(id, hand.getCount(), Integer::sum);
+            int handTaken = taken[inventory.getContainerSize()];
+            if (handTaken > 0) spent.merge(id, handTaken, Integer::sum);
+        }
+        for (Map.Entry<String, Integer> entry : spent.entrySet()) {
+            String id = entry.getKey();
+            int floor = SpendingFloors.floor(floors, id);
+            if (floor <= 0) continue;
+            int have = held.getOrDefault(id, 0);
+            String refusal = SpendingFloors.refusal(id, have, entry.getValue(), floor);
+            if (!refusal.isEmpty()) {
+                floorFailure = refusal;
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void consume(CompanionEntity companion, int[] taken) {

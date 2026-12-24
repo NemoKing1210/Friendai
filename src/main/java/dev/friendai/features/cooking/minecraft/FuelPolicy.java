@@ -4,10 +4,13 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.item.FuelTimings;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.ItemStack;
@@ -76,15 +79,27 @@ public final class FuelPolicy {
             int ticksNeeded,
             @Nullable ItemMatcher explicit,
             List<ItemStack> reserved) {
+        return pick(companion, level, furnacePos, ticksNeeded, explicit, reserved, Map.of());
+    }
+
+    public static FuelPick pick(
+            CompanionEntity companion,
+            ServerLevel level,
+            BlockPos furnacePos,
+            int ticksNeeded,
+            @Nullable ItemMatcher explicit,
+            List<ItemStack> reserved,
+            Map<String, Integer> floors) {
         if (explicit != null) {
-            return take(companion, level, furnacePos, explicit, Math.max(0, ticksNeeded), reserved);
+            return take(companion, level, furnacePos, explicit, Math.max(0, ticksNeeded), reserved, floors);
         }
         for (Supplier<Optional<ItemMatcher>> candidate : CHEAP) {
             Optional<ItemMatcher> matcher = candidate.get();
             if (matcher.isEmpty()) {
                 continue;
             }
-            FuelPick pick = take(companion, level, furnacePos, matcher.get(), Math.max(0, ticksNeeded), reserved);
+            FuelPick pick =
+                    take(companion, level, furnacePos, matcher.get(), Math.max(0, ticksNeeded), reserved, floors);
             if (!pick.stacks().isEmpty()) {
                 return pick;
             }
@@ -98,8 +113,19 @@ public final class FuelPolicy {
             BlockPos furnacePos,
             ItemMatcher matcher,
             int ticksNeeded,
-            List<ItemStack> reserved) {
+            List<ItemStack> reserved,
+            Map<String, Integer> floors) {
         SimpleContainer inventory = companion.inventory();
+        Map<String, Integer> heldById = new LinkedHashMap<>();
+        if (floors != null && !floors.isEmpty()) {
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                ItemStack stack = inventory.getItem(slot);
+                if (stack.isEmpty()) continue;
+                String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+                heldById.merge(id, stack.getCount(), Integer::sum);
+            }
+        }
+        Map<String, Integer> pickedById = new LinkedHashMap<>();
         // Count per inventory slot how much of it the input already claims, so a mixed slot only spends its surplus.
         int[] claimed = new int[inventory.getContainerSize()];
         for (ItemStack stack : reserved) {
@@ -137,10 +163,17 @@ public final class FuelPolicy {
             }
             int missing = ticksNeeded - covered;
             int count = Math.min(available, (missing + perItem - 1) / perItem);
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            int floor = floors == null ? 0 : floors.getOrDefault(id, 0);
+            if (floor > 0) {
+                int aboveFloor = Math.max(0, heldById.getOrDefault(id, 0) - floor - pickedById.getOrDefault(id, 0));
+                count = Math.min(count, aboveFloor);
+            }
             if (count <= 0) {
                 continue;
             }
             picked.add(stack.copyWithCount(count));
+            pickedById.merge(id, count, Integer::sum);
             covered += count * perItem;
         }
         return new FuelPick(picked, covered);

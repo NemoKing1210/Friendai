@@ -2230,6 +2230,146 @@ public class FreeTimeTests {
         return args;
     }
 
+    /** An autonomous craft cannot spend carried stock below the owner's floor, while an owner order still can. */
+    @GameTest(environment = "friendai-gametest:free_time_floors", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void autonomousCraftRespectsOwnerSpendingFloorAndOwnerCraftKeepsAccess(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.spendFloors = java.util.Map.of("minecraft:oak_planks", 12, "minecraft:coal", 16);
+        runtime.applyConfig(config);
+        c.inventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 10));
+        long first = shiftPlan(h, c, "[{\"tool\":\"craft_item\",\"args\":{\"item\":\"minecraft:stick\",\"count\":1}}]");
+        long[] phase = {0, 0};
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            if (phase[0] == 0) {
+                h.assertTrue(
+                        c.executionCoordinator().queue().archives().stream().anyMatch(record -> record.id() == first),
+                        "waiting for the floor-blocked autonomous craft: "
+                                + c.executionCoordinator().queue().archives());
+                h.assertValueEqual(
+                        c.inventory().countItem(Items.OAK_PLANKS), 10, "no planks were spent below the floor");
+                h.assertValueEqual(c.inventory().countItem(Items.STICK), 0, "no sticks were crafted below the floor");
+                c.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 4));
+                long second = shiftPlan(
+                        h, c, "[{\"tool\":\"craft_item\",\"args\":{\"item\":\"minecraft:stick\",\"count\":1}}]");
+                phase[0] = 1;
+                phase[1] = second;
+                h.assertTrue(false, "waiting for the craft above the floor");
+                return;
+            }
+            if (phase[0] == 1) {
+                h.assertTrue(
+                        c.executionCoordinator().queue().archives().stream()
+                                .anyMatch(record -> record.id() == phase[1]),
+                        "waiting for the craft above the floor: "
+                                + c.executionCoordinator().queue().archives());
+                h.assertValueEqual(
+                        c.inventory().countItem(Items.OAK_PLANKS), 12, "surplus above the floor was crafted");
+                h.assertTrue(c.inventory().countItem(Items.STICK) > 0, "the craft produced sticks");
+                long owned =
+                        ownerPlan(c, "[{\"tool\":\"craft_item\",\"args\":{\"item\":\"minecraft:stick\",\"count\":1}}]");
+                phase[0] = 2;
+                phase[1] = owned;
+                h.assertTrue(false, "waiting for the owner's own craft");
+                return;
+            }
+            h.assertTrue(
+                    c.executionCoordinator().queue().archives().stream().anyMatch(record -> record.id() == phase[1]),
+                    "waiting for the owner's own craft");
+            h.assertValueEqual(c.inventory().countItem(Items.OAK_PLANKS), 10, "the owner's order keeps normal access");
+        });
+    }
+
+    /** Two autonomous withdrawals share the surplus above the floor; an owner order may still take below it. */
+    @GameTest(environment = "friendai-gametest:free_time_floors", structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void twoCompanionsShareStorageSurplusAboveOwnerFloorAndOwnerTakeKeepsAccess(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        OnlineCrew crew = onlineCrew(h, "floors-crew");
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.spendFloors = java.util.Map.of("minecraft:oak_planks", 12, "minecraft:coal", 16);
+        runtime.applyConfig(config);
+        h.setBlock(new BlockPos(3, 2, 3), Blocks.CHEST);
+        rememberPlace(h, crew.first(), "pantry", PlaceKind.STORAGE, 3, 2, 3, 2);
+        BlockPos chestPos = h.absolutePos(new BlockPos(3, 2, 3));
+        Container chest = (Container) h.getLevel().getBlockEntity(chestPos);
+        chest.setItem(0, new ItemStack(Items.COAL, 20));
+        var firstSpot = h.absoluteVec(new Vec3(2.0, 2, 2.0));
+        crew.first().teleportTo(firstSpot.x, firstSpot.y, firstSpot.z);
+        var secondSpot = h.absoluteVec(new Vec3(4.0, 2, 2.0));
+        crew.second().teleportTo(secondSpot.x, secondSpot.y, secondSpot.z);
+        String args = "\"item\":\"minecraft:coal\",\"count\":10,\"x\":" + chestPos.getX() + ",\"y\":" + chestPos.getY()
+                + ",\"z\":" + chestPos.getZ();
+        String steps = "[{\"tool\":\"take_items\",\"args\":{" + args + "}}]";
+        long firstPlan = shiftPlan(h, crew.first(), steps);
+        long secondPlan = shiftPlan(h, crew.second(), steps);
+        long[] phase = {0, 0};
+        h.succeedWhen(() -> {
+            crew.first().executionCoordinator().tick();
+            crew.second().executionCoordinator().tick();
+            if (phase[0] == 0) {
+                boolean bothDone = crew.first().executionCoordinator().queue().archives().stream()
+                                .anyMatch(record -> record.id() == firstPlan)
+                        && crew.second().executionCoordinator().queue().archives().stream()
+                                .anyMatch(record -> record.id() == secondPlan);
+                h.assertTrue(
+                        bothDone,
+                        "waiting for both autonomous withdrawals: "
+                                + crew.first().executionCoordinator().queue().archives() + " / "
+                                + crew.second().executionCoordinator().queue().archives());
+                h.assertValueEqual(
+                        count(chest, Items.COAL),
+                        16,
+                        "the owner's floor is left in shared storage: "
+                                + crew.first().executionCoordinator().queue().archives() + " / "
+                                + crew.second().executionCoordinator().queue().archives());
+                int carried = crew.first().inventory().countItem(Items.COAL)
+                        + crew.second().inventory().countItem(Items.COAL);
+                h.assertValueEqual(carried, 4, "only the surplus above the floor moved");
+                long owned = ownerPlan(crew.first(), steps.replace("\"count\":10", "\"count\":8"));
+                phase[0] = 1;
+                phase[1] = owned;
+                h.assertTrue(false, "waiting for the owner's own withdrawal");
+                return;
+            }
+            h.assertTrue(
+                    crew.first().executionCoordinator().queue().archives().stream()
+                            .anyMatch(record -> record.id() == phase[1]),
+                    "waiting for the owner's own withdrawal: "
+                            + crew.first().executionCoordinator().queue().archives());
+            h.assertValueEqual(count(chest, Items.COAL), 8, "the owner's order takes below the floor normally");
+        });
+    }
+
+    /** Queues one ordinary owner plan through the real admission, never marked as free time's own. */
+    private static long ownerPlan(CompanionEntity c, String steps) {
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        var caller = new dev.friendai.execution.tool.Caller(
+                c.ownerUuid(), "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var result = GameTestToolRegistry.addPlan(
+                c,
+                caller,
+                com.google.gson.JsonParser.parseString(
+                                "{\"goal\":\"owner order\",\"on_failure\":\"stop_plan\",\"steps\":" + steps + "}")
+                        .getAsJsonObject(),
+                builtins.taskTools(),
+                false,
+                java.util.Set.of());
+        hAssertPlanQueued(result);
+        String content = result.content();
+        long plan = queuePlanId(content).orElseThrow(() -> new IllegalStateException(content));
+        c.executionCoordinator().setBuildTools(builtins.taskTools());
+        return plan;
+    }
+
+    private static void hAssertPlanQueued(dev.friendai.execution.tool.ToolResult result) {
+        if (result.error()) throw new IllegalStateException(result.content());
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

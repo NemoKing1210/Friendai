@@ -1,5 +1,6 @@
 package dev.friendai.features.cooking.minecraft.task;
 
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.entity.CompanionEntity;
@@ -516,7 +517,7 @@ public final class SmeltTask implements Task {
 
     private void plan(TaskContext c) {
         index = RecipeIndex.of(c.level());
-        selected = select(c.companion());
+        selected = select(c);
         if (selected.isEmpty()) {
             failure = "I don't have " + input.label();
             return;
@@ -739,17 +740,37 @@ public final class SmeltTask implements Task {
         return List.copyOf(ids);
     }
 
-    private List<ItemStack> select(CompanionEntity companion) {
+    private List<ItemStack> select(TaskContext c) {
+        CompanionEntity companion = c.companion();
         List<ItemStack> chosen = new ArrayList<>();
         int remaining = count;
         SimpleContainer inventory = companion.inventory();
+        Map<String, Integer> floors =
+                c.autonomous() ? SpendingFloors.of(companion.serverSettings().autonomy()) : Map.of();
+        Map<String, Integer> heldById = new LinkedHashMap<>();
+        if (!floors.isEmpty()) {
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                ItemStack stack = inventory.getItem(slot);
+                if (stack.isEmpty() || !input.test(stack)) continue;
+                heldById.merge(idOf(stack), stack.getCount(), Integer::sum);
+            }
+        }
+        Map<String, Integer> takenById = new LinkedHashMap<>();
         for (int slot = 0; slot < inventory.getContainerSize() && remaining > 0; slot++) {
             ItemStack stack = inventory.getItem(slot);
             if (stack.isEmpty() || !input.test(stack)) {
                 continue;
             }
+            String id = idOf(stack);
+            int floor = floors.getOrDefault(id, 0);
             int take = Math.min(remaining, stack.getCount());
+            if (floor > 0) {
+                int above = Math.max(0, heldById.getOrDefault(id, 0) - floor - takenById.getOrDefault(id, 0));
+                take = Math.min(take, above);
+            }
+            if (take <= 0) continue;
             chosen.add(stack.copyWithCount(take));
+            takenById.merge(id, take, Integer::sum);
             remaining -= take;
         }
         return chosen;
@@ -1056,8 +1077,16 @@ public final class SmeltTask implements Task {
         boolean lit = fuelState.hasProperty(AbstractFurnaceBlock.LIT) && fuelState.getValue(AbstractFurnaceBlock.LIT);
         if (target.furnace().getItem(1).isEmpty() && !lit) {
             // The whole share is about to be loaded as input; fuel must come from stock the job did not claim.
-            FuelPolicy.FuelPick pick =
-                    FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel, reservedFor(queue, first));
+            FuelPolicy.FuelPick pick = FuelPolicy.pick(
+                    c.companion(),
+                    c.level(),
+                    target.pos(),
+                    needed,
+                    fuel,
+                    reservedFor(queue, first),
+                    c.autonomous()
+                            ? SpendingFloors.of(c.companion().serverSettings().autonomy())
+                            : Map.of());
             if (pick.stacks().isEmpty()) {
                 summary = fuel == null ? "I have no fuel I'm allowed to burn" : "I don't have " + fuel.label();
                 return -1;
@@ -1363,8 +1392,17 @@ public final class SmeltTask implements Task {
                 // too; a log cooking into charcoal must not also be burned to cook itself.
                 List<ItemStack> reserved = new ArrayList<>(waitingInputs);
                 reserved.add(input);
-                FuelPolicy.FuelPick pick =
-                        FuelPolicy.pick(c.companion(), c.level(), target.pos(), needed, fuel, reserved);
+                FuelPolicy.FuelPick pick = FuelPolicy.pick(
+                        c.companion(),
+                        c.level(),
+                        target.pos(),
+                        needed,
+                        fuel,
+                        reserved,
+                        c.autonomous()
+                                ? SpendingFloors.of(
+                                        c.companion().serverSettings().autonomy())
+                                : Map.of());
                 if (pick.stacks().isEmpty()) {
                     summary = "ran out of fuel; " + collected + " " + outputName() + " collected, "
                             + input.getCount() + " " + idOf(input) + " still in the " + kind.noun() + " at "

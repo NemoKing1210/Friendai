@@ -1,5 +1,6 @@
 package dev.friendai.task.interact;
 
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.features.knowledge.ContainerWithdrawals;
@@ -184,7 +185,36 @@ public final class ContainerTakeRun {
             }
             ContainerSession active = session;
             TaskStatus status = active.tick(c, (context, at, container) -> {
-                ContainerTransfer.Result result = ContainerTransfer.take(context, at, container, matcher, remaining);
+                int allowed = remaining;
+                if (context.autonomous()) {
+                    Map<String, Integer> floors = SpendingFloors.of(
+                            context.companion().serverSettings().autonomy());
+                    if (!floors.isEmpty()) {
+                        Map<String, Integer> counts = new LinkedHashMap<>();
+                        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                            var stack = container.getItem(slot);
+                            if (stack.isEmpty() || !matcher.test(stack)) continue;
+                            counts.merge(
+                                    net.minecraft.core.registries.BuiltInRegistries.ITEM
+                                            .getKey(stack.getItem())
+                                            .toString(),
+                                    stack.getCount(),
+                                    Integer::sum);
+                        }
+                        int above = 0;
+                        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+                            above += Math.max(0, entry.getValue() - SpendingFloors.floor(floors, entry.getKey()));
+                        }
+                        allowed = Math.min(allowed, above);
+                    }
+                }
+                if (allowed <= 0) {
+                    ContainerTransfer.Result refused = new ContainerTransfer.Result(
+                            TaskStatus.FAILED, "the container stock is protected by the owner's spending floor", 0);
+                    lastResult = refused;
+                    return refused.status();
+                }
+                ContainerTransfer.Result result = ContainerTransfer.take(context, at, container, matcher, allowed);
                 lastResult = result;
                 return result.status();
             });

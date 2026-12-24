@@ -1,5 +1,6 @@
 package dev.friendai.features.inventory.minecraft.task;
 
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
 import dev.friendai.features.places.PlaceQuery;
@@ -299,7 +300,7 @@ public final class DepositTask implements Task {
         }
         List<String> configuredKeepItems = keepItems == null ? c.keepItems() : keepItems;
         hash = hash * 31 + configuredKeepItems.hashCode();
-        hash = hash * 31 + c.materialReserve().asMap().hashCode();
+        hash = hash * 31 + keepReserve(c).hashCode();
         hash = hash * 31 + c.pathingConfig().hashCode();
         hash = hash * 31 + c.breakList().hashCode();
         hash = hash * 31 + c.placeList().hashCode();
@@ -336,8 +337,7 @@ public final class DepositTask implements Task {
                     price));
         }
         // The plan's own material stays home: storing it would leave a queued step without its ingredients.
-        Map<Integer, Integer> keep =
-                KeepPolicy.keep(slots, configuredKeepItems, c.materialReserve().asMap());
+        Map<Integer, Integer> keep = KeepPolicy.keep(slots, configuredKeepItems, keepReserve(c));
         Map<Integer, Integer> deposit = new java.util.LinkedHashMap<>();
         for (KeepPolicy.Slot slot : slots) {
             int count = slot.count() - keep.getOrDefault(slot.index(), 0);
@@ -346,6 +346,17 @@ public final class DepositTask implements Task {
             }
         }
         return deposit;
+    }
+
+    /** The plan reserve plus, for autonomous work, the owner's minimum stock floors. */
+    private static java.util.Map<String, Integer> keepReserve(TaskContext c) {
+        java.util.Map<String, Integer> reserve =
+                new java.util.LinkedHashMap<>(c.materialReserve().asMap());
+        if (c.autonomous()) {
+            SpendingFloors.of(c.companion().serverSettings().autonomy())
+                    .forEach((id, floor) -> reserve.merge(id, floor, Math::max));
+        }
+        return reserve;
     }
 
     /** The {@code #tags} of {@code keepItems} this stack carries, without the {@code #}. */

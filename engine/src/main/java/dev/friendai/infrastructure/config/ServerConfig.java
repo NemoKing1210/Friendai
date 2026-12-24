@@ -24,7 +24,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 28;
+    public static final int VERSION = 29;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -360,6 +360,8 @@ public class ServerConfig {
         public List<String> approvedMinePlaces = new ArrayList<>();
         /** How far autonomous free-time work may travel from the remembered base; 0 means unlimited. */
         public int freeTimeTravelLimitBlocks = 0;
+        /** Minimum carried stock per exact item id that autonomous work must leave untouched. */
+        public Map<String, Integer> spendFloors = new LinkedHashMap<>();
 
         public AutonomySettings toSettings() {
             return new AutonomySettings(
@@ -378,7 +380,8 @@ public class ServerConfig {
                     approvedBuildPlaces,
                     approvedGatherPlaces,
                     approvedMinePlaces,
-                    freeTimeTravelLimitBlocks);
+                    freeTimeTravelLimitBlocks,
+                    spendFloors);
         }
     }
 
@@ -739,6 +742,36 @@ public class ServerConfig {
         if (out.size() > 32) {
             problems.add(field + " keeps only the first 32 entries");
             out = new ArrayList<>(out.subList(0, 32));
+        }
+        return out;
+    }
+
+    private static Map<String, Integer> spendFloors(List<String> problems, Map<String, Integer> values) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        if (values == null) {
+            problems.add("autonomy.spendFloors was missing");
+            return out;
+        }
+        for (Map.Entry<String, Integer> entry : values.entrySet()) {
+            if (out.size() >= 32) {
+                problems.add("autonomy.spendFloors keeps only the first 32 entries");
+                break;
+            }
+            String key = entry.getKey() == null ? "" : entry.getKey().strip();
+            Integer value = entry.getValue();
+            if (!key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                problems.add("autonomy.spendFloors entry " + key + " is not an item id, dropped");
+                continue;
+            }
+            if (value == null || value <= 0) {
+                problems.add("autonomy.spendFloors entry " + key + " must be positive, dropped");
+                continue;
+            }
+            if (value > 4096) {
+                problems.add("autonomy.spendFloors entry " + key + " is above 4096, clamped");
+                value = 4096;
+            }
+            out.put(key, value);
         }
         return out;
     }

@@ -423,8 +423,11 @@ plan; there is no second scheduler.
     preference and any reason for temporary other work); `AutonomyBounds` holds the owner's optional approved
     construction, gathering and mining places plus the travel limit from the remembered base, checked at plan
     admission (`FreeTimePlanGate`) and at every autonomous interaction/current position (`PlaceGuard`,
-    `ExecutionCoordinator`), while owner orders keep their normal access; at most two model requests per shift, and a
-    failed shift is not replanned).
+    `ExecutionCoordinator`), while owner orders keep their normal access; `SpendingFloors` holds the owner's optional
+    minimum carried stock per item (`autonomy.spendFloors`), exposed as usable surplus in autonomy inventory facts and
+    enforced for autonomous craft, smelt input and fuel, container withdrawals and deposits, while owner orders,
+    handovers and urgent self-care stay on their existing paths; at most two model requests per shift, and a failed
+    shift is not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
     `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread; resolves and persists the
     companion's development milestone each tick from live facilities and sibling claims, emits `shift.development` on a

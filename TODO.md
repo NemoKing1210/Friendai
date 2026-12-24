@@ -277,7 +277,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A policy test covers allowed and denied targets, dimensions and distance boundaries. FreeTimeTests exercises each approved work type and prevents a cross-boundary interaction even as a follow-up to a drafted plan. In a simulated limit change, a companion stops or returns through the existing safe path. A separate owner order retains its normal access checks.
 
-- [ ] **833. Protect owner-designated stock with autonomous spending floors.**
+- [x] **833. Protect owner-designated stock with autonomous spending floors.**
 
   **Problem and observable result.** Existing material reservations protect ingredients for queued work. Let the owner mark storage or selected resources as available for autonomous use and set minimum stock to keep. For example, an autonomous smelting run can use the surplus above 16 reserved coal in shared storage. This protects food, fuel and materials for a project that the owner has not queued yet.
 
@@ -396,3 +396,267 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Reuse the memory store, provenance rules, extraction limits and owner menu. In opt-in review mode, retain a small bounded set of pending inferred proposals outside active retrieval, with safe source links when eligible transcript lines remain available. Let the owner approve or reject by stable identity. Approval inserts through the existing memory validation path. Respect transcript retention and clearing without restoring old content or exposing private lines. Keep current extraction behavior for owners who do not enable review.
 
   **Done when.** `ConversationExtractionCoordinatorTest` proves that unreviewed and rejected proposals never enter retrieval, approval admits only the chosen proposal, and direct facts still write immediately. `MemoryMenuTests` covers owner-only review, stale actions and a source cleared or no longer visible.
+
+- [ ] **845. Enforce approved places for autonomous mining and gathering.**
+
+  **Priority.** Blocker. Audit A02 at `f2e591708`.
+
+  **Problem and observable result.** An approved named quarry can be rejected as a build. A targetless or nested autonomous mine can break an unapproved block outside the named site while the companion stays within its travel radius.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/world/block/PlayerBuilds.java:31`. The build classifier rejects every named place, including the companion dig site exempted by `PlaceProtection.java:69`. `MiningRefusal.java:98` and the scan call this classifier. At commit, `BlockBreaker.java:369` and `BreakAction.java` use the older place protection check without approved mining bounds. `FreeTimePlanGate.java:165` checks explicit targets, while `obtain_item` has no mining work kind in `AutonomyBounds`. `PlaceGuard.java:30` also ties positive bounds to the legacy protectPlaces switch, and at line 103 uses the outer tool name for nested actions. This includes nested tree gathering. Follow-up to items 816 and 832.
+
+  **Mini-plan.** Give candidate selection and the final interaction the same concrete work-kind check. Keep actual construction evidence and dig-site exemptions. Apply approved-place limits independently of the older protection toggle.
+
+  **Done when.** Extend `FreeTimeTests` with a working approved quarry, an unapproved target within the travel limit, and nested `obtain_item` mine and fell steps. Repeat with legacy `protectPlaces` off and cover an explicit owner order. Assert actual block changes and typed refusals.
+
+- [ ] **846. Protect recorded builds during incidental mining.**
+
+  **Priority.** Blocker. Audit A21 at `f2e591708`.
+
+  **Problem and observable result.** A resource-gathering route can dismantle a recorded player or companion block while approaching otherwise legal ore.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/mining/minecraft/mining/MiningSession.java:1343`. The mining session passes build protection to direct extraction. Its route creates `PathExecutor` with an `ExcavationGuard` lacking that check. `PathExecutor.java:405` creates a `BreakAction` with default build protection off. Follow-up to item 816.
+
+  **Mini-plan.** Apply the existing build-refusal decision to both path evaluation and the committed incidental break. Preserve explicit demolition authorization.
+
+  **Done when.** Add a mining GameTest with a reachable ore target behind a recorded wall and an available alternate route. Verify that gathering leaves the wall intact and actually mines the ore. Cover an explicitly authorized demolition as an independent control.
+
+- [ ] **847. Keep queued autonomous hunts out of marked pens.**
+
+  **Priority.** Blocker. Audit A05 at `f2e591708`.
+
+  **Problem and observable result.** An actual queued free-time `attack` can select livestock in a marked pen. Completed item 837 tests a directly constructed HuntTask without the factory's owner flag.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/task/HuntTask.java:145`. `FreeTimeDriver.java:1482` admits autonomous queue work using an owner principal. `CombatTools.java:67` converts owner authority to `ownerOrdered`. The pen exclusion in `HuntTask` depends on that flag. Follow-up to item 837.
+
+  **Mini-plan.** Use the activation origin for explicit owner intent and check pen eligibility at target selection and before the strike.
+
+  **Done when.** Extend `AnimalTests` through the real queued free-time `attack` factory. Verify a protected animal stays unharmed, including after it crosses into the pen, an eligible wild animal can be hunted, and an explicit owner hunt keeps its intended permission checks.
+
+- [ ] **848. Require physical contact for entity use and mounting.**
+
+  **Priority.** Blocker. Audit A04 at `f2e591708`.
+
+  **Problem and observable result.** A companion can interact with a nearby entity or mount across a solid barrier. The generic interaction can skip an applicable protection callback.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/world/movement/EntityApproach.java:37`. Distance alone yields `REACHED` for interaction tasks. `CompanionHands.java:268` directly invokes fake-player use with a synthetic hit while the merchant path at line 795 calls Fabric's entity-use callback. Mount starts riding directly after the same approach.
+
+  **Mini-plan.** Require usable line of contact during approach and again at action time. Route entity use through the existing callback pattern and preserve held items on refusal.
+
+  **Done when.** Extend `ToolTests` with an animal and a boat behind a solid wall. Verify no item is spent and no mount starts before a valid approach. A canceled Fabric interaction preserves the held item and animal state.
+
+- [ ] **849. Keep plan previews read-only until approval.**
+
+  **Priority.** Major. Audit A03 at `f2e591708`.
+
+  **Problem and observable result.** A mixed tool batch can queue work with preview also requested. A follow-up generated to describe a draft can get mutating tools before approval.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2884`. The preview guard excludes other tool names, but accepts a normal `request_plan` in the same response. The first request occupies `requestedPlan` at line 3354. Separately, asynchronous completion posts `PlanFollowUp` at line 2035, which starts a player turn at line 1465 with the preview flag reset at line 1561. Item 840 covers the approval interface.
+
+  **Mini-plan.** Filter mixed batches by preview flag and carry the read-only preview status into its isolated follow-up.
+
+  **Done when.** Extend `CompanionBrainProposalTest` with mixed preview and executable calls in both orders, and with an asynchronous preview followed by a mutating tool call. Assert no work is admitted until approval, then check one admission and ordered tool results.
+
+- [ ] **850. Restore the leader as the target of saved follow orders.**
+
+  **Priority.** Major. Audit A01 at `f2e591708`.
+
+  **Problem and observable result.** After reload a companion follows the owner while its description still names the leader. This breaks completed item 818.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/FollowTask.java:136`. The v3 role checkpoint writes `leader` at line 644. `NavigationCheckpoints.java:26` restores a null target ID and a true role flag. The tick enters the owner branch before reading that flag. Follow-up to item 818.
+
+  **Mini-plan.** Resolve the role before the owner path and match role followers by role for formation.
+
+  **Done when.** Extend `CompanionSiblingTests` with a real checkpoint restore while the owner and leader are in different directions. Assert the follower moves toward the leader before and after a leader promotion and that role followers share their formation.
+
+- [ ] **851. Prevent one companion from revoking a sibling's route ticket.**
+
+  **Priority.** Major. Audit A06 at `f2e591708`.
+
+  **Problem and observable result.** Two companions of one owner can interrupt each other's routes. The displaced route can report blocked before its destination chunk has loaded.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/entity/ExpeditionChunkHorizon.java:27`. `TaskContext.java:437` requests tickets by owner UUID. A new request closes the previous lease. `ResourceJourney.java:125` requests even for a loaded waypoint and handles a displaced lease as expired.
+
+  **Mini-plan.** Skip requests for loaded waypoints and defer competing journeys within the existing per-owner ticket budget.
+
+  **Done when.** Extend `ResourceJourneyTests` with two siblings, a held unloaded waypoint and a competing route to a loaded waypoint. The loaded leg leaves the first ticket intact and any competing unloaded leg progresses or settles within its declared wait.
+
+- [ ] **852. Let followers continue after the regroup deadline.**
+
+  **Priority.** Major. Audit A11 at `f2e591708`.
+
+  **Problem and observable result.** The close follower can repeatedly wait 200 ticks and receive one tick to adjust. A suspended long route can retain its ticket during the wait.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/FollowTask.java:288`. After 200 ticks of regroup wait, the counter resets. Persistent lag near a stationary target then starts a new wait. The wait branch at line 195 stops the local mover and keeps a separate journey.
+
+  **Mini-plan.** Latch the right to continue until the crew regroups or the target changes. Explicitly hold or release the long route during regroup.
+
+  **Done when.** Extend `CompanionSiblingTests` with a stationary leader, a persistently delayed sibling and an adjacent follower with a pending formation move. Verify that the nearby follower resumes after one bounded wait and that an inactive long leg does not retain its ticket.
+
+- [ ] **853. Verify the final floor before reporting long-distance arrival.**
+
+  **Priority.** Major. Audit A12 at `f2e591708`.
+
+  **Problem and observable result.** A destination on another floor can be announced as reached from a lower floor.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/GoToTask.java:128`. A journey beyond 64 blocks returns success directly from `ResourceJourney.ARRIVED`. The journey's `atTarget` at line 242 accepts a two-cell vertical difference.
+
+  **Mini-plan.** Finish the long leg with the ordinary final destination check before reporting success.
+
+  **Done when.** Add a `ResourceJourneyTests` case with an ordinary `go_to` from over 64 blocks away and two loaded floors at the same X/Z. Verify success on the intended floor and an honest refusal if that floor is unreachable.
+
+- [ ] **854. Keep progressing handoffs alive past the inactivity deadline.**
+
+  **Priority.** Major. Audit A07 at `f2e591708`.
+
+  **Problem and observable result.** A progressing long-distance handoff can be abandoned at tick 601.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/coordination/minecraft/task/HandoffReceiveTask.java:340`. The task waits up to 600 ticks since last progress and 2400 ticks total. The wait hook reports total ticks against the 600-tick deadline. `ActiveTaskController.java:259` expires that declared deadline and calls stop. Follow-up to item 819.
+
+  **Mini-plan.** Publish ticks since last progress to the watchdog and keep the hard total limit separately.
+
+  **Done when.** Extend `TeamDelegationTests` with a progressing approach longer than 600 ticks that ends in real pickup. Verify that actual inactivity and the absolute cap still settle cleanly.
+
+- [ ] **855. Honor a newer owner stop or order during a handoff.**
+
+  **Priority.** Major. Audit A08 at `f2e591708`.
+
+  **Problem and observable result.** An old exchange can resume after the owner stopped it or overwrite a newer order between legs.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2394`. Swap and relay transitions at lines 2394 and 2493 check whether a handoff task is active, then start the next leg as a command. `ExecutionCoordinator.java:1391` releases the owner stop and can replace direct work. Follow-up to item 819.
+
+  **Mini-plan.** Bind next-leg admission to the original activation and recheck owner stop and superseding work. Settle a partial transfer with exact receipts.
+
+  **Done when.** Extend `TeamDelegationTests` with an owner stop and a newer direct order between swap or relay legs. Assert that the second leg does not take control and that the partial receipt remains accurate.
+
+- [ ] **856. Report owner relay outcomes from actual throw and pickup receipts.**
+
+  **Priority.** Major. Audit A09 at `f2e591708`.
+
+  **Problem and observable result.** A courier that throws the requested quantity and retains its own stock is reported as failed. Inventory absence alone also cannot prove what was thrown or what the owner picked up.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2560`. Owner relay ignores the final task result, waits for the task type to disappear and infers completion from the absence of all requested item types in the courier inventory. `HandoffGiveOwnerTask.java:101` knows the actual committed throws. Follow-up to item 819.
+
+  **Mini-plan.** Settle from activation-scoped per-item throw receipts and reserve receipt wording for confirmed pickup.
+
+  **Done when.** Extend `TeamDelegationTests` with a courier that had some of the same item before the relay, a partial throw and a drop that stays on the ground. Assert exact per-item results for the throw and for any confirmed pickup.
+
+- [ ] **857. Settle worker jobs and outstanding quantities on team timeout.**
+
+  **Priority.** Major. Audit A10 at `f2e591708`.
+
+  **Problem and observable result.** A queued or paused worker can execute after the team run is reported finished. The terminal report also loses outstanding quantities.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2647`. The time-limit path clears live job references and records requested and verified as zero. The explicit stop path at line 2134 shows targeted cancellation is available. The completion callback at line 2807 needs the live reference.
+
+  **Mini-plan.** Settle timeout through the tracked jobs and retain requested and verified quantities. Ensure late job receipts cannot create a second terminal report.
+
+  **Done when.** Extend `TeamDelegationTests` with a paused worker crossing a controlled deadline, an unrelated runnable job and a receipt arriving near settlement. Assert that only the expired run is settled, with accurate outstanding counts and one terminal report.
+
+- [ ] **858. Preflight autonomous crafting along executable plan branches.**
+
+  **Priority.** Major. Audit A13 at `f2e591708`.
+
+  **Problem and observable result.** A plan that can craft one batch in either branch is refused for imaginary double consumption. A repeat can pass preflight with supplies for one iteration only.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:409`. At the audited commit, `collectActions` near line 661 concatenates both conditional branches and one copy of repeat bodies. `craftPreflight` applies that list to a single inventory. The interpreter executes one branch and can repeat a loop. Follow-up to item 807.
+
+  **Mini-plan.** Check stock along bounded executable paths and share the existing control-flow limits. Preserve linear preflight and recheck real stock at execution.
+
+  **Done when.** Extend `FreeTimePlanGateFallbackTest` with two mutually exclusive crafts that each fit the carried stock, a repeat that exceeds it, and the existing valid linear case.
+
+- [ ] **859. Report unsaved owner records during server shutdown.**
+
+  **Priority.** Major. Audit A15 at `f2e591708`.
+
+  **Problem and observable result.** The final memory, goals or transcript revision can remain unsaved without a shutdown health record for the affected store.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/infrastructure/persistence/OwnerFileStore.java:643`. Close stops after permanent write failure or the deadline. The failure and timeout paths update in-memory status only. `OwnerRecordFlush.java:69` reads health on periodic ticks and `ServerRuntime.java:565` closes resources after runtime work stops.
+
+  **Mini-plan.** Publish a redacted final flush health result while logging is still available. Keep atomic replacement and the previous file on failure.
+
+  **Done when.** Extend `OwnerStoreContractTest` and shutdown coverage for permanent failure and timeout on the final revision. Verify the last good file remains readable and the runtime records one redacted diagnostic identifying any unsaved store.
+
+- [ ] **860. Keep healthy speech replies queued after one playback failure.**
+
+  **Priority.** Major. Audit A14 at `f2e591708`.
+
+  **Problem and observable result.** A failed reply silences healthy pending replies, including another companion's response. Some discarded replies receive no drop classification.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/tts/SpeechRuntime.java:663`. A single synthesis or playback failure clears the whole queue at lines 673 and 692. `SpeechLookahead.java:40` can already have removed the next reply from that queue. Follow-up to item 827.
+
+  **Mini-plan.** Isolate failure to the affected reply group, preserve or retry eligible prefetched replies, and record a reason for each discarded group.
+
+  **Done when.** Extend `SpeechLookaheadTest` and the client speech fixture with two different reply groups. When synthesis or playback fails for the first group, the second is still played or receives its own documented disposition.
+
+- [ ] **861. Bound model response ingestion and assembly.**
+
+  **Priority.** Major. Audit A22 at `f2e591708`.
+
+  **Problem and observable result.** A misconfigured provider can consume growing memory and excessive CPU before the time limit, despite a small configured output-token limit.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/infrastructure/llm/HttpStreamingTransport.java:146`. The stream requests unlimited publisher demand and `LlmClient.java:229` feeds each chunk to `SseFrames`. An incomplete line is retained and scanned again on each chunk. `StreamAssembly.java:43` retains text and arguments until settlement. The ordinary HTTP path at `src/main/java/dev/friendai/llm/http/HttpTransport.java:117` reads the whole body.
+
+  **Mini-plan.** Bound transported bytes, partial SSE events and assembly size. Cancel and settle oversized replies once with a typed result.
+
+  **Done when.** Extend `HttpStreamingTransportTest`, `SseFramesTest`, and provider transport coverage with oversized complete bodies, split oversized SSE events and a valid chunked reply. Measure peak buffered response bytes and parser time under identical chunking, and verify one typed failure and transport cancellation for an oversized response.
+
+- [ ] **862. Reuse crew membership across follower ticks.**
+
+  **Priority.** Major. Audit A18 at `f2e591708`.
+
+  **Problem and observable result.** Repeated same-owner list work scales at least quadratically across followers before sorting cost and there is no configured roster ceiling when its cap is zero.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/FollowTask.java:369`. Each follower rebuilds and sorts formation membership before the sticky-slot check. Regroup and occupancy also call `CompanionManager.loadedForOwner`, which builds and sorts a fresh list at line 131.
+
+  **Mini-plan.** Reuse one ordered crew membership view and retain live obstruction and position checks.
+
+  **Done when.** Use a seeded crew fixture at the same small and large roster sizes before and after. Compare membership rebuilds per tick and movement-stage p95 and maximum milliseconds. Assert slot stability, obstruction checks and leader promotion in `CompanionSiblingTests`.
+
+- [ ] **863. Keep handoff drops recoverable when temporarily unobservable.**
+
+  **Priority.** Minor. Audit A20 at `f2e591708`.
+
+  **Problem and observable result.** A collection order in another dimension or with the drop chunk unloaded can erase the recovery record while the original items are still on the ground.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/coordination/minecraft/task/HandoffCollectTask.java:79`. `HandoffRun.java:32` stores a drop ID and coordinates without dimension. The recovery request selects by receiver body at `ServerCoordination.java:845`. Collection looks only in the current level and replaces the list with the drops it can resolve. Follow-up to item 819.
+
+  **Mini-plan.** Track the originating dimension and keep unobservable drops recoverable until normal expiry. Remove entries only when settlement or a loaded check supplies evidence.
+
+  **Done when.** Extend `TeamDelegationTests` with a live leftover while the receiving companion changes dimensions or the drop chunk unloads. The recovery record survives the inaccessible attempt and the actual drop remains collectible when reachable.
+
+- [ ] **864. Stop distant approaches to removed entities.**
+
+  **Priority.** Minor. Audit A16 at `f2e591708`.
+
+  **Problem and observable result.** A companion can keep walking toward a removed entity and request chunks for its old position.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/ApproachEntityTask.java:42`. The long leg can begin before checks for death or removal. `EntityApproach.java:31` performs those checks only when the local approach takes over.
+
+  **Mini-plan.** Validate the target before maintaining or opening the long leg.
+
+  **Done when.** Add a `ResourceJourneyTests` fixture that removes the target from a different chunk beyond 64 blocks. Verify prompt termination and ticket release, and retain the normal approach for a live target.
+
+- [ ] **865. Keep playing speech when a push-to-talk press is ineligible.**
+
+  **Priority.** Minor. Audit A17 at `f2e591708`.
+
+  **Problem and observable result.** An ignored voice key press can cut off ongoing speech even when voice input is disabled.
+
+  **Evidence and entry points.** `src/client/java/dev/friendai/client/voice/PushToTalkHandler.java:137`. The key handler stops speech and suspends the wake listener before checking current connection, open screen, player or STT enabled. The tick registration is unconditional.
+
+  **Mini-plan.** Check capture eligibility before modifying audio or the wake listener. Retain the stop-before-open ordering for valid capture.
+
+  **Done when.** Add a client fixture that presses the key with speech playing and speech input disabled or capture ineligible. Verify playback continues, then enable valid capture and verify speech stops before the microphone opens.
+
+- [ ] **866. Share a per-tick allowance for persistence snapshots.**
+
+  **Priority.** Minor. Audit A19 at `f2e591708`.
+
+  **Problem and observable result.** Due snapshots from multiple stores can accumulate in one tick. The existing per-store caps do not bound their combined server-thread capture.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/runtime/ServerTickPipeline.java:87`. Two separate rotations run on the same tick. The pipeline advances a periodic store and `OwnerRecordFlush.java:69` independently advances another. `CompanionProfileStore.java:143` can flush two more underlying maps through a single rotation entry.
+
+  **Mini-plan.** Use one shared per-tick capture allowance across the existing rotations. Keep writer ownership and per-store fairness.
+
+  **Done when.** Benchmark identical loaded-owner counts and due, dirty store populations before and after. Compare per-tick capture counts, captured bytes and persistence-stage p95 and maximum milliseconds, and check that all healthy stores eventually save.
