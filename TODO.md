@@ -757,7 +757,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** CookingTests. Finish station A, leave B cooking and add a new output to A. The collector fetches B and leaves the new output in A.
 
-- [ ] **875. Keep villager leveling valid across its own completed trades.**
+- [x] **875. Keep villager leveling valid across its own completed trades.**
 
   **Priority.** Major. Follow-up audit B08 at `f2e591708`.
 

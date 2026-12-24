@@ -87,7 +87,9 @@ public final class MerchantAdapter {
         book.activatePricingActor(actor);
         TraderRecord remembered = book.trader(order.trader())
                 .orElseThrow(() -> new IllegalStateException("merchant has not been inspected"));
-        if (authority.progress(order.orderId()).isEmpty() && remembered.revision() != order.observationRevision()) {
+        if (authority.progress(order.orderId()).isEmpty()
+                && remembered.revision() != order.observationRevision()
+                && remembered.revision() != authority.carriedTraderRevision(order)) {
             throw new IllegalStateException("merchant observation changed after order authorization");
         }
         if (TraderAdapters.quoteForActor(book, order.trader(), order.offerRef(), actor)

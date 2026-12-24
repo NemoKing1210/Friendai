@@ -33,6 +33,8 @@ public final class TradeAuthority implements TradingTurnPort {
         final Map<UUID, TradeProgress> progress = new HashMap<>();
         final Map<UUID, BarterProgress> barterProgress = new HashMap<>();
         final Map<UUID, Map<String, Integer>> reservations = new HashMap<>();
+        /** Revision verified right after one of this scope's own completed trades, per trader. */
+        final Map<UUID, Long> verifiedTraderRevisions = new HashMap<>();
     }
 
     public TradeAuthority(UUID owner) {
@@ -313,6 +315,31 @@ public final class TradeAuthority implements TradingTurnPort {
         } catch (IllegalArgumentException invalid) {
             return false;
         }
+    }
+
+    /**
+     * Records the trader book revision produced by this order's own completed trade, so the next authorized child in
+     * the same owner scope can carry it forward while an external revision change still refuses.
+     */
+    public synchronized void noteVerifiedTraderRevision(TradeOrder order, long revision) {
+        if (order == null || revision < 0) return;
+        Scope scope = validScope(order);
+        if (scope != null) scope.verifiedTraderRevisions.put(order.trader(), revision);
+    }
+
+    /** The revision verified by an earlier fill in this order's scope and trader, or -1 when none exists. */
+    public synchronized long carriedTraderRevision(TradeOrder order) {
+        if (order == null) return -1L;
+        Scope scope = validScope(order);
+        if (scope == null) return -1L;
+        return scope.verifiedTraderRevisions.getOrDefault(order.trader(), -1L);
+    }
+
+    private Scope validScope(TradeOrder order) {
+        UUID scopeId = orderScopes.get(order.orderId());
+        if (scopeId == null || !scopeId.equals(order.scopeId()) || !owner.equals(order.owner())) return null;
+        Scope scope = scopes.get(scopeId);
+        return scope == null || !scope.active ? null : scope;
     }
 
     /** Runtime progress for an order authorized by this owner ledger; persisted history is not authority. */

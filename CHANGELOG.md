@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.432.0] - 2026-12-24
+
+### Fixed
+- A villager leveling order now continues through multiple different allowed offers after its first fill refreshes the trader book, while an external offer revision change is still refused and the shared spending cap remains enforced.
+
 ## [0.431.0] - 2026-12-24
 
 ### Fixed

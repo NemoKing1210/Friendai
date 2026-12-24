@@ -289,6 +289,8 @@ public final class MerchantSession implements AutoCloseable {
         try {
             book.record(next);
             TraderRecordRefresh.refresh(book, target, merchant, pricingActor, currentTick(), registries);
+            book.trader(order.trader())
+                    .ifPresent(refreshed -> authority.noteVerifiedTraderRevision(order, refreshed.revision()));
         } catch (RuntimeException failure) {
             LOGGER.warn("Could not persist merchant progress for order {}: {}", order.orderId(), safeMessage(failure));
         }
