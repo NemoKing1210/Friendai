@@ -122,6 +122,9 @@ public final class MountedFollowTask implements Task {
             return switch (walker.tick(c, ownerPlayer.position())) {
                 case MOVING -> TaskStatus.RUNNING;
                 case ARRIVED -> {
+                    if (Math.abs(c.companion().getY() - ownerPlayer.getY()) > 1.0) {
+                        yield TaskStatus.RUNNING;
+                    }
                     summary = "dismounted from my horse (" + walkReason + ") and walked to the owner";
                     finished = true;
                     yield TaskStatus.SUCCESS;
@@ -142,13 +145,18 @@ public final class MountedFollowTask implements Task {
         double dx = ownerPlayer.getX() - horse.getX();
         double dz = ownerPlayer.getZ() - horse.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
+        boolean sameFloor = Math.abs(ownerPlayer.getY() - horse.getY()) <= 1.0;
         boolean inWater = horse.isInWater() || horse.isInLava();
         float health = horse.getHealth();
         boolean takingDamage =
                 horse.hurtTime > 0 || horse.isOnFire() || (!Float.isNaN(lastHealth) && health < lastHealth - 0.001F);
         lastHealth = health;
         boolean ownerTooFar = distance > OWNER_TOO_FAR;
-        if (distance <= STOP_DISTANCE && !inWater && !takingDamage && !ownerTooFar) {
+        if (distance <= STOP_DISTANCE && !sameFloor && !inWater && !takingDamage && !ownerTooFar) {
+            // Same X/Z on another platform is not the owner's floor: leave the horse and walk or fail honestly.
+            return dismountAndWalk(c, horse, "different floor");
+        }
+        if (distance <= STOP_DISTANCE && sameFloor && !inWater && !takingDamage && !ownerTooFar) {
             syncBond(c, horse);
             leaveHorse(companion, horse);
             summary = "rode my horse to the owner and dismounted";

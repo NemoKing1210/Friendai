@@ -913,7 +913,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnimalTests. Use a stationary mount under movement demand and a normal moving mount. Verify the short stall limit and successful control.
 
-- [ ] **888. Verify the owner's floor before ending mounted follow.**
+- [x] **888. Verify the owner's floor before ending mounted follow.**
 
   **Priority.** Minor. Follow-up audit B22 at `f2e591708`.
 

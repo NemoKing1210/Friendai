@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.428.0] - 2026-12-24
+
+### Fixed
+- Mounted follow no longer reports arrival directly underneath or above the owner on another platform: it verifies the owner's floor, dismounts safely and walks there when reachable, or fails honestly when no path exists.
+
 ## [0.427.0] - 2026-12-24
 
 ### Fixed

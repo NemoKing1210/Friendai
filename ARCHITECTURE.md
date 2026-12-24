@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; RideMountTask counts bounded lack of progress while a real movement demand is active (position change or real
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; MountedFollowTask requires vertical proximity to the owner before reporting mounted arrival; an owner on another
+    floor at the same X/Z hands off to a safe ordinary walk (or an honest failure) instead of a lower-floor success.
+    RideMountTask counts bounded lack of progress while a real movement demand is active (position change or real
     velocity resets it), so an immobilized mount dismounts safely at the short stall deadline. ContainerTransfer and MoveItemsTask check every bounded slot and receipt after one mixed item leaves a remainder,
     so later eligible stacks still move and every unaccepted portion stays accounted for back in its source. After a rod breaks FishTask switches to an eligible spare rod when one exists and otherwise returns a typed shortfall
     failure naming confirmed catches out of the requested total; FishTask records the exact original bag rod and slot at cast, verifies the same components and count before the
