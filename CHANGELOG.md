@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.401.0] - 2026-12-24
+
+### Added
+- Free time can now start an unambiguous routine step from verified facts without asking the model: crafting the active development milestone's missing item when every ingredient is carried, or smelting a bounded raw-ore batch at a nearby furnace with usable fuel. Missing inputs, invalid stations, ambiguous choices and explicit wishes keep the normal planner/director path, and the verified work still goes through the normal shift and queue admission.
+
 ## [0.400.0] - 2026-12-24
 
 ### Added

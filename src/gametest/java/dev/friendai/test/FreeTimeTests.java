@@ -2433,6 +2433,143 @@ public class FreeTimeTests {
         });
     }
 
+    /** A milestone ready to craft from carried ingredients starts the template without any provider request. */
+    @GameTest(
+            environment = "friendai-gametest:free_time_templates",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 600)
+    public void readyMilestoneCraftStartsFromVerifiedTemplateWithoutProviderRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.skills.enabled = false;
+        runtime.applyConfig(config);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        runtime.sessions().setGatewayOverride(owner, (system, messages, tools) -> {
+            requests.incrementAndGet();
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        rememberPlace(h, c, "hut", PlaceKind.HOUSE, 5, 2, 5, 6);
+        rememberPlace(h, c, "pantry", PlaceKind.STORAGE, 5, 2, 6, 2);
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
+        h.setBlock(new BlockPos(4, 2, 5), Blocks.CRAFTING_TABLE);
+        h.setBlock(new BlockPos(4, 2, 6), Blocks.FURNACE);
+        c.inventory().addItem(new ItemStack(Items.BREAD, 4));
+        c.inventory().addItem(new ItemStack(Items.COAL, 2));
+        c.inventory().addItem(new ItemStack(Items.STICK, 1));
+        for (ItemStack gear : List.of(
+                new ItemStack(Items.DIAMOND_PICKAXE),
+                new ItemStack(Items.DIAMOND_AXE),
+                new ItemStack(Items.DIAMOND_SWORD),
+                new ItemStack(Items.SHIELD),
+                new ItemStack(Items.BUCKET),
+                new ItemStack(Items.CRAFTING_TABLE),
+                new ItemStack(Items.FURNACE))) {
+            c.inventory().addItem(gear);
+        }
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+        var driver = driver(h);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long started = System.nanoTime();
+        FreeTimeTickTestAccess.tick(driver, c, System.currentTimeMillis() + 120_000L);
+        long firstTaskMs = (System.nanoTime() - started) / 1_000_000L;
+        h.assertTrue(
+                requests.get() == 0,
+                "no provider request was made for the ready craft; requests=" + requests.get() + " state="
+                        + driver.state(owner));
+        var shift = driver.state(owner).shift();
+        h.assertTrue(shift != null, "the ready craft started a shift without the director");
+        h.assertValueEqual(shift.need(), NeedKind.LIGHT, "the milestone lighting need selected the craft template");
+        h.assertTrue(
+                c.executionCoordinator().queue().planCount() > 0,
+                "the verified craft plan was queued; elapsed=" + firstTaskMs + "ms");
+        h.assertTrue(firstTaskMs < 3_000L, "the first task was queued quickly: " + firstTaskMs + "ms");
+        driver.ownerActivity(owner, null, System.currentTimeMillis());
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            h.assertTrue(
+                    c.inventory().countItem(Items.TORCH) >= 4,
+                    "waiting for the verified craft to produce torches; state=" + driver.state(owner));
+            h.assertValueEqual(requests.get(), 0, "the ready work still used no provider request");
+            h.assertValueEqual(c.inventory().countItem(Items.COAL), 1, "the craft spent one coal and one stick");
+            h.assertValueEqual(c.inventory().countItem(Items.STICK), 0, "the craft spent one stick");
+            driver.stop(owner, "test over");
+        });
+    }
+
+    /** Carried raw ore with a nearby furnace and fuel starts the verified smelt template with no provider request. */
+    @GameTest(
+            environment = "friendai-gametest:free_time_templates",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2400)
+    public void readyOreSmeltStartsFromVerifiedTemplateWithoutProviderRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.skills.enabled = false;
+        runtime.applyConfig(config);
+        var requests = new java.util.concurrent.atomic.AtomicInteger();
+        runtime.sessions().setGatewayOverride(owner, (system, messages, tools) -> {
+            requests.incrementAndGet();
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        h.setBlock(new BlockPos(3, 2, 3), Blocks.FURNACE);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(3, 2, 3))),
+                "the nearby furnace is visible to the companion");
+        c.inventory().addItem(new ItemStack(Items.BREAD, 4));
+        c.inventory().addItem(new ItemStack(Items.RAW_IRON, 8));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        for (ItemStack gear : List.of(
+                new ItemStack(Items.DIAMOND_PICKAXE),
+                new ItemStack(Items.DIAMOND_AXE),
+                new ItemStack(Items.DIAMOND_SWORD),
+                new ItemStack(Items.SHIELD),
+                new ItemStack(Items.BUCKET),
+                new ItemStack(Items.CRAFTING_TABLE),
+                new ItemStack(Items.FURNACE))) {
+            c.inventory().addItem(gear);
+        }
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+        var driver = driver(h);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long started = System.nanoTime();
+        FreeTimeTickTestAccess.tick(driver, c, System.currentTimeMillis() + 120_000L);
+        long firstTaskMs = (System.nanoTime() - started) / 1_000_000L;
+        h.assertValueEqual(requests.get(), 0, "no provider request was made for the ready smelt");
+        var shift = driver.state(owner).shift();
+        h.assertTrue(shift != null, "the ready smelt started a shift without the director");
+        h.assertValueEqual(shift.need(), NeedKind.PROCESS, "the raw-ore processing need selected the smelt template");
+        h.assertTrue(
+                c.executionCoordinator().queue().planCount() > 0,
+                "the verified smelt plan was queued; elapsed=" + firstTaskMs + "ms");
+        h.assertTrue(firstTaskMs < 3_000L, "the first smelt task was queued quickly: " + firstTaskMs + "ms");
+        driver.ownerActivity(owner, null, System.currentTimeMillis());
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            if (c.inventory().countItem(Items.IRON_INGOT) < 4) {
+                h.assertTrue(
+                        driver.state(owner).shift() != null,
+                        "waiting for the smelt shift; state=" + driver.state(owner));
+                h.assertTrue(
+                        false,
+                        "waiting for the smelt to finish; ingots="
+                                + c.inventory().countItem(Items.IRON_INGOT));
+            }
+            h.assertValueEqual(requests.get(), 0, "the ready smelt still used no provider request");
+            h.assertValueEqual(c.inventory().countItem(Items.RAW_IRON), 4, "the bounded batch smelted four raw ore");
+            driver.stop(owner, "test over");
+        });
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

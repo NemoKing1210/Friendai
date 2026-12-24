@@ -30,6 +30,7 @@ import dev.friendai.agent.autonomy.ShiftInputs;
 import dev.friendai.agent.autonomy.ShiftOutcome;
 import dev.friendai.agent.autonomy.ShiftPolicy;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.agent.autonomy.WishPlans;
 import dev.friendai.agent.autonomy.WorkConflict;
 import dev.friendai.agent.goal.Goal;
@@ -48,6 +49,12 @@ import dev.friendai.execution.queue.PlanStatus;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.cooking.minecraft.FuelPolicy;
+import dev.friendai.features.crafting.CraftPlan;
+import dev.friendai.features.crafting.CraftPlanner;
+import dev.friendai.features.crafting.Station;
+import dev.friendai.features.crafting.minecraft.RecipeIndex;
+import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.infrastructure.config.ServerConfig;
@@ -67,7 +74,9 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Runs free time on the server thread: starts it after an idle spell, queues reflexes and fallbacks, keeps the
@@ -1101,16 +1110,49 @@ public final class FreeTimeDriver {
                     if (until != null && until > nowMillis) hungerBlockedWithoutFood.put(bodyKey, until);
                 }
             }
-            case ShiftPolicy.Fallback fallback ->
-                queueTemplate(
-                        owner,
-                        companion,
-                        fallback.need(),
-                        ReflexPlans.fallback(fallback.need(), f),
-                        s,
-                        nowMillis,
-                        ownerGoalActive);
-            case ShiftPolicy.Director ignored -> askDirector(owner, companion, f, nowMillis);
+            case ShiftPolicy.Fallback fallback -> {
+                var verified = verifiedTemplate(companion, state, f, s, development);
+                if (verified.isPresent()
+                        && verified.get().need().kind() == fallback.need().kind()) {
+                    queueTemplate(
+                            owner,
+                            companion,
+                            verified.get().need(),
+                            Optional.of(verified.get().steps()),
+                            s,
+                            nowMillis,
+                            ownerGoalActive);
+                    lastDecision.put(owner, "template: " + verified.get().need().kind());
+                } else {
+                    queueTemplate(
+                            owner,
+                            companion,
+                            fallback.need(),
+                            ReflexPlans.fallback(fallback.need(), f),
+                            s,
+                            nowMillis,
+                            ownerGoalActive);
+                }
+            }
+            case ShiftPolicy.Director ignored -> {
+                var verified = verifiedTemplate(companion, state, f, s, development);
+                if (verified.isPresent()) {
+                    boolean queued = queueTemplate(
+                            owner,
+                            companion,
+                            verified.get().need(),
+                            Optional.of(verified.get().steps()),
+                            s,
+                            nowMillis,
+                            ownerGoalActive);
+                    if (queued)
+                        lastDecision.put(
+                                owner, "template: " + verified.get().need().kind());
+                    else askDirector(owner, companion, f, nowMillis);
+                } else {
+                    askDirector(owner, companion, f, nowMillis);
+                }
+            }
             case ShiftPolicy.None ignored -> {}
             case ShiftPolicy.WaitBudget ignored -> {}
         }
@@ -1373,6 +1415,130 @@ public final class FreeTimeDriver {
                         "development milestone: " + development.milestone().goal(),
                         branches);
         if (!started.error()) developmentObjectives.put(owner, key);
+    }
+
+    private record VerifiedTemplate(Need need, List<ReflexStep> steps) {}
+
+    /**
+     * One unambiguous routine step that can run from verified facts without a model request: crafting the active
+     * development milestone's missing item when every ingredient is in hand, or smelting carried raw ore at a nearby
+     * furnace with usable fuel. Unsafe, ambiguous or blocked cases return empty and keep the normal planner path.
+     */
+    private Optional<VerifiedTemplate> verifiedTemplate(
+            CompanionEntity companion,
+            FreeTime state,
+            AutonomyFacts f,
+            AutonomySettings s,
+            DevelopmentPlan.Resolution development) {
+        if (!state.wish().isBlank()) return Optional.empty();
+        if (!(companion.level() instanceof net.minecraft.server.level.ServerLevel level)) return Optional.empty();
+        List<Need> assessed = NeedsAssessor.assess(f, state, s);
+        if (assessed.isEmpty() || assessed.getFirst().executor() != Executor.DIRECTOR) return Optional.empty();
+        NeedKind first = assessed.getFirst().kind();
+        Map<String, Integer> inventory = usableInventory(companion, s);
+        if (development != null
+                && development.milestone() != null
+                && development.milestone().need() == first
+                && !development.milestone().targetItem().isBlank()
+                && development.milestone().targetCount() > 0) {
+            String target = development.milestone().targetItem();
+            var matcher = dev.friendai.task.inventory.ItemMatcher.parse(target).orElse(null);
+            if (matcher != null && !matcher.label().startsWith("#")) {
+                int carried = inventory.getOrDefault(matcher.label(), 0);
+                int want = Math.min(64, development.milestone().targetCount());
+                if (carried < development.milestone().targetCount()) {
+                    int missing =
+                            Math.max(1, Math.min(64, development.milestone().targetCount() - carried));
+                    try {
+                        CraftPlan plan = CraftPlanner.planNew(
+                                target,
+                                missing,
+                                inventory,
+                                RecipeIndex.of(level),
+                                Stations.available(level, companion));
+                        if (plan.ok() && !plan.steps().isEmpty()) {
+                            JsonObject args = new JsonObject();
+                            args.addProperty("item", target);
+                            args.addProperty("count", missing);
+                            var step = new ReflexStep("craft_item", args);
+                            Need need = new Need(
+                                    first,
+                                    52,
+                                    Executor.DIRECTOR,
+                                    "craft " + missing + " " + target + " for "
+                                            + development.milestone().goal());
+                            List<ReflexStep> steps = List.of(step);
+                            if (FreeTimePlanGate.reviewSteps(config.get(), companion, first, steps)
+                                    .allowed()) {
+                                return Optional.of(new VerifiedTemplate(need, steps));
+                            }
+                        }
+                    } catch (RuntimeException unavailableRecipes) {
+                        // A recipe index that cannot be read keeps the normal planning path.
+                    }
+                }
+            }
+        }
+        if (first == NeedKind.PROCESS
+                && Stations.available(level, companion).contains(Station.FURNACE)
+                && hasUsableFuel(companion, inventory, s)) {
+            String raw = null;
+            int rawCount = 0;
+            for (String id : List.of("minecraft:raw_iron", "minecraft:raw_gold", "minecraft:raw_copper")) {
+                int count = inventory.getOrDefault(id, 0);
+                if (count > rawCount) {
+                    raw = id;
+                    rawCount = count;
+                }
+            }
+            if (raw != null && rawCount > 0) {
+                int count = Math.min(4, rawCount);
+                JsonObject args = new JsonObject();
+                args.addProperty("item", raw);
+                args.addProperty("count", count);
+                args.addProperty("station", "furnace");
+                args.addProperty("wait", true);
+                var step = new ReflexStep("smelt_items", args);
+                Need need = new Need(
+                        NeedKind.PROCESS,
+                        52,
+                        Executor.DIRECTOR,
+                        "smelt " + count + " " + raw + " in the nearby furnace");
+                List<ReflexStep> steps = List.of(step);
+                if (FreeTimePlanGate.reviewSteps(config.get(), companion, NeedKind.PROCESS, steps)
+                        .allowed()) {
+                    return Optional.of(new VerifiedTemplate(need, steps));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Map<String, Integer> usableInventory(CompanionEntity companion, AutonomySettings s) {
+        Map<String, Integer> held = new LinkedHashMap<>();
+        var inv = companion.inventory();
+        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+            ItemStack stack = inv.getItem(slot);
+            if (stack.isEmpty()) continue;
+            held.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+        }
+        ItemStack hand = companion.getMainHandItem();
+        if (!hand.isEmpty()) {
+            held.merge(BuiltInRegistries.ITEM.getKey(hand.getItem()).toString(), hand.getCount(), Integer::sum);
+        }
+        return SpendingFloors.usableInventory(held, companion.materialReserve().asMap(), SpendingFloors.of(s));
+    }
+
+    private static boolean hasUsableFuel(
+            CompanionEntity companion, Map<String, Integer> inventory, AutonomySettings s) {
+        var inv = companion.inventory();
+        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+            ItemStack stack = inv.getItem(slot);
+            if (stack.isEmpty() || !FuelPolicy.isFuel(stack)) continue;
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            if (inventory.getOrDefault(id, 0) > 0) return true;
+        }
+        return false;
     }
 
     /** Asks the director, through one brain event, to choose the next activity. */
