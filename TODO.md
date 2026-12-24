@@ -901,7 +901,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** StorageTests. Use a full bag with room only in a compatible stack after a non-fitting source slot. Verify eligible items move and every remainder stays accounted for.
 
-- [ ] **887. Detect stationary mounts within the stall deadline.**
+- [x] **887. Detect stationary mounts within the stall deadline.**
 
   **Priority.** Minor. Follow-up audit B21 at `f2e591708`.
 

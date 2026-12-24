@@ -146,7 +146,8 @@ public final class RideMountTask implements Task {
         double nz = horizontal < 1.0e-4 ? 0.0 : dz / horizontal;
         int obstacle = obstacleHeight(level, mount, nx, nz);
         if (obstacle >= 2) return dismount(c, "tall obstacle");
-        if (moving() && mount.getDeltaMovement().horizontalDistanceSqr() < 0.0004) {
+        boolean progressed = progress();
+        if (!progressed && mount.getDeltaMovement().horizontalDistanceSqr() < 0.0004) {
             if (++stalled >= STALLED_TICKS) return dismount(c, "stalled");
         } else {
             stalled = 0;
@@ -174,11 +175,12 @@ public final class RideMountTask implements Task {
         return TaskStatus.RUNNING;
     }
 
-    private boolean moving() {
+    /** Verified progress on this tick, whether from a changed position or real velocity. */
+    private boolean progress() {
         Vec3 now = mount.position();
-        boolean moved = lastPosition == null || now.distanceToSqr(lastPosition) > 0.0004;
+        boolean progressed = lastPosition == null || now.distanceToSqr(lastPosition) > 0.0004;
         lastPosition = now;
-        return moved;
+        return progressed;
     }
 
     private int obstacleHeight(ServerLevel level, Entity mount, double nx, double nz) {

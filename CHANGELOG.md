@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.427.0] - 2026-12-24
+
+### Fixed
+- A fully immobilized mount now dismounts safely at the short stall deadline instead of waiting for the full trip timeout, while a normally moving mount resets progress on real position or velocity.
+
 ## [0.426.0] - 2026-12-24
 
 ### Fixed
