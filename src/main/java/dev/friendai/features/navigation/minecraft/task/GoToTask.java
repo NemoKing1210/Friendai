@@ -391,8 +391,16 @@ public final class GoToTask implements Task {
         if (journey != null) {
             return switch (journey.tick(c)) {
                 case ARRIVED -> {
-                    summary = "reached " + coords();
-                    yield TaskStatus.SUCCESS;
+                    journey.stop(c);
+                    journey = null;
+                    if (atDestination(c)) {
+                        summary = "reached " + coords();
+                        yield TaskStatus.SUCCESS;
+                    }
+                    // The long leg can stop a floor away at the same X/Z; the ordinary final check must prove the
+                    // intended floor before arrival is reported, or fail honestly if it cannot be reached.
+                    mover.reset(c);
+                    yield TaskStatus.RUNNING;
                 }
                 case BLOCKED, CANCELLED -> {
                     if (tryBoatFallback(c)) yield TaskStatus.RUNNING;
@@ -416,6 +424,13 @@ public final class GoToTask implements Task {
                 return TaskStatus.RUNNING;
             }
         }
+    }
+
+    /** The ordinary final arrival check: horizontal tolerance like MoveHelper and within one block vertically. */
+    private boolean atDestination(TaskContext c) {
+        Vec3 position = c.companion().position();
+        double horizontal = Math.hypot(position.x - target.x, position.z - target.z);
+        return horizontal <= 1.5 && Math.abs(position.y - target.y) <= 1.0;
     }
 
     @Override

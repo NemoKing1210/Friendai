@@ -493,7 +493,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `CompanionSiblingTests` with a stationary leader, a persistently delayed sibling and an adjacent follower with a pending formation move. Verify that the nearby follower resumes after one bounded wait and that an inactive long leg does not retain its ticket.
 
-- [ ] **853. Verify the final floor before reporting long-distance arrival.**
+- [x] **853. Verify the final floor before reporting long-distance arrival.**
 
   **Priority.** Major. Audit A12 at `f2e591708`.
 
