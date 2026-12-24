@@ -338,7 +338,9 @@ public final class HandoffReceiveTask implements Task {
 
     @Override
     public int waitingTicks() {
-        return run.pending() ? ticks : -1;
+        // Publish inactivity, not total elapsed time: a progressing giver must not be stopped at the inactivity
+        // deadline while the hard ceiling still bounds a lost body in tick().
+        return run.pending() ? sinceProgress : -1;
     }
 
     @Override

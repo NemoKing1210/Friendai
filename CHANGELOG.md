@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.416.0] - 2026-12-24
+
+### Fixed
+- A long-distance handoff whose giver keeps making progress is no longer abandoned at the 600-tick inactivity deadline: the watchdog now measures inactivity since last progress while the absolute 2400-tick cap still settles a lost body cleanly.
+
 ## [0.415.0] - 2026-12-24
 
 ### Fixed

@@ -505,7 +505,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add a `ResourceJourneyTests` case with an ordinary `go_to` from over 64 blocks away and two loaded floors at the same X/Z. Verify success on the intended floor and an honest refusal if that floor is unreachable.
 
-- [ ] **854. Keep progressing handoffs alive past the inactivity deadline.**
+- [x] **854. Keep progressing handoffs alive past the inactivity deadline.**
 
   **Priority.** Major. Audit A07 at `f2e591708`.
 
