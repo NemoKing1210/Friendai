@@ -9,6 +9,7 @@ import dev.friendai.entity.CompanionRenamer;
 import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.QueueHold;
 import dev.friendai.execution.queue.QueueTradeScope;
+import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.memory.MemoryMenuActions;
 import dev.friendai.features.memory.MenuStatus;
@@ -111,6 +112,11 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.Promote
                 && !runtime.protocolConnections().supports(player, dev.friendai.protocol.ProtocolCapabilities.LEADER)) {
             // Leadership arrived after the roster page; a peer that only knows the page never sends this operation.
+            return;
+        }
+        if (request instanceof ControlRequest.PlanDecision
+                && !runtime.protocolConnections()
+                        .supports(player, dev.friendai.protocol.ProtocolCapabilities.PROPOSAL)) {
             return;
         }
         if (request instanceof ControlRequest.SelectCompanion select) {
@@ -282,6 +288,35 @@ public final class CompanionRequestHandler {
                 }
                 c.executionCoordinator().wakeQueue();
             });
+        } else if (request instanceof ControlRequest.PlanDecision decision) {
+            dev.friendai.agent.turn.CompanionBrain holder = shown.flatMap(entity -> entity.companionId())
+                    .flatMap(brains::brainOf)
+                    .orElse(null);
+            UserMessage message;
+            boolean ok = false;
+            if (holder == null) {
+                message = UserMessage.of("friendai.plan.not_pending", decision.proposalId());
+            } else {
+                var caller = new Caller(player.getUUID(), player.getName().getString(), AccessLevel.OWNER);
+                if (decision.approve()) {
+                    var outcome = holder.approvePendingPlanOutcome(caller, decision.proposalId());
+                    ok = outcome.started();
+                    message = ok
+                            ? UserMessage.of("friendai.plan.approved", decision.proposalId())
+                            : outcome.note().contains("expired")
+                                    ? UserMessage.of("friendai.plan.expired", decision.proposalId())
+                                    : UserMessage.of("friendai.plan.unavailable", decision.proposalId());
+                } else {
+                    var outcome = holder.rejectPendingPlanOutcome(caller, decision.proposalId());
+                    ok = outcome.rejected();
+                    message = ok
+                            ? UserMessage.of("friendai.plan.rejected", decision.proposalId())
+                            : outcome.note().contains("expired")
+                                    ? UserMessage.of("friendai.plan.expired", decision.proposalId())
+                                    : UserMessage.of("friendai.plan.not_pending", decision.proposalId());
+                }
+            }
+            answer(runtime, player, new MenuNoticeView(decision.proposalId(), ok, message));
         } else if (request instanceof ControlRequest.RetryLast) {
             shown.ifPresent(c -> retry(runtime, c, player, 0, ""));
         } else if (request instanceof ControlRequest.RetryJob retry) {
@@ -362,7 +397,8 @@ public final class CompanionRequestHandler {
                 || request instanceof ControlRequest.RetryLast
                 || request instanceof ControlRequest.RetryJob
                 || request instanceof ControlRequest.UpdateGoal
-                || request instanceof ControlRequest.QueueEdit) return DebugAccess.Action.STOP;
+                || request instanceof ControlRequest.QueueEdit
+                || request instanceof ControlRequest.PlanDecision) return DebugAccess.Action.STOP;
         if (request instanceof ControlRequest.Teleport) return DebugAccess.Action.TELEPORT;
         if (request instanceof ControlRequest.Rename) return DebugAccess.Action.RENAME;
         if (request instanceof ControlRequest.SetAutoRespawn) return DebugAccess.Action.SET_AUTO_RESPAWN;

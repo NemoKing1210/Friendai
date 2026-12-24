@@ -1410,5 +1410,10 @@
   "friendai.freetime.priority.base_and_workshop": "基地与工坊",
   "friendai.command.freetime.priority.set": "空闲时间偏好已保存：%s。",
   "friendai.command.freetime.priority.unknown": "未知的空闲时间偏好：%s（请使用 none、food_and_farming 或 base_and_workshop）。",
-  "friendai.command.freetime.status.preference": "空闲时间偏好：%s%s"
+  "friendai.command.freetime.status.preference": "空闲时间偏好：%s%s",
+  "friendai.plan.rejected": "计划提案 #%s 已被拒绝；未启动任何工作。",
+  "friendai.menu.pending_plan": "待批准计划 #%s — 将在 %s 秒后过期",
+  "friendai.menu.pending_plan.goal": "请求：%s",
+  "friendai.menu.pending_plan.approve": "批准并启动",
+  "friendai.menu.pending_plan.reject": "拒绝"
 }

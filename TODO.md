@@ -347,7 +347,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CompanionDeathTests` sets distinct beds for two siblings, reloads the relevant saved state and verifies that each respawns by its own bed. Removing one bed leaves the other sibling's point intact. Existing tests for shared legacy checkpoints, anchors and safe spawn still pass.
 
-- [ ] **840. Show the validated pending plan in the menu before approval.**
+- [x] **840. Show the validated pending plan in the menu before approval.**
 
   **Problem and observable result.** The companion can present a proposed plan in dialogue and the owner can approve it by ID through a command. Give the owner a card in the companion menu that shows the actual validated steps and lets them approve or reject that exact proposal.
 

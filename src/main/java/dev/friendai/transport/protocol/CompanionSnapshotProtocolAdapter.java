@@ -86,7 +86,8 @@ public final class CompanionSnapshotProtocolAdapter {
                 snapshot.outline(),
                 snapshot.holdReason(),
                 snapshot.turnPhase().token(),
-                target);
+                target,
+                snapshot.pendingPlan() == null ? dev.friendai.agent.plan.PendingPlanView.NONE : snapshot.pendingPlan());
     }
 
     public static CompanionSnapshot fromProtocol(CompanionSnapshotView view) {
@@ -158,7 +159,8 @@ public final class CompanionSnapshotProtocolAdapter {
                 view.routine(),
                 view.outline(),
                 view.holdReason(),
-                TurnPhase.fromToken(view.turnPhase()));
+                TurnPhase.fromToken(view.turnPhase()),
+                view.pendingPlan() == null ? dev.friendai.agent.plan.PendingPlanView.NONE : view.pendingPlan());
     }
 
     private static CompanionSnapshotView.QueueItem.NoteKey toNote(QueueNote note) {

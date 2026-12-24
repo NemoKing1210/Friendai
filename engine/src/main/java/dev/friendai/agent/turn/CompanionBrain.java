@@ -2135,6 +2135,47 @@ public final class CompanionBrain {
                 + " Do not start or add anything; approval is their typed action on proposal #" + proposalId + ".";
     }
 
+    /** The validated pending proposal for the owner's menu card, or empty when none waits or it expired. */
+    public java.util.Optional<dev.friendai.agent.plan.PendingPlanView> pendingPlanView(UUID owner) {
+        if (owner == null) return java.util.Optional.empty();
+        PendingPlan pending = pendingPlans.get(owner);
+        if (pending == null) return java.util.Optional.empty();
+        long now = scheduler.nowMillis();
+        if (pendingPlanExpired(pending)) {
+            pendingPlans.remove(owner);
+            return java.util.Optional.empty();
+        }
+        long remainingMillis = Math.max(0L, pending.createdAtMillis() + PROPOSAL_TTL_MILLIS - now);
+        return java.util.Optional.of(new dev.friendai.agent.plan.PendingPlanView(
+                pending.id(),
+                Math.max(0L, remainingMillis / 1_000L),
+                pending.order().text(),
+                dev.friendai.agent.plan.PlanPreview.lines(pending.proposal()),
+                pending.proposal().rationale(),
+                pending.proposal().expectedOutcome()));
+    }
+
+    /** Scoped rejection of the exact pending proposal identity; nothing is queued and a replay is refused. */
+    public ProposalDecision rejectPendingPlanOutcome(Caller caller, long proposalId) {
+        if (caller == null || caller.access() != AccessLevel.OWNER) {
+            return new ProposalDecision(false, "Only the owner can reject a plan proposal.");
+        }
+        PendingPlan pending = pendingPlans.get(caller.uuid());
+        if (pending == null || pending.id() != proposalId) {
+            return new ProposalDecision(
+                    false, "There is no plan proposal #" + proposalId + " waiting for your approval.");
+        }
+        pendingPlans.remove(caller.uuid());
+        if (pendingPlanExpired(pending)) {
+            return new ProposalDecision(
+                    false, "Plan proposal #" + proposalId + " has expired; ask to see the plan again.");
+        }
+        return new ProposalDecision(true, "The owner rejected plan proposal #" + proposalId + "; nothing was started.");
+    }
+
+    /** Outcome of a scoped rejection, mirroring {@link ApprovalOutcome} for the menu notice. */
+    public record ProposalDecision(boolean rejected, String note) {}
+
     /** The proposal this owner may approve, or empty when none is waiting or the waiting one expired. */
     public java.util.OptionalLong pendingPlanId(UUID owner) {
         PendingPlan pending = pendingPlans.get(owner);

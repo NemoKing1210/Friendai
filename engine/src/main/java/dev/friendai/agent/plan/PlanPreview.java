@@ -23,12 +23,26 @@ public final class PlanPreview {
     private PlanPreview() {}
 
     public static String summarize(PlanProposal proposal) {
-        if (proposal == null || proposal.plan() == null) return "";
-        Counter counter = new Counter();
-        List<String> lines = render(proposal.plan().nodes(), counter);
+        List<String> lines = lines(proposal);
         if (lines.isEmpty()) return "";
         String text = "Preview: " + String.join("; ", lines);
         return text.length() <= MAX_CHARS ? text : text.substring(0, MAX_CHARS).strip();
+    }
+
+    /** The bounded structured lines of the validated plan, one per action or branch, for the approval card. */
+    public static List<String> lines(PlanProposal proposal) {
+        if (proposal == null || proposal.plan() == null) return List.of();
+        Counter counter = new Counter();
+        List<String> rendered = render(proposal.plan().nodes(), counter);
+        List<String> bounded = new ArrayList<>();
+        int chars = 0;
+        for (String line : rendered) {
+            if (bounded.size() >= MAX_STEPS || chars >= MAX_CHARS) break;
+            String clipped = line.length() <= MAX_CHARS - chars ? line : line.substring(0, MAX_CHARS - chars);
+            bounded.add(clipped);
+            chars += clipped.length();
+        }
+        return List.copyOf(bounded);
     }
 
     /**

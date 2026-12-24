@@ -1410,5 +1410,10 @@
   "friendai.freetime.priority.base_and_workshop": "base et atelier",
   "friendai.command.freetime.priority.set": "Préférence de temps libre enregistrée : %s.",
   "friendai.command.freetime.priority.unknown": "Préférence de temps libre inconnue : %s (utilisez none, food_and_farming ou base_and_workshop).",
-  "friendai.command.freetime.status.preference": "Préférence de temps libre : %s%s"
+  "friendai.command.freetime.status.preference": "Préférence de temps libre : %s%s",
+  "friendai.plan.rejected": "Proposition de plan #%s rejetée ; rien n’a été lancé.",
+  "friendai.menu.pending_plan": "Plan en attente #%s — expire dans %ss",
+  "friendai.menu.pending_plan.goal": "Demande : %s",
+  "friendai.menu.pending_plan.approve": "Approuver et lancer",
+  "friendai.menu.pending_plan.reject": "Rejeter"
 }

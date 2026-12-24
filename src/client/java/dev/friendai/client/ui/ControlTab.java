@@ -1,6 +1,7 @@
 package dev.friendai.client.ui;
 
 import dev.friendai.agent.goal.GoalBoard;
+import dev.friendai.agent.plan.PendingPlanView;
 import dev.friendai.client.debug.DebugLabelKeys;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
@@ -49,7 +50,9 @@ final class ControlTab extends StatefulMenuTab {
         "friendai.menu.resume",
         "friendai.menu.retry",
         "friendai.menu.plan_pause",
-        "friendai.menu.plan_resume"
+        "friendai.menu.plan_resume",
+        "friendai.menu.pending_plan.approve",
+        "friendai.menu.pending_plan.reject"
     };
 
     // The unsent edit belongs to this companion's Overview page.
@@ -67,6 +70,8 @@ final class ControlTab extends StatefulMenuTab {
     private FlatButton planPause;
     private FlatButton planResume;
     private FlatButton planDefer;
+    private FlatButton planApprove;
+    private FlatButton planReject;
     private EditBox goalBox;
     private FlatButton goalSave;
     private int buttonsTop;
@@ -74,7 +79,7 @@ final class ControlTab extends StatefulMenuTab {
     @Override
     public void init(Host host, int left, int top, int width, int height) {
         // Every button, laid out by how many fit side by side; each must hold its own translated label.
-        int buttons = 9;
+        int buttons = 11;
         int perButton = widestLabel(host) + BUTTON_TEXT_PAD;
         int columns = columnsFor(width, buttons, perButton);
         int rows = (buttons + columns - 1) / columns;
@@ -146,6 +151,23 @@ final class ControlTab extends StatefulMenuTab {
                 () -> planId().ifPresent(
                                 id -> CompanionRequests.send(new ControlRequest.QueueEdit("resume", id, 0, 0, "")))));
         index++;
+        planApprove = host.add(new FlatButton(
+                x(left, buttonWidth, columns, index),
+                y(index, columns),
+                buttonWidth,
+                BUTTON_HEIGHT,
+                Component.translatable("friendai.menu.pending_plan.approve"),
+                Ui.GOOD,
+                () -> pendingPlan().ifPresent(plan -> CompanionRequests.send(pendingPlanDecision(plan, true)))));
+        index++;
+        planReject = host.add(new FlatButton(
+                x(left, buttonWidth, columns, index),
+                y(index, columns),
+                buttonWidth,
+                BUTTON_HEIGHT,
+                Component.translatable("friendai.menu.pending_plan.reject"),
+                Ui.BAD,
+                () -> pendingPlan().ifPresent(plan -> CompanionRequests.send(pendingPlanDecision(plan, false)))));
         tick();
     }
 
@@ -265,6 +287,28 @@ final class ControlTab extends StatefulMenuTab {
         return buttonsTop + (index / columns) * (BUTTON_HEIGHT + GAP);
     }
 
+    /** The validated pending plan this menu shows, or empty when none is waiting. */
+    private Optional<PendingPlanView> pendingPlan() {
+        return state.snapshot().map(CompanionSnapshot::pendingPlan).filter(plan -> plan != null && plan.present());
+    }
+
+    static ControlRequest pendingPlanDecision(PendingPlanView plan, boolean approve) {
+        return new ControlRequest.PlanDecision(plan.id(), approve);
+    }
+
+    /** The bounded structured lines the pending card shows: request, numbered validated steps and outcome. */
+    static List<String> pendingPlanLines(PendingPlanView plan) {
+        if (plan == null || !plan.present()) return List.of();
+        List<String> lines = new ArrayList<>();
+        if (!plan.goal().isBlank()) lines.add("request:" + plan.goal());
+        for (int i = 0; i < plan.steps().size(); i++) {
+            lines.add((i + 1) + ". " + plan.steps().get(i));
+        }
+        if (!plan.rationale().isBlank()) lines.add("why:" + plan.rationale());
+        if (!plan.expectedOutcome().isBlank()) lines.add("expected:" + plan.expectedOutcome());
+        return List.copyOf(lines);
+    }
+
     /** The newest history row a retry may name: one that ended failed, timed out or cancelled. */
     private Optional<TaskRecord> retryTarget() {
         return state.snapshot()
@@ -362,6 +406,18 @@ final class ControlTab extends StatefulMenuTab {
         if (planPause != null) planPause.active = connected && present && planId().isPresent();
         if (planResume != null) planResume.active = connected && present && planId().isPresent();
         if (planDefer != null) planDefer.active = connected && present && planId().isPresent();
+        boolean pendingAvailable = connected
+                && present
+                && CompanionRequests.planProposalSupported()
+                && pendingPlan().isPresent();
+        if (planApprove != null) {
+            planApprove.visible = pendingAvailable;
+            planApprove.active = pendingAvailable;
+        }
+        if (planReject != null) {
+            planReject.visible = pendingAvailable;
+            planReject.active = pendingAvailable;
+        }
         pause.setMessage(workLabel());
         syncGoal();
     }
@@ -408,6 +464,15 @@ final class ControlTab extends StatefulMenuTab {
         drawHeader(g, font, s, left, contentTop, width);
         int y = contentTop + HEADER_HEIGHT + GAP;
         int limit = buttonsTop - GAP;
+        PendingPlanView pending =
+                s.pendingPlan() != null && s.pendingPlan().present() && CompanionRequests.planProposalSupported()
+                        ? s.pendingPlan()
+                        : PendingPlanView.NONE;
+        if (pending.present() && limit - y >= 44) {
+            int cardHeight = pendingCardHeight(pending);
+            drawPendingPlan(g, font, pending, left, y, width, cardHeight);
+            y += cardHeight + GAP;
+        }
         if (s.present() && limit - y >= VITALS_HEIGHT + GAP + 40) {
             drawVitals(g, font, s.vitals(), left, y, width);
             y += VITALS_HEIGHT + GAP;
@@ -561,6 +626,36 @@ final class ControlTab extends StatefulMenuTab {
         return value == Math.floor(value)
                 ? String.valueOf((int) value)
                 : String.format(java.util.Locale.ROOT, "%.1f", value);
+    }
+
+    private static int pendingCardHeight(PendingPlanView pending) {
+        List<String> lines = pendingPlanLines(pending);
+        int shown = Math.min(lines.size(), 7);
+        return 22 + shown * 10 + 6;
+    }
+
+    private void drawPendingPlan(
+            GuiGraphicsExtractor g, Font font, PendingPlanView pending, int left, int top, int width, int height) {
+        Ui.card(g, left, top, width, height);
+        Ui.heading(
+                g,
+                font,
+                Component.translatable("friendai.menu.pending_plan", pending.id(), pending.expiresInSeconds()),
+                left + PAD,
+                top + 4,
+                width - 2 * PAD);
+        g.enableScissor(left + 1, top + 16, left + width - 1, top + height - 1);
+        int rowY = top + 18;
+        List<String> lines = pendingPlanLines(pending);
+        int shown = Math.min(lines.size(), 7);
+        for (int i = 0; i < shown; i++) {
+            Ui.text(g, font, Ui.clip(font, lines.get(i), width - 2 * PAD), left + PAD, rowY, Ui.TEXT);
+            rowY += 10;
+        }
+        if (lines.size() > shown) {
+            Ui.text(g, font, "…", left + PAD, rowY, Ui.DIM);
+        }
+        g.disableScissor();
     }
 
     private void drawActivity(

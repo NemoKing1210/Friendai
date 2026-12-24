@@ -37,7 +37,8 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.SelectCompanion,
                 ControlRequest.Promote,
                 ControlRequest.Team,
-                ControlRequest.StopTeam {
+                ControlRequest.StopTeam,
+                ControlRequest.PlanDecision {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -337,6 +338,18 @@ public sealed interface ControlRequest extends ClientRequest
      * Makes one of the caller's own live companions the owner's leader, which is the primary the crew and legacy
      * owner-keyed operations resolve to. The server validates the target against the caller's roster.
      */
+    /** Approves or rejects one exact pending validated plan shown in the menu card. */
+    record PlanDecision(long proposalId, boolean approve) implements ControlRequest {
+        public PlanDecision {
+            if (proposalId <= 0) throw new IllegalArgumentException("proposal id");
+        }
+
+        @Override
+        public int operationId() {
+            return 31;
+        }
+    }
+
     record Promote(CompanionId target) implements ControlRequest {
         public Promote {
             if (target == null) throw new IllegalArgumentException("target");

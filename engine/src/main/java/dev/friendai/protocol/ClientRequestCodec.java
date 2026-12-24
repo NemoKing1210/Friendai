@@ -560,7 +560,10 @@ public final class ClientRequestCodec {
             out.writeUuid(select.target().value());
         else if (request instanceof ControlRequest.Promote promote)
             out.writeUuid(promote.target().value());
-        else if (!(request instanceof ControlRequest.Subscribe
+        else if (request instanceof ControlRequest.PlanDecision decision) {
+            out.writeLong(decision.proposalId());
+            out.writeBoolean(decision.approve());
+        } else if (!(request instanceof ControlRequest.Subscribe
                 || request instanceof ControlRequest.Unsubscribe
                 || request instanceof ControlRequest.Summon
                 || request instanceof ControlRequest.Dismiss
@@ -613,6 +616,7 @@ public final class ClientRequestCodec {
             case 28 -> new ControlRequest.Promote(new CompanionId(in.readUuid()));
             case 29 -> new ControlRequest.Team();
             case 30 -> new ControlRequest.StopTeam();
+            case 31 -> new ControlRequest.PlanDecision(in.readLong(), in.readBoolean());
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.402.0] - 2026-12-24
+
+### Added
+- A plan shown for owner approval now appears as a card in the companion menu with the actual validated steps, request, outcome and expiry, plus Approve and Reject buttons for that exact proposal. Expired, replaced, unauthorized or another companion's cards cannot start work, rejection changes nothing, and the existing `/friendai plan approve` command keeps working.
+
 ## [0.401.0] - 2026-12-24
 
 ### Added

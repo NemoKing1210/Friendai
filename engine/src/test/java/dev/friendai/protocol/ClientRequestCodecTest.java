@@ -134,4 +134,21 @@ final class ClientRequestCodecTest {
                         .value()
                         .request());
     }
+
+    @Test
+    void pendingPlanDecisionsRoundTripWithTheirExactId() {
+        var approve = new ControlRequest.PlanDecision(5L, true);
+        var reject = new ControlRequest.PlanDecision(5L, false);
+        DecodeResult<DecodedClientRequest> first = ClientRequestCodec.decode(ClientRequestCodec.encode(1, approve));
+        assertInstanceOf(DecodeResult.Valid.class, first);
+        assertEquals(
+                approve,
+                ((DecodeResult.Valid<DecodedClientRequest>) first).value().request());
+        DecodeResult<DecodedClientRequest> second = ClientRequestCodec.decode(ClientRequestCodec.encode(2, reject));
+        assertInstanceOf(DecodeResult.Valid.class, second);
+        assertEquals(
+                reject,
+                ((DecodeResult.Valid<DecodedClientRequest>) second).value().request());
+        assertThrows(IllegalArgumentException.class, () -> new ControlRequest.PlanDecision(0L, true));
+    }
 }

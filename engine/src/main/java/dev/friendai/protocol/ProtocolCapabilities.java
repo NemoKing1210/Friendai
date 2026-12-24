@@ -14,6 +14,8 @@ public final class ProtocolCapabilities {
     public static final String MENU_NOTICE = "friendai:control.notice";
     /** Whether the peer understands the roster {@code Promote} operation. */
     public static final String LEADER = "friendai:control.leader";
+    /** Whether the peer understands the pending plan approval card and its scoped decision. */
+    public static final String PROPOSAL = "friendai:control.proposal";
 
     /** Whether the peer understands a speech view whose text is a translation key resolved on the client. */
     public static final String SPEECH_LOCALIZED = "friendai:speech.localized";
@@ -32,6 +34,7 @@ public final class ProtocolCapabilities {
             "friendai:control.retry",
             "friendai:control.roster",
             LEADER,
+            PROPOSAL,
             CREW,
             CAMPFIRE_MUSIC,
             SNAPSHOT_TARGET,
@@ -74,6 +77,7 @@ public final class ProtocolCapabilities {
                 "friendai:control.retry",
                 "friendai:control.roster",
                 LEADER,
+                PROPOSAL,
                 CREW,
                 CAMPFIRE_MUSIC,
                 SNAPSHOT_TARGET,

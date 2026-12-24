@@ -58,7 +58,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `agent/llm/provider` | Provider presets, routing rules, context windows and registry | `ProviderRegistry`, `ProviderPreset`, `RoutingRule`, `Route`, `ContextWindows` |
 | `agent/llm/stream` | Incremental streaming decoders and response assembly | `StreamingLlmGateway`, `StreamDecoder`, `StreamAccumulator`, `AnthropicStreamDecoder`, `SseFrames` |
 | `agent/perception` | Pure perception prompt views (self, owner, area, biome, time, hunger, crew) | `PerceptionSnapshot`, `SelfStatus`, `OwnerFocus`, `AreaMap`, `BiomeTraits`, `DayTime`, `HungerStatus`, `TeammateView`, `UndergroundSurvey` |
-| `agent/plan` | Model-backed planner, plan shape, parser, authority, failures | `LlmPlanner`, `PlannerParser`, `PlanShape`, `PlannerObjective`, `PlanAuthority`, `PlanFailure` |
+| `agent/plan` | Model-backed planner, plan shape, parser, authority, failures | `LlmPlanner`, `PlannerParser`, `PlanShape`, `PlannerObjective`, `PlanAuthority`, `PlanFailure`, `PlanPreview`, `PendingPlanView` |
 | `agent/prompt` | Prompt sections and the budgeted assembler | `PromptAssembler`, `PromptSection`, `DefaultSections`, `MissionText` |
 | `agent/recover` | Failure classification, recovery advice, repeated-blocker book | `FailureHandler`, `RecoveryAdvisor`, `RecoveryIncidentBook`, `RepeatedBlockerDetector` |
 | `agent/route` | Deterministic turn routing and plan-need policy | `TurnRouter`, `TurnMode`, `PlanningPolicy`, `PlanSubject`, `RouteSignals` |

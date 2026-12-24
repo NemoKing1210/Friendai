@@ -1410,5 +1410,10 @@
   "friendai.freetime.priority.base_and_workshop": "база и мастерская",
   "friendai.command.freetime.priority.set": "Предпочтение свободного времени сохранено: %s.",
   "friendai.command.freetime.priority.unknown": "Неизвестное предпочтение свободного времени: %s (используйте none, food_and_farming или base_and_workshop).",
-  "friendai.command.freetime.status.preference": "Предпочтение свободного времени: %s%s"
+  "friendai.command.freetime.status.preference": "Предпочтение свободного времени: %s%s",
+  "friendai.plan.rejected": "Предложение плана #%s отклонено; ничего не запущено.",
+  "friendai.menu.pending_plan": "Ожидающий план #%s — истекает через %s с",
+  "friendai.menu.pending_plan.goal": "Запрос: %s",
+  "friendai.menu.pending_plan.approve": "Одобрить и запустить",
+  "friendai.menu.pending_plan.reject": "Отклонить"
 }

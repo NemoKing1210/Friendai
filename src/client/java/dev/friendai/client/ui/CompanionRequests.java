@@ -56,6 +56,14 @@ public final class CompanionRequests {
                         .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.CREW);
     }
 
+    /** Whether the peer shows and decides the validated pending plan card. */
+    public static boolean planProposalSupported() {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        return session != null
+                && FriendaiClient.runtime()
+                        .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.PROPOSAL);
+    }
+
     /** Whether the peer accepts a retry that names the job, not only the last direct one. */
     public static boolean targetedRetrySupported() {
         ClientSessionId session = FriendaiClient.runtime().sessionId();

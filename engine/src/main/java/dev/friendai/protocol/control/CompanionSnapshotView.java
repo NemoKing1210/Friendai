@@ -1,5 +1,6 @@
 package dev.friendai.protocol.control;
 
+import dev.friendai.agent.plan.PendingPlanView;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.foundation.diagnostics.LogEntry;
 import java.util.List;
@@ -44,7 +45,8 @@ public record CompanionSnapshotView(
         boolean outline,
         String holdReason,
         String turnPhase,
-        Target target) {
+        Target target,
+        PendingPlanView pendingPlan) {
 
     /** The snapshot shape used by peers without the target capability. */
     public CompanionSnapshotView(
@@ -122,7 +124,8 @@ public record CompanionSnapshotView(
                 outline,
                 holdReason,
                 "",
-                null);
+                null,
+                PendingPlanView.NONE);
     }
 
     /**
@@ -343,7 +346,8 @@ public record CompanionSnapshotView(
                 false,
                 "",
                 "",
-                null);
+                null,
+                PendingPlanView.NONE);
     }
 
     /** The shape before the phase, so a payload reader that predates it keeps compiling. */
@@ -418,7 +422,8 @@ public record CompanionSnapshotView(
                 false,
                 "",
                 "",
-                null);
+                null,
+                PendingPlanView.NONE);
     }
 
     public CompanionSnapshotView {

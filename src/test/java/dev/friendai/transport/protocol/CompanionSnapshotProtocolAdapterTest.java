@@ -68,7 +68,8 @@ final class CompanionSnapshotProtocolAdapterTest {
                 "",
                 false,
                 "",
-                TurnPhase.PLANNING);
+                TurnPhase.PLANNING,
+                dev.friendai.agent.plan.PendingPlanView.NONE);
 
         assertEquals(
                 snapshot,

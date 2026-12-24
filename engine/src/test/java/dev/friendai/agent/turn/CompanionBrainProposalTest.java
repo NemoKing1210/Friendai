@@ -237,6 +237,53 @@ class CompanionBrainProposalTest {
     }
 
     @Test
+    void thePendingPlanCardShowsValidatedStepsAndRejectsOnlyItsExactIdentity() {
+        port.answer = CompletableFuture.completedFuture(chestProposal(2));
+        showProposal("Here is the plan.");
+        long id = brain.pendingPlanId(OWNER).orElseThrow();
+        var view = brain.pendingPlanView(OWNER).orElseThrow();
+        assertEquals(id, view.id());
+        assertTrue(view.goal().contains(PROPOSE_ONLY), view.goal());
+        assertTrue(
+                view.steps().stream()
+                        .anyMatch(line -> line.contains("take_items minecraft:oak_planks x4")
+                                && line.contains("source chest at 2 64 0")),
+                "the card shows the actual validated step: " + view.steps());
+
+        var guest = new Caller(UUID.randomUUID(), "Guest", AccessLevel.GUEST);
+        assertFalse(brain.rejectPendingPlanOutcome(guest, id).rejected(), "only the owner can reject");
+        assertFalse(brain.approvePendingPlanOutcome(guest, id).started(), "only the owner can approve");
+        assertTrue(brain.pendingPlanView(OWNER).isPresent(), "unauthorized attempts leave the proposal");
+
+        var rejected = brain.rejectPendingPlanOutcome(owner(), id);
+        assertTrue(rejected.rejected(), rejected.note());
+        assertTrue(port.applied.isEmpty(), "rejection starts nothing");
+        assertTrue(brain.pendingPlanView(OWNER).isEmpty(), "the rejected card is gone");
+        assertFalse(brain.rejectPendingPlanOutcome(owner(), id).rejected(), "a replayed rejection is refused");
+        assertFalse(brain.approvePendingPlanOutcome(owner(), id).started(), "a rejected id cannot be approved later");
+    }
+
+    @Test
+    void anExpiredOrReplacedCardIsNoLongerShownOrApprovable() {
+        showProposal("First plan.");
+        long first = brain.pendingPlanId(OWNER).orElseThrow();
+        assertTrue(brain.pendingPlanView(OWNER).isPresent());
+        port.answer = CompletableFuture.completedFuture(chestProposal(9));
+        gateway.enqueue(calls("", planRequest("p2", true)));
+        gateway.enqueue(text("Second plan."));
+        brain.post(said("No, use the other chest instead."));
+        long second = brain.pendingPlanId(OWNER).orElseThrow();
+        assertEquals(second, brain.pendingPlanView(OWNER).orElseThrow().id());
+        assertTrue(brain.pendingPlanView(OWNER).orElseThrow().steps().stream()
+                .anyMatch(line -> line.contains("source chest at 9 64 0")));
+        assertFalse(brain.approvePendingPlanOutcome(owner(), first).started(), "the replaced card cannot act");
+        scheduler.advance(CompanionBrain.PROPOSAL_TTL_MILLIS + 1);
+        assertTrue(brain.pendingPlanView(OWNER).isEmpty(), "an expired card is no longer shown");
+        assertFalse(brain.approvePendingPlanOutcome(owner(), second).started(), "an expired card cannot start");
+        assertFalse(brain.rejectPendingPlanOutcome(owner(), second).rejected(), "an expired card cannot be rejected");
+    }
+
+    @Test
     void textAloneCannotApproveTheProposal() {
         showProposal("Here is the plan.");
         long id = brain.pendingPlanId(OWNER).orElseThrow();

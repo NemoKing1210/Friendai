@@ -1410,5 +1410,10 @@
   "friendai.freetime.priority.base_and_workshop": "base and workshop",
   "friendai.command.freetime.priority.set": "Free-time preference saved: %s.",
   "friendai.command.freetime.priority.unknown": "Unknown free-time preference: %s (use none, food_and_farming or base_and_workshop).",
-  "friendai.command.freetime.status.preference": "Free-time preference: %s%s"
+  "friendai.command.freetime.status.preference": "Free-time preference: %s%s",
+  "friendai.plan.rejected": "Plan proposal #%s rejected; nothing was started.",
+  "friendai.menu.pending_plan": "Pending plan #%s — expires in %ss",
+  "friendai.menu.pending_plan.goal": "Request: %s",
+  "friendai.menu.pending_plan.approve": "Approve and start",
+  "friendai.menu.pending_plan.reject": "Reject"
 }

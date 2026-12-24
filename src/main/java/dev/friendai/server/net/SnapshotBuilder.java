@@ -138,7 +138,8 @@ public final class SnapshotBuilder {
                     "",
                     outline,
                     "",
-                    TurnPhase.IDLE);
+                    TurnPhase.IDLE,
+                    dev.friendai.agent.plan.PendingPlanView.NONE);
         }
         CompanionEntity c = companion.get();
         TurnPhase turnPhase =
@@ -193,7 +194,10 @@ public final class SnapshotBuilder {
                 runtime.sessions().routines().status(owner),
                 outline,
                 c.executionCoordinator().holdReason(),
-                turnPhase);
+                turnPhase,
+                shownId.flatMap(brains::brainOf)
+                        .flatMap(brain -> brain.pendingPlanView(owner))
+                        .orElse(dev.friendai.agent.plan.PendingPlanView.NONE));
     }
 
     /**

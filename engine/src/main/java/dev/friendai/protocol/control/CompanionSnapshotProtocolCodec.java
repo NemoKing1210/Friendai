@@ -127,7 +127,8 @@ public final class CompanionSnapshotProtocolCodec {
                 snapshot.outline(),
                 snapshot.holdReason() == null ? "" : snapshot.holdReason(),
                 snapshot.turnPhase() == null ? "" : snapshot.turnPhase(),
-                snapshot.target());
+                snapshot.target(),
+                snapshot.pendingPlan() == null ? dev.friendai.agent.plan.PendingPlanView.NONE : snapshot.pendingPlan());
     }
 
     private static void validate(CompanionSnapshotView snapshot) {
@@ -221,6 +222,18 @@ public final class CompanionSnapshotProtocolCodec {
         if (!TurnPhase.isToken(snapshot.turnPhase()))
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         text(snapshot.turnPhase(), 16);
+        var pending = snapshot.pendingPlan();
+        if (pending != null) {
+            if (pending.id() < 0
+                    || pending.expiresInSeconds() < 0
+                    || pending.steps().size() > 12) {
+                throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+            }
+            text(pending.goal(), 800);
+            for (String step : pending.steps()) text(step, 640);
+            text(pending.rationale(), 800);
+            text(pending.expectedOutcome(), 800);
+        }
     }
 
     private static void text(String value, int maxBytes) {

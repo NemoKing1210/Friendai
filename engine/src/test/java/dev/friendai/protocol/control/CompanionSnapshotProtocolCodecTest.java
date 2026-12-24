@@ -339,7 +339,8 @@ final class CompanionSnapshotProtocolCodecTest {
                 base.outline(),
                 base.holdReason(),
                 phase,
-                null);
+                null,
+                dev.friendai.agent.plan.PendingPlanView.NONE);
     }
 
     private static CompanionSnapshotView snapshotWithLog(List<LogEntry> log, CompanionSnapshotView.Target target) {
@@ -381,6 +382,7 @@ final class CompanionSnapshotProtocolCodecTest {
                 false,
                 "",
                 "",
-                target);
+                target,
+                dev.friendai.agent.plan.PendingPlanView.NONE);
     }
 }

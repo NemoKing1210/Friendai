@@ -427,7 +427,12 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Before asking the director, `FreeTimeDriver.verifiedTemplate` may start one unambiguous routine step from
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; A validated show-only plan lives on its companion's `CompanionBrain` (`PendingPlanView`, bounded steps from
+    `PlanPreview.lines`) and is projected into the selected companion's control snapshot for the menu card. The owner
+    approves or rejects that exact identity through `ControlRequest.PlanDecision` (gated by the
+    `friendai:control.proposal` capability) or the existing `/friendai plan approve` command; both reuse the same
+    expiry and admission checks, reject clears the proposal without starting work, and a replaced, expired, foreign or
+    sibling card cannot act. Before asking the director, `FreeTimeDriver.verifiedTemplate` may start one unambiguous routine step from
     verified facts through the existing template admission: crafting the active development milestone's missing item
     when every ingredient is carried (craft plan verified with floors/reservations and the plan gate), or smelting a
     bounded carried raw-ore batch at a nearby furnace with usable fuel; missing inputs, invalid stations, ambiguous

@@ -1,5 +1,6 @@
 package dev.friendai.presentation.companion;
 
+import dev.friendai.agent.plan.PendingPlanView;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.diagnostics.LogEntry;
@@ -66,7 +67,8 @@ public record CompanionSnapshot(
         String routine,
         boolean outline,
         String holdReason,
-        TurnPhase turnPhase) {
+        TurnPhase turnPhase,
+        PendingPlanView pendingPlan) {
     public static final int MAX_ACTIVITY = 200;
     public static final int MAX_NEXT = 160;
     public static final int MAX_BUDGET = 80;
@@ -365,7 +367,8 @@ public record CompanionSnapshot(
                 routine,
                 outline,
                 "",
-                TurnPhase.IDLE);
+                TurnPhase.IDLE,
+                PendingPlanView.NONE);
     }
 
     /** The shape before the turn phase, so a caller that does not report one stays unchanged. */
@@ -443,7 +446,8 @@ public record CompanionSnapshot(
                 routine,
                 outline,
                 holdReason,
-                TurnPhase.IDLE);
+                TurnPhase.IDLE,
+                PendingPlanView.NONE);
     }
 
     public CompanionSnapshot {
