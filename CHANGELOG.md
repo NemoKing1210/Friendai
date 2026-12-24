@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.447.0] - 2026-12-24
+
+### Fixed
+- Autonomous plan preflight now simulates executable conditional branches and repeat iterations instead of concatenating them: mutually exclusive branches no longer falsely consume each other's stock, while a repeat exceeding the carried supplies is refused before starting.
+
 ## [0.446.0] - 2026-12-24
 
 ### Fixed

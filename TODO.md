@@ -553,7 +553,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `TeamDelegationTests` with a paused worker crossing a controlled deadline, an unrelated runnable job and a receipt arriving near settlement. Assert that only the expired run is settled, with accurate outstanding counts and one terminal report.
 
-- [ ] **858. Preflight autonomous crafting along executable plan branches.**
+- [x] **858. Preflight autonomous crafting along executable plan branches.**
 
   **Priority.** Major. Audit A13 at `f2e591708`.
 

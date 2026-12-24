@@ -227,7 +227,7 @@ final class FreeTimePlanGate {
             return Outcome.refuse("outside-bounds", boundsProblem);
         }
         String craftProblem = craftPreflight(
-                actions, inventory(companion), RecipeIndex.of(level), Stations.available(level, companion));
+                normalized, inventory(companion), RecipeIndex.of(level), Stations.available(level, companion));
         if (!craftProblem.isEmpty()) {
             return Outcome.refuse("craft-missing", craftProblem);
         }
@@ -394,9 +394,28 @@ final class FreeTimePlanGate {
      */
     static String craftPreflight(
             JsonArray steps, Map<String, Integer> inventory, RecipeBook book, java.util.Set<Station> stationsNearby) {
-        List<JsonObject> actions = new ArrayList<>();
-        collectActions(steps, actions);
-        return craftPreflight(actions, inventory, book, stationsNearby);
+        if (steps == null || steps.isEmpty() || book == null) return "";
+        java.util.EnumSet<Station> stations = java.util.EnumSet.noneOf(Station.class);
+        if (stationsNearby != null) stations.addAll(stationsNearby);
+        Map<String, Integer> startInventory = new LinkedHashMap<>();
+        if (inventory != null) {
+            inventory.forEach((item, amount) -> {
+                if (item != null && amount != null && amount > 0) startInventory.put(item, amount);
+            });
+        }
+        PathState initial = new PathState(startInventory, stations, false);
+        int[] budget = {512};
+        List<PathState> states;
+        try {
+            states = simulateNodes(steps, List.of(initial), book, 0, budget);
+        } catch (BudgetExhausted exhausted) {
+            // A plan larger than the bounded path simulation is left to live replanning rather than refused.
+            return "";
+        }
+        for (PathState state : states) {
+            if (state.error != null) return state.error;
+        }
+        return "";
     }
 
     static String craftPreflight(
@@ -405,55 +424,138 @@ final class FreeTimePlanGate {
             RecipeBook book,
             java.util.Set<Station> stationsNearby) {
         if (actions == null || actions.isEmpty() || book == null) return "";
-        Map<String, Integer> sim = new LinkedHashMap<>();
-        if (inventory != null) {
-            inventory.forEach((item, amount) -> {
-                if (item != null && amount != null && amount > 0) sim.put(item, amount);
-            });
-        }
-        java.util.EnumSet<Station> stations = java.util.EnumSet.noneOf(Station.class);
-        if (stationsNearby != null) stations.addAll(stationsNearby);
+        JsonArray nodes = new JsonArray();
         for (JsonObject action : actions) {
-            String tool = toolOf(action);
-            if (tool == null) continue;
-            JsonObject args = args(action);
-            if ("craft_item".equals(tool)) {
-                String item = optionalString(args, "item");
-                if (item.isBlank()) continue;
-                int count = Math.max(1, intValue(args, "count", 1));
-                CraftPlan plan = CraftPlanner.planNew(item, count, sim, book, stations);
-                if (!plan.ok()) {
-                    return "the plan's craft_item " + item + " ×" + count + " is missing "
-                            + CraftText.missingText(plan.missing());
-                }
-                applyCraftPlan(plan, sim);
-                continue;
-            }
-            if ("smelt_items".equals(tool)) {
-                String item = optionalString(args, "item");
-                int count = Math.max(1, intValue(args, "count", 1));
-                if (!item.isBlank() && !item.startsWith("#")) {
-                    int have = sim.getOrDefault(item, 0);
-                    if (have < count) {
-                        return "the plan's smelt_items " + item + " ×" + count + " needs " + count + " carried but has "
-                                + have;
-                    }
-                    consume(sim, item, count);
-                }
-                // What the smelt produces is not predicted here; later crafts are left to live replanning.
-                return "";
-            }
-            if ("place_block".equals(tool)) {
-                Station station = stationFor(optionalString(args, "block"), book);
-                if (station != Station.INVENTORY) stations.add(station);
-                continue;
-            }
-            if (NEUTRAL_TOOLS.contains(tool)) continue;
-            // Any other action can add or take items in ways this bounded preflight cannot know; stop predicting
-            // instead of refusing a plan the live inventory may satisfy.
-            return "";
+            if (action != null) nodes.add(action);
         }
-        return "";
+        return craftPreflight(nodes, inventory, book, stationsNearby);
+    }
+
+    private static final class BudgetExhausted extends RuntimeException {
+        private BudgetExhausted() {
+            super(null, null, false, false);
+        }
+    }
+
+    private static final class PathState {
+        final Map<String, Integer> inventory;
+        final java.util.EnumSet<Station> stations;
+        final boolean unknown;
+        final String error;
+
+        PathState(Map<String, Integer> inventory, java.util.EnumSet<Station> stations, boolean unknown) {
+            this(inventory, stations, unknown, null);
+        }
+
+        private PathState(
+                Map<String, Integer> inventory, java.util.EnumSet<Station> stations, boolean unknown, String error) {
+            this.inventory = new LinkedHashMap<>(inventory);
+            this.stations =
+                    stations.isEmpty() ? java.util.EnumSet.noneOf(Station.class) : java.util.EnumSet.copyOf(stations);
+            this.unknown = unknown;
+            this.error = error;
+        }
+
+        PathState withError(String failure) {
+            return new PathState(inventory, stations, unknown, failure);
+        }
+
+        PathState copy() {
+            return new PathState(inventory, stations, unknown);
+        }
+
+        PathState afterUnknown() {
+            return new PathState(inventory, stations, true);
+        }
+    }
+
+    private static List<PathState> simulateNodes(
+            JsonArray nodes, List<PathState> inputs, RecipeBook book, int depth, int[] budget) {
+        if (depth > 8) throw new BudgetExhausted();
+        List<PathState> states = new ArrayList<>(inputs);
+        for (JsonElement element : nodes) {
+            if (!element.isJsonObject()) continue;
+            JsonObject node = element.getAsJsonObject();
+            List<PathState> next = new ArrayList<>();
+            if (node.has("tool") && node.get("tool").isJsonPrimitive()) {
+                for (PathState state : states) {
+                    if (++budget[0] <= 0) throw new BudgetExhausted();
+                    next.add(applyAction(node, state, book));
+                }
+            } else if (node.has("then") || node.has("else")) {
+                JsonArray thenNodes = node.has("then") && node.get("then").isJsonArray()
+                        ? node.getAsJsonArray("then")
+                        : new JsonArray();
+                JsonArray elseNodes = node.has("else") && node.get("else").isJsonArray()
+                        ? node.getAsJsonArray("else")
+                        : new JsonArray();
+                List<PathState> branches = new ArrayList<>();
+                for (PathState state : states) {
+                    branches.addAll(simulateNodes(thenNodes, List.of(state.copy()), book, depth + 1, budget));
+                    branches.addAll(simulateNodes(elseNodes, List.of(state.copy()), book, depth + 1, budget));
+                    if (branches.size() > 64) throw new BudgetExhausted();
+                }
+                next.addAll(branches);
+            } else if (node.has("repeat") && node.get("repeat").isJsonObject()) {
+                JsonObject repeat = node.getAsJsonObject("repeat");
+                JsonArray body = repeat.has("steps") && repeat.get("steps").isJsonArray()
+                        ? repeat.getAsJsonArray("steps")
+                        : new JsonArray();
+                int iterations = Math.max(1, Math.min(64, intValue(repeat, "max_iterations", 1)));
+                for (PathState state : states) {
+                    List<PathState> current = List.of(state.copy());
+                    for (int run = 0; run < iterations; run++) {
+                        current = simulateNodes(body, current, book, depth + 1, budget);
+                    }
+                    next.addAll(current);
+                    if (next.size() > 64) throw new BudgetExhausted();
+                }
+            } else {
+                next.addAll(states);
+            }
+            states = next;
+        }
+        return states;
+    }
+
+    private static PathState applyAction(JsonObject action, PathState state, RecipeBook book) {
+        if (state.unknown || state.error != null) return state;
+        String tool = toolOf(action);
+        if (tool == null) return state;
+        JsonObject args = args(action);
+        if ("craft_item".equals(tool)) {
+            String item = optionalString(args, "item");
+            if (item.isBlank()) return state;
+            int count = Math.max(1, intValue(args, "count", 1));
+            CraftPlan plan = CraftPlanner.planNew(item, count, state.inventory, book, state.stations);
+            if (!plan.ok()) {
+                return state.withError("the plan's craft_item " + item + " ×" + count + " is missing "
+                        + CraftText.missingText(plan.missing()));
+            }
+            applyCraftPlan(plan, state.inventory);
+            return state;
+        }
+        if ("smelt_items".equals(tool)) {
+            String item = optionalString(args, "item");
+            int count = Math.max(1, intValue(args, "count", 1));
+            if (!item.isBlank() && !item.startsWith("#")) {
+                int have = state.inventory.getOrDefault(item, 0);
+                if (have < count) {
+                    return state.withError("the plan's smelt_items " + item + " ×" + count + " needs " + count
+                            + " carried but has " + have);
+                }
+                consume(state.inventory, item, count);
+            }
+            // What the smelt produces is not predicted here; later crafts are left to live replanning.
+            return state.afterUnknown();
+        }
+        if ("place_block".equals(tool)) {
+            Station station = stationFor(optionalString(args, "block"), book);
+            if (station != Station.INVENTORY) state.stations.add(station);
+            return state;
+        }
+        if (NEUTRAL_TOOLS.contains(tool)) return state;
+        return state.afterUnknown();
     }
 
     private static Station stationFor(String block, RecipeBook book) {

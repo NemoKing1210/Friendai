@@ -427,7 +427,10 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; HandoffRun leftovers record their originating dimension; HandoffCollectTask collects only observable same-dimension
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; FreeTimePlanGate craftPreflight simulates bounded executable paths through conditionals (each branch from the same
+    incoming stock) and repeats up to their declared iteration bound, instead of concatenating branch bodies and one
+    copy of a loop; the simulation is bounded and any plan beyond the budget is left to live execution checks.
+    HandoffRun leftovers record their originating dimension; HandoffCollectTask collects only observable same-dimension
     loaded chunks and preserves any unobservable leftover in the recovery record until normal expiry, so a dimension
     change or unloaded drop chunk never erases recoverable items. ObtainTask carries its mission origin dimension and return-attempt state through the checkpoint, requires a
     verified arrival in the origin dimension for cross-dimension acquisition, and returns a typed failure retaining the

@@ -137,4 +137,28 @@ class FreeTimePlanGateFallbackTest {
                 "minecraft:apple",
                 Set.of("minecraft:oak_leaves")::contains));
     }
+
+    @Test
+    void mutuallyExclusiveCraftsEachSeeTheSameStockButARepeatConsumesEveryIteration() {
+        var book = dev.friendai.features.crafting.FakeRecipeBook.vanillaLike();
+        String branchPlan = "[{\"when\":{\"has_item\":\"minecraft:oak_planks\"},"
+                + "\"then\":[{\"tool\":\"craft_item\",\"args\":{\"item\":\"minecraft:stick\",\"count\":4}}],"
+                + "\"else\":[{\"tool\":\"craft_item\",\"args\":{\"item\":\"minecraft:stick\",\"count\":4}}]}]";
+        String branches = FreeTimePlanGate.craftPreflight(
+                com.google.gson.JsonParser.parseString(branchPlan).getAsJsonArray(),
+                Map.of("minecraft:oak_planks", 2),
+                book,
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertTrue(branches.isBlank(), "each mutually exclusive branch fits the two planks: " + branches);
+        String repeat = "[{\"repeat\":{\"steps\":[{\"tool\":\"craft_item\",\"args\":"
+                + "{\"item\":\"minecraft:stick\",\"count\":4}}],"
+                + "\"until\":{\"has_item\":\"minecraft:stick\",\"count\":8},\"max_iterations\":2}}]";
+        String repeated = FreeTimePlanGate.craftPreflight(
+                com.google.gson.JsonParser.parseString(repeat).getAsJsonArray(),
+                Map.of("minecraft:oak_planks", 2),
+                book,
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertFalse(repeated.isBlank(), "the second repeat iteration has no planks");
+        assertTrue(repeated.contains("minecraft:stick"), repeated);
+    }
 }
