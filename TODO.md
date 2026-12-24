@@ -409,7 +409,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `FreeTimeTests` with a working approved quarry, an unapproved target within the travel limit, and nested `obtain_item` mine and fell steps. Repeat with legacy `protectPlaces` off and cover an explicit owner order. Assert actual block changes and typed refusals.
 
-- [ ] **846. Protect recorded builds during incidental mining.**
+- [x] **846. Protect recorded builds during incidental mining.**
 
   **Priority.** Blocker. Audit A21 at `f2e591708`.
 

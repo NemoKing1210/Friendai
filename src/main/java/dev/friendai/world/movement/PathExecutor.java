@@ -105,6 +105,8 @@ public final class PathExecutor {
     private final PathingConfig config;
     private final BlockList breakList;
     private final PathExecutionGuard guard;
+    /** Generic resource gathering refuses incidental breaks of recorded player or companion builds. */
+    private final boolean protectBuilds;
     /** Where blocks this route places are remembered for cleanup, or null when the caller does not want them. */
     private final PlacementLedger ledger;
     /** Horizontal length left from each step's start, so the pace decision is O(1) per tick. */
@@ -190,12 +192,24 @@ public final class PathExecutor {
             PathExecutionGuard guard,
             PlacementLedger ledger,
             BlockList breakList) {
+        this(path, materials, config, guard, ledger, breakList, false);
+    }
+
+    public PathExecutor(
+            Path path,
+            MaterialPicker materials,
+            PathingConfig config,
+            PathExecutionGuard guard,
+            PlacementLedger ledger,
+            BlockList breakList,
+            boolean protectBuilds) {
         this.path = path;
         this.materials = materials;
         this.config = config;
         this.guard = guard;
         this.ledger = ledger;
         this.breakList = breakList;
+        this.protectBuilds = protectBuilds;
         this.remaining = new double[path.steps().size() + 1];
         for (int i = path.steps().size() - 1; i >= 0; i--) {
             PathStep step = path.steps().get(i);
@@ -402,7 +416,7 @@ public final class PathExecutor {
             return fail(c);
         }
         if (action == null) {
-            action = new BreakAction(new BlockPos(pos.x(), pos.y(), pos.z()));
+            action = new BreakAction(new BlockPos(pos.x(), pos.y(), pos.z()), false, protectBuilds);
         }
         return switch (action.tick(c, state -> !state.isAir())) {
             case WORKING -> State.RUNNING;

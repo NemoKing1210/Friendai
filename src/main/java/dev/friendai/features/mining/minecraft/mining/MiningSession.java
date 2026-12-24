@@ -718,7 +718,7 @@ public final class MiningSession {
                 refusedExplorationSteps.clear();
                 explorationRetryFrom = current;
             }
-            var view = ExcavationGuard.planningView(context, context.pathingConfig());
+            var view = ExcavationGuard.planningView(context, context.pathingConfig(), protectBuilds);
             exploration = new ExplorationPlanner(
                     view,
                     current,
@@ -892,7 +892,7 @@ public final class MiningSession {
             newlyBroken.addAll(step.breaks());
         }
 
-        CellView live = ExcavationGuard.planningView(context, context.pathingConfig());
+        CellView live = ExcavationGuard.planningView(context, context.pathingConfig(), protectBuilds);
         CellView afterDescent = (x, y, z) -> {
             Pos pos = new Pos(x, y, z);
             return newlyBroken.contains(pos) ? Cell.AIR : live.at(x, y, z);
@@ -1347,7 +1347,8 @@ public final class MiningSession {
                 config,
                 guard(context),
                 null,
-                context.breakList());
+                context.breakList(),
+                protectBuilds);
         activeSteps = List.copyOf(chain);
         search = null;
         return State.WORKING;
@@ -1362,7 +1363,7 @@ public final class MiningSession {
     }
 
     private void createTargetSearch(TaskContext context) {
-        var view = ExcavationGuard.planningView(context, context.pathingConfig());
+        var view = ExcavationGuard.planningView(context, context.pathingConfig(), protectBuilds);
         List<Pos> candidates = new ArrayList<>();
         for (BlockPos candidate : targets) {
             Pos plain = plain(candidate);
@@ -1610,7 +1611,7 @@ public final class MiningSession {
     }
 
     private ExcavationGuard guard(TaskContext context) {
-        return new ExcavationGuard(bounds, supports);
+        return new ExcavationGuard(bounds, supports, protectBuilds);
     }
 
     private Node node() {

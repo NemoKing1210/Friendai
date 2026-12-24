@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.408.0] - 2026-12-24
+
+### Fixed
+- Resource-gathering routes no longer dismantle a recorded player or companion build while approaching legal ore: path planning treats those blocks as unbreakable, the committed incidental break rechecks the same build refusal, and the companion takes an available alternate route so the wall stays intact and the ore is still mined. Explicit demolition authorization still removes the wall.
+
 ## [0.407.0] - 2026-12-24
 
 ### Fixed

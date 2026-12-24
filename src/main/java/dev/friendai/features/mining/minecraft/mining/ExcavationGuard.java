@@ -11,6 +11,7 @@ import dev.friendai.foundation.spatial.PathingConfig;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.task.TaskContext;
+import dev.friendai.world.block.MiningRefusal;
 import dev.friendai.world.movement.Approach;
 import dev.friendai.world.movement.LevelCellView;
 import dev.friendai.world.movement.PathExecutionGuard;
@@ -32,10 +33,16 @@ public final class ExcavationGuard implements PathExecutionGuard {
 
     private final MiningBounds bounds;
     private final Set<Pos> protectedSupports;
+    private final boolean protectBuilds;
 
     public ExcavationGuard(MiningBounds bounds, Set<Pos> protectedSupports) {
+        this(bounds, protectedSupports, false);
+    }
+
+    public ExcavationGuard(MiningBounds bounds, Set<Pos> protectedSupports, boolean protectBuilds) {
         this.bounds = bounds;
         this.protectedSupports = Set.copyOf(protectedSupports);
+        this.protectBuilds = protectBuilds;
     }
 
     @Override
@@ -48,6 +55,9 @@ public final class ExcavationGuard implements PathExecutionGuard {
                 || !context.level().hasChunkAt(blockPos)
                 || !companion.hands().canInteract(blockPos)) {
             return false;
+        }
+        if (protectBuilds) {
+            if (MiningRefusal.buildRefusal(context, blockPos) != null) return false;
         }
         BlockState state = context.level().getBlockState(blockPos);
         if (state.isAir()
@@ -67,7 +77,12 @@ public final class ExcavationGuard implements PathExecutionGuard {
         if (!bounds.contains(from) || !bounds.contains(to)) {
             return false;
         }
-        CellView view = planningView(context, context.pathingConfig());
+        if (protectBuilds) {
+            for (Pos broken : step.breaks()) {
+                if (MiningRefusal.buildRefusal(context, minecraft(broken)) != null) return false;
+            }
+        }
+        CellView view = planningView(context, context.pathingConfig(), protectBuilds);
         PathStep alreadyExcavated = new PathStep(
                 step.from(),
                 step.to(),
@@ -118,6 +133,7 @@ public final class ExcavationGuard implements PathExecutionGuard {
         if (state.requiresCorrectToolForDrops() && !hasCorrectTool(companion, state)) {
             return false;
         }
+        if (protectBuilds && MiningRefusal.buildRefusal(context, target) != null) return false;
         CellView view = planningView(context, context.pathingConfig());
         var block = companion.blockPosition();
         var stance = new dev.friendai.foundation.spatial.Node(block.getX(), block.getY(), block.getZ());
@@ -148,6 +164,11 @@ public final class ExcavationGuard implements PathExecutionGuard {
 
     /** A mining-specific fresh view that treats waterlogged cells as water without changing normal navigation. */
     public static CellView planningView(TaskContext context, PathingConfig config) {
+        return planningView(context, config, false);
+    }
+
+    /** The same view with recorded builds marked unbreakable when resource gathering must route around them. */
+    public static CellView planningView(TaskContext context, PathingConfig config, boolean protectBuilds) {
         CompanionEntity companion = context.companion();
         ServerLevel level = context.level();
         CellView terrain = new LevelCellView(companion, config, CostModel.DEFAULTS, context.breakList());
@@ -156,6 +177,9 @@ public final class ExcavationGuard implements PathExecutionGuard {
             Cell cell = terrain.at(x, y, z);
             if (!level.hasChunkAt(pos)) {
                 return cell;
+            }
+            if (protectBuilds && cell.breakable() && MiningRefusal.buildRefusal(context, pos) != null) {
+                return new Cell(cell.kind(), -1, cell.falls(), cell.placeable(), cell.top(), cell.sensitive());
             }
             BlockState state = level.getBlockState(pos);
             if (state.getFluidState().is(FluidTags.WATER)) {

@@ -119,6 +119,15 @@ public sealed interface MiningRefusal {
         return null;
     }
 
+    /**
+     * The build-protection decision alone for one block: a player's or companion's recorded build is refused for
+     * generic resource gathering, while explicit demolition keeps the ordinary protection rules.
+     */
+    static @Nullable MiningRefusal buildRefusal(TaskContext c, BlockPos pos) {
+        String built = PlayerBuilds.protectedBuild(c, pos);
+        return built == null ? null : new BuildProtected(pos, built);
+    }
+
     /** The server's own protection: spawn protection and world rules say no. */
     record ServerProtected(BlockPos pos) implements MiningRefusal {
         @Override
