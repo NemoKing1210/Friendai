@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.423.0] - 2026-12-24
+
+### Fixed
+- An ineligible push-to-talk press (speech input disabled, menu open, no session or recognizer) no longer stops the companion's ongoing speech or suspends wake listening; a valid press still stops playback before opening the microphone.
+
 ## [0.422.0] - 2026-12-24
 
 ### Fixed

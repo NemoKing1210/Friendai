@@ -637,7 +637,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add a `ResourceJourneyTests` fixture that removes the target from a different chunk beyond 64 blocks. Verify prompt termination and ticket release, and retain the normal approach for a live target.
 
-- [ ] **865. Keep playing speech when a push-to-talk press is ineligible.**
+- [x] **865. Keep playing speech when a push-to-talk press is ineligible.**
 
   **Priority.** Minor. Audit A17 at `f2e591708`.
 

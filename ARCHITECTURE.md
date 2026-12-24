@@ -427,7 +427,8 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; ApproachEntityTask validates that its target is alive, unremoved and in the same dimension before opening or
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Push-to-talk checks session, screen, player, STT enabled and recognizer readiness before stopping speech or
+    suspending the wake listener; a valid capture still stops speech before the microphone opens. ApproachEntityTask validates that its target is alive, unremoved and in the same dimension before opening or
     maintaining a long ResourceJourney leg, so a removed distant entity releases its chunk ticket immediately. CompanionManager caches one ordered live crew membership view per owner and invalidates it on registration or
     removal, so follower formation, regroup and occupancy ticks reuse membership instead of rebuilding and sorting it
     per follower while live obstruction checks stay per tick. Client speech lookahead isolates a synthesis or playback failure to its one reply group: the failed group's waiting

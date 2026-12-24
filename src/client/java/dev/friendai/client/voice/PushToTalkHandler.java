@@ -135,13 +135,12 @@ public final class PushToTalkHandler {
     }
 
     private void onPressed(Minecraft mc) {
-        // Never record the companion's own voice: a press cuts any reply off before the mic opens.
-        SpeechRuntime.stop();
-        captureHook.accept(true);
         ClientConfig.SttSection voice = FriendaiClient.clientConfig().voice.stt;
         int epoch = VoiceRuntime.invalidationEpoch();
         pressIgnored = true;
         ClientSessionId sessionId = session.get();
+        // Ineligible presses never touch ongoing speech or the wake listener: only a capture that can really open
+        // cuts the reply before the microphone starts.
         if (sessionId == null || mc.gui.screen() != null || mc.player == null || !voice.enabled) {
             return;
         }
@@ -162,6 +161,9 @@ public final class PushToTalkHandler {
             VoiceState.set(VoiceState.Kind.ERROR, UserMessage.of("friendai.voice.error.no_model"));
             return;
         }
+        // Never record the companion's own voice: a valid capture stops any reply before the mic opens.
+        SpeechRuntime.stop();
+        captureHook.accept(true);
         java.util.concurrent.atomic.AtomicInteger generation = new java.util.concurrent.atomic.AtomicInteger();
         StreamingSpeechToText.StreamingSession stream = null;
         try {
