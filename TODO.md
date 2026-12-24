@@ -481,7 +481,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `ResourceJourneyTests` with two siblings, a held unloaded waypoint and a competing route to a loaded waypoint. The loaded leg leaves the first ticket intact and any competing unloaded leg progresses or settles within its declared wait.
 
-- [ ] **852. Let followers continue after the regroup deadline.**
+- [x] **852. Let followers continue after the regroup deadline.**
 
   **Priority.** Major. Audit A11 at `f2e591708`.
 

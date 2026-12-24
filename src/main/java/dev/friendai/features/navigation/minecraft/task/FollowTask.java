@@ -63,6 +63,10 @@ public final class FollowTask implements Task {
     private int idleTicks;
     /** Bounded wait for a delayed crew member before continuing separated. */
     private int regroupTicks;
+    /** Latched once the wait passed so the follower continues until the crew regroups or the target changes. */
+    private boolean regroupPassed;
+    /** The followed body the latch belongs to; a changed target resets the bounded wait. */
+    private java.util.UUID regroupTargetId;
 
     private boolean separated;
 
@@ -194,6 +198,7 @@ public final class FollowTask implements Task {
         }
         if (crewWaitForLagging(c, followed)) {
             mover.stop(c);
+            releaseJourney(c);
             moving = false;
             return waiting();
         }
@@ -275,6 +280,13 @@ public final class FollowTask implements Task {
             regroupTicks = Math.max(0, regroupTicks - 1);
             return false;
         }
+        java.util.UUID targetId = followed.getUUID();
+        if (regroupTargetId != null && !regroupTargetId.equals(targetId)) {
+            regroupTicks = 0;
+            regroupPassed = false;
+            separated = false;
+        }
+        regroupTargetId = targetId;
         boolean lagging = false;
         int followers = 0;
         for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
@@ -286,16 +298,23 @@ public final class FollowTask implements Task {
             }
         }
         if (followers > 0 && lagging) {
+            if (regroupPassed) {
+                separated = true;
+                return false;
+            }
             if (regroupTicks < 200) {
                 regroupTicks++;
                 separated = false;
                 return true;
             }
+            // The bounded wait is spent: latch the right to continue until the crew regroups or the target changes.
+            regroupPassed = true;
             separated = true;
             regroupTicks = 0;
             return false;
         }
         regroupTicks = 0;
+        regroupPassed = false;
         separated = false;
         return false;
     }
