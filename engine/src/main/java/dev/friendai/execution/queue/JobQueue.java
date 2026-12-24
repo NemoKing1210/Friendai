@@ -70,6 +70,10 @@ public final class JobQueue {
     private QueueLimits limits;
     private final LinkedHashMap<Long, Job> jobs = new LinkedHashMap<>();
     private final LinkedHashMap<Long, PlanRecord> plans = new LinkedHashMap<>();
+    /** Bounded admission provenance: the transcript request line that queued each job or plan. */
+    private final Map<Long, Long> jobSources = new LinkedHashMap<>();
+
+    private final Map<Long, Long> planSources = new LinkedHashMap<>();
     private final List<PlanArchive> archives = new ArrayList<>();
     private final Map<HoldKey, QueueHold> holds = new LinkedHashMap<>();
     /** Jobs whose dependency list is non-empty: no link means no automatic repair candidate can exist. */
@@ -557,6 +561,66 @@ public final class JobQueue {
      * Attaches the invocation that produced a freshly queued job. Runtime-only: the save codec never writes it, so a
      * restored job starts from {@link LogContext#NONE}.
      */
+    /** Binds one plan and its already-created jobs to the transcript request line that admitted them. */
+    public void stampPlanSource(long planId, long sourceRequestId) {
+        if (sourceRequestId <= 0L || plans.get(planId) == null) return;
+        planSources.put(planId, sourceRequestId);
+        for (Job job : jobsOfPlan(planId)) {
+            jobSources.put(job.id(), sourceRequestId);
+        }
+    }
+
+    /** Binds one queued job to the transcript request line that admitted it. */
+    public void stampJobSource(long jobId, long sourceRequestId) {
+        if (sourceRequestId <= 0L || jobs.get(jobId) == null) return;
+        jobSources.put(jobId, sourceRequestId);
+    }
+
+    /** The request line that admitted this job, or zero when it is autonomous or predates provenance. */
+    public long sourceOfJob(long jobId) {
+        return jobSources.getOrDefault(jobId, 0L);
+    }
+
+    /** The request line that admitted this plan, or zero when it is autonomous or predates provenance. */
+    public long sourceOfPlan(long planId) {
+        return planSources.getOrDefault(planId, 0L);
+    }
+
+    public Map<Long, Long> jobSources() {
+        Map<Long, Long> live = new LinkedHashMap<>();
+        for (Job job : jobs.values()) {
+            Long source = jobSources.get(job.id());
+            if (source != null && source > 0L) live.put(job.id(), source);
+        }
+        return Map.copyOf(live);
+    }
+
+    public Map<Long, Long> planSources() {
+        Map<Long, Long> live = new LinkedHashMap<>();
+        for (PlanRecord plan : plans.values()) {
+            Long source = planSources.get(plan.id());
+            if (source != null && source > 0L) live.put(plan.id(), source);
+        }
+        return Map.copyOf(live);
+    }
+
+    public void adoptSources(Map<Long, Long> sourcesByJob, Map<Long, Long> sourcesByPlan) {
+        if (sourcesByJob != null) {
+            for (var entry : sourcesByJob.entrySet()) {
+                if (entry.getValue() != null && entry.getValue() > 0L && jobs.containsKey(entry.getKey())) {
+                    jobSources.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        if (sourcesByPlan != null) {
+            for (var entry : sourcesByPlan.entrySet()) {
+                if (entry.getValue() != null && entry.getValue() > 0L && plans.containsKey(entry.getKey())) {
+                    planSources.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+    }
+
     public Job stampProvenance(long id, LogContext context) {
         Job job = jobs.get(id);
         if (job == null || context == null || context == LogContext.NONE) return job;
@@ -646,6 +710,8 @@ public final class JobQueue {
                 LogContext.NONE,
                 clock,
                 travelledDistance);
+        Long planSource = planSources.get(planId);
+        if (planSource != null && planSource > 0L) jobSources.put(id, planSource);
         nextOrder += 100;
         putJob(id, job);
     }

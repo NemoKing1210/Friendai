@@ -327,7 +327,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add a focused world test to `AnimalTests` or `ObtainTests` with two unnamed adult animals in the marked pen and an eligible wild animal outside. The autonomous food path leaves the herd untouched, can take the wild source, stops an attack if the target enters the pen, and still allows an authorized breeding or product-collection task inside.
 
-- [ ] **838. Link task history to the request that admitted the work.**
+- [x] **838. Link task history to the request that admitted the work.**
 
   **Problem and observable result.** The Tasks tab already opens a transcript line from a history row. The server currently derives the link from the latest visible owner line at task start or job settlement, so an unrelated later conversation can appear as the reason for an earlier order. A history row should open the actual initiating request, or show that the work has no player request link.
 

@@ -136,6 +136,16 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
 
     private boolean acceptingWork = true;
 
+    /**
+     * The newest owner request transcript line visible to this companion, for task provenance links. An admission
+     * captures it once, so a later unrelated owner line cannot relabel work already queued.
+     */
+    @Override
+    public long sourceRequestId(CompanionEntity companion) {
+        if (companion == null || companion.ownerUuid() == null) return 0L;
+        return sourceRequestId(companion.ownerUuid(), companion);
+    }
+
     /** The newest owner request transcript line visible to this companion, for task provenance links. */
     private long sourceRequestId(UUID owner, CompanionEntity companion) {
         try {
@@ -2441,13 +2451,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     if (!delegated && disposition == TaskDisposition.SUCCESS && workResult.isPresent()) {
                         creditWorkExperience(owner, companion, toolName, workResult);
                     }
-                    record.accept(new TaskRecord(
-                            (int) jobId,
-                            toolName,
-                            disposition,
-                            summary,
-                            workResult,
-                            sourceRequestId(owner, companion)));
+                    var queue = companion.executionCoordinator().queue();
+                    long source = queue.sourceOfJob(jobId);
+                    if (source <= 0L) source = queue.sourceOfPlan(planId);
+                    record.accept(new TaskRecord((int) jobId, toolName, disposition, summary, workResult, source));
                     agent.jobSettled(disposition, execution, planId, jobId, toolName, workResult);
                 }
             }
@@ -2596,7 +2603,17 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 if (!isCurrent(session, companion) || event == null) return;
                 if (dev.friendai.foundation.diagnostics.LogEvents.TASK_START.equals(event.event())) {
                     long execution = event.context().execution();
-                    if (execution > 0L) requestByExecution.put(execution, sourceRequestId(owner, companion));
+                    if (execution > 0L) {
+                        var queue = companion.executionCoordinator().queue();
+                        long jobId = event.context().job();
+                        long planId = event.context().plan();
+                        long source = jobId > 0L ? queue.sourceOfJob(jobId) : 0L;
+                        if (source <= 0L && planId > 0L) source = queue.sourceOfPlan(planId);
+                        // A task with no queue row keeps the legacy latest-line link; queued autonomous work has
+                        // its own explicit zero and must not inherit an unrelated owner line.
+                        if (jobId == 0L && planId == 0L) source = sourceRequestId(owner, companion);
+                        requestByExecution.put(execution, source);
+                    }
                     agent.started(execution);
                 }
                 if (dev.friendai.foundation.diagnostics.LogEvents.TASK_CANCEL.equals(event.event())

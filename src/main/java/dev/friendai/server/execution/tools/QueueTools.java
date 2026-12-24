@@ -644,7 +644,11 @@ public final class QueueTools implements FeatureToolContributor {
             PlanDefinition split = access.splitLeaderPlan(c, caller, bound);
             if (split != null) bound = split;
         }
+        long sourceRequestId = linkGoal ? access.sourceRequestId(c) : 0L;
         java.util.function.LongConsumer attach = planId -> {
+            if (sourceRequestId > 0L) {
+                c.executionCoordinator().queue().stampPlanSource(planId, sourceRequestId);
+            }
             goalToAttach.ifPresent(chosen -> access.linkPlan(c, planId, chosen));
             if (onQueued != null) onQueued.accept(planId);
             // The plan's guards may name a finished goal as evidence; the record must be kept before they can run.

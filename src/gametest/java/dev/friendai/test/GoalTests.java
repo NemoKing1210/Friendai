@@ -3,7 +3,10 @@ package dev.friendai.test;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.llm.model.LlmResponse;
+import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -17,8 +20,11 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.protocol.control.ControlRequest;
+import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
@@ -234,6 +240,111 @@ public class GoalTests {
             var goal = runtime.goals().board(owner).primary();
             h.assertTrue(goal.isPresent() && goal.orElseThrow().planId() > 0, "same-turn goal and plan must be linked");
         });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void taskHistoryLinksTheAdmittingOwnerRequestNotALaterLine(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        UUID ownerId = owner.getUUID();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var script = new CompanionControlTests.Script()
+                .call(
+                        "queue_add",
+                        "{\"goal\":\"Wait a moment\",\"steps\":[{\"tool\":\"wait\",\"args\":\"{\\\"seconds\\\":1}\"}]}")
+                .text("[silent]")
+                .text("[silent]");
+        runtime.sessions().setGatewayOverride(ownerId, script);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        runtime.sessions()
+                .post(ownerId, new BrainEvent.PlayerSaid(ownerId, "Steve", "hold on a second", BrainEvent.Source.CHAT));
+        boolean[] staged = {false};
+        long[] firstEntry = {0L};
+        long[] secondEntry = {0L};
+        h.succeedWhen(() -> {
+            var queue = companion.executionCoordinator().queue();
+            if (!staged[0]) {
+                if (queue.planCount() == 0) return;
+                firstEntry[0] = latestPlayerEntry(runtime, ownerId);
+                h.assertTrue(firstEntry[0] > 0L, "the first request was transcripted");
+                runtime.sessions()
+                        .post(
+                                ownerId,
+                                new BrainEvent.PlayerSaid(
+                                        ownerId, "Steve", "also unrelated chatter", BrainEvent.Source.CHAT));
+                staged[0] = true;
+                return;
+            }
+            secondEntry[0] = latestPlayerEntry(runtime, ownerId);
+            if (secondEntry[0] <= firstEntry[0]) return;
+            var row = runtime.sessions().debug().historyOf(ownerId).recent().stream()
+                    .filter(record -> "wait".equals(record.toolName()))
+                    .findFirst()
+                    .orElse(null);
+            if (row == null) return;
+            h.assertValueEqual(firstEntry[0], row.sourceRequestId(), "the row opens the admitting request line");
+            h.assertTrue(row.sourceRequestId() != secondEntry[0], "the later unrelated line is not its source");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void anAutonomousPlanCarriesNoUnrelatedOwnerRequest(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        UUID ownerId = owner.getUUID();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.sessions()
+                .setGatewayOverride(
+                        ownerId,
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        runtime.sessions()
+                .post(
+                        ownerId,
+                        new BrainEvent.PlayerSaid(
+                                ownerId, "Steve", "owner line before autonomous work", BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            if (latestPlayerEntry(runtime, ownerId) == 0L) return;
+            if (companion.executionCoordinator().queue().planCount() > 0) return;
+            companion
+                    .executionCoordinator()
+                    .queue()
+                    .addPlan(
+                            "free time: wait",
+                            List.of(new dev.friendai.execution.queue.QueuedStep(
+                                    "wait",
+                                    com.google.gson.JsonParser.parseString("{\"seconds\":1}")
+                                            .getAsJsonObject(),
+                                    null,
+                                    List.of(),
+                                    GuardAction.WAIT,
+                                    null,
+                                    1,
+                                    List.of())),
+                            PlanOptions.DEFAULT);
+            h.runAfterDelay(
+                    60,
+                    () -> h.succeedWhen(() -> {
+                        var row = runtime.sessions().debug().historyOf(ownerId).recent().stream()
+                                .filter(record -> "wait".equals(record.toolName()))
+                                .findFirst()
+                                .orElse(null);
+                        if (row == null) return;
+                        h.assertValueEqual(0L, row.sourceRequestId(), "autonomous work links no unrelated owner line");
+                    }));
+        });
+    }
+
+    private static long latestPlayerEntry(ServerRuntime runtime, UUID owner) {
+        return runtime.transcripts().book(owner).all(64, System.currentTimeMillis()).stream()
+                .filter(entry -> entry.speaker() == dev.friendai.features.memory.transcript.Speaker.PLAYER
+                        && owner.equals(entry.playerUuid()))
+                .mapToLong(entry -> entry.id())
+                .max()
+                .orElse(0L);
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)

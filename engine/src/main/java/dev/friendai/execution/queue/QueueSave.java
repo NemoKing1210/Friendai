@@ -19,14 +19,21 @@ public final class QueueSave {
 
     private QueueSave() {}
 
-    public record Decoded(JobQueue queue, List<Long> activeJobIds) {
+    public record Decoded(
+            JobQueue queue, List<Long> activeJobIds, Map<Long, Long> jobSources, Map<Long, Long> planSources) {
         public Decoded {
             activeJobIds = activeJobIds == null ? List.of() : List.copyOf(activeJobIds);
+            jobSources = jobSources == null ? Map.of() : Map.copyOf(jobSources);
+            planSources = planSources == null ? Map.of() : Map.copyOf(planSources);
+        }
+
+        public Decoded(JobQueue queue, List<Long> activeJobIds) {
+            this(queue, activeJobIds, Map.of(), Map.of());
         }
 
         /** The one-activation form every caller that predates several running rows still uses. */
         public Decoded(JobQueue queue, long activeJobId) {
-            this(queue, activeJobId == 0 ? List.of() : List.of(activeJobId));
+            this(queue, activeJobId == 0 ? List.of() : List.of(activeJobId), Map.of(), Map.of());
         }
 
         /** The first active job, for the one-activation paths that predate several running rows. */
@@ -48,6 +55,14 @@ public final class QueueSave {
         root.addProperty("nextPlan", queue.nextPlanId());
         root.addProperty("nextOrder", queue.nextOrder());
         root.addProperty("travelled", queue.travelledDistance());
+        JsonObject sources = new JsonObject();
+        JsonObject jobSources = new JsonObject();
+        queue.jobSources().forEach((id, source) -> jobSources.addProperty(Long.toString(id), source));
+        JsonObject planSources = new JsonObject();
+        queue.planSources().forEach((id, source) -> planSources.addProperty(Long.toString(id), source));
+        sources.add("jobs", jobSources);
+        sources.add("plans", planSources);
+        root.add("sources", sources);
         JsonArray plans = new JsonArray();
         for (PlanRecord p : queue.plans()) {
             JsonObject o = new JsonObject();
@@ -355,6 +370,13 @@ public final class QueueSave {
                 // RUNNING row is the active work, so it is restored rather than the queue being dropped whole.
                 activeJobIds.addAll(runningIds);
             }
+            Map<Long, Long> decodedJobSources = new LinkedHashMap<>();
+            Map<Long, Long> decodedPlanSources = new LinkedHashMap<>();
+            if (root.has("sources") && root.get("sources").isJsonObject()) {
+                JsonObject sources = root.getAsJsonObject("sources");
+                readSources(sources, "jobs", decodedJobSources);
+                readSources(sources, "plans", decodedPlanSources);
+            }
             JobQueue q = JobQueue.restore(
                     loadLimits,
                     root.get("clock").getAsLong(),
@@ -380,9 +402,23 @@ public final class QueueSave {
             // A poisoned plan may have withdrawn the row that carried an activation; the list names only live rows.
             activeJobIds.removeIf(id -> q.job(id).isEmpty());
             for (String notice : holdNotices) q.addHoldNotice(notice);
-            return Optional.of(new Decoded(q, activeJobIds));
+            q.adoptSources(decodedJobSources, decodedPlanSources);
+            return Optional.of(new Decoded(q, activeJobIds, q.jobSources(), q.planSources()));
         } catch (RuntimeException ignored) {
             return Optional.empty();
+        }
+    }
+
+    private static void readSources(JsonObject sources, String key, Map<Long, Long> target) {
+        if (!sources.has(key) || !sources.get(key).isJsonObject()) return;
+        for (var entry : sources.getAsJsonObject(key).entrySet()) {
+            try {
+                long id = Long.parseLong(entry.getKey());
+                long source = entry.getValue().getAsLong();
+                if (id > 0L && source > 0L) target.put(id, source);
+            } catch (RuntimeException ignored) {
+                // A garbled provenance row is dropped; the queue and the other rows stay valid.
+            }
         }
     }
 

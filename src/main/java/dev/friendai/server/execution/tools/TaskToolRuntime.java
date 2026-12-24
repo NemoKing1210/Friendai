@@ -129,6 +129,10 @@ public final class TaskToolRuntime {
                 } catch (IllegalArgumentException e) {
                     return ToolResult.error(e.getMessage());
                 }
+                long sourceRequestId = access.sourceRequestId(companion);
+                if (sourceRequestId > 0L) {
+                    companion.executionCoordinator().queue().stampJobSource(id, sourceRequestId);
+                }
                 boolean active = companion
                         .executionCoordinator()
                         .queue()

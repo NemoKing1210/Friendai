@@ -9,6 +9,13 @@ import java.util.UUID;
 /** Server capabilities needed to recheck queued-task authority and link queued plans to owner goals. */
 public interface QueueToolAccess {
     Caller currentCaller(CompanionEntity companion, UUID principal);
+    /**
+     * The transcript request line that admitted work for this companion right now, or 0 when the caller is not an
+     * owner request or no transcript line is visible.
+     */
+    default long sourceRequestId(CompanionEntity companion) {
+        return 0L;
+    }
 
     /** Selects the explicit owner goal or the goal created in this same owner turn. */
     default Optional<Goal> goalForPlan(CompanionEntity companion, Caller caller, Long goalId) {

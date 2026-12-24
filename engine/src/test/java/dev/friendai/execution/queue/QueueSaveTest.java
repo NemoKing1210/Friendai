@@ -39,6 +39,30 @@ class QueueSaveTest {
     }
 
     @Test
+    void admissionRequestProvenanceSurvivesTheSave() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        long planId = queue.addPlan(
+                        "wait",
+                        List.of(new QueuedStep(
+                                "wait", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        queue.stampPlanSource(planId, 77L);
+        long direct = queue.addDirect(
+                        new QueuedStep("jump", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of()))
+                .id();
+        queue.stampJobSource(direct, 88L);
+
+        JobQueue loaded = QueueSave.decode(QueueSave.encode(queue, 0), QueueLimits.DEFAULTS)
+                .orElseThrow()
+                .queue();
+
+        assertEquals(77L, loaded.sourceOfPlan(planId), "the plan keeps the admitting request after reload");
+        assertEquals(77L, loaded.sourceOfJob(queue.jobsOfPlan(planId).getFirst().id()), "plan jobs inherit it");
+        assertEquals(88L, loaded.sourceOfJob(direct), "a direct job keeps its own admitting request");
+    }
+
+    @Test
     void severalRunningJobsLoadTogetherWithEveryActiveId() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         long first = queue.addPlan(

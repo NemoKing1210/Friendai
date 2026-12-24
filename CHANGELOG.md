@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.12] - 2026-12-24
+
+### Fixed
+- A task history row now opens the owner request that actually admitted the work, even after a later unrelated message or a reload, while autonomous work stays unlinked from unrelated owner lines.
+
 ## [0.393.11] - 2026-12-24
 
 ### Fixed
