@@ -1,6 +1,7 @@
 package dev.friendai.features.speech.tts;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 /**
@@ -30,22 +31,50 @@ public final class SpeechLookahead {
      * failure while awaiting or playing cancels the prefetched synthesis and propagates.
      */
     public static <C> void play(Supplier<? extends Job<C>> source) {
+        play(source, null);
+    }
+
+    /**
+     * The same loop with an isolated failure handler. When a handler is supplied, a synthesis or playback failure for
+     * one job is reported to it and the loop continues with the next healthy job (including an already prefetched
+     * one, which is not cancelled); when the handler is null the failure propagates as before.
+     */
+    public static <C> void play(Supplier<? extends Job<C>> source, BiConsumer<Job<C>, Throwable> onFailure) {
         Job<C> current = source.get();
         if (current == null) {
             return;
         }
         CompletableFuture<C> currentSynthesis = start(current);
         while (true) {
-            C clip = current.await(currentSynthesis);
+            C clip;
+            try {
+                clip = current.await(currentSynthesis);
+            } catch (RuntimeException | Error failure) {
+                if (onFailure == null) {
+                    throw failure;
+                }
+                onFailure.accept(current, failure);
+                current = source.get();
+                if (current == null) {
+                    return;
+                }
+                currentSynthesis = start(current);
+                continue;
+            }
             Job<C> following = source.get();
             CompletableFuture<C> followingSynthesis = following == null ? null : start(following);
+            boolean failed = false;
             try {
                 current.play(clip);
             } catch (RuntimeException | Error failure) {
-                if (followingSynthesis != null) {
-                    followingSynthesis.cancel(true);
+                if (onFailure == null) {
+                    if (followingSynthesis != null) {
+                        followingSynthesis.cancel(true);
+                    }
+                    throw failure;
                 }
-                throw failure;
+                onFailure.accept(current, failure);
+                failed = true;
             }
             if (following == null) {
                 return;

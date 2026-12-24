@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; A team run timeout cancels only its tracked jobs through each worker's targeted cancel, records outstanding outcomes
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Client speech lookahead isolates a synthesis or playback failure to its one reply group: the failed group's waiting
+    chunks are dropped with a `reply_failed` reason, an already prefetched following job is preserved, and healthy
+    replies from another companion keep playing. A team run timeout cancels only its tracked jobs through each worker's targeted cancel, records outstanding outcomes
     with the requested target quantities and a blocked reason, and guards finish with a terminal flag so a late job
     receipt cannot produce a second terminal report. Owner relay outcomes settle from the activation's actual committed throw counts and drop receipts, reporting the
     exact per-item throw separately from confirmed pickup (remaining drops yield a partial result instead of failed

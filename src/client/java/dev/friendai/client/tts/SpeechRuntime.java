@@ -657,43 +657,9 @@ public final class SpeechRuntime {
         try {
             while (true) {
                 DrainContext context = new DrainContext();
-                try {
-                    SpeechLookahead.play(() -> nextJob(context));
-                    return;
-                } catch (UserFacingException e) {
-                    playingPlan = null;
-                    SpeechJob job = context.current;
-                    if (job == null) {
-                        return;
-                    }
-                    if (!isCurrent(job.gen, job.chunk.sessionId())) {
-                        continue;
-                    }
-                    synchronized (LOCK) {
-                        QUEUE.clear();
-                    }
-                    logSpeechError(e.userMessage().key(), job.chunk);
-                    if (NO_SYSTEM_VOICE.equals(e.userMessage().key())) {
-                        showSystemVoiceHint(job.chunk.sessionId());
-                    } else {
-                        toastOnce(e.userMessage(), job.gen, job.chunk.sessionId());
-                    }
-                } catch (RuntimeException e) {
-                    playingPlan = null;
-                    SpeechJob job = context.current;
-                    if (job == null) {
-                        return;
-                    }
-                    if (!isCurrent(job.gen, job.chunk.sessionId())) {
-                        continue;
-                    }
-                    LOGGER.warn("Speech failed: {}", e.toString());
-                    synchronized (LOCK) {
-                        QUEUE.clear();
-                    }
-                    logSpeechError(e.getClass().getSimpleName(), job.chunk);
-                    toastOnce(UserMessage.of("friendai.voice.tts.error.failed"), job.gen, job.chunk.sessionId());
-                }
+                SpeechLookahead.play(
+                        () -> nextJob(context), (failedJob, error) -> handleSpeechFailure(context, failedJob, error));
+                return;
             }
         } finally {
             boolean resubmit;
@@ -712,6 +678,43 @@ public final class SpeechRuntime {
         }
     }
 
+    /** Isolates one failed reply group, drops its remaining chunks with a reason, and keeps other replies queued. */
+    private static void handleSpeechFailure(
+            DrainContext context, SpeechLookahead.Job<TtsClip> failedJob, Throwable error) {
+        playingPlan = null;
+        if (!(failedJob instanceof SpeechJob job)) return;
+        if (!isCurrent(job.gen, job.chunk.sessionId())) return;
+        String reason;
+        UserMessage message;
+        if (error instanceof UserFacingException facing) {
+            reason = facing.userMessage().key();
+            message = facing.userMessage();
+        } else if (error.getCause() instanceof UserFacingException facing) {
+            reason = facing.userMessage().key();
+            message = facing.userMessage();
+        } else {
+            reason = error.getClass().getSimpleName();
+            message = UserMessage.of("friendai.voice.tts.error.failed");
+            LOGGER.warn("Speech failed: {}", error.toString());
+        }
+        long group = job.chunk.replyGroup();
+        context.failedGroups.add(group);
+        List<Chunk> discarded;
+        synchronized (LOCK) {
+            discarded = QUEUE.removeIf(chunk -> chunk.replyGroup() == group);
+        }
+        for (Chunk chunk : discarded) {
+            logDroppedChunk(chunk, "reply_failed", "queued");
+        }
+        CONTINUITY.forget(group);
+        logSpeechError(reason, job.chunk);
+        if (NO_SYSTEM_VOICE.equals(reason)) {
+            showSystemVoiceHint(job.chunk.sessionId());
+        } else {
+            toastOnce(message, job.gen, job.chunk.sessionId());
+        }
+    }
+
     private static SpeechLookahead.Job<TtsClip> nextJob(DrainContext context) {
         while (true) {
             Chunk chunk;
@@ -721,6 +724,10 @@ public final class SpeechRuntime {
                     return null;
                 }
                 if (closed || !chunk.sessionId().equals(sessionId)) {
+                    continue;
+                }
+                if (context.failedGroups.contains(chunk.replyGroup())) {
+                    logDroppedChunk(chunk, "reply_failed", "queued");
                     continue;
                 }
                 if (!CONTINUITY.mayPlay(chunk.replyGroup(), chunk.queuedNanos(), System.nanoTime())) {
@@ -736,7 +743,7 @@ public final class SpeechRuntime {
     }
 
     private static final class DrainContext {
-        SpeechJob current;
+        final Set<Long> failedGroups = new HashSet<>();
     }
 
     /** One queued utterance: synthesizes, waits for its clip and plays it under its own generation and permit. */
@@ -868,6 +875,10 @@ public final class SpeechRuntime {
         @Override
         public void play(TtsClip clip) {
             activate();
+            if (context.failedGroups.contains(chunk.replyGroup())) {
+                logDroppedChunk(chunk, "reply_failed", "queued");
+                return;
+            }
             if (plan == null) {
                 throw new UserFacingException(UserMessage.of("friendai.voice.tts.error.failed"));
             }

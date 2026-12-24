@@ -577,7 +577,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `OwnerStoreContractTest` and shutdown coverage for permanent failure and timeout on the final revision. Verify the last good file remains readable and the runtime records one redacted diagnostic identifying any unsaved store.
 
-- [ ] **860. Keep healthy speech replies queued after one playback failure.**
+- [x] **860. Keep healthy speech replies queued after one playback failure.**
 
   **Priority.** Major. Audit A14 at `f2e591708`.
 

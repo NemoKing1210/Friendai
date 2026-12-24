@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.420.0] - 2026-12-24
+
+### Fixed
+- A speech synthesis or playback failure now drops only that reply group with a recorded `reply_failed` reason, preserves an already prefetched healthy reply, and lets queued replies from another companion keep playing instead of clearing the whole speech queue.
+
 ## [0.419.0] - 2026-12-24
 
 ### Fixed
