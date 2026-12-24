@@ -1386,3 +1386,83 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend the bounded existing metrics with vertical travel and an independent net progress measurement. Sample braking state only in opted-in navigation diagnostics or the existing trace. Keep the current distance field stable and avoid extra per-tick records or world queries.
 
   **Done when.** `RouteMetricsTest` distinguishes a ladder route, a repeated square, and a short walk. A `NavigatorStateTests` trace shows which is moving productively and explains a slow final approach, with comparable active ticks before and after item 937. No diagnostics appear in chat.
+
+- [ ] **944. Preserve the planner output ceiling through transport retries.**
+
+  **Problem and observable result.** A planner consultation asks for at most 3200 output tokens, but the generic empty or truncated response path can double that limit and resend the same prompt. The planner still rejects the resulting oversized reply. Keep the planner cap and deadline through every physical send, then choose a genuinely smaller stage or fail once with a usable reason.
+
+  **Evidence and entry points.** In `session-231314-5ba0a5.jsonl`, seq 1019, 1142 and 1495 show three truncated replies at 6400 output tokens in 70.0, 67.6 and 61.1 seconds. Seq 3012 rejected 5436 tokens after 63.4 seconds, then seq 3014 accepted a 225-token repair in 2.0 seconds. `engine/src/main/java/dev/friendai/agent/plan/LlmPlanner.java:230-257,303-316` sets and checks the cap. `src/main/java/dev/friendai/llm/LlmClient.java:137-147,586-609` honors it on first send but the generic retry applies `ReasoningPolicy.java:120-132` to grow the limit. The durable planner wrapper does not capture physical send-level counts in this session.
+
+  **Mini-plan.** Carry a strict planner ceiling and shared deadline down the existing gateway retry path. Let the planner own an optional single compact-stage repair after truncation when time remains. Preserve generic conversation retries and provider-error cancellation behavior.
+
+  **Done when.** `LlmClientTest` verifies every serialized planner send stays within the ceiling. `LlmPlannerTest` verifies truncation, compact repair, exhausted time and cancellation. Compare oversized replies, physical sends and time to validated plan in the same recorded workload and profile.
+
+- [ ] **945. Stop repeating the same failed lookahead and reuse useful in-flight preparation.**
+
+  **Problem and observable result.** A failed speculative plan for an unchanged goal is eligible again as soon as its request leaves the in-flight map. It can occupy the provider repeatedly while current work or a repair proceeds. Conversely, when the current stage ends just before a valid speculative answer is ready, the boundary only consumes an already prepared plan. Reuse an equivalent, still-valid request across that boundary where possible and cool down an unchanged failed request.
+
+  **Evidence and entry points.** `session-231314-5ba0a5.jsonl` seq 951, 1024 and 1144 ask for the same body and active goal. Seq 1019, 1142 and 1495 are truncated after 198.756 seconds of consultation time in total. The next requests started about 4.4 and 0.4 seconds after the preceding failures. Seq 1161 starts a different recovery consultation while seq 1144 remains open. `src/main/java/dev/friendai/server/agent/LookaheadDriver.java:195-223,486-508,579-597` admits preparation, removes failed requests, and consumes only prepared results at the boundary.
+
+  **Mini-plan.** Keep bounded failure backoff keyed by the existing subject and relevant evidence fingerprint. Let material goal, stage or queue changes wake the request. Hand off a matching in-flight stage to the foreground boundary only after the existing freshness, authority and cancellation checks. Prioritize direct owner work over speculation and cancel obsolete work rather than duplicating it.
+
+  **Done when.** `PlannerTests` verifies a stable failing stage does not relaunch on the next idle check and a meaningful revision can retry. In a delayed-provider fixture a valid equivalent preparation is used once across completion, while a changed goal or owner stop drops the answer. Measure duplicate consultations and idle ticks between stages.
+
+- [ ] **946. Generate repair prompts from the exact shape and guard schema they accept.**
+
+  **Problem and observable result.** A started-plan repair accepts flat actions, but its prompt still teaches conditionals and repeats and appends the restriction later. Another reply names a supported guard with unusable arguments. Both cases spend a second provider call on avoidable validation errors.
+
+  **Evidence and entry points.** `session-231314-5ba0a5.jsonl` seq 1698 rejects a non-flat replacement after 46.9 seconds, then seq 1700 takes another 18.4 seconds. Seq 2911 rejects a nested `block_within` guard after 10.6 seconds and seq 2928 takes another 7.9 seconds. `engine/src/main/java/dev/friendai/agent/plan/PlannerPrompt.java:10-42,46-68` appends the narrow shape to general tree instructions and prints field names without parser-level constraints. `PlanShape.java:12-39` and `engine/src/main/java/dev/friendai/execution/queue/Guard.java:163,248` own acceptance. The exact malformed guard arguments are not present in the audit evidence.
+
+  **Mini-plan.** Render one internally consistent grammar per shape, with compact schema-derived examples for fields and nesting the parser accepts. Use the same shape for corrective requests. Keep the live checks and do not infer missing authority or world data.
+
+  **Done when.** `PlannerPromptTest` checks that an ACTIONS repair contains no instructions to use forbidden tree nodes. `PlannerParserTest` parses representative guard examples and preserves rejection coverage. Replay the two audited failure forms and compare first-attempt acceptance and repair count on the same profile.
+
+- [ ] **947. Filter impossible free-time choices before starting a planner call.**
+
+  **Problem and observable result.** A model can return a structurally valid shift that the server immediately refuses because a pre-existing permission or world condition rules out the work. Use those known constraints before the provider call and choose an eligible existing local option or wait when no useful path remains.
+
+  **Evidence and entry points.** `session-231314-5ba0a5.jsonl` seq 1519/1520 spends about 6.0 seconds before a `needs-hunt` refusal. Seq 2889-2929 spends 18.5 seconds, including a repair, then refuses `night-unsheltered`. `src/main/java/dev/friendai/server/agent/ShiftPlanRequester.java:268,336-358` calls the planner before reviewing the proposal. `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:221-223,289-291,931` has the corresponding rules. Live state at submission versus admission was not captured for these two rules.
+
+  **Mini-plan.** Project stable policy and current eligibility into the existing free-time selection and planner scopes. When there is no eligible work in the selected family, admit an existing valid template or wait. Keep all live admission checks for conditions that change during the consultation. This applies the existing free-time gates before the send; item 913 covers arranging a feasible supply kit.
+
+  **Done when.** `FreeTimeTests` shows no remote send for a shift ruled out at both submission and admission. If night falls while a valid search proposal is in flight, it is still refused on return. Compare avoidable planner sends and time to useful work in the same guarded scenarios.
+
+- [ ] **948. Send a concise planner context for the current stage.**
+
+  **Problem and observable result.** The current planner prompt limits output and the tool digest, but many consultations still carry a broad tool list and substantial world, memory and queue context. Simple stages should send the facts and tool families that can change the next decision. Keep enough evidence to resolve the owner's references and use an explicit broader pass only when needed.
+
+  **Evidence and entry points.** Initial planner rows in `session-231314-5ba0a5.jsonl` ranged from 22,778 to 25,820 prompt characters; examples seq 2879 and 2892. Initial completed attempt input usage ranged from 5,885 to 6,754 tokens. `engine/src/main/java/dev/friendai/agent/plan/PlannerScope.java:77-104` uses the full set outside repair and preserves recovery tool families. `src/main/java/dev/friendai/server/agent/planner/PlannerInputFactory.java:267-348` builds tools, world, queue, places and dialogue. `PlannerToolDigest.java:18,39-55` already caps the digest. The session does not isolate how much latency came from input size.
+
+  **Mini-plan.** Use structured goal and failure evidence to shortlist the existing tool families conservatively. Bound queue and place context around the current work. Prioritize recent relevant evidence and omit redundant context while preserving diagnostic details needed for valid repair. Record the input breakdown to measure any savings.
+
+  **Done when.** `PlannerScopeTest`, `PlannerPromptTest` and planner goldens prove that compact subjects retain required tools, constraints and referents, and uncertain cases retain a usable wider path. Replay the same subjects and profile and compare input tokens, first valid decisions, cost and wall time.
+
+- [ ] **949. Shorten silent recovery turns after a replacement plan is admitted.**
+
+  **Problem and observable result.** A background recovery can continue making broad conversational calls after the repair is admitted, even when it ultimately has no owner-facing line. Necessary follow-up checks must remain available, but a completed silent recovery should free the companion's turn promptly.
+
+  **Evidence and entry points.** In `session-231314-5ba0a5.jsonl`, seq 1701 delivered a repair in 65.3 seconds. Seq 1703-1750 then made four serial model calls using 83 tools and about 50.5k schema characters per request, including two queue reads, before seq 1751 suppressed the reply and seq 1752 closed at 76.1 seconds. Seq 3015-3085 shows a second silent recovery with three follow-up calls and about 8.3 extra seconds. The latter included a queue edit, so the complete tail cannot be assumed redundant. `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:1971-1984,2043-2117` currently proceeds from the applied outcome to re-entry into the turn.
+
+  **Mini-plan.** Distinguish a fully settled silent background outcome from one with unresolved actions, changed facts or a requested owner reply. End the former locally using existing result evidence, or give it a small bounded recovery catalogue if a check is still needed. Keep normal model dialogue around explicit owner requests.
+
+  **Done when.** `CompanionBrainPlannerTest` covers an already applied silent repair, a repair that still needs a queue action and an explicit owner acknowledgement. Compare post-admission call count, schema characters and time to release the turn. Preserve queue state and stale-result handling.
+
+- [ ] **950. Show a real pending planning request even when the companion is idle.**
+
+  **Problem and observable result.** The companion can stand idle for a long time while a background planner or a detached consultation runs. The menu exposes the single running turn's phase and a ready approval card, so a pending background request may look like an ordinary idle body. Show the real planning status in the companion menu and clear it promptly when the request settles.
+
+  **Evidence and entry points.** `session-231314-5ba0a5.jsonl` logged seven long-wait warnings at roughly 30 seconds; seq 2353/2417/2426 records a free-time plan pending for 31.7 seconds. `src/main/java/dev/friendai/server/net/SnapshotBuilder.java:145-146,197-200` exposes the brain turn phase and ready proposal. `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:782-783,1986-2005` reports idle after detaching. `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1266-1275` and `LookaheadDriver.java:107-108,461-480` already track their requests.
+
+  **Mini-plan.** Project the real per-body states through the existing synced menu snapshot, including waiting, a bounded retry and completion or cancellation. Preserve active task status when planning overlaps work and keep ready previews distinct from running requests. Reuse the existing acknowledgement for explicit owner plans and avoid new unsolicited chat messages or fake progress.
+
+  **Done when.** A delayed provider fixture and a client menu check show planning through a detached owner consultation and a free-time consultation, retain the displayed current task when present, and clear the planning signal on success, failure, stop and late cancellation. No extra provider call is needed to show the state.
+
+- [ ] **951. Start clear resource requests through existing deterministic task templates.**
+
+  **Problem and observable result.** Direct gathering can still take several serial conversation turns before a task is admitted. A short owner request with a uniquely resolved resource, quantity and recipient should compile into the existing obtain or obtain-and-deliver template where safe. Ambiguous requests and larger decisions still use the ordinary model planner.
+
+  **Evidence and entry points.** In `session-231314-5ba0a5.jsonl`, the seed order at seq 1180 reached `queue_add` at seq 1235 and task start at seq 1251 after five conversation requests, one stale due to a new outcome. Seq 1247 records 13.2 seconds for the turn. That specific request omitted a seed type and quantity, so it remains a clarification case unless the owner's intent can be grounded. `src/main/java/dev/friendai/server/agent/chat/LocalOrderExecutor.java:17-52` already offers an opt-in fast path for narrow control intents. `src/main/java/dev/friendai/features/acquisition/minecraft/tool/ObtainTools.java` and the normal queue own actual acquisition.
+
+  **Mini-plan.** Add only exact structured gathering cases to the existing deterministic route, with the same authority, order admission and confirmation rules as equivalent model calls. Use existing acquisition templates. For several safe independent workers, dispatch a single admitted shared objective with existing prerequisite-linked branches, and use existing lookahead to prepare later stages only when useful. Keep one authority for shared stock and commit.
+
+  **Done when.** A chat and voice fixture admits a clear counted resource order without a provider call, routes vague, quoted, conditional and negative requests normally, and verifies that the complete result still depends on real acquisition and handover. Compare provider calls and milliseconds to first accepted task on the same exact order. For an independent crew branch fixture, check elapsed time to first useful work and distinct verified receipts while the dependent step waits.
