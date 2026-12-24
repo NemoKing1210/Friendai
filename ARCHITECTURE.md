@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; RideVehicleTask binds a stock launch to the exact newly spawned boat entity only after a consuming item use,
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Death drops share the dismissal's checked world-insertion path: only stacks accepted by the level leave the body
+    and enter the death record, while refused stacks stay in the body and survive through the existing death carry
+    exactly once. RideVehicleTask binds a stock launch to the exact newly spawned boat entity only after a consuming item use,
     restores the carried boat on an unverified launch, and recovers only drop entities created by breaking that exact
     own boat, ignoring unrelated boats and matching drops. FurnaceJob binds its live furnace block-entity identity alongside position and dimension; the watcher and collector
     drop an unverifiable or replaced station claim without mutating its slots, fuel or block. ExploreEndCityTask restricts container candidates to the verified structure site's own bounds and credits progress

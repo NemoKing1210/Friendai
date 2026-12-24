@@ -2126,27 +2126,23 @@ public class CompanionEntity extends PathfinderMob {
             if (stack.isEmpty()) {
                 continue;
             }
-            ItemStack copy = stack.copy();
+            ItemEntity entity = spawnCheckedDropEntity(level, stack);
+            if (entity == null) continue;
             inventory.setItem(slot, ItemStack.EMPTY);
-            spawnDeathDrop(level, copy, dropped);
+            dropped.add(new DeathDrop(entity.getUUID(), stack.getHoverName().getString() + " x" + stack.getCount()));
         }
-        inventory.clearContent();
+        inventory.setChanged();
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             ItemStack stack = getItemBySlot(slot);
             if (stack.isEmpty()) {
                 continue;
             }
-            ItemStack copy = stack.copy();
+            ItemEntity entity = spawnCheckedDropEntity(level, stack);
+            if (entity == null) continue;
             setItemSlot(slot, ItemStack.EMPTY);
-            spawnDeathDrop(level, copy, dropped);
+            dropped.add(new DeathDrop(entity.getUUID(), stack.getHoverName().getString() + " x" + stack.getCount()));
         }
         return dropped;
-    }
-
-    private void spawnDeathDrop(ServerLevel level, ItemStack stack, List<DeathDrop> dropped) {
-        ItemEntity entity = spawnAtLocation(level, stack);
-        dropped.add(new DeathDrop(
-                entity == null ? null : entity.getUUID(), stack.getHoverName().getString() + " x" + stack.getCount()));
     }
 
     /** The measured outcome of dropping everything the body carries when it is dismissed. */
@@ -2194,10 +2190,14 @@ public class CompanionEntity extends PathfinderMob {
     }
 
     private boolean spawnCheckedDrop(ServerLevel level, ItemStack stack) {
-        if (dropRefusalForTest != null && dropRefusalForTest.test(stack)) return false;
+        return spawnCheckedDropEntity(level, stack) != null;
+    }
+
+    private @Nullable ItemEntity spawnCheckedDropEntity(ServerLevel level, ItemStack stack) {
+        if (dropRefusalForTest != null && dropRefusalForTest.test(stack)) return null;
         ItemEntity entity = new ItemEntity(level, getX(), getY(), getZ(), stack.copy());
         entity.setDefaultPickUpDelay();
-        return level.addFreshEntity(entity);
+        return level.addFreshEntity(entity) ? entity : null;
     }
 
     /**

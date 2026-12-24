@@ -697,7 +697,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** BoatTests. Introduce another boat between failed launch and lookup and introduce an unrelated matching drop during recovery. Neither may be claimed or broken by the task.
 
-- [ ] **870. Preserve death drops the world refuses to spawn.**
+- [x] **870. Preserve death drops the world refuses to spawn.**
 
   **Priority.** Blocker. Follow-up audit B03 at `f2e591708`.
 

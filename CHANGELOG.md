@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.443.0] - 2026-12-24
+
+### Fixed
+- A death drop refused by the world now stays in the death carry and returns with the respawned companion exactly once, while accepted drops are cleared and recorded by their real entity ids without duplicating any stack.
+
 ## [0.442.0] - 2026-12-24
 
 ### Fixed
