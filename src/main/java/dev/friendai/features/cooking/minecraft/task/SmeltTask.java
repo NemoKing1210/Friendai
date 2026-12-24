@@ -1155,7 +1155,8 @@ public final class SmeltTask implements Task {
                         inputId,
                         output,
                         loaded,
-                        target.placedByMe()));
+                        target.placedByMe(),
+                        target.furnace() == null ? 0L : System.identityHashCode(target.furnace())));
     }
 
     /**

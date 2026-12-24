@@ -89,6 +89,10 @@ public final class FurnaceJobs {
                 drop(job, notice, "is gone; the job for " + job.output() + " was dropped");
                 continue;
             }
+            if (job.stationIdentity() != System.identityHashCode(furnace)) {
+                drop(job, notice, "was replaced; the job for " + job.output() + " was dropped without touching it");
+                continue;
+            }
             // The station at these coordinates today may be a different kind, or a stranger's station.
             if (!level.getBlockState(pos).is(Stations.block(job.station()))) {
                 drop(job, notice, "is no longer there; the job for " + job.output() + " was dropped");

@@ -673,7 +673,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnimalTests. Remove the original rod or replace it with a differently enchanted rod during a deterministic cast. Neither an extra item nor a replacement is created. Cancellation and normal wear remain covered.
 
-- [ ] **868. Keep furnace recovery bound to the station that was loaded.**
+- [x] **868. Keep furnace recovery bound to the station that was loaded.**
 
   **Priority.** Blocker. Follow-up audit B02 at `f2e591708`.
 

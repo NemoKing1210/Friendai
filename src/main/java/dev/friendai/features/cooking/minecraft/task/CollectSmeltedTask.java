@@ -306,6 +306,12 @@ public final class CollectSmeltedTask implements Task {
      */
     private boolean stationStillThere(TaskContext c, Target current, AbstractFurnaceBlockEntity furnace) {
         FurnaceJob job = current.job();
+        if (job.stationIdentity() != System.identityHashCode(furnace)) {
+            blockedOnce("the " + job.station().noun() + " at " + coords(current.pos()) + " was replaced; its job for "
+                    + job.output() + " was dropped without touching it");
+            c.companion().furnaceJobs().remove(job.dimension(), job.pos());
+            return false;
+        }
         BlockState state = c.level().getBlockState(current.pos());
         if (!state.is(Stations.block(job.station()))) {
             blockedOnce("the " + job.station().noun() + " at " + coords(current.pos())

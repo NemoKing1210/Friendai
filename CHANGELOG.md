@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.441.0] - 2026-12-24
+
+### Fixed
+- A tracked furnace job is now bound to the exact station instance: replacing that furnace with an identical block no longer lets collection take its fuel, claim its output or dismantle it, and the stale claim is dropped cleanly.
+
 ## [0.440.0] - 2026-12-24
 
 ### Fixed
