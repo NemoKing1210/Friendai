@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.442.0] - 2026-12-24
+
+### Fixed
+- A boat launched from carried stock now binds only to the exact boat spawned by a successful item use (returning stock if launch fails), and recovery breaks only that owned boat and collects only the drops it created, never an unrelated boat or matching drop.
+
 ## [0.441.0] - 2026-12-24
 
 ### Fixed

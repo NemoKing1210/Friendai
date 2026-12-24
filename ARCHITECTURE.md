@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; FurnaceJob binds its live furnace block-entity identity alongside position and dimension; the watcher and collector
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; RideVehicleTask binds a stock launch to the exact newly spawned boat entity only after a consuming item use,
+    restores the carried boat on an unverified launch, and recovers only drop entities created by breaking that exact
+    own boat, ignoring unrelated boats and matching drops. FurnaceJob binds its live furnace block-entity identity alongside position and dimension; the watcher and collector
     drop an unverifiable or replaced station claim without mutating its slots, fuel or block. ExploreEndCityTask restricts container candidates to the verified structure site's own bounds and credits progress
     from ContainerTakeRun's measured withdrawal receipts, so pre-carried stock and nearby outside storage are neither
     counted nor touched. FightDragonTask schedules ledger-backed scaffold cleanup as soon as its cage crystal is destroyed and returns a

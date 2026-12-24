@@ -685,7 +685,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** CookingTests. Replace a tracked portable station with an identical block holding unrelated fuel, plus a case with matching products. Preserve that station and its slots.
 
-- [ ] **869. Recover only the boat and drop created by the companion.**
+- [x] **869. Recover only the boat and drop created by the companion.**
 
   **Priority.** Blocker. Follow-up audit B19 at `f2e591708`.
 

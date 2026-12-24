@@ -24,6 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
@@ -133,7 +134,9 @@ public final class RideVehicleTask implements Task {
     private int retrieveTicks;
     private @Nullable DropCollector retrieveCollector;
     private @Nullable Vec3 retrieveOrigin;
-    private Set<UUID> retrieveBaselineIds = Set.of();
+    /** Explicit drops created when this task broke its own launched boat; unrelated drops are never collected. */
+    private final Set<UUID> ownedBoatDropIds = new HashSet<>();
+
     private int dockTicksWaited;
     private TaskStatus terminal;
     private int stalled;
@@ -282,7 +285,7 @@ public final class RideVehicleTask implements Task {
             retrieveTicks = 0;
             retrieveCollector = null;
             retrieveOrigin = boat.position();
-            retrieveBaselineIds = nearbyBoatItems(c.level(), boat.position());
+            ownedBoatDropIds.clear();
             return TaskStatus.RUNNING;
         }
         return arrive();
@@ -297,28 +300,29 @@ public final class RideVehicleTask implements Task {
                 return fail("my boat drifted out of reach before I could pick it up");
             }
             retrieveOrigin = boat.position();
+            Set<UUID> before = nearbyBoatDropIds(c.level(), retrieveOrigin);
             companion.hands().attack(boat);
+            if (!boat.isAlive() || boat.isRemoved()) {
+                for (ItemEntity item : c.level()
+                        .getEntitiesOfClass(
+                                ItemEntity.class,
+                                new AABB(retrieveOrigin, retrieveOrigin).inflate(3.0),
+                                e -> e.isAlive()
+                                        && !e.isRemoved()
+                                        && BOAT_ITEM.test(e.getItem())
+                                        && !before.contains(e.getUUID()))) {
+                    ownedBoatDropIds.add(item.getUUID());
+                }
+            }
             return TaskStatus.RUNNING;
         }
         if (retrieveCollector == null) {
-            // Only the drop the broken boat just made is ours: a boat item that was already lying nearby is not
-            // picked up, and the drop is walked to through the real pickup path.
-            Vec3 origin = retrieveOrigin != null ? retrieveOrigin : companion.position();
-            Set<UUID> dropped = new HashSet<>();
-            for (ItemEntity item : c.level()
-                    .getEntitiesOfClass(
-                            ItemEntity.class,
-                            new AABB(origin, origin).inflate(3.0),
-                            e -> e.isAlive()
-                                    && !e.isRemoved()
-                                    && BOAT_ITEM.test(e.getItem())
-                                    && !retrieveBaselineIds.contains(e.getUUID()))) {
-                dropped.add(item.getUUID());
-            }
-            if (dropped.isEmpty()) {
+            // Only drops created by breaking my own launched boat are ours; an unrelated matching drop is left alone.
+            if (ownedBoatDropIds.isEmpty()) {
                 return TaskStatus.RUNNING;
             }
-            retrieveCollector = new DropCollector(origin, 6, BOAT_ITEM, dropped);
+            Vec3 origin = retrieveOrigin != null ? retrieveOrigin : companion.position();
+            retrieveCollector = new DropCollector(origin, 6, BOAT_ITEM, Set.copyOf(ownedBoatDropIds));
         }
         if (retrieveCollector.tick(c) == DropCollector.State.COLLECTING) {
             return TaskStatus.RUNNING;
@@ -333,6 +337,17 @@ public final class RideVehicleTask implements Task {
                 + Math.round(destination.z) + " and retrieved the boat";
         terminal = TaskStatus.SUCCESS;
         return terminal;
+    }
+
+    private static Set<UUID> nearbyBoatDropIds(ServerLevel level, Vec3 around) {
+        Set<UUID> ids = new HashSet<>();
+        for (ItemEntity item : level.getEntitiesOfClass(
+                ItemEntity.class,
+                new AABB(around, around).inflate(3.0),
+                e -> e.isAlive() && !e.isRemoved() && BOAT_ITEM.test(e.getItem()))) {
+            ids.add(item.getUUID());
+        }
+        return ids;
     }
 
     private static Set<UUID> nearbyBoatItems(ServerLevel level, Vec3 around) {
@@ -578,11 +593,52 @@ public final class RideVehicleTask implements Task {
             summary = "I'm not carrying a boat";
             return Resolve.FAILED;
         }
-        companion.hands().useBoatItem(boatItem, Vec3.atCenterOf(aim));
-        launchPending = true;
-        launchSpot = aim;
-        launchTicks = 0;
-        return Resolve.WAITING;
+        Set<UUID> before = nearbyBoatEntityIds(c.level(), Vec3.atCenterOf(aim));
+        InteractionResult used = companion.hands().useBoatItem(boatItem, Vec3.atCenterOf(aim));
+        AbstractBoat launched = used.consumesAction() ? findNewBoatNear(c.level(), aim, 4.0, before) : null;
+        if (launched == null) {
+            InventoryOps.insertOrDrop(companion, boatItem);
+            summary = "the boat did not launch on the water at " + coords(aim);
+            launchWater = null;
+            launchAim = null;
+            launchStand = null;
+            launchSpot = null;
+            return Resolve.FAILED;
+        }
+        launchPending = false;
+        launchWater = null;
+        launchAim = null;
+        launchStand = null;
+        launchSpot = null;
+        setVehicle(launched);
+        ownBoat = true;
+        launchedFromStock = true;
+        return Resolve.READY;
+    }
+
+    private static Set<UUID> nearbyBoatEntityIds(ServerLevel level, Vec3 around) {
+        Set<UUID> ids = new HashSet<>();
+        for (AbstractBoat boat : level.getEntitiesOfClass(
+                AbstractBoat.class,
+                new AABB(around, around).inflate(4.0),
+                boat -> boat.isAlive() && !boat.isRemoved())) {
+            ids.add(boat.getUUID());
+        }
+        return ids;
+    }
+
+    private static @Nullable AbstractBoat findNewBoatNear(
+            ServerLevel level, BlockPos center, double radius, Set<UUID> before) {
+        List<AbstractBoat> boats = level.getEntitiesOfClass(
+                AbstractBoat.class,
+                new AABB(center).inflate(radius),
+                boat -> boat.isAlive()
+                        && !boat.isRemoved()
+                        && boat.getPassengers().isEmpty()
+                        && !before.contains(boat.getUUID()));
+        return boats.stream()
+                .min(Comparator.comparingDouble(boat -> boat.distanceToSqr(Vec3.atCenterOf(center))))
+                .orElse(null);
     }
 
     private Resolve checkLaunchedBoat(TaskContext c) {
