@@ -53,7 +53,7 @@ public abstract class MenuBlockTask implements Task {
             if (pos == null) {
                 return TaskStatus.FAILED;
             }
-            approach = new Approach(pos);
+            approach = new Approach(pos).walkWithoutDigging();
         }
         if (approach != null) {
             switch (approach.tick(c)) {

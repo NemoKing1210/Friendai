@@ -925,7 +925,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnimalTests. Place the owner above the horse at the same X/Z with and without a reachable connection. A lower-floor dismount cannot report arrival.
 
-- [ ] **889. Walk to ordinary menu stations without digging.**
+- [x] **889. Walk to ordinary menu stations without digging.**
 
   **Priority.** Minor. Follow-up audit B23 at `f2e591708`.
 

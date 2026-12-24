@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.431.0] - 2026-12-24
+
+### Fixed
+- Ordinary menu stations (anvil, enchanting table, grindstone, brewing stand) are now approached without digging, so a closed wall seals the route without spending blocks while an accessible entrance still opens the station.
+
 ## [0.430.0] - 2026-12-24
 
 ### Fixed

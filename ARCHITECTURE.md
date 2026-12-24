@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; CollectSmeltedTask skips already-settled furnace targets in every wait sweep and before taking, so a new player
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; MenuBlockTask approaches anvils, enchanting tables, grindstones and other ordinary menu stations with the
+    existing walk-without-digging approach, leaving closed walls and terrain untouched while an accessible entrance
+    still opens the station. CollectSmeltedTask skips already-settled furnace targets in every wait sweep and before taking, so a new player
     batch at a station this order finished is left untouched while another furnace finishes. A passenger boat trip requires same-level boarding, reports an owner exit or boat switch as interrupted travel,
     and completes only after a verified safe exit; an unsafe landing settles blocked instead of success. MountedFollowTask requires vertical proximity to the owner before reporting mounted arrival; an owner on another
     floor at the same X/Z hands off to a safe ordinary walk (or an honest failure) instead of a lower-floor success.
