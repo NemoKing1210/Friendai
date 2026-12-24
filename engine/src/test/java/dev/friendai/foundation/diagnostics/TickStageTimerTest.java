@@ -101,6 +101,37 @@ class TickStageTimerTest {
     }
 
     @Test
+    void bothSessionSubstagesSurviveTheRecordKeyBound() {
+        long[] now = {0L};
+        TickStageTimer timer = new TickStageTimer(() -> now[0]);
+        long tickStart = now[0];
+        // A session aggregate spike is attributed to its two substages under the same payload cap.
+        long start = timer.begin();
+        now[0] += 12_000_000L;
+        timer.end("sessions.scheduled", start);
+        start = timer.begin();
+        now[0] += 40_000_000L;
+        timer.end("sessions.idle", start);
+        now[0] += 8_000_000L;
+        timer.end("sessions", tickStart);
+        for (int i = 0; i < 12; i++) {
+            start = timer.begin();
+            now[0] += (i + 1) * 500_000L;
+            timer.end("other" + i, start);
+        }
+        timer.tick(tickStart);
+        var facts = timer.facts(timer.snapshot());
+        var bounded = LogEventData.build(LogContext.NONE, facts);
+        assertEquals("60", bounded.get("stage.sessions.maxMs"));
+        assertEquals("12", bounded.get("stage.sessions.scheduled.maxMs"), "scheduled substage max survives");
+        assertEquals("12", bounded.get("stage.sessions.scheduled.p95Ms"), "scheduled substage p95 survives");
+        assertEquals("40", bounded.get("stage.sessions.idle.maxMs"), "idle substage max survives");
+        assertEquals("40", bounded.get("stage.sessions.idle.p95Ms"), "idle substage p95 survives");
+        assertTrue(bounded.containsKey("stage.sessions.scheduled.count"));
+        assertTrue(bounded.containsKey("stage.sessions.idle.count"));
+    }
+
+    @Test
     void reportsP50P95AndFactsWithoutClaimingServerTickScope() {
         long[] now = {0L};
         TickStageTimer timer = new TickStageTimer(() -> now[0]);

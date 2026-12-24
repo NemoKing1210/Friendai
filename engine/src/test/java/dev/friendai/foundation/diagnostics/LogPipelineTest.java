@@ -278,6 +278,69 @@ class LogPipelineTest {
     }
 
     @Test
+    void aSessionStageTickRecordKeepsBothSubstageIdentitiesWithinThePayloadBound() {
+        Recall ring = new Recall();
+        LogPipeline pipeline = new LogPipeline(ring, () -> settings(LogLevel.INFO, Set.of()), text -> text);
+        long[] now = {0L};
+        TickStageTimer timer = new TickStageTimer(() -> now[0]);
+        for (int tick = 0; tick < 400; tick++) {
+            long tickStart = now[0];
+            long start = timer.begin();
+            now[0] += (tick % 20 == 0 ? 9_000_000L : 500_000L);
+            timer.end("sessions.scheduled", start);
+            start = timer.begin();
+            now[0] += (tick % 20 == 0 ? 55_000_000L : 200_000L);
+            timer.end("sessions.idle", start);
+            for (String name : List.of(
+                    "barter_trade",
+                    "traders",
+                    "observations",
+                    "social",
+                    "terrain_chunks",
+                    "build_boards",
+                    "companions_teams",
+                    "services",
+                    "persistence",
+                    "debug_views")) {
+                start = timer.begin();
+                now[0] += 100_000L;
+                timer.end(name, start);
+            }
+            timer.tick(tickStart);
+        }
+        var window = timer.drain();
+        Map<String, String> facts = timer.facts(window);
+        pipeline.emit(new LogRecord(
+                0L,
+                0L,
+                LogLevel.DEBUG,
+                LogCategory.SERVER,
+                null,
+                LogEvents.SERVER_TICK_COST,
+                null,
+                null,
+                "",
+                0L,
+                0L,
+                0L,
+                0L,
+                "",
+                0L,
+                -1L,
+                "friendai pipeline timing",
+                facts,
+                null));
+        LogRecord stored = ring.records.get(0);
+        assertTrue(stored.data().size() <= LogLimits.MAX_DATA_KEYS, "payload stays bounded");
+        assertEquals("55", stored.data().get("stage.sessions.idle.maxMs"), "idle substage max is preserved");
+        assertTrue(stored.data().containsKey("stage.sessions.idle.p95Ms"), "idle substage p95 is preserved");
+        assertEquals("9", stored.data().get("stage.sessions.scheduled.maxMs"), "scheduled substage max is preserved");
+        assertTrue(stored.data().containsKey("stage.sessions.scheduled.p95Ms"), "scheduled substage p95 is preserved");
+        assertEquals("55", stored.data().get("worstStageMs"), "the slowest stage spike is still named");
+        assertTrue(stored.data().containsKey(LogEventData.TRUNCATED_KEY), "overflowing other stages are counted");
+    }
+
+    @Test
     void aFailingRingSinkDoesNotStopTheFilesOrEscape() {
         Recall file = new Recall();
         LogSink broken = record -> {

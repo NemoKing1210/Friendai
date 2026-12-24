@@ -1611,6 +1611,20 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         idleTick.tick();
     }
 
+    /** Ticks the scheduled brain work and the once-per-second idle pass as two attributed pipeline substages. */
+    public void tick(dev.friendai.foundation.diagnostics.TickStageTimer timer) {
+        if (timer == null) {
+            tick();
+            return;
+        }
+        long mark = timer.begin();
+        scheduler.tick();
+        timer.end("sessions.scheduled", mark);
+        mark = timer.begin();
+        idleTick.tick();
+        timer.end("sessions.idle", mark);
+    }
+
     /** Cancels in-flight model work while the server and its owner-thread state are still available. */
     public void stopAcceptingWork() {
         if (!acceptingWork) return;

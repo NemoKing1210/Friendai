@@ -55,7 +55,7 @@ public final class ServerTickPipeline {
         stageTimer.end("observations", mark);
 
         mark = stageTimer.begin();
-        services.sessions().tick();
+        services.sessions().tick(stageTimer);
         stageTimer.end("sessions", mark);
 
         mark = stageTimer.begin();

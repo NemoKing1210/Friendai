@@ -203,18 +203,45 @@ public final class TickStageTimer {
             if (byTotal != 0) return byTotal;
             return left.name().compareTo(right.name());
         });
-        int fields = 0;
+        // Keep the worst stage row first with its full sample shape, then always keep both session substage
+        // identities before the remaining stages: the record cap keeps the first facts, so these are the ones a
+        // session spike must name. Remaining stages stay as compact max/p95 pairs and the pipeline reports any
+        // overflow through the standard truncation marker.
+        java.util.Set<String> emitted = new java.util.HashSet<>();
+        if (!ordered.isEmpty()) {
+            emitFull(data, ordered.getFirst());
+            emitted.add(ordered.getFirst().name());
+        }
+        for (String substage : List.of("sessions.scheduled", "sessions.idle")) {
+            if (emitted.contains(substage)) continue;
+            for (Stage stage : ordered) {
+                if (!stage.name().equals(substage)) continue;
+                emitCompact(data, stage);
+                emitted.add(substage);
+                break;
+            }
+        }
         for (Stage stage : ordered) {
-            if (fields >= 16) break;
-            String prefix = "stage." + stage.name() + ".";
-            data.put(prefix + "count", Long.toString(stage.samples()));
-            data.put(prefix + "totalMs", Long.toString(stage.totalNanos() / 1_000_000L));
-            data.put(prefix + "maxMs", Long.toString(stage.maxNanos() / 1_000_000L));
-            data.put(prefix + "p50Ms", Long.toString(stage.p50Nanos() / 1_000_000L));
-            data.put(prefix + "p95Ms", Long.toString(stage.p95Nanos() / 1_000_000L));
-            fields++;
+            if (emitted.add(stage.name())) {
+                emitCompact(data, stage);
+            }
         }
         return data;
+    }
+
+    private static void emitFull(Map<String, String> data, Stage stage) {
+        String prefix = "stage." + stage.name() + ".";
+        data.put(prefix + "count", Long.toString(stage.samples()));
+        data.put(prefix + "maxMs", Long.toString(stage.maxNanos() / 1_000_000L));
+        data.put(prefix + "p50Ms", Long.toString(stage.p50Nanos() / 1_000_000L));
+        data.put(prefix + "p95Ms", Long.toString(stage.p95Nanos() / 1_000_000L));
+    }
+
+    private static void emitCompact(Map<String, String> data, Stage stage) {
+        String prefix = "stage." + stage.name() + ".";
+        data.put(prefix + "count", Long.toString(stage.samples()));
+        data.put(prefix + "maxMs", Long.toString(stage.maxNanos() / 1_000_000L));
+        data.put(prefix + "p95Ms", Long.toString(stage.p95Nanos() / 1_000_000L));
     }
 
     /** Unmodifiable stage-name list for diagnostics fixtures. */

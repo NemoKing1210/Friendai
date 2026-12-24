@@ -227,7 +227,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A deterministic SpeechLookaheadTest/SpeechQueueTest sequence models a queued speaker followed by a multi-part reply. Compare lost continuations and first-play delay in ms under the same queue and clip timings. Verify the finite budget, supersession, and session change.
 
-- [ ] **828. Attribute session-stage tick spikes to the slow substage.**
+- [x] **828. Attribute session-stage tick spikes to the slow substage.**
 
   **Problem and observable result.** The aggregate stage contains both scheduled brain work and the idle pass. The largest stage observation and the largest measured pipeline tick may occur on different ticks.
 

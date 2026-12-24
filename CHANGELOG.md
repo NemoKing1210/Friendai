@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.9] - 2026-12-24
+
+### Fixed
+- Server tick timing now attributes the session stage to its scheduled brain work and its once-per-second idle pass, and both substage worst/p95 values survive the bounded log payload instead of being dropped as overflow.
+
 ## [0.393.8] - 2026-12-24
 
 ### Fixed
