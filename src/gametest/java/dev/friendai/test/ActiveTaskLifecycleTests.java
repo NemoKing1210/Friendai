@@ -2662,6 +2662,86 @@ public class ActiveTaskLifecycleTests {
         h.succeed();
     }
 
+    /** An expired declared wait is recorded as a timeout, not a generic stall failure. */
+    @GameTest(maxTicks = 200)
+    public void anExpiredDeclaredWaitSettlesAsATimeout(GameTestHelper h) {
+        CompanionEntity companion = rememberLogSites(h, 1);
+        Events events = new Events();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 10, () -> false);
+        runner.setEventSink(events);
+        runner.start(new ExpiringWaitTask(5), "declared_wait");
+        try {
+            for (int i = 0; i < 40 && events.finishedDispositions.isEmpty(); i++) runner.tick();
+            h.assertValueEqual(events.finishedDispositions.size(), 1, "the expired wait settles once");
+            h.assertValueEqual(
+                    events.finishedDispositions.getFirst(),
+                    TaskDisposition.TIMED_OUT,
+                    "an expired declared wait is a timeout");
+            h.assertTrue(
+                    events.finishedSummaries.getFirst().contains("waited"),
+                    "the summary still names the expired wait: " + events.finishedSummaries.getFirst());
+            long timedOut = events.named(LogEvents.TASK_FINISH).stream()
+                    .filter(event -> "timed_out".equals(event.status()))
+                    .count();
+            h.assertValueEqual(timedOut, 1L, "one timed_out task.finish record");
+            h.assertValueEqual(
+                    "1",
+                    runner.loopMetrics().facts(System.currentTimeMillis()).get("tasks.timedOut"),
+                    "one timed-out task is counted in loop metrics");
+        } finally {
+            runner.stopAll("test cleanup");
+        }
+        h.succeed();
+    }
+
+    private static final class ExpiringWaitTask implements Task {
+        private final int limit;
+        private int ticks;
+
+        ExpiringWaitTask(int limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public String type() {
+            return "expiring_wait";
+        }
+
+        @Override
+        public void start(TaskContext c) {
+            ticks = 0;
+        }
+
+        @Override
+        public TaskStatus tick(TaskContext c) {
+            ticks++;
+            return TaskStatus.RUNNING;
+        }
+
+        @Override
+        public void stop(TaskContext c) {}
+
+        @Override
+        public String describe() {
+            return "a declared wait";
+        }
+
+        @Override
+        public String resultSummary() {
+            return "still waiting";
+        }
+
+        @Override
+        public int waitingTicks() {
+            return ticks;
+        }
+
+        @Override
+        public int waitingLimitTicks() {
+            return limit;
+        }
+    }
+
     /** The same child without a declared wait is stopped: the order's own stamp is what the stall window reads. */
     @GameTest(maxTicks = 600)
     public void aChildWithoutVerifiedProgressStallsTheComposedOrder(GameTestHelper h) {

@@ -177,7 +177,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** BuildTests verifies the acquisition stage and a real child wait deadline. A non-waiting stalled child fails normally and a placement stall retains placement details.
 
-- [ ] **823. Record expired declared task waits as timeouts.**
+- [x] **823. Record expired declared task waits as timeouts.**
 
   **Problem and observable result.** The runner reserves TIMED_OUT for the separate task-duration branch, so a declared wait deadline counts as a generic failure.
 

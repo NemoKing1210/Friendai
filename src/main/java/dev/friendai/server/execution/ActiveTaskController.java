@@ -271,9 +271,12 @@ public final class ActiveTaskController {
                         active.toolName(),
                         TaskSampleReason.STALLED.wire(),
                         snapshotFacts(active, stallTicks, stamp, detail)));
-                safeStop(active.task(), activeContext, "no progress");
+                safeStop(active.task(), activeContext, waitExpired ? "timed out" : "no progress");
                 if (current != active) return Optional.empty();
                 status = TaskStatus.FAILED;
+                if (waitExpired) {
+                    disposition = TaskDisposition.TIMED_OUT;
+                }
                 summary = waitExpired
                         ? "waited " + Math.max(1, waitingTicks / 20) + "s, past the "
                                 + Math.max(1, waitingLimitTicks / 20) + "s it allowed: " + detail

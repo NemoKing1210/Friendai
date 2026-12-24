@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.4] - 2026-12-24
+
+### Fixed
+- A task whose declared wait expires past its deadline is now recorded as a timeout and counted in the timed-out task totals, while an ordinary stalled task still fails as a stall.
+
 ## [0.393.3] - 2026-12-24
 
 ### Fixed
