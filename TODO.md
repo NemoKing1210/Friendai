@@ -1316,3 +1316,73 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Use the existing sensitive-cell facts to exclude risky jump or drop landings on tilled soil during ordinary travel. Keep gentle walking access to plots and allow a safe alternate stance within interaction reach. Recheck the live landing before starting the jump if the world changed.
 
   **Done when.** `FarmlandAvoidanceTest` verifies that the shortest jump onto tilled soil loses to a firm landing plus a walking approach. A `PathingTests` fixture checks that the companion reaches a nearby farm target and the farmland and crops stay physically intact. If only a risky landing remains, the normal route waits or fails within its existing budget.
+
+- [ ] **937. Keep a normal walking pace on short, unobstructed approaches.**
+
+  **Problem and observable result.** The owner reports that the companion creeps toward a nearby target. The last ground path step always uses the same fixed braking curve as a fast arrival. It starts braking 2.3 blocks from the node center and requests 61% speed at 1 block, 46% at half a block, and 40% at 0.3 blocks or closer. A short approach can therefore be slow from its first step. Near a clear target, walk at a natural pace and brake only when required to stop inside the actual arrival allowance.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/movement/PathSteering.java:28-33,65-91` computes the multiplier. `src/main/java/dev/friendai/world/movement/PathExecutor.java:641-661` feeds it into ground movement. `src/main/java/dev/friendai/world/movement/MoveHelper.java:144-166,183-222` separately aligns the real body after node arrival. Existing `PathSteeringTest.java:86-120` and `PathingTests.java:2544-2580` pin braking at corners, but not the speed of a nearby arrival.
+
+  **Mini-plan.** Separate terminal braking from corner braking within the existing steering and arrival policies. Use measured horizontal motion, the remaining distance to a valid stopping position and route clearance to keep short walks responsive. Preserve deliberate sneak, tight turning, obstacle and landing checks.
+
+  **Done when.** `PathSteeringTest` verifies that a walking body is not immediately clamped to terminal speed on a clear short leg. `PathingTests` compares ticks to arrive and peak overshoot before and after from 0.5, 1, 2 and 4 blocks on flat ground for point and interaction targets. Keep the existing fast corner fixture green and verify clean stops beside an edge and a wall.
+
+- [ ] **938. Route to a position that can actually reach the moving interaction target.**
+
+  **Problem and observable result.** An entity can be close in distance while a fence, a corner or a height difference blocks contact. The shared approach finds a point near the entity, then switches to direct horizontal steering. If it reaches the distance allowance without contact, it can give up even when a short walk around the obstruction would work. If the entity moves to another floor during alignment, the direct steering can keep following its X/Z coordinates instead of finding stairs.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/world/movement/EntityApproach.java:23-81` routes to the target position and switches to direct `MoveHelper.align`. `MoveHelper.java:200-222` holds the body's current Y. `EntityApproach.java:85-99` already guards contact. Item 848 protects the interaction itself; the gap is finding a better stance automatically.
+
+  **Mini-plan.** Search for a nearby reachable stance satisfying interaction distance and clear contact. Reuse the block approach's reach goal concepts and the existing navigator. Replan within the current budget if the target changes floors or the final stance loses contact. Keep the live interaction check.
+
+  **Done when.** `EntityApproachTest` and a focused `PathingTests` or `BoatTests` fixture cover an entity beside a fence opening and one that walks up a step during the approach. Verify actual arrival on the reachable side, no interaction through the barrier, and bounded failure when no stance exists.
+
+- [ ] **939. Stop terrain edits on an obsolete route while a moving target is replanned.**
+
+  **Problem and observable result.** Keeping an old walking route briefly while a new one is computed avoids stuttering. The old executor can also continue a planned break or placement during that overlap, even though its destination has moved. When the target changes direction, the companion should preserve safe walking momentum where useful and stop stale world edits until the new route justifies them.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/world/movement/Navigator.java:264-295,333-347` keeps the previous executor active during a replacement search. `src/main/java/dev/friendai/world/movement/PathExecutor.java:292-315,412-526` lets that executor break and place blocks. `NavigatorStateTests.java:48-80` covers an immediately satisfied replacement goal, not a pending search overlapping a terrain action.
+
+  **Mini-plan.** Distinguish ordinary movement from uncommitted block actions when the navigator retargets. Safely withdraw obsolete break and placement work through the existing stop or pause cleanup. Keep already committed physical effects and agreed cleanup ownership accurate.
+
+  **Done when.** `NavigatorStateTests` holds a replacement search open while the old route is ready to dig or build, and proves no new old-route block change occurs. A second fixture verifies that safe compatible walking can continue and existing door, pillar and cancellation cleanup remains correct.
+
+- [ ] **940. Honor walking pace and sneaking when planning running jumps.**
+
+  **Problem and observable result.** The movement tool describes Walk as never sprinting and the body command promises that crouching prevents sprinting. Running jumps can still enter the path search whenever the body has enough food, and the route run-up can explicitly switch sprinting on. A companion set to walk, or already crouching, should use a walking detour or stop when only a sprint jump is possible.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/tool/MovementTools.java:166` describes Walk. `src/main/java/dev/friendai/world/movement/Navigator.java:413,735-744` uses `canSprint` for jump search; `src/main/java/dev/friendai/entity/CompanionEntity.java:1382-1384` checks physical eligibility. `PathExecutor.java:605-614` requests the run-up and `Pace.java:50-55` enables it directly. Item 933 concerns following an owner who is sneaking; this item covers the companion's own pace and stance.
+
+  **Mini-plan.** Use one existing pace policy for both route admission and the live run-up. Invalidate an incompatible future jump when the pace or stance changes, before takeoff. Preserve short walking jumps and authorized running routes.
+
+  **Done when.** `PacePolicyTest` and `PathingTests` verify a walking detour in Walk and crouched modes where Auto or Run can take a sprint-only gap. Changing to Walk during approach must stop the run-up and avoid the leap. The normal running-jump tests still pass.
+
+- [ ] **941. Retarget creative flight without chasing an outdated endpoint.**
+
+  **Problem and observable result.** Creative flight protects a running search from constantly moving targets, but waits until the current route is spent before adopting a new point. It also checks arrival against the old point before requiring proximity to the live point. A flying follower can finish a visibly obsolete leg or declare arrival at a position the owner already left.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/world/movement/FlightNavigator.java:23-28,62-78,108-137,233-235` uses the saved point and only retargets a settled route. `src/gametest/java/dev/friendai/test/CreativeFlightTests.java:203-244` confirms a moving target cannot starve the search, but only asserts movement away from the start.
+
+  **Mini-plan.** Keep the current collision-checked prefix and allow a bounded suffix retarget when the live goal has materially moved. Validate arrival against the current target. Avoid restarting every frame and keep the existing loaded-space and collision limits.
+
+  **Done when.** `CreativeFlightTests` turns a moving target behind a wall and measures separation and time to start closing on the updated point. The companion must not arrive at the old endpoint, cross the wall or starve an incremental search. Keep stationary and long chained flight coverage.
+
+- [ ] **942. Keep farmland detours when smoothing the walking route.**
+
+  **Problem and observable result.** The walking search already prefers detours around farmland and crops. Smoothing a successful route can replace that detour with a geometrically clear shortcut across a sensitive cell because the shortcut check does not apply the search's farm cost. Flat clear shortcuts should still be used, while shortcuts across a plot the search chose to avoid should retain the detour.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:842-860` adds a goal-dependent farm cost. `src/main/java/dev/friendai/world/movement/Navigator.java:584` smooths the adopted route. `engine/src/main/java/dev/friendai/foundation/spatial/StraightWalk.java:62-84` checks clearance, support and generic penalties but not the farm marker. This concerns walking shortcuts; item 936 covers jump landings.
+
+  **Mini-plan.** Carry the current goal's farmland preference into the existing smoothing clearance check. Check the floor and body footprint across a proposed segment and leave legal farming access in place.
+
+  **Done when.** `PathSmootherTest` builds a detour around a same-height sensitive strip and verifies that the adopted shortcut stays clear in ordinary travel. A farming goal may still cross deliberately, and a clear diagonal still smooths. A focused `PathingTests` fixture checks the resulting movement around a live plot.
+
+- [ ] **943. Measure climbing, short approaches and wasted route movement in navigation diagnostics.**
+
+  **Problem and observable result.** Existing route telemetry measures horizontal distance only. A ladder climb can look stationary in the movement record, and a repeated loop increments the same travelled counter as a useful route. Record enough evidence to distinguish vertical progress, motion toward the goal, repeated movement without progress, and a short grounded route that is spending its time braking.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/spatial/RouteMetrics.java:65-75,112-148` records X/Z distance and a distance-based first-progress tick. `src/main/java/dev/friendai/world/movement/Navigator.java:321-322,506-517` feeds and logs those facts. The existing movement debug view is assembled in `src/main/java/dev/friendai/server/net/MovementDebugStream.java:147-255`.
+
+  **Mini-plan.** Extend the bounded existing metrics with vertical travel and an independent net progress measurement. Sample braking state only in opted-in navigation diagnostics or the existing trace. Keep the current distance field stable and avoid extra per-tick records or world queries.
+
+  **Done when.** `RouteMetricsTest` distinguishes a ladder route, a repeated square, and a short walk. A `NavigatorStateTests` trace shows which is moving productively and explains a slow final approach, with comparable active ticks before and after item 937. No diagnostics appear in chat.
