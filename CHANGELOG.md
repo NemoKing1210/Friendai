@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.453.0] - 2026-12-24
+
+### Fixed
+- Autonomous crafting preflight now uses a strictly decreasing work allowance for nested branches and repeats, stops a repeat without running its body when its provable stop condition already holds, and stops after the iteration that satisfies the guard.
+
 ## [0.452.0] - 2026-12-24
 
 ### Added

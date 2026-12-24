@@ -152,7 +152,7 @@ class FreeTimePlanGateFallbackTest {
         assertTrue(branches.isBlank(), "each mutually exclusive branch fits the two planks: " + branches);
         String repeat = "[{\"repeat\":{\"steps\":[{\"tool\":\"craft_item\",\"args\":"
                 + "{\"item\":\"minecraft:stick\",\"count\":4}}],"
-                + "\"until\":{\"has_item\":\"minecraft:stick\",\"count\":8},\"max_iterations\":2}}]";
+                + "\"until\":{\"type\":\"has_item\",\"item\":\"minecraft:stick\",\"count\":8},\"max_iterations\":2}}]";
         String repeated = FreeTimePlanGate.craftPreflight(
                 com.google.gson.JsonParser.parseString(repeat).getAsJsonArray(),
                 Map.of("minecraft:oak_planks", 2),
@@ -160,5 +160,30 @@ class FreeTimePlanGateFallbackTest {
                 Set.of(dev.friendai.features.crafting.Station.INVENTORY));
         assertFalse(repeated.isBlank(), "the second repeat iteration has no planks");
         assertTrue(repeated.contains("minecraft:stick"), repeated);
+    }
+
+    @Test
+    void aRepeatStopsWhenItsProvenGuardAlreadyHoldsOrIsSatisfiedByOneCraft() {
+        var book = dev.friendai.features.crafting.FakeRecipeBook.vanillaLike();
+        String zero = "[{\"repeat\":{\"steps\":[{\"tool\":\"craft_item\",\"args\":"
+                + "{\"item\":\"minecraft:stick\",\"count\":4}}],"
+                + "\"until\":{\"type\":\"has_item\",\"item\":\"minecraft:stick\",\"count\":4},"
+                + "\"max_iterations\":4}}]";
+        String already = FreeTimePlanGate.craftPreflight(
+                com.google.gson.JsonParser.parseString(zero).getAsJsonArray(),
+                Map.of("minecraft:stick", 4),
+                book,
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertTrue(already.isBlank(), "the stop guard already holds before entry: " + already);
+        String one = "[{\"repeat\":{\"steps\":[{\"tool\":\"craft_item\",\"args\":"
+                + "{\"item\":\"minecraft:stick\",\"count\":4}}],"
+                + "\"until\":{\"type\":\"has_item\",\"item\":\"minecraft:stick\",\"count\":4},"
+                + "\"max_iterations\":4}}]";
+        String satisfied = FreeTimePlanGate.craftPreflight(
+                com.google.gson.JsonParser.parseString(one).getAsJsonArray(),
+                Map.of("minecraft:oak_planks", 2),
+                book,
+                Set.of(dev.friendai.features.crafting.Station.INVENTORY));
+        assertTrue(satisfied.isBlank(), "one craft satisfies the guard without a second iteration: " + satisfied);
     }
 }

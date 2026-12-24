@@ -479,7 +479,7 @@ final class FreeTimePlanGate {
             List<PathState> next = new ArrayList<>();
             if (node.has("tool") && node.get("tool").isJsonPrimitive()) {
                 for (PathState state : states) {
-                    if (++budget[0] <= 0) throw new BudgetExhausted();
+                    if (--budget[0] < 0) throw new BudgetExhausted();
                     next.add(applyAction(node, state, book));
                 }
             } else if (node.has("then") || node.has("else")) {
@@ -501,13 +501,40 @@ final class FreeTimePlanGate {
                 JsonArray body = repeat.has("steps") && repeat.get("steps").isJsonArray()
                         ? repeat.getAsJsonArray("steps")
                         : new JsonArray();
+                JsonElement until = repeat.get("until");
                 int iterations = Math.max(1, Math.min(64, intValue(repeat, "max_iterations", 1)));
                 for (PathState state : states) {
-                    List<PathState> current = List.of(state.copy());
-                    for (int run = 0; run < iterations; run++) {
-                        current = simulateNodes(body, current, book, depth + 1, budget);
+                    Boolean held = guardHolds(until, state.inventory);
+                    if (Boolean.TRUE.equals(held)) {
+                        // The stop condition already holds in the simulated state: the body never runs.
+                        next.add(state.copy());
+                        continue;
                     }
-                    next.addAll(current);
+                    if (held == null) {
+                        // An unresolved guard may stop before any imaginary extra iteration: stop predicting.
+                        next.add(state.afterUnknown());
+                        continue;
+                    }
+                    List<PathState> current = List.of(state.copy());
+                    List<PathState> finished = new ArrayList<>();
+                    for (int run = 0; run < iterations && !current.isEmpty(); run++) {
+                        if (--budget[0] < 0) throw new BudgetExhausted();
+                        List<PathState> after = simulateNodes(body, current, book, depth + 1, budget);
+                        List<PathState> more = new ArrayList<>();
+                        for (PathState candidate : after) {
+                            if (candidate.error != null || candidate.unknown) {
+                                finished.add(candidate);
+                                continue;
+                            }
+                            Boolean stopNow = guardHolds(until, candidate.inventory);
+                            if (Boolean.TRUE.equals(stopNow)) finished.add(candidate);
+                            else if (stopNow == null) finished.add(candidate.afterUnknown());
+                            else more.add(candidate);
+                        }
+                        current = more;
+                    }
+                    finished.addAll(current);
+                    next.addAll(finished);
                     if (next.size() > 64) throw new BudgetExhausted();
                 }
             } else {
@@ -516,6 +543,42 @@ final class FreeTimePlanGate {
             states = next;
         }
         return states;
+    }
+
+    /** Static guard evaluation from the simulated inventory: true, false, or null when it cannot be proven here. */
+    private static Boolean guardHolds(JsonElement until, Map<String, Integer> inventory) {
+        if (until == null || until.isJsonNull()) return Boolean.FALSE;
+        if (!until.isJsonObject()) return null;
+        JsonObject guard = until.getAsJsonObject();
+        String type = optionalString(guard, "type");
+        if ("has_item".equals(type)) {
+            String item = optionalString(guard, "item");
+            if (item.isBlank()) return null;
+            int count = Math.max(1, intValue(guard, "count", 1));
+            return inventory.getOrDefault(item, 0) >= count;
+        }
+        if ("all_of".equals(type) || "any_of".equals(type)) {
+            if (!guard.has("conditions") || !guard.get("conditions").isJsonArray()) return null;
+            boolean all = "all_of".equals(type);
+            boolean unknown = false;
+            for (JsonElement condition : guard.getAsJsonArray("conditions")) {
+                Boolean value = guardHolds(condition, inventory);
+                if (value == null) {
+                    unknown = true;
+                } else if (all && !value) {
+                    return Boolean.FALSE;
+                } else if (!all && value) {
+                    return Boolean.TRUE;
+                }
+            }
+            if (unknown) return null;
+            return all;
+        }
+        if ("not".equals(type)) {
+            Boolean inner = guardHolds(guard.get("condition"), inventory);
+            return inner == null ? null : !inner;
+        }
+        return null;
     }
 
     private static PathState applyAction(JsonObject action, PathState state, RecipeBook book) {

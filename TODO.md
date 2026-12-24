@@ -1001,7 +1001,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Apply the shared surplus rule when choosing a source and immediately before the withdrawal. Keep the existing rules for explicit orders and emergency self-care.
   **Done when.** `FreeTimeTests` runs routine food acquisition with a chest at its floor and a second chest with surplus. Remove the surplus during approach in a second case. Both floors remain intact, another eligible source is tried, and verified receipts match the actual withdrawal.
 
-- [ ] **897. Bound autonomous crafting preflight and honor repeat stop conditions.**
+- [x] **897. Bound autonomous crafting preflight and honor repeat stop conditions.**
   **Priority.** P0. Follow-up to 858.
   **Problem and observable result.** Nested repeats can multiply synchronous admission work because the simulator increments its remaining budget. Simulating every iteration also demands imaginary ingredients when the repeat's stop condition is satisfied earlier.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:407,482,508` and `engine/src/main/java/dev/friendai/execution/queue/PlanInterpreter.java:149,197`.
