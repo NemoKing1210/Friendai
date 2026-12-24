@@ -1276,3 +1276,43 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Estimate support demand from the reachable climb before rejecting it for missing stock. Reuse the existing cost and reservation rules plus bounded material gathering to collect only the deficit and safe reusable surplus from permitted nearby sources. Prefer safe access from the ground where sufficient, then low-cost stable blocks such as dirt or cobblestone. Avoid protected ground, route supports and reserved supplies. Use the existing placement ledger and actual pickup to recover temporary supports where safe. If no eligible supply exists, settle with the quantity shortfall or a valid ground-level alternative.
 
   **Done when.** `TreeFellingTests` gives a companion no supports, a tall tree and permitted reachable dirt. Assert that it actually gathers dirt before climbing, cuts and collects the high logs, removes its temporary scaffold and recovers any safely reachable support drops. Repeat with sufficient carried dirt, with protected nearby dirt, and with reserved or absent supplies. Verify that sufficient stock skips gathering, protected and reserved blocks stay intact, and no eligible supply produces a bounded fallback or blocker. Check that ordinary following does not spend the work stock.
+
+- [ ] **933. Match the owner's careful pace while following.**
+
+  **Problem and observable result.** Automatic following regulates sprinting by distance and movement mode. A player sneaking along a ledge or moving carefully through a crowded spot can still be followed by a companion trying to catch up at full speed. In automatic pace, a grounded companion following a sneaking owner nearby should slow down and avoid starting a running jump. When the owner stands up, ordinary pace should resume.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/FollowTask.java:192-218,253-254` passes the follow distance to `src/main/java/dev/friendai/world/movement/MoveHelper.java:119-122`. `src/main/java/dev/friendai/world/movement/Pace.java:30-55` considers the companion's crouch and route run-up request, while `engine/src/main/java/dev/friendai/foundation/movement/PacePolicy.java:14-29` uses distance and mode. Neither follow input carries the owner's sneak state.
+
+  **Mini-plan.** Feed a bounded nearby-owner sneak signal into the existing pace and follow-route rules. Use a slow walk or wait if the current step needs a running start. Clear the override on target change, stand-up or follow stop. Keep explicit pace choices and independent work outside this behavior.
+
+  **Done when.** `PathingTests` follows a grounded owner who begins sneaking while the companion is catching up. Verify that automatic following slows, does not initiate a running jump, and resumes ordinary pace after the owner stands. Check that a separate direct movement task is unaffected.
+
+- [ ] **934. Acknowledge a received gift with a small nod.**
+
+  **Problem and observable result.** Taking an owner gift can earn a pleased expression through the bond ledger when it awards a point. Existing idle nods are random. After a confirmed gift pickup, the receiving companion should briefly look at the nearby giver and nod when it has a free moment. A refused, unreachable or full-inventory pickup should never trigger the gesture.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/companion/CompanionPickup.java:60-71` knows how many items entered the bag. `src/main/java/dev/friendai/entity/CompanionEntity.java:1578-1583` records bond and mood. `src/main/java/dev/friendai/entity/CompanionBody.java:184-229` already owns safe idle gestures and gaze.
+
+  **Mini-plan.** Set one short-lived nod request from a positive receipt and consume it through the existing gesture path when the giver is nearby and the companion is free to look. Respect the idle gesture setting. Rate-limit repeated small drops and expire the request if work, combat or departure makes the cue stale.
+
+  **Done when.** Extend the owner-gift fixture in `HungerTests` or `SocialBondTests` to verify one nod request after real pickup and none when the bag is full, the drop never reaches the bag, or gestures are off. Manually check that the receiving body acknowledges the nearby giver without a chat line or a movement interruption.
+
+- [ ] **935. Avoid wasting food when a small snack would do.**
+
+  **Problem and observable result.** The ordinary eat action already chooses the smallest safe food if every option would overfill the hunger bar. Automatic meals have a separate ranking that can choose the most filling food in that same case. When the companion chooses a meal automatically, it should make the same economical choice among eligible items and keep the larger meal for later.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/world/food/Food.java:61-104` ranks meals by fit, nutrition and saturation. `src/main/java/dev/friendai/features/survival/minecraft/selfcare/AutoMealReflex.java:119-137` filters reserved and unsafe food, but its positive nutrition score also favors bigger meals when none fits. Item 903 covers emergency acquisition and quantity-based reservations separately.
+
+  **Mini-plan.** Reuse the same ranking for automatic and explicit best-food selection while keeping each caller's eligibility rules. Keep the existing golden-apple emergency path and honor an explicitly named food.
+
+  **Done when.** `HungerTests` provides two eligible foods larger than the missing hunger and verifies that the automatic meal consumes the smaller one. With two meals that fit, it takes the more filling one. A reserved snack and a named-food order retain their respective behavior.
+
+- [ ] **936. Find a firm landing instead of jumping onto planted rows.**
+
+  **Problem and observable result.** Normal pathing already prefers to walk around farmland. Jump landings still share the same finite farm cost as ordinary footfalls, and that cost is waived on a goal cell. A companion following through a farm or approaching a target on a row should choose a safe landing off tilled soil and approach on foot, or wait when every landing would risk trampling the plot.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/foundation/spatial/MoveGenerator.java:235-264,842-860` offers jump landings and applies the generic farm preference at edge emission. `src/main/java/dev/friendai/world/movement/LevelCellView.java:212-224` already marks sensitive soil and crops. `engine/src/test/java/dev/friendai/foundation/spatial/FarmlandAvoidanceTest.java:57-69` covers an ordinary walking detour.
+
+  **Mini-plan.** Use the existing sensitive-cell facts to exclude risky jump or drop landings on tilled soil during ordinary travel. Keep gentle walking access to plots and allow a safe alternate stance within interaction reach. Recheck the live landing before starting the jump if the world changed.
+
+  **Done when.** `FarmlandAvoidanceTest` verifies that the shortest jump onto tilled soil loses to a firm landing plus a walking approach. A `PathingTests` fixture checks that the companion reaches a nearby farm target and the farmland and crops stay physically intact. If only a risky landing remains, the normal route waits or fails within its existing budget.
