@@ -7,6 +7,8 @@ const RU_PLURALS = {
 };
 
 const RU = {
+  "Follow the owner at a chosen distance, or follow a named same-owner teammate or the leader.": "Следовать за владельцем на выбранной дистанции либо за названным союзником или лидером.",
+  "As the leader, tell one named teammate or every in-earshot teammate to follow you; refused outside the leader role or out of hearing.": "Как лидер, вели названному союзнику или всем союзникам в пределах слышимости следовать за вами; отказ вне роли лидера или вне слышимости.",
   "Ride a saddled pig or strider, or another rideable animal, to coordinates with vanilla motion.": "Проехать на осёдланной свинье или страйдере либо другом ездовом животном до координат обычным движением.",
   "Start a vanilla raid at a village center by spending a carried ominous bottle.": "Начать набег в центре деревни, потратив принесённую зловещую бутылочку.",
   "Build and operate a lever-driven piston or dispenser, or a hopper feeding a chest.": "Построить и запустить поршень или раздатчик с рычагом либо воронку, подающую предметы в сундук.",

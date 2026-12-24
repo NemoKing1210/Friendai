@@ -12,7 +12,23 @@ public final class NavigationCheckpoints {
     private NavigationCheckpoints() {}
 
     public static Optional<Task> follow(TaskState state, TaskContext context) {
-        return Optional.of(new FollowTask("quiet".equals(state.data())));
+        String data = state == null || state.data() == null ? "" : state.data();
+        if (!data.startsWith("v2|") && !data.startsWith("v3|")) {
+            return Optional.of(new FollowTask("quiet".equals(data)));
+        }
+        String[] parts = data.split("\\|", -1);
+        if (parts.length != 3 || !(parts[1].equals("quiet") || parts[1].equals("loud"))) {
+            return Optional.empty();
+        }
+        boolean quiet = "quiet".equals(parts[1]);
+        if (data.startsWith("v3|")) {
+            if (!parts[2].equals("leader")) return Optional.empty();
+            return Optional.of(new FollowTask(quiet, null, true));
+        }
+        var target = dev.friendai.foundation.companion.CompanionId.parse(parts[2]);
+        // A garbled teammate identity must not silently restore as owner following.
+        if (target.isEmpty()) return Optional.empty();
+        return Optional.of(new FollowTask(quiet, target.get()));
     }
 
     public static Optional<Task> stay(TaskState state, TaskContext context) {

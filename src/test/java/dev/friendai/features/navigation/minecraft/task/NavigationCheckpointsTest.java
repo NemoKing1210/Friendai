@@ -1,9 +1,11 @@
 package dev.friendai.features.navigation.minecraft.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskState;
 import java.util.Optional;
@@ -80,6 +82,35 @@ class NavigationCheckpointsTest {
                 "quiet",
                 restore(NavigationCheckpoints.follow(new TaskState("follow", "quiet"), null), FollowTask.class)
                         .saveData());
+    }
+
+    @Test
+    void aFollowedTeammateSurvivesACheckpointWithoutSilentlyBecomingTheOwner() {
+        CompanionId teammate = CompanionId.create();
+        FollowTask fixed = new FollowTask(false, teammate);
+        FollowTask restored = restore(
+                NavigationCheckpoints.follow(new TaskState("follow", fixed.saveData()), null), FollowTask.class);
+        assertEquals(teammate, restored.targetCompanion(), "the followed teammate identity must survive a reload");
+        assertFalse(restored.leaderRole(), "a named teammate is not the leader role");
+        assertEquals(fixed.saveData(), restored.saveData());
+
+        FollowTask role = new FollowTask(false, null, true);
+        FollowTask restoredRole =
+                restore(NavigationCheckpoints.follow(new TaskState("follow", role.saveData()), null), FollowTask.class);
+        assertTrue(restoredRole.leaderRole(), "a role follower still follows the current leader after reload");
+        assertEquals(role.saveData(), restoredRole.saveData());
+    }
+
+    @Test
+    void aGarbledTeammateCheckpointIsNotRestoredAsOwnerFollowing() {
+        assertTrue(NavigationCheckpoints.follow(new TaskState("follow", "v2|loud|not-a-uuid"), null)
+                .isEmpty());
+        assertTrue(NavigationCheckpoints.follow(new TaskState("follow", "v2|loud|"), null)
+                .isEmpty());
+        assertTrue(NavigationCheckpoints.follow(new TaskState("follow", "v3|quiet|someone"), null)
+                .isEmpty());
+        assertTrue(NavigationCheckpoints.follow(new TaskState("follow", "v2|weird|" + CompanionId.create()), null)
+                .isEmpty());
     }
 
     @Test

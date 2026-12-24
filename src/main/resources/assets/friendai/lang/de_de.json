@@ -1324,6 +1324,8 @@
   "friendai.menu.log.parent": "Ursprung #%s (zum Springen klicken)",
   "friendai.menu.log.parent_missing": "Ursprung #%s nicht sichtbar",
   "friendai.team.handed_off": "An den Koordinator der Gruppe weitergegeben; er verteilt die Arbeit.",
+  "friendai.team.following": "Folgt jetzt %s.",
+  "friendai.team.follow_unavailable": "Kann %s gerade nicht folgen.",
   "friendai.settings.quick_start": "Schnellstart",
   "friendai.settings.quick_start.provider": "Anbieter und Schlüssel wählen",
   "friendai.settings.quick_start.provider.ready": "Ein Schlüssel für den aktiven Anbieter ist bereit.",

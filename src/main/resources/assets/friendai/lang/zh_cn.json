@@ -1324,6 +1324,8 @@
   "friendai.menu.log.parent": "来源 #%s（点击跳转）",
   "friendai.menu.log.parent_missing": "来源 #%s 不在当前视图中",
   "friendai.team.handed_off": "已交给队伍协调者，由其分配工作。",
+  "friendai.team.following": "现在跟随%s。",
+  "friendai.team.follow_unavailable": "现在无法跟随%s。",
   "friendai.settings.quick_start": "快速开始",
   "friendai.settings.quick_start.provider": "选择服务商和密钥",
   "friendai.settings.quick_start.provider.ready": "当前服务商的密钥已就绪。",

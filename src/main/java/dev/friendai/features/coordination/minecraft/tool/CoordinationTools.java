@@ -155,6 +155,22 @@ public final class CoordinationTools implements FeatureToolContributor {
                 metadata("assign_task"));
         registry.registerTool(
                 tool(
+                        "lead_follow",
+                        "As the owner's leader, tell one named teammate or every in-earshot teammate to follow you. "
+                                + "The order is refused outside the leader role or when the named teammate is out of "
+                                + "earshot. Keep the spoken message short, in your own words, without diagnostics.",
+                        SchemaBuilder.object()
+                                .string("name", "Teammate name; omit to address every in-earshot teammate")
+                                .string(
+                                        "message",
+                                        "Optional short spoken line, at most " + BrainEvent.TeammateSaid.MAX_TEXT
+                                                + " characters",
+                                        BrainEvent.TeammateSaid.MAX_TEXT)
+                                .build(),
+                        this::orderFollow),
+                metadata("lead_follow"));
+        registry.registerTool(
+                tool(
                         "start_shared_objective",
                         "As the owner's leader, commission one shared objective of 1 to 8 branches, each an independent or "
                                 + "prerequisite-linked queueable task handed to a live teammate through that teammate's "
@@ -308,6 +324,18 @@ public final class CoordinationTools implements FeatureToolContributor {
                 args.get("name").getAsString(),
                 args.get("message").getAsString(),
                 args.has("expects_reply") && args.get("expects_reply").getAsBoolean());
+    }
+
+    private ToolResult orderFollow(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        String name = args.has("name") && !args.get("name").isJsonNull()
+                ? args.get("name").getAsString().strip()
+                : "";
+        String message = args.has("message") && !args.get("message").isJsonNull()
+                ? args.get("message").getAsString()
+                : "";
+        return access.orderFollow(companion, name, message);
     }
 
     private ToolResult startSharedObjective(CompanionEntity companion, JsonObject args) {
@@ -520,6 +548,14 @@ public final class CoordinationTools implements FeatureToolContributor {
                         ToolGroup.TEAM,
                         false,
                         "- Use assign_task as the owner's leader to hand one queueable task to a named teammate, addressing the spoken message to that teammate by name. Prefer it when an order has independent parts and idle teammates are nearby: give one teammate a part per step, waiting for the result before telling the next, and keep your own share. It queues on that companion's normal queue and a refused call changes nothing.",
+                        java.util.List.of(),
+                        Cost.LOW);
+            case "lead_follow" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use lead_follow as the owner's leader to tell one named teammate, or every teammate in earshot, to follow you. Only the actual leader may use it; a refusal names the missing companion, hearing or authority. Keep any spoken line short and in your own words.",
                         java.util.List.of(),
                         Cost.LOW);
             case "request_team_item" ->

@@ -76,6 +76,11 @@ public interface CoordinationAccess {
         }
 
         @Override
+        public ToolResult orderFollow(CompanionEntity sender, String targetName, String message) {
+            return ToolResult.error("the server runtime is not available");
+        }
+
+        @Override
         public ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count) {
             return ToolResult.error("the server runtime is not available");
         }
@@ -121,6 +126,11 @@ public interface CoordinationAccess {
 
     /** The leader hands one plannable task to a live sibling; the inner call runs through that body's own queue. */
     ToolResult assignTask(CompanionEntity sender, String targetName, String tool, String argumentsJson, String message);
+
+    /** As the owner's leader, tells one named teammate or every in-earshot teammate to follow the leader. */
+    default ToolResult orderFollow(CompanionEntity sender, String targetName, String message) {
+        return ToolResult.error("the server runtime is not available");
+    }
 
     /** Starts a physical handoff of the giver's own carried items to a live sibling. */
     ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count);

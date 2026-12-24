@@ -162,6 +162,11 @@ public final class VoiceTranscriptHandler {
         if (cleanTurn) {
             runtime.conversationFocus().acceptedIndividual(runtime, player, AudienceOrigin.of(true), target.id());
         }
+        if (cleanTurn
+                && dev.friendai.server.agent.chat.TeamOrdersHandler.interceptIndividualFollow(
+                        runtime, player, target, heard, BrainEvent.Source.VOICE, AudienceOrigin.of(true))) {
+            return;
+        }
         if (cleanTurn && LocalOrderExecutor.tryRun(runtime, player, owner, heard, target.id())) {
             return;
         }

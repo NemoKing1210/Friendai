@@ -1789,6 +1789,194 @@ public class CompanionSiblingTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void ownerCrewFollowOrderMakesFollowersTrailTheLeader(GameTestHelper h) {
+        int floor = 168;
+        GameTestSupport.platformAt(h, floor, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "crew-follow-owner", 2, floor + 1, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = runtime(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        String tag = owner.getUUID().toString().substring(0, 4);
+        CompanionEntity leader = manager.summon(owner);
+        var secondCreate = manager.create(owner, "FS-" + tag);
+        h.assertTrue(
+                secondCreate.created(),
+                "second created: " + secondCreate.reason().orElse("ok") + " name=" + secondCreate.name());
+        CompanionEntity second = secondCreate.body().orElseThrow();
+        var thirdCreate = manager.create(owner, "FT-" + tag);
+        h.assertTrue(
+                thirdCreate.created(),
+                "third created: " + thirdCreate.reason().orElse("ok") + " name=" + thirdCreate.name());
+        CompanionEntity third = thirdCreate.body().orElseThrow();
+        placeAt(h, leader, 4.5, floor + 1, 4.5);
+        placeAt(h, second, 5.5, floor + 1, 4.5);
+        placeAt(h, third, 6.5, floor + 1, 4.5);
+        CompanionId leaderId = leader.companionId().orElseThrow();
+        CompanionId thirdId = third.companionId().orElseThrow();
+
+        ChatRouter.onChat(runtime, owner, "everyone follow the leader");
+
+        boolean[] promoted = {false};
+        h.succeedWhen(() -> {
+            FollowTask secondTask = activeFollow(second);
+            FollowTask thirdTask = activeFollow(third);
+            h.assertTrue(secondTask != null && thirdTask != null, "both followers received a follow order");
+            h.assertTrue(secondTask.leaderRole() && thirdTask.leaderRole(), "the order names the leader role");
+            h.assertValueEqual(secondTask.targetCompanion(), leaderId, "the same leader is resolved");
+            h.assertTrue(
+                    !(leader.currentTask() instanceof FollowTask follow && follow.leaderRole()),
+                    "the leader never follows itself");
+            if (!promoted[0]) {
+                // While the leader walks, both followers close the gap to it rather than trailing the owner.
+                placeAt(h, leader, 10.5, floor + 1, 8.5);
+                promoted[0] = true;
+                return;
+            }
+            if (second.position().distanceTo(leader.position()) > 4.5
+                    || third.position().distanceTo(leader.position()) > 4.5) {
+                return;
+            }
+            // Promoting a follower to leader ends that follower's role follow and re-targets the others live.
+            manager.promote(owner.getUUID(), thirdId);
+            h.runAfterDelay(30, () -> {
+                h.assertTrue(
+                        !(third.currentTask() instanceof FollowTask follow && follow.leaderRole()),
+                        "the promoted leader stopped following the leader role");
+                h.assertTrue(
+                        second.currentTask() instanceof FollowTask follow && follow.leaderRole(),
+                        "the remaining follower keeps tracking the leader role");
+                placeAt(h, third, 10.5, floor + 1, 3.5);
+                h.succeedWhen(() -> h.assertTrue(
+                        second.position().distanceTo(third.position()) <= 5.0,
+                        "the role follower trails the newly promoted leader; at " + second.position()));
+            });
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void leaderOrdersNearbyTeammatesToFollowAndRefusesOutsideItsRole(GameTestHelper h) {
+        int floor = 184;
+        GameTestSupport.platformAt(h, floor, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "leader-follow-owner", 2, floor + 1, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = runtime(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        String tag = owner.getUUID().toString().substring(0, 4);
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "LS-" + tag).body().orElseThrow();
+        CompanionEntity third = manager.create(owner, "LT-" + tag).body().orElseThrow();
+        placeAt(h, leader, 4.5, floor + 1, 4.5);
+        placeAt(h, second, 5.5, floor + 1, 4.5);
+        placeAt(h, third, 6.5, floor + 1, 4.5);
+        h.assertTrue(
+                manager.rename(owner.getUUID(), second.companionId().orElseThrow(), "S-" + tag)
+                        instanceof CompanionControlResult.Ok,
+                "second keeps a unique name");
+        ToolResult denied = runTeamTool(runtime, second, owner, "lead_follow", "{\"name\":\"S-" + tag + "\"}");
+        h.assertTrue(denied.error(), "a non-leader cannot order a follow");
+        h.assertTrue(
+                denied.content().contains("only the owner's leader"),
+                "the authority refusal names the leader role: " + denied.content());
+
+        ToolResult missing = runTeamTool(runtime, leader, owner, "lead_follow", "{\"name\":\"Ghost-" + tag + "\"}");
+        h.assertTrue(missing.error(), "an unknown teammate is refused");
+        h.assertTrue(
+                missing.content().contains("Ghost-" + tag),
+                "the refusal names the missing companion: " + missing.content());
+
+        placeAt(h, third, 230.5, floor + 1, 4.5);
+        ToolResult far = runTeamTool(runtime, leader, owner, "lead_follow", "{\"name\":\"T-" + tag + "\"}");
+        // The body has its own roster name unless renamed; find its actual name for the call.
+        if (far.content().contains("no companion of the owner is called")) {
+            String thirdName = manager.roster()
+                    .roster()
+                    .entry(third.companionId().orElseThrow())
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                    .orElse("");
+            far = runTeamTool(runtime, leader, owner, "lead_follow", "{\"name\":\"" + thirdName + "\"}");
+            h.assertTrue(
+                    far.error() && far.content().contains("out of earshot"),
+                    "an out-of-hearing teammate is refused by name: " + far.content());
+        } else {
+            h.assertTrue(
+                    far.error() && far.content().contains("out of earshot"),
+                    "an out-of-hearing teammate is refused: " + far.content());
+        }
+        placeAt(h, third, 6.5, floor + 1, 4.5);
+
+        ToolResult ok = runTeamTool(runtime, leader, owner, "lead_follow", "{\"message\":\"Stay close to me.\"}");
+        h.assertFalse(ok.error(), "the leader can order nearby teammates: " + ok.content());
+        h.succeedWhen(() -> {
+            FollowTask secondTask = activeFollow(second);
+            FollowTask thirdTask = activeFollow(third);
+            h.assertTrue(secondTask != null && thirdTask != null, "both nearby teammates started following");
+            h.assertTrue(secondTask.leaderRole() && thirdTask.leaderRole(), "the order targets the leader role");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 240)
+    public void oneCompanionFollowsANamedLeaderAndFollowMeRestoresOwnerFollowing(GameTestHelper h) {
+        int floor = 186;
+        GameTestSupport.platformAt(h, floor, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "named-follow-owner", 2, floor + 1, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = runtime(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        String tag = owner.getUUID().toString().substring(0, 4);
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "TS-" + tag).body().orElseThrow();
+        placeAt(h, leader, 4.5, floor + 1, 4.5);
+        placeAt(h, second, 6.5, floor + 1, 4.5);
+        String secondName = "FS-" + tag;
+        String leaderName = "FollowLead-" + tag;
+        h.assertTrue(
+                manager.rename(owner.getUUID(), second.companionId().orElseThrow(), secondName)
+                        instanceof CompanionControlResult.Ok,
+                "the follower has a unique name");
+        h.assertTrue(
+                manager.rename(owner.getUUID(), leader.companionId().orElseThrow(), leaderName)
+                        instanceof CompanionControlResult.Ok,
+                "the leader has a unique name");
+        CompanionId leaderId = leader.companionId().orElseThrow();
+
+        ChatRouter.onChat(runtime, owner, secondName + ", follow " + leaderName);
+
+        h.succeedWhen(() -> {
+            FollowTask task = activeFollow(second);
+            if (task == null) return;
+            h.assertValueEqual(task.targetCompanion(), leaderId, "the named leader is the fixed follow target");
+            h.assertFalse(task.leaderRole(), "a named companion is not the leader role");
+            ChatRouter.onChat(runtime, owner, secondName + ", follow me");
+            h.runAfterDelay(
+                    20,
+                    () -> h.succeedWhen(() -> {
+                        FollowTask restored = activeFollow(second);
+                        h.assertTrue(restored != null, "follow me starts following the owner");
+                        h.assertValueEqual(restored.targetCompanion(), null, "follow me clears the teammate target");
+                        h.assertFalse(restored.leaderRole(), "follow me is ordinary owner following");
+                    }));
+        });
+    }
+
+    private static void placeAt(GameTestHelper h, CompanionEntity body, double x, double y, double z) {
+        Vec3 at = h.absoluteVec(new Vec3(x, y, z));
+        body.teleportTo(at.x, at.y, at.z);
+    }
+
+    private static FollowTask activeFollow(CompanionEntity body) {
+        return body.currentTask() instanceof FollowTask follow && "follow".equals(follow.type()) ? follow : null;
+    }
+
+    private static ToolResult runTeamTool(
+            ServerRuntime runtime, CompanionEntity speaker, ServerPlayer owner, String tool, String argsJson) {
+        com.google.gson.JsonObject args =
+                com.google.gson.JsonParser.parseString(argsJson).getAsJsonObject();
+        ToolCall call = new ToolCall("test", tool, args, args.toString(), null);
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        return runtime.sessions().runTool(speaker, call, caller);
+    }
+
     // ---- helpers -----------------------------------------------------------------------------------------------
 
     /**

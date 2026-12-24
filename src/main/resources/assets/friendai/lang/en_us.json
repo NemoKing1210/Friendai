@@ -1324,6 +1324,8 @@
   "friendai.menu.log.parent": "parent #%s (click to jump)",
   "friendai.menu.log.parent_missing": "parent #%s not in view",
   "friendai.team.handed_off": "Handed to the crew's coordinator, who will assign the work.",
+  "friendai.team.following": "Now following %s.",
+  "friendai.team.follow_unavailable": "Can't follow %s right now.",
   "friendai.settings.quick_start": "Quick Start",
   "friendai.settings.quick_start.provider": "Choose a provider and key",
   "friendai.settings.quick_start.provider.ready": "A key is ready for the active provider.",

@@ -1324,6 +1324,8 @@
   "friendai.menu.log.parent": "origem #%s (clique para ir)",
   "friendai.menu.log.parent_missing": "origem #%s fora da visão",
   "friendai.team.handed_off": "Entregue ao coordenador da equipe, que distribuirá o trabalho.",
+  "friendai.team.following": "Agora seguindo %s.",
+  "friendai.team.follow_unavailable": "Não consigo seguir %s agora.",
   "friendai.settings.quick_start": "Início rápido",
   "friendai.settings.quick_start.provider": "Escolha um provedor e uma chave",
   "friendai.settings.quick_start.provider.ready": "Uma chave está pronta para o provedor ativo.",

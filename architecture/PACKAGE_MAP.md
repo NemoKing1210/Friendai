@@ -49,7 +49,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | Package | Owns | Entry classes |
 |---|---|---|
 | `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder` |
-| `agent/chat` | Local and team order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `TeamWorkload`, `LocalControlIntents` |
+| `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
 | `agent/coordination` | Team assignment, handoffs, help requests, claims and crew formation | `TeamAssignment`, `TeamAdmission`, `HandoffBook`, `HandoffRequest`, `HandoffRun`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
 | `agent/llm` | HTTP transport ports and request telemetry types | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry` |
@@ -233,7 +233,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/navigation` | Pure bounded water-surface boat route, boat accounting and narrow lava/fire bridge policy | `WaterRoute`, `LavaBridgePolicy` |
 | `features/navigation/minecraft` | Runtime lake/fire bridge helper | `LavaBridgeRuntime` |
 | `features/navigation/minecraft/nav` | Resource journey adapter | `ResourceJourney` |
-| `features/navigation/minecraft/task` | Movement, travel and approach tasks | `GoToTask`, `FollowTask`, `FlyToTask`, `CircleTask`, `ApproachEntityTask`, `TravelThroughPortalTask`, `StayTask`, `NavigationCheckpoints` |
+| `features/navigation/minecraft/task` | Movement, travel and approach tasks | `GoToTask`, `FollowTask` (owner or same-owner teammate target), `FlyToTask`, `CircleTask`, `ApproachEntityTask`, `TravelThroughPortalTask`, `StayTask`, `NavigationCheckpoints` |
 | `features/navigation/minecraft/tool` | Movement, relative movement and flight tool contributors | `MovementTools`, `RelativeMovementTools`, `FlightTools` |
 | `features/placements/minecraft` | Placement ledger service | `PlacedService` |
 | `features/placements/minecraft/tool` | Placed-block tool contributor | `PlacedTools` |

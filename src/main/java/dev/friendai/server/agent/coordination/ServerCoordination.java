@@ -1249,6 +1249,86 @@ public final class ServerCoordination {
     }
 
     /**
+     * The owner's actual leader tells one named teammate, or every in-earshot same-owner teammate, to follow it. The
+     * order runs through the target's ordinary follow tool with the owner's authority, and a refusal names the missing
+     * companion, hearing or authority without changing any task.
+     */
+    public ToolResult orderFollow(CompanionEntity sender, String targetName, String message) {
+        if (sender == null || sender.ownerUuid() == null) {
+            return ToolResult.error("that companion has no owner");
+        }
+        UUID owner = sender.ownerUuid();
+        CompanionId leader = sender.companionId().orElse(null);
+        if (!isLiveBody(sender, leader)) {
+            return ToolResult.error("the ordering companion is not available");
+        }
+        CompanionRoster roster = runtime.companions().roster().roster();
+        if (!leader.equals(roster.primaryId(owner).orElse(null))) {
+            return ToolResult.error("only the owner's leader can tell teammates to follow it");
+        }
+        int hearing = runtime.config().chat.hearingRadius;
+        List<CompanionEntity> targets = new ArrayList<>();
+        String named = targetName == null ? "" : targetName.strip();
+        if (named.isEmpty()) {
+            for (CompanionEntity sibling : runtime.companions().all()) {
+                CompanionId siblingId = sibling.companionId().orElse(null);
+                if (sibling == sender
+                        || !owner.equals(sibling.ownerUuid())
+                        || !isLiveBody(sibling, siblingId)
+                        || !CompanionSpeaker.canHearTeammate(sender, sibling, hearing)) {
+                    continue;
+                }
+                targets.add(sibling);
+            }
+            if (targets.isEmpty()) {
+                return ToolResult.error("no teammate is in earshot");
+            }
+        } else {
+            CompanionRoster.Entry entry = roster.findByName(owner, named).orElse(null);
+            if (entry == null) {
+                return ToolResult.error("no companion of the owner is called " + safeName(named));
+            }
+            if (entry.id().equals(leader)) {
+                return ToolResult.error("that is the leader; pick a teammate");
+            }
+            CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
+            if (body == null || !CompanionSpeaker.canHearTeammate(sender, body, hearing)) {
+                return ToolResult.error(entry.name() + " is out of earshot");
+            }
+            targets.add(body);
+        }
+        String spoken = message == null ? "" : message.strip();
+        if (dev.friendai.agent.coordination.TeammateText.length(spoken) > BrainEvent.TeammateSaid.MAX_TEXT) {
+            return ToolResult.error("keep the spoken order under " + BrainEvent.TeammateSaid.MAX_TEXT + " characters");
+        }
+        String leaderName = roster.entry(leader)
+                .map(CompanionRoster.Entry::name)
+                .filter(value -> !value.isBlank())
+                .orElse(nameOf(leader));
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "leader");
+        ToolCall call = new ToolCall("lead-follow-" + UUID.randomUUID(), "follow_player", args, args.toString(), null);
+        int ordered = 0;
+        for (CompanionEntity target : targets) {
+            ToolResult result = runtime.sessions().runOwnerOrder(target, call, nameOf(leader));
+            if (result.error()) {
+                continue;
+            }
+            ordered++;
+            if (!spoken.isEmpty()) {
+                CompanionSpeaker.teammateLine(sender, target, spoken, hearing);
+            }
+        }
+        if (ordered == 0) {
+            return ToolResult.error("no teammate could start following you");
+        }
+        return ToolResult.ok(
+                ordered == 1
+                        ? targets.getFirst().getName().getString() + " will follow you"
+                        : ordered + " teammates will follow you");
+    }
+
+    /**
      * The leader hands one plannable task to one live sibling. The inner call runs through the target's own tool
      * registry and queue with the owner as principal; the returned job is grouped into the owner's in-memory team plan.
      * A refused call changes nothing.

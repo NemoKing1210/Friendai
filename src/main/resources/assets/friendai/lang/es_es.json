@@ -1324,6 +1324,8 @@
   "friendai.menu.log.parent": "origen #%s (haz clic para ir)",
   "friendai.menu.log.parent_missing": "origen #%s no está en la vista",
   "friendai.team.handed_off": "Entregado al coordinador del equipo, que asignará el trabajo.",
+  "friendai.team.following": "Ahora sigo a %s.",
+  "friendai.team.follow_unavailable": "Ahora no puedo seguir a %s.",
   "friendai.settings.quick_start": "Inicio rápido",
   "friendai.settings.quick_start.provider": "Elige un proveedor y una clave",
   "friendai.settings.quick_start.provider.ready": "La clave del proveedor activo está lista.",

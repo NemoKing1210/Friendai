@@ -1324,6 +1324,8 @@
   "friendai.menu.log.parent": "джерело #%s (натисніть, щоб перейти)",
   "friendai.menu.log.parent_missing": "джерело #%s не видно",
   "friendai.team.handed_off": "Передано координатору команди — він розподілить роботу.",
+  "friendai.team.following": "Тепер слідуємо за %s.",
+  "friendai.team.follow_unavailable": "Зараз не вийде слідувати за %s.",
   "friendai.settings.quick_start": "Швидкий старт",
   "friendai.settings.quick_start.provider": "Виберіть провайдера та ключ",
   "friendai.settings.quick_start.provider.ready": "Ключ для активного провайдера готовий.",

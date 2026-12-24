@@ -149,6 +149,20 @@ class MovementToolsTest {
     }
 
     @Test
+    void followPlayerAcceptsAnOptionalTeammateName() {
+        FeatureToolRegistry registry = registry();
+        new MovementTools().register(registry);
+        JsonObject schema = registry.taskDefinitions().get("follow_player").schema();
+        assertTrue(
+                schema.getAsJsonObject("properties").has("name"),
+                "follow_player must accept an optional same-owner teammate name");
+        assertTrue(
+                schema.getAsJsonArray("required") == null
+                        || schema.getAsJsonArray("required").isEmpty(),
+                "omitting name keeps owner following");
+    }
+
+    @Test
     void everyMovementToolSaysWhenToUseIt() {
         FeatureToolRegistry registry = registry();
         new MovementTools().register(registry);

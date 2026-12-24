@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.0] - 2026-12-24
+
+### Added
+- You can tell companions to follow a teammate or the crew leader: "everyone follow the leader", "follow Ada" or "follow me" starts the follow without a model request, the leader can order nearby teammates to follow it, and the follow survives a reload while a promoted leader stops following itself.
+
 ## [0.392.0] - 2026-12-24
 
 ### Added

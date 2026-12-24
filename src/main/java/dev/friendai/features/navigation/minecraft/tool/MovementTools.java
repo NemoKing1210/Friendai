@@ -6,6 +6,7 @@ import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
@@ -18,12 +19,14 @@ import dev.friendai.features.navigation.minecraft.task.ReadNavigationItemTask;
 import dev.friendai.features.navigation.minecraft.task.RideVehicleTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.navigation.minecraft.task.TravelThroughPortalTask;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import dev.friendai.task.Task;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.world.phys.Vec3;
 
 /** Where the companion goes: following, staying put, walking somewhere. */
@@ -51,11 +54,22 @@ public final class MovementTools implements FeatureToolContributor {
     public void register(FeatureToolRegistry registry) {
         registry.registerTask(task(
                         "follow_player",
-                        "Follow the owner and stay close to them, and turn following back on for later. Use it when the owner asks you to follow or come along, not to answer a message.",
-                        SchemaBuilder.object().build(),
+                        "Follow the owner and stay close to them, or with name a named same-owner teammate such as the"
+                                + " leader, and turn following back on for later. Use it when the owner asks you to"
+                                + " follow or come along, not to answer a message.",
+                        SchemaBuilder.object()
+                                .string(
+                                        "name",
+                                        "Optional same-owner teammate name, or 'leader' for the crew's leader; omit to"
+                                                + " follow the owner")
+                                .build(),
                         (c, a) -> {
-                            c.setFollowMode(true);
-                            return new FollowTask(false);
+                            FollowChoice choice = followTarget(c, a);
+                            if (choice == null) {
+                                c.setFollowMode(true);
+                                return new FollowTask(false);
+                            }
+                            return new FollowTask(false, choice.id(), choice.leaderRole());
                         },
                         false,
                         new TaskToolDefinition.QueueTraits(true, null),
@@ -188,6 +202,44 @@ public final class MovementTools implements FeatureToolContributor {
                         "- Use read_navigation_item when the owner asks about the compass or clock, or which way home"
                                 + " is, instead of guessing.")
                 .asCreativeSafe());
+    }
+
+    private record FollowChoice(CompanionId id, boolean leaderRole) {}
+
+    /** The same-owner companion named by follow_player, or null for ordinary owner following. */
+    private static FollowChoice followTarget(CompanionEntity companion, JsonObject args) {
+        String name = args.has("name") && !args.get("name").isJsonNull()
+                ? args.get("name").getAsString().strip()
+                : "";
+        if (name.isEmpty()) {
+            return null;
+        }
+        UUID owner = companion.ownerUuid();
+        if (owner == null) {
+            throw new IllegalArgumentException("I don't have an owner.");
+        }
+        var roster =
+                CompanionManager.get(companion.level().getServer()).roster().roster();
+        boolean leaderRole = name.equalsIgnoreCase("leader") || name.equalsIgnoreCase("the leader");
+        CompanionId target;
+        if (leaderRole) {
+            target = roster.primaryId(owner)
+                    .orElseThrow(() -> new IllegalArgumentException("the crew has no leader yet"));
+        } else {
+            var entry = roster.findByName(owner, name)
+                    .orElseThrow(() -> new IllegalArgumentException("no companion of the owner is called " + name));
+            target = entry.id();
+        }
+        if (target.equals(companion.companionId().orElse(null))) {
+            throw new IllegalArgumentException("that is this companion");
+        }
+        CompanionEntity body = CompanionManager.get(companion.level().getServer())
+                .findById(target)
+                .orElse(null);
+        if (body == null || !body.isAlive() || body.level() != companion.level()) {
+            throw new IllegalArgumentException(name + " is not here right now");
+        }
+        return new FollowChoice(target, leaderRole);
     }
 
     private static Task readNavigation(CompanionEntity companion, JsonObject a) {

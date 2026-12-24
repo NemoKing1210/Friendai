@@ -1,17 +1,24 @@
 package dev.friendai.server.agent.chat;
 
+import com.google.gson.JsonObject;
+import dev.friendai.agent.chat.FollowOrders;
 import dev.friendai.agent.chat.TeamOrders;
 import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.TeamAssignment;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.common.Components;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.conversation.AddressDetector;
 import dev.friendai.features.conversation.AudienceOrigin;
 import dev.friendai.features.conversation.CompanionPicker;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.server.runtime.ServerRuntime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -103,6 +110,14 @@ public final class TeamOrdersHandler {
             return groupConversation(
                     runtime, sender, text, source, crew, TeamOrders.CrewSpeechKind.SHARED_QUESTION, false);
         }
+        FollowOrders.Parsed follow = FollowOrders.parse(text);
+        if (follow.isOrder()) {
+            return crewFollow(runtime, sender, text, source, crew, follow, false, audience);
+        }
+        if (follow.isClarify()) {
+            ConversationFeedback.groupClarify(sender);
+            return Intercept.CLARIFY;
+        }
         TeamWorkload.Parsed parsed = TeamWorkload.parse(text);
         if (parsed.workload() != TeamAssignment.Workload.UNSUPPORTED || TeamWorkload.namesGatheringWork(text)) {
             return crewOrder(runtime, sender, text, source, crew, parsed, false, audience);
@@ -140,6 +155,14 @@ public final class TeamOrdersHandler {
                 List<CompanionRouting.Candidate> crew = CompanionRouting.ownCrewInHearing(runtime, sender);
                 if (crew.isEmpty()) {
                     yield refuseNoCrew(runtime, sender);
+                }
+                FollowOrders.Parsed follow = FollowOrders.parse(order);
+                if (follow.isOrder()) {
+                    yield crewFollow(runtime, sender, order, source, crew, follow, explicitAddress, audience);
+                }
+                if (follow.isClarify()) {
+                    ConversationFeedback.groupClarify(sender);
+                    yield Intercept.CLARIFY;
                 }
                 TeamWorkload.Parsed parsed = TeamWorkload.parse(order);
                 yield crewOrder(runtime, sender, order, source, crew, parsed, explicitAddress, audience);
@@ -269,6 +292,150 @@ public final class TeamOrdersHandler {
         }
         runtime.conversationFocus().acceptedCrew(runtime, sender, audience, crew);
         ConversationFeedback.voiceEcho(source, sender, order, ConversationFeedback.crew());
+        return Intercept.ACCEPTED;
+    }
+
+    /** One companion addressed by an ordinary line that says "follow ..."; true when the line was consumed. */
+    public static boolean interceptIndividualFollow(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            CompanionRouting.Candidate target,
+            String text,
+            BrainEvent.Source source,
+            Audience audience) {
+        if (target == null || sender == null || !sender.getUUID().equals(target.owner())) {
+            return false;
+        }
+        FollowOrders.Parsed parsed = FollowOrders.parse(text);
+        if (parsed.kind() == FollowOrders.ResultKind.NONE) {
+            return false;
+        }
+        if (parsed.isClarify()) {
+            ConversationFeedback.groupClarify(sender);
+            return true;
+        }
+        FollowTarget resolved = resolveFollowTarget(runtime, sender, parsed, audience);
+        if (!resolved.error().isEmpty()) {
+            sender.sendSystemMessage(
+                    Components.of(UserMessage.of("friendai.team.follow_unavailable", resolved.name())));
+            return true;
+        }
+        if (resolved.id() != null && resolved.id().equals(target.id())) {
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.follow_unavailable", target.name())));
+            return true;
+        }
+        ToolCall call = followCall(resolved);
+        ToolResult result = runtime.sessions()
+                .runOwnerOrder(target.companion(), call, sender.getName().getString());
+        if (result.error()) {
+            sender.sendSystemMessage(Component.translatable("friendai.local_order.failed", result.content()));
+        } else {
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.following", resolved.name())));
+        }
+        return true;
+    }
+
+    private record FollowTarget(CompanionId id, String name, boolean owner, boolean leaderRole, String error) {}
+
+    private static ToolCall followCall(FollowTarget target) {
+        JsonObject args = new JsonObject();
+        if (target.leaderRole()) {
+            args.addProperty("name", "leader");
+        } else if (!target.owner() && target.id() != null) {
+            args.addProperty("name", target.name());
+        }
+        return new ToolCall("follow-" + UUID.randomUUID(), "follow_player", args, args.toString(), null);
+    }
+
+    private static FollowTarget resolveFollowTarget(
+            ServerRuntime runtime, ServerPlayer sender, FollowOrders.Parsed parsed, Audience audience) {
+        UUID owner = sender.getUUID();
+        var roster = runtime.companions().roster().roster();
+        if (parsed.target() == FollowOrders.TargetKind.OWNER) {
+            return new FollowTarget(null, sender.getName().getString(), true, false, "");
+        }
+        if (parsed.target() == FollowOrders.TargetKind.FOCUSED) {
+            var focused = runtime.conversationFocus().focusedIndividual(runtime, sender, audience);
+            if (focused.isEmpty()) {
+                return new FollowTarget(null, "that companion", false, false, "no focused companion");
+            }
+            String shown = roster.entry(focused.get())
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                    .filter(name -> !name.isBlank())
+                    .orElse(focused.get().toString());
+            return checkLoaded(runtime, sender, focused.get(), shown, false);
+        }
+        if (parsed.target() == FollowOrders.TargetKind.LEADER) {
+            CompanionId leader = roster.primaryId(owner).orElse(null);
+            if (leader == null) {
+                return new FollowTarget(null, "the leader", false, true, "the crew has no leader yet");
+            }
+            String shown = roster.entry(leader)
+                    .map(dev.friendai.foundation.companion.CompanionRoster.Entry::name)
+                    .filter(name -> !name.isBlank())
+                    .orElse("the leader");
+            return checkLoaded(runtime, sender, leader, shown, true);
+        }
+        var entry = roster.findByName(owner, parsed.name()).orElse(null);
+        if (entry == null) {
+            return new FollowTarget(null, parsed.name(), false, false, "no such companion");
+        }
+        return checkLoaded(runtime, sender, entry.id(), entry.name(), false);
+    }
+
+    private static FollowTarget checkLoaded(
+            ServerRuntime runtime, ServerPlayer sender, CompanionId id, String shown, boolean leaderRole) {
+        var body = runtime.companions().findById(id).orElse(null);
+        if (body == null || !body.isAlive() || body.isRemoved() || body.level() != sender.level()) {
+            return new FollowTarget(null, shown, false, leaderRole, "the companion is not here right now");
+        }
+        return new FollowTarget(id, shown, false, leaderRole, "");
+    }
+
+    private static Intercept crewFollow(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            String order,
+            BrainEvent.Source source,
+            List<CompanionRouting.Candidate> crew,
+            FollowOrders.Parsed parsed,
+            boolean explicitAddress,
+            Audience audience) {
+        FollowTarget target = resolveFollowTarget(runtime, sender, parsed, audience);
+        if (!target.error().isEmpty()) {
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.follow_unavailable", target.name())));
+            return Intercept.REFUSED;
+        }
+        List<CompanionRouting.Candidate> followers = new ArrayList<>();
+        for (CompanionRouting.Candidate candidate : crew) {
+            if (target.id() == null || !candidate.id().equals(target.id())) {
+                followers.add(candidate);
+            }
+        }
+        if (followers.isEmpty()) {
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.follow_unavailable", target.name())));
+            return Intercept.REFUSED;
+        }
+        ToolCall call = followCall(target);
+        int applied = 0;
+        for (CompanionRouting.Candidate follower : followers) {
+            ToolResult result = runtime.sessions()
+                    .runOwnerOrder(follower.companion(), call, sender.getName().getString());
+            if (!result.error()) applied++;
+        }
+        if (applied == 0) {
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.follow_unavailable", target.name())));
+            return Intercept.REFUSED;
+        }
+        if (explicitAddress) {
+            sender.sendSystemMessage(Components.of(UserMessage.of("friendai.team.following", target.name())));
+        }
+        runtime.conversationFocus().acceptedCrew(runtime, sender, audience, followers);
+        ConversationFeedback.voiceEcho(
+                source,
+                sender,
+                order,
+                explicitAddress ? ConversationFeedback.crew() : ConversationFeedback.companionName(target.name()));
         return Intercept.ACCEPTED;
     }
 

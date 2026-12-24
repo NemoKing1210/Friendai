@@ -70,6 +70,10 @@ public final class ChatRouter {
                 CompanionRouting.Candidate target = routed.target();
                 String heard = routed.heard();
                 runtime.conversationFocus().acceptedIndividual(runtime, player, AudienceOrigin.of(false), target.id());
+                if (TeamOrdersHandler.interceptIndividualFollow(
+                        runtime, player, target, heard, BrainEvent.Source.CHAT, AudienceOrigin.of(false))) {
+                    return;
+                }
                 if (LocalOrderExecutor.tryRun(runtime, player, target.owner(), heard, target.id())) {
                     return;
                 }

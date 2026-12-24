@@ -4,6 +4,7 @@ import dev.friendai.agent.coordination.CrewFormation;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.features.navigation.minecraft.nav.ResourceJourney;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.spatial.GoalPoint;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.Task;
@@ -14,7 +15,9 @@ import dev.friendai.world.movement.MoveHelper;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 
 /** Stays close to the owner. Never finishes by itself. */
@@ -36,6 +39,14 @@ public final class FollowTask implements Task {
     private static final int SNAP_DROP = 2;
 
     private final boolean quiet;
+    /** The same-owner companion to follow, or null to follow the owner. */
+    private final CompanionId targetCompanion;
+    /** True when the target is resolved as the crew's leader, so a later leader change is followed. */
+    private final boolean leaderRole;
+
+    private String targetName = "";
+    private String failure = "";
+    private String summary = "";
     private boolean moving;
     private MoveHelper mover;
     private double stopDistance = -1.0;
@@ -64,6 +75,8 @@ public final class FollowTask implements Task {
     private int formationFollowers;
     private boolean formationConstrained;
     private java.util.UUID formationOwner;
+    private CompanionId formationTargetId;
+    private boolean formationLeaderRole;
 
     /** Owner movement or turning beyond this invalidates the retained formation choice as a real change. */
     private static final double FORMATION_MOVE_HYSTERESIS = 0.4;
@@ -72,7 +85,29 @@ public final class FollowTask implements Task {
 
     /** @param quiet true when started as the default activity, so the brain hears nothing about it */
     public FollowTask(boolean quiet) {
+        this(quiet, null);
+    }
+
+    /** Follow one same-owner companion instead of the owner; null keeps ordinary owner following. */
+    public FollowTask(boolean quiet, CompanionId targetCompanion) {
+        this(quiet, targetCompanion, false);
+    }
+
+    /** Follow the crew's current leader, resolved live so a later promotion changes the followed body. */
+    public FollowTask(boolean quiet, CompanionId targetCompanion, boolean leaderRole) {
         this.quiet = quiet;
+        this.targetCompanion = targetCompanion;
+        this.leaderRole = leaderRole;
+    }
+
+    /** The followed teammate identity, or null when this task follows the owner. */
+    public CompanionId targetCompanion() {
+        return targetCompanion;
+    }
+
+    /** Whether the follow target is the crew's leader role rather than one fixed companion. */
+    public boolean leaderRole() {
+        return leaderRole;
     }
 
     @Override
@@ -97,12 +132,50 @@ public final class FollowTask implements Task {
             moving = false;
         }
         ServerPlayer owner = c.owner().orElse(null);
-        if (owner == null || owner.level() != c.level()) {
-            mover.stop(c);
-            moving = false;
-            releaseJourney(c);
-            clearFormation();
-            return waiting();
+        Entity followed;
+        if (targetCompanion == null) {
+            if (owner == null || owner.level() != c.level()) {
+                mover.stop(c);
+                moving = false;
+                releaseJourney(c);
+                clearFormation();
+                return waiting();
+            }
+            followed = owner;
+        } else {
+            if (!(c.level() instanceof ServerLevel level)) {
+                mover.stop(c);
+                moving = false;
+                releaseJourney(c);
+                clearFormation();
+                return waiting();
+            }
+            CompanionId resolved = targetCompanion;
+            if (leaderRole) {
+                var roster = CompanionManager.get(level.getServer()).roster().roster();
+                resolved = c.companion().ownerUuid() == null
+                        ? null
+                        : roster.primaryId(c.companion().ownerUuid()).orElse(null);
+                if (resolved == null) {
+                    return fail(c, "the crew has no leader yet");
+                }
+            }
+            CompanionEntity targetBody =
+                    CompanionManager.get(level.getServer()).findById(resolved).orElse(null);
+            if (targetBody == null || !targetBody.isAlive() || targetBody.isRemoved()) {
+                return fail(c, "the companion I was following is no longer available");
+            }
+            if (targetBody == c.companion()) {
+                if (leaderRole) {
+                    return finish(c, "I am the leader now; stopped following the leader");
+                }
+                return fail(c, "that is this companion");
+            }
+            if (targetBody.level() != c.level()) {
+                return fail(c, targetBody.getName().getString() + " is in another dimension");
+            }
+            followed = targetBody;
+            targetName = targetBody.getName().getString();
         }
         if (c.companion().passageYield().active()) {
             // The shared passage override owns the body for a moment; keep the follow state for when it returns.
@@ -112,14 +185,14 @@ public final class FollowTask implements Task {
             retryCooldown--;
             return waiting();
         }
-        Vec3 target = followTarget(c, owner);
+        Vec3 target = followTarget(c, followed);
         if (target == null) {
             mover.stop(c);
             moving = false;
             releaseJourney(c);
             return waiting();
         }
-        if (crewWaitForLagging(c, owner)) {
+        if (crewWaitForLagging(c, followed)) {
             mover.stop(c);
             moving = false;
             return waiting();
@@ -192,24 +265,23 @@ public final class FollowTask implements Task {
     }
 
     /** Waits safely for a separated crew member for a bounded time, then continues and marks the separation. */
-    private boolean crewWaitForLagging(TaskContext c, ServerPlayer owner) {
+    private boolean crewWaitForLagging(TaskContext c, Entity followed) {
         CompanionEntity self = c.companion();
-        if (self.ownerUuid() == null || !(c.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+        if (self.ownerUuid() == null || !(c.level() instanceof ServerLevel level)) {
             return false;
         }
         var manager = CompanionManager.get(level.getServer());
-        if (self.position().distanceTo(owner.position()) > stopDistance + 1.0) {
+        if (self.position().distanceTo(followed.position()) > stopDistance + 1.0) {
             regroupTicks = Math.max(0, regroupTicks - 1);
             return false;
         }
         boolean lagging = false;
         int followers = 0;
         for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
-            if (sibling == self || !sibling.isAlive() || sibling.level() != level) continue;
-            var active = sibling.currentTask();
-            if (active == null || !"follow".equals(active.type())) continue;
+            if (sibling == self || sibling == followed || !sibling.isAlive() || sibling.level() != level) continue;
+            if (!followsSameTarget(sibling)) continue;
             followers++;
-            if (sibling.position().distanceTo(owner.position()) > Math.max(16.0, stopDistance * 3.0)) {
+            if (sibling.position().distanceTo(followed.position()) > Math.max(16.0, stopDistance * 3.0)) {
                 lagging = true;
             }
         }
@@ -264,29 +336,29 @@ public final class FollowTask implements Task {
     }
 
     /** The owner's feet when grounded; otherwise the highest standable cell beneath the owner. */
-    private Vec3 followTarget(TaskContext c, ServerPlayer owner) {
+    private Vec3 followTarget(TaskContext c, Entity followed) {
         boolean passiveFlight = c.defaultActivity() && c.passiveFlightAllowed();
         if (c.flightAuthorized() || passiveFlight) {
-            Vec3 away = c.companion().position().subtract(owner.position());
+            Vec3 away = c.companion().position().subtract(followed.position());
             away = new Vec3(away.x, 0.0, away.z);
             if (away.lengthSqr() < 1.0E-6) away = new Vec3(1.0, 0.0, 0.0);
-            return owner.position().add(away.normalize().scale(1.5));
+            return followed.position().add(away.normalize().scale(1.5));
         }
-        boolean grounded = owner.onGround()
-                || owner.isInWater()
-                || owner.onClimbable()
-                || owner.getVehicle() != null && owner.getVehicle().onGround();
+        boolean grounded = followed.onGround()
+                || followed.isInWater()
+                || followed instanceof net.minecraft.world.entity.player.Player player && player.onClimbable()
+                || followed.getVehicle() != null && followed.getVehicle().onGround();
         Vec3 base;
         if (grounded) {
-            base = owner.position();
+            base = followed.position();
         } else {
             LevelCellView view = terrain(c.companion());
-            base = GoalPoint.groundBelow(view, owner.getBlockX(), owner.getBlockY(), owner.getBlockZ(), 64)
+            base = GoalPoint.groundBelow(view, followed.getBlockX(), followed.getBlockY(), followed.getBlockZ(), 64)
                     .map(pos -> new Vec3(pos.x() + 0.5, pos.y(), pos.z() + 0.5))
                     .orElse(null);
         }
         if (base == null) return null;
-        return formationTarget(c, owner, base);
+        return formationTarget(c, followed, base);
     }
 
     /**
@@ -294,9 +366,9 @@ public final class FollowTask implements Task {
      * constrained passage lines followers up instead of fanning them into walls, and an occupied or unsupported slot
      * falls back to the ordinary target rather than walking into a block.
      */
-    private Vec3 formationTarget(TaskContext c, ServerPlayer owner, Vec3 base) {
+    private Vec3 formationTarget(TaskContext c, Entity followed, Vec3 base) {
         CompanionEntity self = c.companion();
-        if (self.ownerUuid() == null || !(c.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+        if (self.ownerUuid() == null || !(c.level() instanceof ServerLevel level)) {
             return base;
         }
         var manager = CompanionManager.get(level.getServer());
@@ -305,9 +377,8 @@ public final class FollowTask implements Task {
         if (selfId == null) return base;
         List<CompanionEntity> followers = new ArrayList<>();
         for (CompanionEntity sibling : manager.loadedForOwner(self.ownerUuid())) {
-            if (!sibling.isAlive() || sibling.level() != level) continue;
-            var active = sibling.currentTask();
-            if (active == null || !"follow".equals(active.type())) continue;
+            if (sibling == followed || !sibling.isAlive() || sibling.level() != level) continue;
+            if (!followsSameTarget(sibling)) continue;
             followers.add(sibling);
         }
         if (followers.size() < 2) {
@@ -330,16 +401,16 @@ public final class FollowTask implements Task {
             clearFormation();
             return base;
         }
-        Vec3 look = owner.getLookAngle();
+        Vec3 look = followed.getLookAngle();
         Vec3 forward = new Vec3(look.x, 0.0, look.z);
         if (forward.lengthSqr() < 1.0E-6) {
             forward = new Vec3(0.0, 0.0, 1.0);
         } else {
             forward = forward.normalize();
         }
-        boolean constrained = constrainedPassage(level, owner, self);
+        boolean constrained = constrainedPassage(level, followed, self);
         if (formationCell != null
-                && formationRetains(c, self, level, owner, base, forward, constrained, index, followers.size())) {
+                && formationRetains(c, self, level, followed, base, forward, constrained, index, followers.size())) {
             return new Vec3(formationCell.getX() + 0.5, base.y, formationCell.getZ() + 0.5);
         }
         CrewFormation.Slot slot = CrewFormation.slotFor(index, followers.size(), constrained);
@@ -363,6 +434,8 @@ public final class FollowTask implements Task {
         formationFollowers = followers.size();
         formationConstrained = constrained;
         formationOwner = self.ownerUuid();
+        formationTargetId = targetCompanion;
+        formationLeaderRole = leaderRole;
         return new Vec3(targetCell.getX() + 0.5, base.y, targetCell.getZ() + 0.5);
     }
 
@@ -374,14 +447,16 @@ public final class FollowTask implements Task {
     private boolean formationRetains(
             TaskContext c,
             CompanionEntity self,
-            net.minecraft.server.level.ServerLevel level,
-            ServerPlayer owner,
+            ServerLevel level,
+            Entity followed,
             Vec3 base,
             Vec3 forward,
             boolean constrained,
             int index,
             int followerCount) {
         if (!java.util.Objects.equals(formationOwner, self.ownerUuid())
+                || !java.util.Objects.equals(formationTargetId, targetCompanion)
+                || formationLeaderRole != leaderRole
                 || formationIndex != index
                 || formationFollowers != followerCount
                 || formationConstrained != constrained
@@ -399,6 +474,9 @@ public final class FollowTask implements Task {
         if (forward.dot(formationForward) < FORMATION_TURN_COS) {
             return false;
         }
+        if (followed instanceof CompanionEntity body && body.blockPosition().equals(formationCell)) {
+            return false;
+        }
         return standable(level, formationCell, self);
     }
 
@@ -407,6 +485,8 @@ public final class FollowTask implements Task {
         formationBase = null;
         formationForward = null;
         formationOwner = null;
+        formationTargetId = null;
+        formationLeaderRole = false;
     }
 
     private static boolean standable(
@@ -430,17 +510,16 @@ public final class FollowTask implements Task {
     }
 
     /** A one-block-wide passage or stair: either side of the followed body is blocked, so followers form a file. */
-    private static boolean constrainedPassage(
-            net.minecraft.server.level.ServerLevel level, ServerPlayer owner, CompanionEntity self) {
-        Vec3 look = owner.getLookAngle();
+    private static boolean constrainedPassage(ServerLevel level, Entity followed, CompanionEntity self) {
+        Vec3 look = followed.getLookAngle();
         Vec3 forward = new Vec3(look.x, 0.0, look.z);
         if (forward.lengthSqr() < 1.0E-6) forward = new Vec3(0.0, 0.0, 1.0);
         forward = forward.normalize();
         Vec3 right = new Vec3(-forward.z, 0.0, forward.x);
-        return narrowAt(level, owner.blockPosition(), right) || narrowAt(level, self.blockPosition(), right);
+        return narrowAt(level, followed.blockPosition(), right) || narrowAt(level, self.blockPosition(), right);
     }
 
-    private static boolean narrowAt(net.minecraft.server.level.ServerLevel level, BlockPos pos, Vec3 right) {
+    private static boolean narrowAt(ServerLevel level, BlockPos pos, Vec3 right) {
         BlockPos a = new BlockPos((int) Math.floor(pos.getX() + 0.5 + right.x * 1.25), pos.getY(), (int)
                 Math.floor(pos.getZ() + 0.5 + right.z * 1.25));
         BlockPos b = new BlockPos((int) Math.floor(pos.getX() + 0.5 - right.x * 1.25), pos.getY(), (int)
@@ -448,7 +527,7 @@ public final class FollowTask implements Task {
         return !passable(level, a) && !passable(level, b);
     }
 
-    private static boolean passable(net.minecraft.server.level.ServerLevel level, BlockPos pos) {
+    private static boolean passable(ServerLevel level, BlockPos pos) {
         if (!level.hasChunkAt(pos)) return true;
         return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                 && level.getBlockState(pos.above())
@@ -479,7 +558,13 @@ public final class FollowTask implements Task {
 
     @Override
     public String describe() {
-        return "following the owner";
+        if (leaderRole) {
+            return targetName.isBlank() ? "following the leader" : "following the leader " + targetName;
+        }
+        if (targetCompanion == null) {
+            return "following the owner";
+        }
+        return targetName.isBlank() ? "following a teammate" : "following " + targetName;
     }
 
     @Override
@@ -493,7 +578,42 @@ public final class FollowTask implements Task {
 
     @Override
     public String resultSummary() {
-        return "stopped following";
+        if (!failure.isBlank()) return failure;
+        return summary.isBlank() ? "stopped following" : summary;
+    }
+
+    /** Whether another body follows the same target this task follows. */
+    private boolean followsSameTarget(CompanionEntity sibling) {
+        Task active = sibling.currentTask();
+        return active instanceof FollowTask follow
+                && "follow".equals(active.type())
+                && follow.leaderRole() == leaderRole
+                && java.util.Objects.equals(follow.targetCompanion(), targetCompanion);
+    }
+
+    /** Ends a role follow cleanly when this companion became the leader and can no longer follow itself. */
+    private TaskStatus finish(TaskContext c, String message) {
+        failure = "";
+        summary = message;
+        if (mover != null) {
+            mover.stop(c);
+        }
+        moving = false;
+        releaseJourney(c);
+        clearFormation();
+        return TaskStatus.SUCCESS;
+    }
+
+    /** Ends the task truthfully when its followed teammate disappeared, left the dimension or was wrong. */
+    private TaskStatus fail(TaskContext c, String message) {
+        failure = message;
+        if (mover != null) {
+            mover.stop(c);
+        }
+        moving = false;
+        releaseJourney(c);
+        clearFormation();
+        return TaskStatus.FAILED;
     }
 
     @Override
@@ -519,6 +639,10 @@ public final class FollowTask implements Task {
     public String saveData() {
         // An explicit order must not turn into the quiet default activity after a restart; a checkpoint written
         // before this flag existed carries "" and is read as explicit, which is what it was.
-        return quiet ? "quiet" : "loud";
+        String mode = quiet ? "quiet" : "loud";
+        if (leaderRole) {
+            return "v3|" + mode + "|leader";
+        }
+        return targetCompanion == null ? mode : "v2|" + mode + "|" + targetCompanion;
     }
 }

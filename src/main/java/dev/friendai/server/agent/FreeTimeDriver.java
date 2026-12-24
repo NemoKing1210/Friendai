@@ -550,7 +550,14 @@ public final class FreeTimeDriver {
         invalidatePlanning(owner, companion);
         FreeTime state = service().state(owner);
         Shift shift = state.shiftFor(companion);
-        if (shift == null) return;
+        if (shift == null) {
+            // Free time awaiting a choice or on its single legacy state has no per-companion shift yet; the owner's
+            // stop still ends it instead of leaving the state on with nothing left to stop.
+            if (state.on() && state.companionShifts().isEmpty()) {
+                stop(owner, reason, stopWhen);
+            }
+            return;
+        }
         awaitingSince.remove(new BodyKey(owner, companion));
         service().stopShift(owner, companion, reason, now(), stopWhen);
         shiftBody(owner, shift).ifPresent(body -> release(body, shift, reason));

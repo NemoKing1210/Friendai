@@ -3236,7 +3236,16 @@ total planner attempts and validates profile selection; schema 16 adds the free-
 
 
 Crew travelling uses `CrewFormation`: same-owner followers get distinct open-terrain slots, a single-file line in
-constrained passages, and a bounded regroup wait for a lagging sibling. Passage sharing uses `PassageYield` with the
+constrained passages, and a bounded regroup wait for a lagging sibling. `FollowTask` may follow either the owner or
+one same-owner companion by `CompanionId`, with a leader-role mode that resolves the roster primary live so a
+promotion switches the followed body and a promoted follower stops following itself. Its checkpoint (`v2|mode|id`,
+`v3|mode|leader`) survives reload without turning a named or role target into owner following; a dismissed or
+unloaded target ends the task with a typed summary instead of silently redirecting it. `agent/chat/FollowOrders` is
+the conservative EN/RU grammar for "follow me", "follow the leader" and "follow <name>"; `TeamOrdersHandler` and the
+chat/voice individual path dispatch it without a model hop to every in-earshot follower except the target, naming the
+resolution failure and keeping questions, quoted names and mentions as clarifications. A leader can also use the
+`lead_follow` coordination tool to tell one named or every in-earshot teammate to follow it; the tool refuses outside
+the leader role, names an unknown or out-of-earshot teammate, and keeps the optional spoken line short. Passage sharing uses `PassageYield` with the
 pure `SiblingYield.Role` rule (working keeps its spot, waiting yields to workers and travellers, travellers yield to
 workers and the lower-id traveller), `SiblingOccupancy` charges a route detour around a sibling's cell, and
 `PathExecutor` waits bounded ticks for a companion standing in the next cell instead of stalling into a replan loop.

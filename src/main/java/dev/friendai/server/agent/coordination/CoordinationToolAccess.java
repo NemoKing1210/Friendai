@@ -122,6 +122,13 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     }
 
     @Override
+    public ToolResult orderFollow(CompanionEntity sender, String targetName, String message) {
+        return runtime()
+                .map(runtime -> runtime.coordination().orderFollow(sender, targetName, message))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
     public ToolResult startSharedObjective(CompanionEntity sender, String objective, String branchesJson) {
         return runtime()
                 .map(runtime -> runtime.coordination().startSharedObjectiveFromTool(sender, objective, branchesJson))

@@ -233,6 +233,15 @@ public final class ConversationFocusService {
         return focus.has(new Key(speaker, audience));
     }
 
+    /** The individual companion a speaker's current focus still names, when it is live and in hearing. */
+    public java.util.Optional<CompanionId> focusedIndividual(
+            ServerRuntime runtime, ServerPlayer speaker, Audience audience) {
+        if (runtime == null || speaker == null || audience == null) return java.util.Optional.empty();
+        ConversationFocus.Check live = check(runtime, speaker, audience);
+        if (!live.valid() || live.crew() || live.live().size() != 1) return java.util.Optional.empty();
+        return java.util.Optional.of(live.live().getFirst());
+    }
+
     /** Whether a per-member round is still waiting to deliver its next responder. */
     public boolean roundActive(UUID speaker, Audience audience) {
         return rounds.containsKey(new Key(speaker, audience));
