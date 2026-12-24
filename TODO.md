@@ -565,7 +565,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `FreeTimePlanGateFallbackTest` with two mutually exclusive crafts that each fit the carried stock, a repeat that exceeds it, and the existing valid linear case.
 
-- [ ] **859. Report unsaved owner records during server shutdown.**
+- [x] **859. Report unsaved owner records during server shutdown.**
 
   **Priority.** Major. Audit A15 at `f2e591708`.
 

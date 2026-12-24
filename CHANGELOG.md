@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.448.0] - 2026-12-24
+
+### Fixed
+- Server shutdown now reports one redacted diagnostic identifying any owner store whose final revision remained unsaved after a write failure or timeout, while keeping the previous good file readable.
+
 ## [0.447.0] - 2026-12-24
 
 ### Fixed

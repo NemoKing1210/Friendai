@@ -707,6 +707,19 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         problems.forEach(p -> FriendaiMod.LOGGER.warn("Config: {}", p));
     }
 
+    /** One redacted final-flush diagnostic when any owner store left a revision unsaved during shutdown. */
+    void logFinalStoreHealth() {
+        StringBuilder unsaved = new StringBuilder();
+        for (dev.friendai.debug.StoreHealth.Entry entry : dev.friendai.debug.StoreHealth.snapshot(storeStatuses())) {
+            if (!entry.unhealthy() && !entry.dirty()) continue;
+            if (!unsaved.isEmpty()) unsaved.append("; ");
+            unsaved.append(entry.line());
+        }
+        if (!unsaved.isEmpty()) {
+            FriendaiMod.LOGGER.warn("Owner store final flush left unsaved records: {}", unsaved);
+        }
+    }
+
     /** One index line when this runtime closes, so a world deleted afterwards still leaves a trace. */
     void logWorldClose() {
         dev.friendai.debug.LogWorldIndex.append(

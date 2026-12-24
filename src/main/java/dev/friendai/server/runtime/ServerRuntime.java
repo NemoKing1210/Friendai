@@ -573,6 +573,7 @@ public final class ServerRuntime implements AutoCloseable {
             // A runtime built without a service graph (the lifecycle unit tests do) still owns its resources.
             if (services != null) services.logWorldClose();
             resources.close();
+            if (services != null) services.logFinalStoreHealth();
         }
     }
 }
