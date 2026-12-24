@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "Ожидающий план #%s — истекает через %s с",
   "friendai.menu.pending_plan.goal": "Запрос: %s",
   "friendai.menu.pending_plan.approve": "Одобрить и запустить",
-  "friendai.menu.pending_plan.reject": "Отклонить"
+  "friendai.menu.pending_plan.reject": "Отклонить",
+  "friendai.menu.job.pause": "Приостановить задачу",
+  "friendai.menu.job.resume": "Продолжить задачу",
+  "friendai.menu.job.defer": "Отложить на 5 мин",
+  "friendai.menu.job.paused": "Задача #%s приостановлена.",
+  "friendai.menu.job.resumed": "Задача #%s продолжена.",
+  "friendai.menu.job.deferred": "Задача #%s отложена.",
+  "friendai.menu.job.stale": "Задача #%s больше не активна; обновите очередь."
 }

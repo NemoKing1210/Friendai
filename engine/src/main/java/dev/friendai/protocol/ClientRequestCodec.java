@@ -528,7 +528,14 @@ public final class ClientRequestCodec {
             out.writeLong(goal.goalId());
             out.writeString(goal.text(), 200);
         } else if (request instanceof ControlRequest.SendChat chat) out.writeString(chat.text(), 500);
-        else if (request instanceof ControlRequest.QueueEdit edit) {
+        else if (request instanceof ControlRequest.QueueJobEdit edit) {
+            out.writeLong(edit.jobId());
+            out.writeUuid(edit.companion().value());
+            out.writeString(edit.expectedTool(), 64);
+            out.writeString(edit.expectedState(), 16);
+            out.writeString(edit.action(), 8);
+            out.writeLong(edit.delay());
+        } else if (request instanceof ControlRequest.QueueEdit edit) {
             out.writeString(edit.action(), 8);
             out.writeLong(edit.planId());
             out.writeLong(edit.jobId());
@@ -573,6 +580,7 @@ public final class ClientRequestCodec {
                 || request instanceof ControlRequest.ToggleOutline
                 || request instanceof ControlRequest.RetryLast
                 || request instanceof ControlRequest.QueueEdit
+                || request instanceof ControlRequest.QueueJobEdit
                 || request instanceof ControlRequest.Team
                 || request instanceof ControlRequest.StopTeam)) {
             throw new IllegalArgumentException("unsupported control request");
@@ -617,6 +625,14 @@ public final class ClientRequestCodec {
             case 29 -> new ControlRequest.Team();
             case 30 -> new ControlRequest.StopTeam();
             case 31 -> new ControlRequest.PlanDecision(in.readLong(), in.readBoolean());
+            case 32 ->
+                new ControlRequest.QueueJobEdit(
+                        in.readLong(),
+                        new CompanionId(in.readUuid()),
+                        in.readString(64),
+                        in.readString(16),
+                        in.readString(8),
+                        in.readLong());
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

@@ -436,7 +436,11 @@ plan; there is no second scheduler.
     verified facts through the existing template admission: crafting the active development milestone's missing item
     when every ingredient is carried (craft plan verified with floors/reservations and the plan gate), or smelting a
     bounded carried raw-ore batch at a nearby furnace with usable fuel; missing inputs, invalid stations, ambiguous
-    choices or an explicit owner wish still take the normal director/planner path. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
+    choices or an explicit owner wish still take the normal director/planner path. The Tasks tab selects a live job node by its row identity and offers Pause, Resume and Defer buttons. The typed
+    `ControlRequest.QueueJobEdit` (operation 32, gated by `friendai:control.job_holds`) names the shown companion, job id,
+    tool and visible row state; the handler rechecks the selected companion, identity, live state and terminal status
+    before applying the existing `QueueHold` pause/defer or release operation on that job, so a stale click or a tab
+    switch cannot touch a different job or sibling. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
     both the current named-list payload and a legacy single routine as one entry, `RoutineDriver` evaluates each due
     routine in stable order while the normal queue and owner work keep precedence, and `set_routine`/`cancel_routine`
     replace or remove one name without touching the others. `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an

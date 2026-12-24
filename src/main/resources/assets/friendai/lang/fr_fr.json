@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "Plan en attente #%s — expire dans %ss",
   "friendai.menu.pending_plan.goal": "Demande : %s",
   "friendai.menu.pending_plan.approve": "Approuver et lancer",
-  "friendai.menu.pending_plan.reject": "Rejeter"
+  "friendai.menu.pending_plan.reject": "Rejeter",
+  "friendai.menu.job.pause": "Mettre en pause",
+  "friendai.menu.job.resume": "Reprendre la tâche",
+  "friendai.menu.job.defer": "Reporter de 5 min",
+  "friendai.menu.job.paused": "Tâche #%s mise en pause.",
+  "friendai.menu.job.resumed": "Tâche #%s reprise.",
+  "friendai.menu.job.deferred": "Tâche #%s reportée.",
+  "friendai.menu.job.stale": "La tâche #%s n’est plus active ; actualisez la file."
 }

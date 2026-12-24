@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "Plan pendiente #%s — caduca en %ss",
   "friendai.menu.pending_plan.goal": "Solicitud: %s",
   "friendai.menu.pending_plan.approve": "Aprobar e iniciar",
-  "friendai.menu.pending_plan.reject": "Rechazar"
+  "friendai.menu.pending_plan.reject": "Rechazar",
+  "friendai.menu.job.pause": "Pausar trabajo",
+  "friendai.menu.job.resume": "Reanudar trabajo",
+  "friendai.menu.job.defer": "Aplazar 5 min",
+  "friendai.menu.job.paused": "Trabajo #%s pausado.",
+  "friendai.menu.job.resumed": "Trabajo #%s reanudado.",
+  "friendai.menu.job.deferred": "Trabajo #%s aplazado.",
+  "friendai.menu.job.stale": "El trabajo #%s ya no está activo; actualiza la cola."
 }

@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "Pending plan #%s — expires in %ss",
   "friendai.menu.pending_plan.goal": "Request: %s",
   "friendai.menu.pending_plan.approve": "Approve and start",
-  "friendai.menu.pending_plan.reject": "Reject"
+  "friendai.menu.pending_plan.reject": "Reject",
+  "friendai.menu.job.pause": "Pause job",
+  "friendai.menu.job.resume": "Resume job",
+  "friendai.menu.job.defer": "Defer 5 min",
+  "friendai.menu.job.paused": "Job #%s paused.",
+  "friendai.menu.job.resumed": "Job #%s resumed.",
+  "friendai.menu.job.deferred": "Job #%s deferred.",
+  "friendai.menu.job.stale": "Job #%s is no longer live; refresh the queue."
 }

@@ -56,6 +56,14 @@ public final class CompanionRequests {
                         .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.CREW);
     }
 
+    /** Whether the peer accepts identity-checked pause, resume and defer actions for one live job row. */
+    public static boolean jobHoldsSupported() {
+        ClientSessionId session = FriendaiClient.runtime().sessionId();
+        return session != null
+                && FriendaiClient.runtime()
+                        .supportsCapability(session, dev.friendai.protocol.ProtocolCapabilities.JOB_HOLDS);
+    }
+
     /** Whether the peer shows and decides the validated pending plan card. */
     public static boolean planProposalSupported() {
         ClientSessionId session = FriendaiClient.runtime().sessionId();

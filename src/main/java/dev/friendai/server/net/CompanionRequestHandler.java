@@ -119,6 +119,11 @@ public final class CompanionRequestHandler {
                         .supports(player, dev.friendai.protocol.ProtocolCapabilities.PROPOSAL)) {
             return;
         }
+        if (request instanceof ControlRequest.QueueJobEdit
+                && !runtime.protocolConnections()
+                        .supports(player, dev.friendai.protocol.ProtocolCapabilities.JOB_HOLDS)) {
+            return;
+        }
         if (request instanceof ControlRequest.SelectCompanion select) {
             // Same validation the named actions use: a foreign or retired identity is never selected, and a target
             // that stops resolving later falls back to the primary on the next snapshot.
@@ -288,6 +293,48 @@ public final class CompanionRequestHandler {
                 }
                 c.executionCoordinator().wakeQueue();
             });
+        } else if (request instanceof ControlRequest.QueueJobEdit edit) {
+            UserMessage message;
+            boolean ok = false;
+            CompanionEntity body = shown.orElse(null);
+            CompanionId bodyId = body == null ? null : body.companionId().orElse(null);
+            if (body == null || !edit.companion().equals(bodyId)) {
+                message = UserMessage.of("friendai.menu.job.stale", edit.jobId());
+            } else {
+                var coordinator = body.executionCoordinator();
+                var row = coordinator.queueRows().stream()
+                        .filter(candidate -> candidate.id() == edit.jobId())
+                        .filter(candidate -> candidate.tool().equals(edit.expectedTool()))
+                        .filter(candidate -> candidate.state().equals(edit.expectedState()))
+                        .findFirst()
+                        .orElse(null);
+                boolean live = row != null
+                        && (row.state().equals("ready")
+                                || row.state().equals("blocked")
+                                || row.state().equals("running"));
+                if (!live) {
+                    message = UserMessage.of("friendai.menu.job.stale", edit.jobId());
+                } else {
+                    var q = coordinator.queue();
+                    HoldKey key = HoldKey.job(edit.jobId());
+                    switch (edit.action()) {
+                        case "resume" -> q.release(key);
+                        case "pause" -> q.setHold(key, QueueHold.pause("owner"));
+                        case "defer" ->
+                            q.setHold(key, QueueHold.defer("owner", q.clock() + Math.max(1, edit.delay()), null));
+                        default -> {}
+                    }
+                    coordinator.wakeQueue();
+                    ok = true;
+                    String noticeKey = switch (edit.action()) {
+                        case "pause" -> "friendai.menu.job.paused";
+                        case "resume" -> "friendai.menu.job.resumed";
+                        default -> "friendai.menu.job.deferred";
+                    };
+                    message = UserMessage.of(noticeKey, edit.jobId());
+                }
+            }
+            answer(runtime, player, new MenuNoticeView(edit.jobId(), ok, message));
         } else if (request instanceof ControlRequest.PlanDecision decision) {
             dev.friendai.agent.turn.CompanionBrain holder = shown.flatMap(entity -> entity.companionId())
                     .flatMap(brains::brainOf)
@@ -398,7 +445,8 @@ public final class CompanionRequestHandler {
                 || request instanceof ControlRequest.RetryJob
                 || request instanceof ControlRequest.UpdateGoal
                 || request instanceof ControlRequest.QueueEdit
-                || request instanceof ControlRequest.PlanDecision) return DebugAccess.Action.STOP;
+                || request instanceof ControlRequest.PlanDecision
+                || request instanceof ControlRequest.QueueJobEdit) return DebugAccess.Action.STOP;
         if (request instanceof ControlRequest.Teleport) return DebugAccess.Action.TELEPORT;
         if (request instanceof ControlRequest.Rename) return DebugAccess.Action.RENAME;
         if (request instanceof ControlRequest.SetAutoRespawn) return DebugAccess.Action.SET_AUTO_RESPAWN;

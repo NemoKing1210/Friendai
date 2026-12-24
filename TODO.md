@@ -367,7 +367,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `RoutineTests` runs dawn feeding and evening torch replenishment independently, cancels one without removing the other, and covers simultaneous due routines competing for a busy companion. Reload preserves separate due times and introduces no duplicate occurrence. An existing single-routine save still works.
 
-- [ ] **842. Pause, resume or defer one pending job from the menu.**
+- [x] **842. Pause, resume or defer one pending job from the menu.**
 
   **Problem and observable result.** The menu can pause or resume a whole plan and retry a selected history row. The owner should also be able to open the live queue and defer just one pending job, such as a smelting step, while unrelated eligible work continues. The action should work without an available model provider.
 

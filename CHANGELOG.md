@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.404.0] - 2026-12-24
+
+### Added
+- The Tasks tab now lets you select one live job and pause, resume or defer exactly that job. Other eligible work continues while the deferred job waits, Resume releases it before the delay ends, and a stale row, a changed tool or a row belonging to another companion can no longer act on a different job.
+
 ## [0.403.0] - 2026-12-24
 
 ### Added

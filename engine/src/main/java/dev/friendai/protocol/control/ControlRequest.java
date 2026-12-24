@@ -38,7 +38,8 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.Promote,
                 ControlRequest.Team,
                 ControlRequest.StopTeam,
-                ControlRequest.PlanDecision {
+                ControlRequest.PlanDecision,
+                ControlRequest.QueueJobEdit {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -160,6 +161,34 @@ public sealed interface ControlRequest extends ClientRequest
 
         public UpdateGoal {
             text = text == null ? "" : text;
+        }
+    }
+
+    /**
+     * The owner pauses, resumes or defers one live job row, naming the companion tab and the row identity the owner
+     * clicked. A stale card after a tab switch, replacement or settlement is refused instead of acting on another body.
+     */
+    record QueueJobEdit(
+            long jobId, CompanionId companion, String expectedTool, String expectedState, String action, long delay)
+            implements ControlRequest {
+        public QueueJobEdit {
+            if (jobId <= 0) throw new IllegalArgumentException("job id");
+            if (companion == null) throw new IllegalArgumentException("companion");
+            expectedTool = expectedTool == null ? "" : expectedTool.strip();
+            expectedState = expectedState == null ? "" : expectedState.strip();
+            action = action == null ? "" : action.strip();
+            if (expectedTool.length() > 64 || expectedState.length() > 16) {
+                throw new IllegalArgumentException("expected job identity is too long");
+            }
+            if (!action.equals("pause") && !action.equals("resume") && !action.equals("defer")) {
+                throw new IllegalArgumentException("queue job edit action");
+            }
+            if (delay < 0 || delay > 72_000) throw new IllegalArgumentException("delay");
+        }
+
+        @Override
+        public int operationId() {
+            return 32;
         }
     }
 

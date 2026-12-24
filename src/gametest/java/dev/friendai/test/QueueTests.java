@@ -18,11 +18,13 @@ import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.Guard;
 import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.Job;
 import dev.friendai.execution.queue.JobQueue;
 import dev.friendai.execution.queue.JobState;
 import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.PlanStatus;
+import dev.friendai.execution.queue.QueueHold;
 import dev.friendai.execution.queue.QueueSave;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.queue.RetryPolicy;
@@ -31,6 +33,10 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
+import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.presentation.companion.QueueRow;
+import dev.friendai.protocol.ProtocolCapabilities;
+import dev.friendai.protocol.control.ControlRequest;
 import dev.friendai.server.agent.OutcomeFacts;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
@@ -283,6 +289,125 @@ public final class QueueTests {
         ToolResult again = run(tools, "queue_edit", "{\"action\":\"cancel\",\"job\":" + job + "}", ownerCaller);
         h.assertTrue(again.error(), "cancelling a settled id is an error: " + again.content());
         coordinator.stop("test over");
+        h.succeed();
+    }
+
+    /**
+     * The menu can defer one pending job by its live row identity while an unrelated eligible job runs; pause resumes
+     * only that row, and a stale click or a click naming another companion or tool never touches it.
+     */
+    @GameTest(maxTicks = 400)
+    public void menuDefersOnePendingJobWhileEligibleWorkContinuesAndRefusesStaleRows(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "job-hold", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity companion = manager.create(owner, "Ada").body().orElseThrow();
+        CompanionEntity sibling = manager.create(owner, "Beck").body().orElseThrow();
+        CompanionId primaryId = companion.companionId().orElseThrow();
+        CompanionId siblingId = sibling.companionId().orElseThrow();
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        runtime.protocolConnections().negotiateForTest(owner, ProtocolCapabilities.friendai());
+        ExecutionCoordinator coordinator = companion.executionCoordinator();
+        coordinator.resume();
+        long first = coordinator.enqueue(
+                new QueuedStep(
+                        "smelt_items",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false),
+                ctx -> new StayTask(6));
+        long smelt = coordinator.enqueue(
+                new QueuedStep(
+                        "smelt_items",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false),
+                ctx -> new StayTask(6));
+        long other = coordinator.enqueue(
+                new QueuedStep(
+                        "mine_blocks",
+                        new JsonObject(),
+                        null,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.ASK,
+                        1,
+                        List.of(),
+                        owner.getUUID(),
+                        false),
+                ctx -> new StayTask(6));
+        for (int i = 0; i < 3; i++) coordinator.tick();
+        QueueRow row = coordinator.queueRows().stream()
+                .filter(candidate -> candidate.id() == smelt)
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(row.tool(), "smelt_items", "the menu row names the pending job");
+        h.assertTrue(
+                row.state().equals("ready") || row.state().equals("blocked"), "the smelt is pending: " + row.state());
+        var q = coordinator.queue();
+        // Stale clicks: wrong tool, wrong companion and a vanished id all leave the live job untouched.
+        TestMenuRequests.handle(
+                owner, new ControlRequest.QueueJobEdit(smelt, primaryId, "smelt_other", row.state(), "defer", 200));
+        h.assertTrue(q.hold(HoldKey.job(smelt)).isEmpty(), "a wrong tool identity cannot hold the row");
+        TestMenuRequests.handle(
+                owner, new ControlRequest.QueueJobEdit(smelt, siblingId, "smelt_items", row.state(), "pause", 0));
+        h.assertTrue(q.hold(HoldKey.job(smelt)).isEmpty(), "another companion cannot hold the row");
+        TestMenuRequests.handle(
+                owner,
+                new ControlRequest.QueueJobEdit(smelt + 10_000, primaryId, "smelt_items", row.state(), "pause", 0));
+        h.assertTrue(q.hold(HoldKey.job(smelt)).isEmpty(), "a vanished row id affects nothing");
+
+        TestMenuRequests.handle(
+                owner, new ControlRequest.QueueJobEdit(smelt, primaryId, "smelt_items", row.state(), "pause", 0));
+        QueueHold paused = q.hold(HoldKey.job(smelt)).orElse(null);
+        h.assertTrue(paused != null && paused.kind() == QueueHold.Kind.PAUSE, "the pending smelt can be paused");
+        QueueRow pausedRow = coordinator.queueRows().stream()
+                .filter(candidate -> candidate.id() == smelt)
+                .findFirst()
+                .orElseThrow();
+        TestMenuRequests.handle(
+                owner,
+                new ControlRequest.QueueJobEdit(smelt, primaryId, pausedRow.tool(), pausedRow.state(), "resume", 0));
+        h.assertTrue(q.hold(HoldKey.job(smelt)).isEmpty(), "resume releases the paused job");
+        QueueRow resumedRow = coordinator.queueRows().stream()
+                .filter(candidate -> candidate.id() == smelt)
+                .findFirst()
+                .orElseThrow();
+        TestMenuRequests.handle(
+                owner,
+                new ControlRequest.QueueJobEdit(smelt, primaryId, resumedRow.tool(), resumedRow.state(), "defer", 200));
+        QueueHold held = q.hold(HoldKey.job(smelt)).orElse(null);
+        h.assertTrue(held != null && held.kind() == QueueHold.Kind.DEFER, "the pending smelt is deferred");
+        h.assertTrue(held.wakeTick() >= q.clock() + 200, "the defer names its requested wake time: " + held);
+        for (int i = 0; i < 60; i++) coordinator.tick();
+        h.assertTrue(q.hold(HoldKey.job(smelt)).isPresent(), "the deferred smelt stays held before its wake time");
+        h.assertTrue(
+                q.job(smelt).isPresent() && q.job(smelt).get().state() != JobState.RUNNING,
+                "the deferred smelt never ran while held");
+        h.assertTrue(q.job(first).isEmpty(), "the unrelated first job finished");
+        h.assertTrue(q.job(other).isEmpty(), "the separate eligible job ran and finished while the smelt waited");
+        QueueRow fresh = coordinator.queueRows().stream()
+                .filter(candidate -> candidate.id() == smelt)
+                .findFirst()
+                .orElseThrow();
+        TestMenuRequests.handle(
+                owner, new ControlRequest.QueueJobEdit(smelt, primaryId, fresh.tool(), fresh.state(), "resume", 0));
+        h.assertTrue(q.hold(HoldKey.job(smelt)).isEmpty(), "explicit resume releases the deferred job");
+        for (int i = 0; i < 40; i++) coordinator.tick();
+        h.assertTrue(q.job(smelt).isEmpty(), "the resumed smelt runs and finishes");
         h.succeed();
     }
 

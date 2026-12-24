@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "Ausstehender Plan #%s — läuft in %ss ab",
   "friendai.menu.pending_plan.goal": "Anfrage: %s",
   "friendai.menu.pending_plan.approve": "Genehmigen und starten",
-  "friendai.menu.pending_plan.reject": "Ablehnen"
+  "friendai.menu.pending_plan.reject": "Ablehnen",
+  "friendai.menu.job.pause": "Auftrag pausieren",
+  "friendai.menu.job.resume": "Auftrag fortsetzen",
+  "friendai.menu.job.defer": "5 Min. verschieben",
+  "friendai.menu.job.paused": "Auftrag #%s pausiert.",
+  "friendai.menu.job.resumed": "Auftrag #%s fortgesetzt.",
+  "friendai.menu.job.deferred": "Auftrag #%s verschoben.",
+  "friendai.menu.job.stale": "Auftrag #%s ist nicht mehr aktiv; Warteschlange aktualisieren."
 }

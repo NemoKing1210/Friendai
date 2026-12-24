@@ -4,6 +4,7 @@ import dev.friendai.common.Components;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
 import dev.friendai.features.companion.view.TeamPlanView;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.QueueRow;
 import dev.friendai.presentation.companion.QueueRows;
@@ -40,6 +41,16 @@ final class TasksTab extends StatefulMenuTab {
     private final List<FocusRow> historyRows = new ArrayList<>();
     /** The rows the focus widgets currently stand for, in history order. */
     private List<TaskRecord> drawnHistory = List.of();
+    /** One focus widget per live job row, and the rows the widgets currently stand for. */
+    private final List<FocusRow> jobRows = new ArrayList<>();
+
+    private List<QueueRow> drawnJobs = List.of();
+    /** The selected job row; its identity is rechecked before an action is sent. */
+    private long openJobId = -1L;
+
+    private FlatButton jobPause;
+    private FlatButton jobResume;
+    private FlatButton jobDefer;
     /** The open history row, by job number: a live refresh keeps it open, a row leaving history closes it. */
     private int openHistoryId = -1;
 
@@ -64,13 +75,25 @@ final class TasksTab extends StatefulMenuTab {
     private int layoutWidth = -1;
     private boolean layoutCrew;
     private int layoutOpen = Integer.MIN_VALUE;
+    private long layoutJobOpen = -2L;
     private String layoutNotice = "";
     private Block layoutCrewBlock;
 
-    /** One block of the scrolling content: its height, how to draw it and, for a history row, the row it shows. */
-    private record Block(int height, Painter painter, TaskRecord history) {
+    /**
+     * One block of the scrolling content: its height, how to draw it and, for a history row or job node, the row it
+     * shows so the focus pool and buttons stay attached to that row.
+     */
+    private record Block(int height, Painter painter, TaskRecord history, QueueRow job) {
         Block(int height, Painter painter) {
-            this(height, painter, null);
+            this(height, painter, null, null);
+        }
+
+        Block(int height, Painter painter, TaskRecord history) {
+            this(height, painter, history, null);
+        }
+
+        Block(int height, Painter painter, QueueRow job) {
+            this(height, painter, null, job);
         }
     }
 
@@ -87,6 +110,11 @@ final class TasksTab extends StatefulMenuTab {
         this.host = host;
         // A rebuild clears the screen's widgets, so every pool is rebuilt from the rows that still exist.
         historyRows.clear();
+        jobRows.clear();
+        jobPause = null;
+        jobResume = null;
+        jobDefer = null;
+        openJobId = -1;
         retryButton = null;
         crewStop = null;
         // The open-request button is created lazily from the first row that bears a request; a rebuild must forget
@@ -119,6 +147,57 @@ final class TasksTab extends StatefulMenuTab {
         if (records.stream().noneMatch(record -> record.id() == openHistoryId)) {
             openHistoryId = -1;
             detail = null;
+        }
+        List<QueueRow> jobs = state.snapshot().map(CompanionSnapshot::queue).orElse(List.of()).stream()
+                .filter(row -> row.id() > 0)
+                .toList();
+        while (jobRows.size() < jobs.size()) {
+            int index = jobRows.size();
+            jobRows.add(host.add(new FocusRow(Component.empty(), () -> toggleJob(index))));
+        }
+        for (int i = 0; i < jobRows.size(); i++) {
+            FocusRow row = jobRows.get(i);
+            boolean used = i < jobs.size();
+            row.visible = used;
+            row.active = used;
+            if (used) {
+                QueueRow job = jobs.get(i);
+                row.setMessage(Component.literal("#" + job.id() + " " + TaskArgs.title(job.tool())));
+            }
+        }
+        QueueRow openJob =
+                jobs.stream().filter(row -> row.id() == openJobId).findFirst().orElse(null);
+        if (openJob == null) openJobId = -1;
+        boolean selectedJob = openJob != null && jobActionable(openJob) && !state.isStale();
+        if (jobPause == null) {
+            jobPause = host.add(new FlatButton(
+                    0,
+                    0,
+                    0,
+                    BUTTON_HEIGHT,
+                    Component.translatable("friendai.menu.job.pause"),
+                    Ui.WARN,
+                    () -> sendJobAction("pause", 0)));
+            jobResume = host.add(new FlatButton(
+                    0,
+                    0,
+                    0,
+                    BUTTON_HEIGHT,
+                    Component.translatable("friendai.menu.job.resume"),
+                    Ui.ACCENT,
+                    () -> sendJobAction("resume", 0)));
+            jobDefer = host.add(new FlatButton(
+                    0,
+                    0,
+                    0,
+                    BUTTON_HEIGHT,
+                    Component.translatable("friendai.menu.job.defer"),
+                    Ui.DIM,
+                    () -> sendJobAction("defer", 6_000)));
+        }
+        for (FlatButton button : List.of(jobPause, jobResume, jobDefer)) {
+            button.visible = selectedJob;
+            button.active = selectedJob;
         }
         syncRetryButton(records);
         syncRequestButton(records);
@@ -237,6 +316,7 @@ final class TasksTab extends StatefulMenuTab {
                 || contentWidth != layoutWidth
                 || crewAvailable != layoutCrew
                 || openHistoryId != layoutOpen
+                || openJobId != layoutJobOpen
                 || !noticeKey.equals(layoutNotice)) {
             // Parsing, wrapping and chipping every queue and history row is the expensive part of this page; it is
             // rebuilt only when the snapshot, width, crew support, opened row or notice actually changed.
@@ -252,11 +332,13 @@ final class TasksTab extends StatefulMenuTab {
             layoutWidth = contentWidth;
             layoutCrew = crewAvailable;
             layoutOpen = openHistoryId;
+            layoutJobOpen = openJobId;
             layoutNotice = noticeKey;
         }
         List<Block> blocks = layout;
         Block crew = layoutCrewBlock;
         drawnHistory = s.history();
+        drawnJobs = s.queue().stream().filter(row -> row.id() > 0).toList();
         openLeft = left;
         openWidth = contentWidth;
 
@@ -277,9 +359,13 @@ final class TasksTab extends StatefulMenuTab {
         listBottom = top + height;
         int y = view.top();
         int historyIndex = 0;
+        int jobIndex = 0;
         for (Block block : blocks) {
             if (block.history() != null) {
                 placeHistoryRow(historyIndex++, y, block.height());
+            }
+            if (block.job() != null) {
+                placeJobRow(jobIndex++, y, block.height());
             }
             if (view.visible(y, block.height())) {
                 block.painter().paint(g, left, y, contentWidth);
@@ -288,6 +374,70 @@ final class TasksTab extends StatefulMenuTab {
         }
         reveal(top, top + height);
         view.end(g);
+    }
+
+    private void placeJobRow(int index, int y, int height) {
+        if (index < jobRows.size()) {
+            jobRows.get(index)
+                    .withRingWidth(Math.max(1, openWidth - RAIL))
+                    .place(openLeft + RAIL, y, Math.max(1, openWidth - RAIL), height, listTop, listBottom);
+        }
+        boolean selected = index < drawnJobs.size() && drawnJobs.get(index).id() == openJobId;
+        if (!selected || jobPause == null) return;
+        int x = openLeft + RAIL + PAD;
+        int available = Math.max(60, openWidth - RAIL - 2 * PAD);
+        int each = Math.max(30, (available - 8) / 3);
+        int by = y + height - BUTTON_HEIGHT - 4;
+        jobPause.setWidth(each);
+        jobPause.setX(x);
+        jobPause.setY(by);
+        jobResume.setWidth(each);
+        jobResume.setX(x + each + 4);
+        jobResume.setY(by);
+        jobDefer.setWidth(each);
+        jobDefer.setX(x + (each + 4) * 2);
+        jobDefer.setY(by);
+    }
+
+    private void toggleJob(int index) {
+        if (index >= drawnJobs.size()) return;
+        long id = drawnJobs.get(index).id();
+        openJobId = openJobId == id ? -1 : id;
+    }
+
+    private void sendJobAction(String action, long delay) {
+        var snapshot = state.snapshot().orElse(null);
+        CompanionId companion = state.shownCompanionId().orElse(null);
+        QueueRow expected = drawnJobs.stream()
+                .filter(row -> row.id() == openJobId)
+                .findFirst()
+                .orElse(null);
+        if (snapshot == null || companion == null || expected == null) return;
+        var request = jobRequest(snapshot, companion, expected, action, delay);
+        if (request != null) CompanionRequests.send(request);
+    }
+
+    /**
+     * Builds a job hold request only when the snapshot still lists the exact row the owner clicked, by identity,
+     * tool and state, so a click on a vanished or replaced row never acts on a different job or sibling body.
+     */
+    static ControlRequest.QueueJobEdit jobRequest(
+            CompanionSnapshot snapshot, CompanionId companion, QueueRow expected, String action, long delay) {
+        if (snapshot == null || companion == null || expected == null || expected.id() <= 0) return null;
+        QueueRow live = snapshot.queue().stream()
+                .filter(row -> row.id() == expected.id())
+                .filter(row -> row.tool().equals(expected.tool()))
+                .filter(row -> row.state().equals(expected.state()))
+                .findFirst()
+                .orElse(null);
+        if (live == null) return null;
+        return new ControlRequest.QueueJobEdit(live.id(), companion, live.tool(), live.state(), action, delay);
+    }
+
+    private static boolean jobActionable(QueueRow row) {
+        return row.state().equals("ready")
+                || row.state().equals("blocked")
+                || row.state().equals("running");
     }
 
     private void placeHistoryRow(int index, int y, int height) {
@@ -433,7 +583,7 @@ final class TasksTab extends StatefulMenuTab {
         });
     }
 
-    private static void addChain(List<Block> blocks, Font font, List<QueueRow> rows, int width) {
+    private void addChain(List<Block> blocks, Font font, List<QueueRow> rows, int width) {
         blocks.add(new Block(
                 12, (g, x, y, w) -> Ui.heading(g, font, Component.translatable("friendai.menu.chain"), x, y, w)));
         if (rows.isEmpty()) {
@@ -453,7 +603,9 @@ final class TasksTab extends StatefulMenuTab {
             List<QueueRow> group = rows.subList(index, end);
             blocks.add(groupHeader(font, group));
             for (int i = 0; i < group.size(); i++) {
-                blocks.add(node(font, group.get(i), i == 0, i == group.size() - 1, width));
+                QueueRow row = group.get(i);
+                boolean open = row.id() > 0 && row.id() == openJobId && jobActionable(row);
+                blocks.add(node(font, row, i == 0, i == group.size() - 1, width, open));
             }
             index = end;
         }
@@ -553,7 +705,7 @@ final class TasksTab extends StatefulMenuTab {
         return humanized;
     }
 
-    private static Block node(Font font, QueueRow row, boolean first, boolean last, int width) {
+    private static Block node(Font font, QueueRow row, boolean first, boolean last, int width, boolean open) {
         int cardX = RAIL;
         int textWidth = width - cardX - 2 * PAD;
         Component noteText = noteComponent(row);
@@ -562,40 +714,53 @@ final class TasksTab extends StatefulMenuTab {
         String meta = meta(row);
         TaskChips chips = TaskChips.of(font, row.args(), textWidth);
         int chipsHeight = chips.height() == 0 ? 0 : chips.height() + 3;
-        int height = 18 + chipsHeight + note.size() * (font.lineHeight + 1) + (meta.isEmpty() ? 0 : 10) + 4;
+        int height = 18
+                + chipsHeight
+                + note.size() * (font.lineHeight + 1)
+                + (meta.isEmpty() ? 0 : 10)
+                + 4
+                + (open ? BUTTON_HEIGHT + 6 : 0);
         int color = stateColor(row.state());
-        return new Block(height, (g, x, y, w) -> {
-            int railX = x + RAIL / 2;
-            g.fill(railX, y - (first ? 0 : GAP), railX + 1, y + height + (last ? 0 : GAP), Ui.alpha(Ui.BORDER, 0xFF));
-            Ui.dot(g, railX - 3, y + 6, 7, color);
-            Ui.card(g, x + cardX, y, w - cardX, height);
-            g.fill(x + cardX, y, x + cardX + 2, y + height, color);
-            int tx = x + cardX + PAD;
-            Component state = Component.translatable(jobKey(row.state()));
-            int badgeWidth = Ui.badgeWidth(font, state.getString());
-            Ui.badge(g, font, state.getString(), x + w - badgeWidth - 5, y + 3, color);
-            Ui.text(g, font, "#" + row.id(), tx, y + 5, Ui.DIM);
-            int idWidth = font.width("#" + row.id()) + 5;
-            Ui.text(
-                    g,
-                    font,
-                    Ui.clip(font, TaskArgs.title(row.tool()), w - cardX - PAD - idWidth - badgeWidth - 14),
-                    tx + idWidth,
-                    y + 5,
-                    Ui.TEXT);
-            int lineY = y + 18;
-            if (chipsHeight > 0) {
-                chips.paint(g, font, tx, lineY);
-                lineY += chipsHeight;
-            }
-            for (FormattedCharSequence line : note) {
-                Ui.text(g, font, line, tx, lineY, noteColor(row.state()));
-                lineY += font.lineHeight + 1;
-            }
-            if (!meta.isEmpty()) {
-                Ui.text(g, font, Ui.clip(font, meta, textWidth), tx, lineY, Ui.DIM);
-            }
-        });
+        return new Block(
+                height,
+                (g, x, y, w) -> {
+                    int railX = x + RAIL / 2;
+                    g.fill(
+                            railX,
+                            y - (first ? 0 : GAP),
+                            railX + 1,
+                            y + height + (last ? 0 : GAP),
+                            Ui.alpha(Ui.BORDER, 0xFF));
+                    Ui.dot(g, railX - 3, y + 6, 7, color);
+                    Ui.card(g, x + cardX, y, w - cardX, height);
+                    g.fill(x + cardX, y, x + cardX + 2, y + height, color);
+                    int tx = x + cardX + PAD;
+                    Component state = Component.translatable(jobKey(row.state()));
+                    int badgeWidth = Ui.badgeWidth(font, state.getString());
+                    Ui.badge(g, font, state.getString(), x + w - badgeWidth - 5, y + 3, color);
+                    Ui.text(g, font, "#" + row.id(), tx, y + 5, Ui.DIM);
+                    int idWidth = font.width("#" + row.id()) + 5;
+                    Ui.text(
+                            g,
+                            font,
+                            Ui.clip(font, TaskArgs.title(row.tool()), w - cardX - PAD - idWidth - badgeWidth - 14),
+                            tx + idWidth,
+                            y + 5,
+                            Ui.TEXT);
+                    int lineY = y + 18;
+                    if (chipsHeight > 0) {
+                        chips.paint(g, font, tx, lineY);
+                        lineY += chipsHeight;
+                    }
+                    for (FormattedCharSequence line : note) {
+                        Ui.text(g, font, line, tx, lineY, noteColor(row.state()));
+                        lineY += font.lineHeight + 1;
+                    }
+                    if (!meta.isEmpty()) {
+                        Ui.text(g, font, Ui.clip(font, meta, textWidth), tx, lineY, Ui.DIM);
+                    }
+                },
+                row.id() > 0 ? row : null);
     }
 
     private static String meta(QueueRow row) {

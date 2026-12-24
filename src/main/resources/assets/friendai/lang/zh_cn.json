@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "待批准计划 #%s — 将在 %s 秒后过期",
   "friendai.menu.pending_plan.goal": "请求：%s",
   "friendai.menu.pending_plan.approve": "批准并启动",
-  "friendai.menu.pending_plan.reject": "拒绝"
+  "friendai.menu.pending_plan.reject": "拒绝",
+  "friendai.menu.job.pause": "暂停任务",
+  "friendai.menu.job.resume": "继续任务",
+  "friendai.menu.job.defer": "延后 5 分钟",
+  "friendai.menu.job.paused": "任务 #%s 已暂停。",
+  "friendai.menu.job.resumed": "任务 #%s 已继续。",
+  "friendai.menu.job.deferred": "任务 #%s 已延后。",
+  "friendai.menu.job.stale": "任务 #%s 已不再活跃；请刷新队列。"
 }

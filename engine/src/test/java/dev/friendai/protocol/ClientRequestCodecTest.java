@@ -151,4 +151,27 @@ final class ClientRequestCodecTest {
                 ((DecodeResult.Valid<DecodedClientRequest>) second).value().request());
         assertThrows(IllegalArgumentException.class, () -> new ControlRequest.PlanDecision(0L, true));
     }
+
+    @Test
+    void identityCheckedJobHoldEditsRoundTripAndRejectAnEmptyIdentity() {
+        var edit = new ControlRequest.QueueJobEdit(
+                9L, dev.friendai.foundation.companion.CompanionId.create(), "smelt_items", "blocked", "defer", 6000);
+        DecodeResult<DecodedClientRequest> result = ClientRequestCodec.decode(ClientRequestCodec.encode(3, edit));
+        assertInstanceOf(DecodeResult.Valid.class, result);
+        assertEquals(
+                edit,
+                ((DecodeResult.Valid<DecodedClientRequest>) result).value().request());
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ControlRequest.QueueJobEdit(9L, null, "smelt_items", "blocked", "pause", 0));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ControlRequest.QueueJobEdit(
+                        0L,
+                        dev.friendai.foundation.companion.CompanionId.create(),
+                        "smelt_items",
+                        "blocked",
+                        "pause",
+                        0));
+    }
 }

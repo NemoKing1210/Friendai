@@ -29,6 +29,7 @@ public final class CompanionViewState {
     private boolean active = true;
     private CompanionSnapshot snapshot;
     private CompanionId expectedCompanion;
+    private CompanionId shownCompanion;
     private long selectionRequest;
     private boolean verifySnapshotTarget;
     private long selectionStartedAt;
@@ -150,6 +151,7 @@ public final class CompanionViewState {
             prompt = "";
         }
         snapshot = received;
+        if (companionId != null) shownCompanion = new CompanionId(companionId);
         receivedAt = receivedAtMillis;
         return true;
     }
@@ -239,6 +241,12 @@ public final class CompanionViewState {
         return Optional.ofNullable(snapshot);
     }
 
+    /** The companion whose snapshot the menu currently shows, when the peer identified it. */
+    public Optional<CompanionId> shownCompanionId() {
+        if (shownCompanion != null) return Optional.of(shownCompanion);
+        return Optional.ofNullable(expectedCompanion);
+    }
+
     public String prompt() {
         return prompt;
     }
@@ -299,6 +307,7 @@ public final class CompanionViewState {
     /** Clears all view, log and tab selection state while keeping this connection active. */
     public void reset() {
         expectedCompanion = null;
+        shownCompanion = null;
         selectionRequest = 0;
         verifySnapshotTarget = false;
         selectionStartedAt = 0;

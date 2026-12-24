@@ -1415,5 +1415,12 @@
   "friendai.menu.pending_plan": "Очікуваний план #%s — спливає через %s с",
   "friendai.menu.pending_plan.goal": "Запит: %s",
   "friendai.menu.pending_plan.approve": "Схвалити й запустити",
-  "friendai.menu.pending_plan.reject": "Відхилити"
+  "friendai.menu.pending_plan.reject": "Відхилити",
+  "friendai.menu.job.pause": "Призупинити завдання",
+  "friendai.menu.job.resume": "Продовжити завдання",
+  "friendai.menu.job.defer": "Відкласти на 5 хв",
+  "friendai.menu.job.paused": "Завдання #%s призупинено.",
+  "friendai.menu.job.resumed": "Завдання #%s продовжено.",
+  "friendai.menu.job.deferred": "Завдання #%s відкладено.",
+  "friendai.menu.job.stale": "Завдання #%s більше не активне; оновіть чергу."
 }
