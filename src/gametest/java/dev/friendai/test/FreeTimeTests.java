@@ -2062,6 +2062,174 @@ public class FreeTimeTests {
         h.succeed();
     }
 
+    /** The owner's approved places and travel limit review each autonomous work kind and every plan step. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void autonomyApprovedPlacesReviewEachWorkKindAndFollowUpSteps(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = companion(h);
+        rememberPlace(h, c, "base", PlaceKind.HOUSE, 2, 2, 2, 4);
+        rememberPlace(h, c, "buildpad", PlaceKind.LANDMARK, 8, 2, 2, 2);
+        rememberPlace(h, c, "grove", PlaceKind.LANDMARK, 2, 2, 8, 2);
+        rememberPlace(h, c, "mine", PlaceKind.MINE, 8, 2, 8, 2);
+        var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
+        config.autonomy.allowBuilding = true;
+        config.autonomy.approvedBuildPlaces = List.of("buildpad");
+        config.autonomy.approvedGatherPlaces = List.of("grove");
+        config.autonomy.approvedMinePlaces = List.of("mine");
+        config.autonomy.freeTimeTravelLimitBlocks = 100;
+
+        var buildIn = new dev.friendai.agent.autonomy.ReflexStep(
+                "place_block", placeArgs(h, "minecraft:cobblestone", 8, 2, 2));
+        var buildOut = new dev.friendai.agent.autonomy.ReflexStep(
+                "place_block", placeArgs(h, "minecraft:cobblestone", 5, 2, 5));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(buildIn)),
+                "",
+                "construction inside its approved place is admitted");
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(buildOut)),
+                "outside-bounds",
+                "construction outside every approved build place is refused");
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(buildIn, buildOut)),
+                "outside-bounds",
+                "a follow-up step outside the boundary refuses the whole drafted plan");
+
+        var fellIn =
+                new dev.friendai.agent.autonomy.ReflexStep("fell_tree", searchArgs(h, "minecraft:oak_log", 2, 2, 8));
+        var fellOut =
+                new dev.friendai.agent.autonomy.ReflexStep("fell_tree", searchArgs(h, "minecraft:oak_log", 2, 2, 2));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(fellIn)),
+                "",
+                "gathering inside its approved grove is admitted");
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(fellOut)),
+                "outside-bounds",
+                "gathering outside the approved grove is refused");
+        var mineIn =
+                new dev.friendai.agent.autonomy.ReflexStep("mine_blocks", searchArgs(h, "minecraft:stone", 8, 2, 8));
+        var mineOut =
+                new dev.friendai.agent.autonomy.ReflexStep("mine_blocks", searchArgs(h, "minecraft:stone", 2, 2, 2));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(mineIn)),
+                "",
+                "mining inside its approved mine is admitted");
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(mineOut)),
+                "outside-bounds",
+                "mining outside the approved mine is refused");
+
+        // The travel limit is measured from the remembered base; the exact boundary is allowed and one block past is
+        // not.
+        config.autonomy.freeTimeTravelLimitBlocks = 6;
+        var atLimit = new dev.friendai.agent.autonomy.ReflexStep(
+                "place_block", placeArgs(h, "minecraft:cobblestone", 8, 2, 2));
+        var pastLimit = new dev.friendai.agent.autonomy.ReflexStep(
+                "place_block", placeArgs(h, "minecraft:cobblestone", 9, 2, 2));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(atLimit)),
+                "",
+                "a target on the travel limit boundary is allowed");
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.BUILD, List.of(pastLimit)),
+                "outside-bounds",
+                "a target past the travel limit boundary is refused");
+        h.succeed();
+    }
+
+    /** A lowered travel limit stops active autonomous work, while the owner's own order keeps normal access. */
+    @GameTest(environment = "friendai-gametest:free_time_bounds", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void autonomyBoundsStopActiveQueuedWorkOnLimitChangeButKeepOwnerOrders(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        rememberPlace(h, c, "base", PlaceKind.HOUSE, 2, 2, 2, 4);
+        rememberPlace(h, c, "buildpad", PlaceKind.LANDMARK, 9, 2, 9, 2);
+        var config = runtime.config();
+        config.autonomy.approvedBuildPlaces = List.of("buildpad");
+        config.autonomy.freeTimeTravelLimitBlocks = 4;
+        runtime.applyConfig(config);
+        var driver = driver(h);
+        long plan = shiftPlan(h, c, "[{\"tool\":\"wait\",\"args\":{\"seconds\":30}}]");
+        c.executionCoordinator().tick();
+        h.assertTrue(c.executionCoordinator().autonomousActive(), "the free-time plan is running");
+        // The owner's own plan is not free time and is never stopped by the limit.
+        var builtins = dev.friendai.server.agent.tools.FriendaiTools.build(
+                () -> 16, dev.friendai.features.memory.minecraft.tool.MemoryAccess.DISABLED);
+        c.executionCoordinator().setBuildTools(builtins.taskTools());
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 4));
+        BlockPos ownerTarget = h.absolutePos(new BlockPos(6, 2, 6));
+        long ownerPlan = placeCobblestone(c.executionCoordinator(), c, ownerTarget, false);
+        // Simulate the companion beyond the lowered limit while free time runs.
+        var far = h.absoluteVec(new Vec3(8.0, 2, 8.0));
+        c.teleportTo(far.x, far.y, far.z);
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            var archived = c.executionCoordinator().queue().archives().stream()
+                    .filter(record -> record.id() == plan)
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(
+                    archived != null && !archived.success(),
+                    "the autonomous plan stops when the lowered travel limit is exceeded: " + archived);
+            h.assertFalse(
+                    c.executionCoordinator().autonomousActive()
+                            || c.executionCoordinator().autonomousWorkQueued(),
+                    "no autonomous travel work keeps running past the limit");
+            h.assertBlockPresent(Blocks.COBBLESTONE, 6, 2, 6);
+            h.assertTrue(
+                    c.executionCoordinator().queue().plan(ownerPlan).isEmpty()
+                            || c.executionCoordinator().queue().planStatus(ownerPlan)
+                                    != dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                    "the owner plan ran to completion outside the free-time limit");
+            driver.stop(owner, "test over");
+        });
+    }
+
+    private static void rememberPlace(
+            GameTestHelper h, CompanionEntity c, String name, PlaceKind kind, int x, int y, int z, int radius) {
+        BlockPos anchor = h.absolutePos(new BlockPos(x, y, z));
+        GameTestSupport.runtime(c.level().getServer())
+                .placeService()
+                .book(c)
+                .remember(
+                        new PlaceValues(
+                                name,
+                                kind,
+                                "",
+                                c.level().dimension().identifier().toString(),
+                                new Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                radius,
+                                Set.of(),
+                                PlaceSource.MANUAL,
+                                c.ownerUuid(),
+                                ""),
+                        c.level().getGameTime());
+    }
+
+    private static com.google.gson.JsonObject placeArgs(GameTestHelper h, String block, int x, int y, int z) {
+        var args = new com.google.gson.JsonObject();
+        args.addProperty("block", block);
+        BlockPos absolute = h.absolutePos(new BlockPos(x, y, z));
+        args.addProperty("x", absolute.getX());
+        args.addProperty("y", absolute.getY());
+        args.addProperty("z", absolute.getZ());
+        return args;
+    }
+
+    private static com.google.gson.JsonObject searchArgs(GameTestHelper h, String block, int x, int y, int z) {
+        var args = new com.google.gson.JsonObject();
+        args.addProperty("block", block);
+        args.addProperty("count", 1);
+        BlockPos absolute = h.absolutePos(new BlockPos(x, y, z));
+        args.addProperty("x", absolute.getX());
+        args.addProperty("y", absolute.getY());
+        args.addProperty("z", absolute.getZ());
+        return args;
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

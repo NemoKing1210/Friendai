@@ -1,9 +1,11 @@
 package dev.friendai.task.autonomy;
 
+import dev.friendai.agent.autonomy.AutonomyBounds;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceProtection;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.TaskContext;
+import java.util.List;
 import net.minecraft.core.BlockPos;
 
 /**
@@ -17,7 +19,41 @@ public final class PlaceGuard {
 
     /** True when the running autonomous job must not break the block at {@code pos}. */
     public static boolean protects(TaskContext c, BlockPos pos) {
-        return protecting(c, pos) != null;
+        return protecting(c, pos) != null || !boundsRefusal(c, pos).isEmpty();
+    }
+
+    /**
+     * Why the owner's approved autonomous places or free-time travel limit refuse an interaction at {@code pos}, or
+     * an empty string when the point is allowed. Only autonomous work is checked; owner orders keep their access.
+     */
+    public static String boundsRefusal(TaskContext c, BlockPos pos) {
+        if (!c.autonomous() || !enabled(c) || pos == null) return "";
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        if (!policy.restricted()) return "";
+        var companion = c.companion();
+        if (companion.ownerUuid() == null) return "";
+        List<Place> all = c.placeService().book(companion).all();
+        String refusal = AutonomyBounds.refusal(policy, all, dimension(c), toPos(pos), tool(c));
+        return refusal == null ? "" : refusal;
+    }
+
+    /** As {@link #boundsRefusal}, checking every corner and the centre of a blueprint or box footprint. */
+    public static String boundsRefusalBox(TaskContext c, BlockPos min, BlockPos max) {
+        if (!c.autonomous() || !enabled(c)) return "";
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        if (!policy.restricted()) return "";
+        int midX = (min.getX() + max.getX()) / 2;
+        int midY = (min.getY() + max.getY()) / 2;
+        int midZ = (min.getZ() + max.getZ()) / 2;
+        for (int x : new int[] {min.getX(), midX, max.getX()}) {
+            for (int y : new int[] {min.getY(), midY, max.getY()}) {
+                for (int z : new int[] {min.getZ(), midZ, max.getZ()}) {
+                    String refusal = boundsRefusal(c, new BlockPos(x, y, z));
+                    if (!refusal.isEmpty()) return refusal;
+                }
+            }
+        }
+        return "";
     }
 
     /**

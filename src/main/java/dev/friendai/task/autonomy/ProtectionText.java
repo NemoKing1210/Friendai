@@ -18,6 +18,8 @@ public final class ProtectionText {
         if (!c.companion().hands().canInteract(pos)) {
             return "protected by the server (spawn protection or a world rule)";
         }
+        String bounds = PlaceGuard.boundsRefusal(c, pos);
+        if (!bounds.isEmpty()) return bounds;
         Place place = PlaceGuard.protecting(c, pos);
         if (place != null) {
             return "inside the " + place.kind().name().toLowerCase(Locale.ROOT) + " place \"" + place.name() + "\" (r="

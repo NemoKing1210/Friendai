@@ -24,7 +24,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 27;
+    public static final int VERSION = 28;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -353,6 +353,13 @@ public class ServerConfig {
         public boolean protectPlaces = true;
         public boolean allowBuilding = true;
         public List<String> keepItems = new ArrayList<>(AutonomySettings.DEFAULT_KEEP);
+        /** Named places where autonomous construction, gathering or mining may work; empty allows every place. */
+        public List<String> approvedBuildPlaces = new ArrayList<>();
+
+        public List<String> approvedGatherPlaces = new ArrayList<>();
+        public List<String> approvedMinePlaces = new ArrayList<>();
+        /** How far autonomous free-time work may travel from the remembered base; 0 means unlimited. */
+        public int freeTimeTravelLimitBlocks = 0;
 
         public AutonomySettings toSettings() {
             return new AutonomySettings(
@@ -367,7 +374,11 @@ public class ServerConfig {
                     failCooldownMin,
                     protectPlaces,
                     allowBuilding,
-                    keepItems);
+                    keepItems,
+                    approvedBuildPlaces,
+                    approvedGatherPlaces,
+                    approvedMinePlaces,
+                    freeTimeTravelLimitBlocks);
         }
     }
 
@@ -623,6 +634,13 @@ public class ServerConfig {
                 clamp(problems, "autonomy.offlineShiftsPerHour", autonomy.offlineShiftsPerHour, 0, 60);
         autonomy.failCooldownMin = clamp(problems, "autonomy.failCooldownMin", autonomy.failCooldownMin, 1, 240);
         autonomy.keepItems = keepItems(problems, autonomy.keepItems);
+        autonomy.approvedBuildPlaces =
+                placeNames(problems, "autonomy.approvedBuildPlaces", autonomy.approvedBuildPlaces);
+        autonomy.approvedGatherPlaces =
+                placeNames(problems, "autonomy.approvedGatherPlaces", autonomy.approvedGatherPlaces);
+        autonomy.approvedMinePlaces = placeNames(problems, "autonomy.approvedMinePlaces", autonomy.approvedMinePlaces);
+        autonomy.freeTimeTravelLimitBlocks =
+                clamp(problems, "autonomy.freeTimeTravelLimitBlocks", autonomy.freeTimeTravelLimitBlocks, 0, 1024);
         structures.maxNearbySpawned =
                 clamp(problems, "structures.maxNearbySpawned", structures.maxNearbySpawned, 1, 16);
         if (pathing.breakBlacklist == null) {
@@ -701,6 +719,30 @@ public class ServerConfig {
             java.util.regex.Pattern.compile("#?[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     /** Drops entries that are not an item id or a {@code #tag}, and keeps at most {@value #MAX_KEEP_ITEMS}. */
+    private static List<String> placeNames(List<String> problems, String field, List<String> values) {
+        if (values == null) {
+            problems.add(field + " was missing");
+            return new ArrayList<>();
+        }
+        List<String> out = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String raw : values) {
+            if (raw == null) continue;
+            String text = raw.strip();
+            if (text.isEmpty()) continue;
+            if (text.length() > 64 || text.chars().anyMatch(Character::isISOControl)) {
+                problems.add(field + " entry " + raw + " is not a valid place name, dropped");
+                continue;
+            }
+            if (seen.add(text.toLowerCase(java.util.Locale.ROOT))) out.add(text);
+        }
+        if (out.size() > 32) {
+            problems.add(field + " keeps only the first 32 entries");
+            out = new ArrayList<>(out.subList(0, 32));
+        }
+        return out;
+    }
+
     private static List<String> keepItems(List<String> problems, List<String> items) {
         if (items == null) {
             problems.add("autonomy.keepItems was missing");

@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.396.0-blue)
+![Version](https://img.shields.io/badge/version-0.397.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -49,7 +49,7 @@ Ask any companion to stop routine reports or casual chatter and the whole crew w
 
 During a job or a free-time shift a companion may start a short casual line of its own: a small remark or useful tip grounded in what it can actually see and do, a light joke, or a short question. Your answer in chat or voice goes back to the companion that asked rather than a nearer sibling, and a private voice answer stays private.
 
-During free time a companion keeps one development milestone — a safe shelter, beds, food, lighting, shared storage, a workshop or its personal gear — across short shifts and reloads. It checks the real base and inventory after each result, names the next concrete step and any blocker, and siblings do not claim the same shared facility twice. You can also set, inspect, change or clear a lasting free-time preference — food and farming, or base and workshop — with `/friendai freetime priority`; it only ranks eligible non-urgent work, so self-care, danger, your orders and your wish still come first.
+During free time a companion keeps one development milestone — a safe shelter, beds, food, lighting, shared storage, a workshop or its personal gear — across short shifts and reloads. It checks the real base and inventory after each result, names the next concrete step and any blocker, and siblings do not claim the same shared facility twice. You can also set, inspect, change or clear a lasting free-time preference — food and farming, or base and workshop — with `/friendai freetime priority`; it only ranks eligible non-urgent work, so self-care, danger, your orders and your wish still come first. In the server config, `autonomy.approvedBuildPlaces`, `approvedGatherPlaces` and `approvedMinePlaces` limit autonomous construction, wood gathering or mining to named places, and `freeTimeTravelLimitBlocks` bounds autonomous travel from your remembered base (0 keeps the old unrestricted behavior); your own orders ignore these limits.
 
 Tell the crew or one companion to follow another companion or the leader ("everyone follow the leader", "follow Ada"), and the leader can order nearby teammates to follow it; "follow me" returns everyone to following you. Keep teammates within speaking distance to hear them coordinate. They can ask each other about current work or carried supplies and occasionally chat during a lull. Ask one to share a specific item or a small mixed kit with a named teammate and watch the giver drop the whole bundle once for the receiver to pick up; two companions of yours can swap items in one trip, a request can relay what it receives to you or another teammate, and a blocked or partial pickup records the exact leftovers for a follow-up collection order.
 

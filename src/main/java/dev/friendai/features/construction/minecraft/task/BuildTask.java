@@ -590,6 +590,13 @@ public final class BuildTask implements Task {
     }
 
     /** Free time never builds over a place the owner already has; the footprint is boxed for any rotation. */
+    private String boundsProblem(TaskContext c) {
+        if (!c.autonomous() || !PlaceGuard.enabled(c)) return "";
+        int side = Math.max(blueprint.width(), blueprint.depth());
+        return PlaceGuard.boundsRefusalBox(
+                c, origin.offset(-side, 0, -side), origin.offset(side, blueprint.height(), side));
+    }
+
     private Place overlappingPlace(TaskContext c) {
         if (!c.autonomous() || !PlaceGuard.enabled(c)) {
             return null;
@@ -607,6 +614,8 @@ public final class BuildTask implements Task {
             status = fail(c, new PlacementRefusal.AttemptsExhausted(toPos(origin), "timed out", ticks), true);
         } else if (phase == Phase.CHECK && overlappingPlace(c) != null) {
             status = fail(c, protectedRefusal(toPos(origin), overlappingPlace(c)), true);
+        } else if (phase == Phase.CHECK && !boundsProblem(c).isEmpty()) {
+            status = fail(c, new PlacementRefusal.OutsideBounds(toPos(origin), boundsProblem(c), ticks), true);
         } else {
             status = switch (phase) {
                 case CHECK -> check(c);
@@ -1173,6 +1182,11 @@ public final class BuildTask implements Task {
                         c,
                         new PlacementRefusal.Protected(toPos(currentPos), "", "", 0, 0, 0, attempt(currentPos)),
                         false);
+            }
+            String bounds = PlaceGuard.boundsRefusal(c, currentPos);
+            if (!bounds.isEmpty()) {
+                return fail(
+                        c, new PlacementRefusal.OutsideBounds(toPos(currentPos), bounds, attempt(currentPos)), false);
             }
             Place protectedPlace = PlaceGuard.protecting(c, currentPos);
             if (protectedPlace != null) {

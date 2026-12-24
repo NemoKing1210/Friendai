@@ -1535,10 +1535,32 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     public void tick() {
         long workStart = diagnosticClock.nanoTime();
         reportClockGap();
+        enforceAutonomyTravel();
         refreshMaterialReserve();
         inTransition(this::tickActive);
         queueDriver.rememberTravelled();
         lastTickWorkNanos = Math.max(0L, diagnosticClock.nanoTime() - workStart);
+    }
+
+    /**
+     * Stops autonomous work when the owner's travel limit from the remembered base is exceeded, including a limit
+     * lowered while work is already queued or running. Owner orders are never touched; a disabled limit costs nothing.
+     */
+    private void enforceAutonomyTravel() {
+        if (!autonomousActive() && !autonomousWorkQueued()) return;
+        var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(
+                companion.serverSettings().autonomy());
+        if (policy.travelLimitBlocks() <= 0) return;
+        String dimension = companion.level().dimension().identifier().toString();
+        var places = context().placeService().book(companion).all();
+        var at = new dev.friendai.foundation.spatial.Pos(
+                (int) Math.floor(companion.getX()), (int) Math.floor(companion.getY()), (int)
+                        Math.floor(companion.getZ()));
+        String refusal = dev.friendai.agent.autonomy.AutonomyBounds.travelRefusal(policy, places, dimension, at);
+        if (refusal == null) return;
+        String reason = "free-time travel limit: " + refusal;
+        int cancelled = cancelAutonomousPlans(reason);
+        if (cancelled == 0 && autonomousActive()) stop(reason);
     }
 
     /**

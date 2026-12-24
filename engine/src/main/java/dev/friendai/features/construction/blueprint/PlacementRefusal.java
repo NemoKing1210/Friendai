@@ -29,6 +29,7 @@ public sealed interface PlacementRefusal {
             case ForeignBlock r -> "foreign block";
             case OwnBlock r -> "my own block";
             case Protected r -> r.name().isBlank() ? "server protection" : "the place " + r.name();
+            case OutsideBounds r -> r.reason();
             case NoFace r -> "nothing to click";
             case NoSupport r -> "missing support";
             case SiteChanged r -> "site changed";
@@ -137,6 +138,25 @@ public sealed interface PlacementRefusal {
         @Override
         public String remedy() {
             return server() ? "build outside the server's protected area" : "build outside " + name;
+        }
+    }
+
+    /** The site is outside the owner's approved autonomous work places or travel limit. */
+    record OutsideBounds(Pos pos, String reason, int attempts) implements PlacementRefusal {
+        public OutsideBounds {
+            attempts = clamp(attempts);
+            reason = reason == null ? "" : reason;
+        }
+
+        @Override
+        public String describe() {
+            return coords(pos) + " is " + (reason.isBlank() ? "outside the approved work bounds" : reason)
+                    + attemptSuffix(attempts);
+        }
+
+        @Override
+        public String remedy() {
+            return "build inside your approved place or within the free-time travel limit";
         }
     }
 

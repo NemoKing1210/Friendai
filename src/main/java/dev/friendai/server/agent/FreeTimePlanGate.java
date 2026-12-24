@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.friendai.agent.autonomy.AutonomyBounds;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.ReflexStep;
 import dev.friendai.agent.autonomy.Shift;
@@ -158,6 +159,44 @@ final class FreeTimePlanGate {
         return List.copyOf(out);
     }
 
+    /** Refuses a drafted plan whose explicit targets or current position violate the owner's autonomy bounds. */
+    private static String boundsProblem(
+            ServerConfig config, CompanionEntity companion, ServerLevel level, List<JsonObject> actions) {
+        AutonomyBounds.Policy policy = AutonomyBounds.Policy.from(config.autonomy.toSettings());
+        if (!policy.restricted()) return "";
+        TaskContext context = new TaskContext(companion, level);
+        String dimension = level.dimension().identifier().toString();
+        List<dev.friendai.foundation.places.Place> places =
+                context.placeService().book(companion).all();
+        dev.friendai.foundation.spatial.Pos here = new dev.friendai.foundation.spatial.Pos(
+                companion.blockPosition().getX(),
+                companion.blockPosition().getY(),
+                companion.blockPosition().getZ());
+        String travel = AutonomyBounds.travelRefusal(policy, places, dimension, here);
+        if (travel != null) return travel;
+        for (JsonObject node : actions) {
+            String tool = toolOf(node);
+            if (tool == null) continue;
+            JsonObject args = args(node);
+            if (args == null) continue;
+            if (!args.has("x") || !args.has("y") || !args.has("z")) continue;
+            if (!args.get("x").isJsonPrimitive()
+                    || !args.get("y").isJsonPrimitive()
+                    || !args.get("z").isJsonPrimitive()) continue;
+            try {
+                dev.friendai.foundation.spatial.Pos target = new dev.friendai.foundation.spatial.Pos(
+                        args.get("x").getAsInt(),
+                        args.get("y").getAsInt(),
+                        args.get("z").getAsInt());
+                String refusal = AutonomyBounds.refusal(policy, places, dimension, target, tool);
+                if (refusal != null) return refusal;
+            } catch (RuntimeException ignoredCoordinates) {
+                // Non-numeric coordinates are handled by the ordinary argument validation.
+            }
+        }
+        return "";
+    }
+
     private static String toolOf(JsonObject node) {
         return node != null && node.has("tool") && node.get("tool").isJsonPrimitive()
                 ? node.get("tool").getAsString()
@@ -175,6 +214,10 @@ final class FreeTimePlanGate {
         boolean nightUnsheltered = level.isDarkOutside() && level.canSeeSky(companion.blockPosition());
         if (nightUnsheltered && actions.stream().anyMatch(FreeTimePlanGate::isSearchNode)) {
             return Outcome.refuse("night-unsheltered", NIGHT_SEARCH_REASON);
+        }
+        String boundsProblem = boundsProblem(config, companion, level, actions);
+        if (!boundsProblem.isEmpty()) {
+            return Outcome.refuse("outside-bounds", boundsProblem);
         }
         String craftProblem = craftPreflight(
                 actions, inventory(companion), RecipeIndex.of(level), Stations.available(level, companion));

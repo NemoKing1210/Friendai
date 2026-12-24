@@ -82,6 +82,10 @@ public final class Parts {
             if (!context.companion().hands().canInteract(pos)) {
                 return Optional.of(new PlacementRefusal.Protected(toPos(pos), "", "", 0, 0, 0, 0));
             }
+            String bounds = PlaceGuard.boundsRefusal(context, pos);
+            if (!bounds.isEmpty()) {
+                return Optional.of(new PlacementRefusal.OutsideBounds(toPos(pos), bounds, 0));
+            }
             Place place = PlaceGuard.protecting(context, pos);
             return place == null ? Optional.empty() : Optional.of(protectedRefusal(toPos(pos), place));
         };

@@ -420,8 +420,11 @@ plan; there is no second scheduler.
     workshop) that only ranks eligible non-urgent needs and milestones, while safety reflexes, owner orders, wishes
     and permissions stay first; `FreeTimeSave` stores the optional `development` map and `priority` with backward
     loading), `FreeTimeStatus`/`FreeTimeText` (owner and model lines, including the milestone, next step, blocker,
-    preference and any reason for temporary other work); at most two model requests per shift, and a failed shift is
-    not replanned).
+    preference and any reason for temporary other work); `AutonomyBounds` holds the owner's optional approved
+    construction, gathering and mining places plus the travel limit from the remembered base, checked at plan
+    admission (`FreeTimePlanGate`) and at every autonomous interaction/current position (`PlaceGuard`,
+    `ExecutionCoordinator`), while owner orders keep their normal access; at most two model requests per shift, and a
+    failed shift is not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
     `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread; resolves and persists the
     companion's development milestone each tick from live facilities and sibling claims, emits `shift.development` on a

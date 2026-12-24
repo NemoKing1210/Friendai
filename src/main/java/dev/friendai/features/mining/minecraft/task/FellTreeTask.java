@@ -1287,6 +1287,8 @@ public final class FellTreeTask implements Task {
         if (!c.companion().hands().canInteract(pos)) {
             return "protected by the server";
         }
+        String bounds = PlaceGuard.boundsRefusal(c, pos);
+        if (!bounds.isEmpty()) return bounds;
         var place = PlaceGuard.protecting(c, pos);
         if (place != null) {
             return "inside the " + place.kind().name().toLowerCase(java.util.Locale.ROOT) + " place \"" + place.name()

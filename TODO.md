@@ -267,7 +267,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A pure autonomy test checks both preference orderings on identical facts. FreeTimeTests verifies persistence, changing or clearing the preference, resuming after hunger or an owner order, and leaving a prohibited activity unavailable. A live manual scenario verifies that a player can inspect and change the preference.
 
-- [ ] **832. Let owners bound autonomous work to approved places and travel distances.**
+- [x] **832. Let owners bound autonomous work to approved places and travel distances.**
 
   **Problem and observable result.** Free time has an overall building permission and resource searches have distance budgets. Give the owner a way to approve particular places for autonomous construction, wood gathering and mining, and set how far a companion may go during free time. The owner can restrict construction to a base, tree gathering to a marked grove, and mining to an approved mine.
 

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.397.0] - 2026-12-24
+
+### Added
+- Owners can bound autonomous free time to named places approved for construction, wood gathering and mining, and set how far a companion may travel from its remembered base, through `autonomy.approvedBuildPlaces`, `approvedGatherPlaces`, `approvedMinePlaces` and `freeTimeTravelLimitBlocks`. The bounds are checked against drafted plan targets and every real autonomous interaction, including a settings change while work is queued or active; owner orders keep their normal access and empty lists with a zero limit keep the existing behavior.
+
 ## [0.396.0] - 2026-12-24
 
 ### Added

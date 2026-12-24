@@ -22,15 +22,56 @@ public record AutonomySettings(
         int failCooldownMin,
         boolean protectPlaces,
         boolean allowBuilding,
-        List<String> keepItems) {
+        List<String> keepItems,
+        List<String> approvedBuildPlaces,
+        List<String> approvedGatherPlaces,
+        List<String> approvedMinePlaces,
+        int freeTimeTravelLimitBlocks) {
 
     public static final List<String> DEFAULT_KEEP = List.of(
             "#minecraft:pickaxes", "#minecraft:axes", "#minecraft:swords", "minecraft:torch", "minecraft:shield");
 
-    public static final AutonomySettings DEFAULTS =
-            new AutonomySettings(true, true, 5, 60, true, 20, 6, 2, 10, true, true, DEFAULT_KEEP);
+    public static final AutonomySettings DEFAULTS = new AutonomySettings(
+            true, true, 5, 60, true, 20, 6, 2, 10, true, true, DEFAULT_KEEP, List.of(), List.of(), List.of(), 0);
+
+    /** The older shape without owner autonomy bounds: no approved places and no travel limit. */
+    public AutonomySettings(
+            boolean enabled,
+            boolean idleStart,
+            int idleMinutes,
+            int resumeAfterSec,
+            boolean whileOffline,
+            int shiftMinutes,
+            int maxShiftsPerHour,
+            int offlineShiftsPerHour,
+            int failCooldownMin,
+            boolean protectPlaces,
+            boolean allowBuilding,
+            List<String> keepItems) {
+        this(
+                enabled,
+                idleStart,
+                idleMinutes,
+                resumeAfterSec,
+                whileOffline,
+                shiftMinutes,
+                maxShiftsPerHour,
+                offlineShiftsPerHour,
+                failCooldownMin,
+                protectPlaces,
+                allowBuilding,
+                keepItems,
+                List.of(),
+                List.of(),
+                List.of(),
+                0);
+    }
 
     public AutonomySettings {
         keepItems = keepItems == null ? List.of() : List.copyOf(keepItems);
+        approvedBuildPlaces = approvedBuildPlaces == null ? List.of() : List.copyOf(approvedBuildPlaces);
+        approvedGatherPlaces = approvedGatherPlaces == null ? List.of() : List.copyOf(approvedGatherPlaces);
+        approvedMinePlaces = approvedMinePlaces == null ? List.of() : List.copyOf(approvedMinePlaces);
+        freeTimeTravelLimitBlocks = Math.max(0, freeTimeTravelLimitBlocks);
     }
 }
