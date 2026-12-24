@@ -34,6 +34,10 @@ public final class HandoffGiveOwnerTask implements Task {
     private MoveHelper mover;
     private int ticks;
     private String summary = "";
+    /** Actual committed throws per item, recorded only after every drop was accepted by the world. */
+    private final Map<String, Integer> thrownReceipt = new LinkedHashMap<>();
+
+    private final List<java.util.UUID> droppedIds = new ArrayList<>();
 
     public HandoffGiveOwnerTask(List<HandoffEntry> entries) {
         this.entries = HandoffBundle.checked(entries);
@@ -56,6 +60,8 @@ public final class HandoffGiveOwnerTask implements Task {
         matchers = unknown ? List.of() : List.copyOf(parsed);
         mover = new MoveHelper(1.0, GIVE_DISTANCE, false);
         ticks = 0;
+        thrownReceipt.clear();
+        droppedIds.clear();
     }
 
     @Override
@@ -116,7 +122,9 @@ public final class HandoffGiveOwnerTask implements Task {
                     return fail("the world refused the owner delivery");
                 }
                 drops.add(entity);
+                droppedIds.add(entity.getUUID());
             }
+            thrownReceipt.merge(entry.item(), takenCount, Integer::sum);
         }
         int given = placed.stream().mapToInt(ItemStack::getCount).sum();
         summary = "gave " + given + " " + HandoffBundle.summary(entries) + " to the owner";
@@ -127,6 +135,15 @@ public final class HandoffGiveOwnerTask implements Task {
         facts.put("ownerReceipt", "unknown");
         c.decision(LogEvents.INVENTORY_DELTA, "handoff_owner_delivery", facts);
         return TaskStatus.SUCCESS;
+    }
+
+    /** Exact per-item amounts actually placed in the world by the committed owner throw; empty before success. */
+    public Map<String, Integer> thrownReceipt() {
+        return Map.copyOf(thrownReceipt);
+    }
+
+    public List<java.util.UUID> droppedIds() {
+        return List.copyOf(droppedIds);
     }
 
     private void restore(CompanionEntity companion, List<ItemStack> placed, List<ItemEntity> drops) {

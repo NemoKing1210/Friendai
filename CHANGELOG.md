@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.418.0] - 2026-12-24
+
+### Fixed
+- Owner relays now settle from the actual per-item throw and drop receipts: a courier that keeps its own extra copies after throwing the requested amount is no longer reported failed, a partial throw is named exactly, and drops left on the ground are reported as partial pickup instead of a full delivery.
+
 ## [0.417.0] - 2026-12-24
 
 ### Fixed

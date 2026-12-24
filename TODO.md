@@ -529,7 +529,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `TeamDelegationTests` with an owner stop and a newer direct order between swap or relay legs. Assert that the second leg does not take control and that the partial receipt remains accurate.
 
-- [ ] **856. Report owner relay outcomes from actual throw and pickup receipts.**
+- [x] **856. Report owner relay outcomes from actual throw and pickup receipts.**
 
   **Priority.** Major. Audit A09 at `f2e591708`.
 

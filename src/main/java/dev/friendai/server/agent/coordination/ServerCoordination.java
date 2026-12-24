@@ -2567,9 +2567,10 @@ public final class ServerCoordination {
                     }
                     run.phase = 3;
                     run.ownerDeliveryStarted = true;
+                    run.ownerDeliveryTask = new HandoffGiveOwnerTask(deliver);
                     courier.executionCoordinator()
                             .start(
-                                    new HandoffGiveOwnerTask(deliver),
+                                    run.ownerDeliveryTask,
                                     "handoff_give_owner",
                                     new Caller(relay.owner(), "", AccessLevel.OWNER),
                                     true,
@@ -2621,20 +2622,50 @@ public final class ServerCoordination {
                             .map(task -> task.type().equals("handoff_give_owner"))
                             .orElse(false);
                     if (stillRunning) continue;
-                    boolean anyHeld = false;
+                    if (run.ownerThrown == null) {
+                        var task = run.ownerDeliveryTask;
+                        Map<String, Integer> thrown = task == null ? Map.of() : task.thrownReceipt();
+                        if (thrown.isEmpty()) {
+                            relay.markFailed("the owner delivery did not throw any item");
+                            emitRelayOutcome(run, "relay_failed", relay.reason());
+                            relays.remove(entry.getKey());
+                            continue;
+                        }
+                        run.ownerThrown = Map.copyOf(thrown);
+                        run.ownerDropIds = task.droppedIds();
+                        run.ownerThrowSettledTick = tick;
+                        emitRelayOutcome(run, "relay_thrown", "owner");
+                        continue;
+                    }
+                    boolean allRequestedThrown = true;
                     for (HandoffEntry line : relay.deliverableEntries()) {
-                        if (HandoffEntries.held(courier, line.item()) > 0) {
-                            anyHeld = true;
+                        if (run.ownerThrown.getOrDefault(line.item(), 0) < line.count()) {
+                            allRequestedThrown = false;
                             break;
                         }
                     }
-                    if (!anyHeld && relay.markDelivered()) {
-                        emitRelayOutcome(run, "relay_delivered", "owner");
-                    } else {
-                        relay.markFailed("the owner delivery did not complete");
+                    if (!allRequestedThrown) {
+                        relay.markFailed("the owner throw was partial: " + receiptText(run.ownerThrown));
                         emitRelayOutcome(run, "relay_failed", relay.reason());
+                        relays.remove(entry.getKey());
+                        continue;
                     }
-                    relays.remove(entry.getKey());
+                    boolean anyDropLeft = run.ownerDropIds.stream()
+                            .map(id -> courier.level().getEntity(id))
+                            .anyMatch(entity -> entity instanceof net.minecraft.world.entity.item.ItemEntity item
+                                    && item.isAlive()
+                                    && !item.isRemoved());
+                    if (!anyDropLeft) {
+                        if (relay.markDelivered()) emitRelayOutcome(run, "relay_delivered", "owner");
+                        relays.remove(entry.getKey());
+                        continue;
+                    }
+                    if (tick - run.ownerThrowSettledTick >= 100) {
+                        relay.markFailed("the owner picked up only part of the throw; drops remain on the ground: "
+                                + receiptText(run.ownerThrown));
+                        emitRelayOutcome(run, "relay_partial", relay.reason());
+                        relays.remove(entry.getKey());
+                    }
                     continue;
                 }
                 if (run.deliverRun != null) {
@@ -2654,10 +2685,26 @@ public final class ServerCoordination {
         }
     }
 
+    private static String receiptText(Map<String, Integer> receipt) {
+        StringBuilder out = new StringBuilder();
+        for (Map.Entry<String, Integer> line : receipt.entrySet()) {
+            if (line.getValue() == null || line.getValue() <= 0) continue;
+            if (!out.isEmpty()) out.append(", ");
+            out.append(line.getValue()).append(' ').append(line.getKey());
+        }
+        return out.toString();
+    }
+
     private void emitRelayOutcome(RelayRun run, String phase, String reason) {
         int count = 0;
         String item = "";
-        if (run.relay.state() == HandoffRelay.State.DELIVERING || run.relay.state() == HandoffRelay.State.DELIVERED) {
+        if (run.ownerThrown != null && !run.ownerThrown.isEmpty()) {
+            item = receiptText(run.ownerThrown);
+            count = run.ownerThrown.values().stream()
+                    .mapToInt(Integer::intValue)
+                    .sum();
+        } else if (run.relay.state() == HandoffRelay.State.DELIVERING
+                || run.relay.state() == HandoffRelay.State.DELIVERED) {
             item = HandoffBundle.summary(run.relay.deliverableEntries());
             count = HandoffBundle.total(run.relay.deliverableEntries());
         } else {
@@ -4409,6 +4456,15 @@ public final class ServerCoordination {
 
         int phase = 1;
         boolean ownerDeliveryStarted;
+
+        @Nullable
+        HandoffGiveOwnerTask ownerDeliveryTask;
+
+        @Nullable
+        Map<String, Integer> ownerThrown;
+
+        List<java.util.UUID> ownerDropIds = List.of();
+        long ownerThrowSettledTick;
         final long startedTick;
 
         RelayRun(
