@@ -951,11 +951,7 @@ public final class SpeechRuntime {
             }
         }
 
-        private void activate() {
-            if (context != null) {
-                context.current = this;
-            }
-        }
+        private void activate() {}
     }
 
     private static void logTimedSpeech(
