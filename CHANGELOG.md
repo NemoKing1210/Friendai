@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.426.0] - 2026-12-24
+
+### Fixed
+- Mixed storage transfers no longer stop at the first item that does not fit: later stacks still move into compatible partial slots or empty room, and every unaccepted remainder is returned to its source slot with exact receipts.
+
 ## [0.425.0] - 2026-12-24
 
 ### Fixed

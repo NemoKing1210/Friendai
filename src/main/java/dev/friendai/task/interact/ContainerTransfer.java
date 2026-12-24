@@ -46,7 +46,9 @@ public final class ContainerTransfer {
         int taken = 0;
         boolean full = false;
         List<ItemStack> withdrawn = new ArrayList<>();
-        for (int slot = 0; slot < container.getContainerSize() && taken < requested && !full; slot++) {
+        // A mixed source may hold an item that does not fit while a later item still fills a compatible partial
+        // stack: keep checking every bounded slot instead of stopping at the first refusal.
+        for (int slot = 0; slot < container.getContainerSize() && taken < requested; slot++) {
             ItemStack stack = container.getItem(slot);
             if (stack.isEmpty() || !matcher.test(stack)) continue;
             int take = Math.min(requested - taken, stack.getCount());

@@ -889,7 +889,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnimalTests. Request two catches with a nearly broken rod. Cover a spare rod and no-spare case, and check the measured result.
 
-- [ ] **886. Continue mixed storage transfers when later stacks still fit.**
+- [x] **886. Continue mixed storage transfers when later stacks still fit.**
 
   **Priority.** Minor. Follow-up audit B18 at `f2e591708`.
 

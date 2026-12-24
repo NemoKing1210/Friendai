@@ -322,12 +322,11 @@ public final class MoveItemsTask implements Task {
     private int store(CompanionEntity companion, Container target) {
         if (receipts.isEmpty()) return insertMatching(companion, target, moved - inserted);
         int stored = 0;
-        boolean full = false;
-        for (int i = 0; i < receipts.size() && !full; i++) {
+        for (int i = 0; i < receipts.size(); i++) {
             ItemStack receipt = receipts.get(i);
             int remaining = receipt.getCount() - delivered[i];
             if (remaining <= 0) continue;
-            for (int slot = 0; slot < companion.inventory().getContainerSize() && remaining > 0 && !full; slot++) {
+            for (int slot = 0; slot < companion.inventory().getContainerSize() && remaining > 0; slot++) {
                 ItemStack stack = companion.inventory().getItem(slot);
                 if (stack.isEmpty() || !ItemStack.isSameItemSameComponents(stack, receipt)) continue;
                 int take = Math.min(remaining, stack.getCount());
@@ -340,7 +339,6 @@ public final class MoveItemsTask implements Task {
                     stored += accepted;
                     remaining -= accepted;
                 }
-                if (!rejected.isEmpty()) full = true;
             }
         }
         companion.inventory().setChanged();
@@ -352,12 +350,11 @@ public final class MoveItemsTask implements Task {
     private int giveBack(CompanionEntity companion, Container source) {
         if (receipts.isEmpty()) return insertMatching(companion, source, leftover);
         int sent = 0;
-        boolean full = false;
-        for (int i = 0; i < receipts.size() && !full; i++) {
+        for (int i = 0; i < receipts.size(); i++) {
             ItemStack receipt = receipts.get(i);
             int remaining = receipt.getCount() - delivered[i];
             if (remaining <= 0) continue;
-            for (int slot = 0; slot < companion.inventory().getContainerSize() && remaining > 0 && !full; slot++) {
+            for (int slot = 0; slot < companion.inventory().getContainerSize() && remaining > 0; slot++) {
                 ItemStack stack = companion.inventory().getItem(slot);
                 if (stack.isEmpty() || !ItemStack.isSameItemSameComponents(stack, receipt)) continue;
                 int take = Math.min(remaining, stack.getCount());
@@ -369,7 +366,6 @@ public final class MoveItemsTask implements Task {
                     sent += accepted;
                     remaining -= accepted;
                 }
-                if (!rejected.isEmpty()) full = true;
             }
         }
         companion.inventory().setChanged();
@@ -414,9 +410,6 @@ public final class MoveItemsTask implements Task {
                     companion.inventory().setItem(slot, ItemStack.EMPTY);
                 }
                 inserted += stored;
-            }
-            if (!leftoverStack.isEmpty()) {
-                break;
             }
         }
         companion.inventory().setChanged();
