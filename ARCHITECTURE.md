@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; ServerRuntime publishes one redacted final owner-store health diagnostic after resources close, naming every store
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; OwnerFileStore shares a per-tick automatic snapshot allowance (64 captures / 2 MiB total, fair per-call slices)
+    across the pipeline's persistence rotations via beginCaptureTick; writer ownership, explicit flushes and shutdown
+    drainage keep their full behavior. ServerRuntime publishes one redacted final owner-store health diagnostic after resources close, naming every store
     and owner whose final revision remained unsaved by write failure or shutdown timeout; atomic replacement keeps the
     previous good file intact. FreeTimePlanGate craftPreflight simulates bounded executable paths through conditionals (each branch from the same
     incoming stock) and repeats up to their declared iteration bound, instead of concatenating branch bodies and one

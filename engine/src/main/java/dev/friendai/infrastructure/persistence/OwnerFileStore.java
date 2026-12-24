@@ -32,6 +32,24 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     private static final long MAX_CAPTURE_BYTES_PER_FLUSH = 2L * 1024 * 1024;
     /** Bound on owners inspected (including clean, skipped and failed encodes) by one flush. */
     private static final int MAX_INSPECTED_PER_FLUSH = 64;
+    /** One shared allowance bounds all automatic snapshots captured on the server thread during one tick. */
+    public static final int SHARED_CAPTURES_PER_TICK = 64;
+
+    public static final long SHARED_CAPTURE_BYTES_PER_TICK = 2L * 1024 * 1024;
+    private static final int SHARED_CALL_CAPTURES = 16;
+    private static final long SHARED_CALL_BYTES = 512L * 1024;
+
+    private static final class CaptureAllowance {
+        int captures = SHARED_CAPTURES_PER_TICK;
+        long bytes = SHARED_CAPTURE_BYTES_PER_TICK;
+    }
+
+    private static final ThreadLocal<CaptureAllowance> CAPTURE_ALLOWANCE = new ThreadLocal<>();
+
+    /** Starts a fresh shared capture allowance for the server tick on the calling thread. */
+    public static void beginCaptureTick() {
+        CAPTURE_ALLOWANCE.set(new CaptureAllowance());
+    }
     /** Most decoded owner books kept resident in one store; least recently accessed clean books are evicted. */
     static final int MAX_LOADED_BOOKS = 64;
 
@@ -383,7 +401,7 @@ public final class OwnerFileStore<T> implements AutoCloseable {
         if (now - lastFlush < FLUSH_INTERVAL_MS) return;
         lastFlush = now;
         failedRevision.clear();
-        queueDirty();
+        queueDirty(true);
     }
 
     public void flushIfDue() {
@@ -393,7 +411,7 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     public synchronized void flushAll() {
         if (closing || closed) return;
         failedRevision.clear();
-        queueDirty();
+        queueDirty(false);
     }
 
     public synchronized boolean dirty(UUID owner) {
@@ -426,7 +444,7 @@ public final class OwnerFileStore<T> implements AutoCloseable {
             if (waitOnClose) awaitFinalWrites();
             else
                 synchronized (this) {
-                    queueDirty();
+                    queueDirty(false);
                 }
         } finally {
             synchronized (this) {
@@ -495,10 +513,28 @@ public final class OwnerFileStore<T> implements AutoCloseable {
     }
 
     private void queueDirty() {
+        queueDirty(false);
+    }
+
+    private void queueDirty(boolean sharedBounded) {
         int captured = 0;
         int attempts = 0;
         int inspected = 0;
         long capturedBytes = 0;
+        CaptureAllowance allowance = sharedBounded ? CAPTURE_ALLOWANCE.get() : null;
+        int captureLimit = MAX_CAPTURES_PER_FLUSH;
+        long byteLimit = MAX_CAPTURE_BYTES_PER_FLUSH;
+        if (allowance != null) {
+            captureLimit = Math.max(0, Math.min(SHARED_CALL_CAPTURES, allowance.captures));
+            byteLimit = Math.max(0L, Math.min(SHARED_CALL_BYTES, allowance.bytes));
+            if (captureLimit == 0 || (allowance.bytes <= 0 && capturedBytes >= byteLimit)) {
+                lastCaptureCount = 0;
+                lastCaptureBytes = 0;
+                lastCaptureAttempts = 0;
+                lastInspected = 0;
+                return;
+            }
+        }
         int total = ownerOrder.size();
         if (total > 0) {
             int start = Math.floorMod(scanCursor, total);
@@ -506,8 +542,8 @@ public final class OwnerFileStore<T> implements AutoCloseable {
             int visited = 0;
             while (visited < total
                     && inspected < MAX_INSPECTED_PER_FLUSH
-                    && attempts < MAX_CAPTURES_PER_FLUSH
-                    && (captured == 0 || capturedBytes < MAX_CAPTURE_BYTES_PER_FLUSH)) {
+                    && attempts < captureLimit
+                    && (captured == 0 || capturedBytes < byteLimit)) {
                 UUID owner = ownerOrder.get(index);
                 index = (index + 1) % total;
                 visited++;
@@ -520,8 +556,7 @@ public final class OwnerFileStore<T> implements AutoCloseable {
                         || readOnly.containsKey(owner)
                         || (failedRevision.getOrDefault(owner, Long.MIN_VALUE) == revision
                                 && !retryable(failures.get(owner)))) continue;
-                if (attempts >= MAX_CAPTURES_PER_FLUSH
-                        || (captured > 0 && capturedBytes >= MAX_CAPTURE_BYTES_PER_FLUSH)) break;
+                if (attempts >= captureLimit || (captured > 0 && capturedBytes >= byteLimit)) break;
                 attempts++;
                 final StoreCodec.Encoder deferred;
                 final byte[] snapshot;
@@ -544,7 +579,12 @@ public final class OwnerFileStore<T> implements AutoCloseable {
                     continue;
                 }
                 captured++;
-                capturedBytes += deferred == null ? snapshot.length : deferred.estimatedBytes();
+                long size = deferred == null ? snapshot.length : deferred.estimatedBytes();
+                capturedBytes += size;
+                if (allowance != null) {
+                    allowance.captures--;
+                    allowance.bytes -= size;
+                }
                 pending.add(owner);
                 boolean accepted;
                 try {

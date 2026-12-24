@@ -84,6 +84,7 @@ public final class ServerTickPipeline {
 
         mark = stageTimer.begin();
         services.transcripts().maintain(System.currentTimeMillis());
+        dev.friendai.infrastructure.persistence.OwnerFileStore.beginCaptureTick();
         flushNextDueStore(services);
         ownerRecordFlush.tick();
         stageTimer.end("persistence", mark);

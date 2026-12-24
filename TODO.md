@@ -649,7 +649,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add a client fixture that presses the key with speech playing and speech input disabled or capture ineligible. Verify playback continues, then enable valid capture and verify speech stops before the microphone opens.
 
-- [ ] **866. Share a per-tick allowance for persistence snapshots.**
+- [x] **866. Share a per-tick allowance for persistence snapshots.**
 
   **Priority.** Minor. Audit A19 at `f2e591708`.
 
