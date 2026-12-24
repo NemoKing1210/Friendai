@@ -1126,3 +1126,73 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:65,225,369` and `src/main/java/dev/friendai/world/block/BlockSearch.java:97`.
   **Mini-plan.** Measure matching baseline scenarios with one, four and eight siblings. If duplicate scans are material, share loaded-site observations and bound the combined inspection budget while keeping inventories and conditions body-specific.
   **Done when.** `TeamBenchmarkTests` or its measurement fixture records block visits and session-stage p95/p99 using the same world, settings and sample counts before and after. If changed, scans scale with distinct sites under the chosen budget, and a world mutation invalidates shared observations without mixing body facts. Record measured evidence if the baseline already meets the goal.
+
+- [ ] **915. Preserve order details across clarifications and corrections.**
+  **Priority.** P1.
+  **Problem and observable result.** The current clarification mechanism binds answers to an intent and named options. Extend order corrections so a short change to one parameter keeps the original target, location, restrictions and remaining work.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/PendingClarifications.java:51,63,169`, `engine/src/main/java/dev/friendai/agent/route/TurnRouter.java:18,82`, and `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2691,3348`.
+  **Mini-plan.** Carry the accepted order fields through the existing intent and clarification flow. Apply an unambiguous correction to the matching pending or active order, revalidate its changed plan, and ask about the missing field when multiple targets fit.
+  **Done when.** `PendingClarificationsTest` and `CompanionBrainPlannerTest` script a chest-by-the-furnace order followed by “make it double.” Only size changes. With two qualifying furnaces, one targeted question is asked and no placement is queued before the answer. An unrelated answer or a replaced order cannot approve the original action.
+
+- [ ] **916. Verify the world facts that determine the next plan choice.**
+  **Priority.** P1.
+  **Problem and observable result.** The planner already receives perception and remembered evidence. A choice between routes or resources should probe the specific uncertain fact that could change the decision.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionPerception.java:34,64`, `engine/src/main/java/dev/friendai/agent/plan/PlannerInput.java:311`, and `engine/src/main/java/dev/friendai/agent/verify/VerifiedEvidence.java:16,34`.
+  **Mini-plan.** Distinguish current observation, memory and unknown state in existing planner inputs. Reuse an authorized, bounded inspection before committing to a method when the answer can change the plan. Ask one focused question when the owner alone can resolve it.
+  **Done when.** `PerceptionTests` and a scripted planner scenario use the same remembered chest with coal present, removed and inaccessible. With access, the plan uses the observed stock or changes source after finding the chest empty. Inaccessible stock remains unknown and cannot authorize withdrawal. Record inspections and questions, and require no extra probe when the stock was already verified.
+
+- [ ] **917. Compare acquisition methods by trip time, readiness and risk.**
+  **Priority.** P1. Use 916's evidence distinction for remembered sources.
+  **Problem and observable result.** Acquisition already ranks candidates by cost. A useful comparison must account for the complete trip, actual tool durability, expected yield and exposure before choosing between available alternatives.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:321,482,742,1370,1430` and `engine/src/main/java/dev/friendai/features/acquisition/WorldFacts.java`.
+  **Mini-plan.** Extend the existing bounded ranking with comparable outbound and return costs, readiness, uncertainty and danger. Filter unavailable and disallowed options first and retain stable ordering when scores tie.
+  **Done when.** `ObtainPlannerLocalComparisonTest` supplies carried coal, local charcoal ingredients and a remembered vein for a torch order. Vary only stock, dusk or pickaxe durability and assert the corresponding feasible choice. `ObtainTests` compares active ticks, travel and verified production against the current ranking with the same arena and inputs.
+
+- [ ] **918. Repair only the remaining work affected by changed facts.**
+  **Priority.** P1. Use 916 for revalidation and 904 for typed blockers.
+  **Problem and observable result.** A lost station or route can invalidate some remaining steps after useful work has already finished. Keep the completed effect and recover the affected dependency chain.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java:42,98,118`, `engine/src/main/java/dev/friendai/agent/plan/PlannerStaleCheck.java`, and `engine/src/main/java/dev/friendai/agent/plan/ReplanBudget.java:21,36`.
+  **Mini-plan.** Reuse the plan patch and replan budget. Identify which pending actions depend on the invalidated fact, verify stock and committed progress again, and patch the eligible remainder. Preserve independent jobs and enforce the original order limits.
+  **Done when.** `PlanPatchPolicyTest` and `PlannerTests` remove a selected workbench after material collection. The companion switches to an eligible alternative, never recollects the verified stock, and completes the requested result. If no station is available, the plan reaches a concrete blocker within its budget while unrelated work stays eligible.
+
+- [ ] **919. Combine compatible errands into one trip.**
+  **Priority.** P1. Use 917's route estimate and respect 907's reservations.
+  **Problem and observable result.** Compatible nearby jobs can require separate trips. Combining their travel should reduce movement while preserving each order's timing, authority and verified outcome.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/QueueOptimizer.java`, `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:1059`, and `src/main/java/dev/friendai/server/execution/QueueDriver.java:380`.
+  **Mini-plan.** Compare a bounded set of ready errands by route overlap, deadline, capacity and reservations in the existing queue. Share travel while retaining separate physical interactions, job IDs and receipts. Break the grouping when a higher-priority order or live change requires it.
+  **Done when.** `QueueTests` runs seed pickup and food drop-off at nearby sites with identical starting positions. The combined run travels fewer blocks than the separate baseline and verifies both outcomes independently. A full destination, urgent order or insufficient carrying capacity still leaves eligible independent work runnable.
+
+- [ ] **920. Learn recovery lessons from verified interventions.**
+  **Priority.** P2. Depends on 904 for typed causes.
+  **Problem and observable result.** The incident book already tracks attempted remedies. Durable advice should describe the action that actually cleared an obstacle and the conditions where that advice applies.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/recover/RecoveryIncidentBook.java:36,88,354` and `engine/src/main/java/dev/friendai/agent/verify/OutcomeChecker.java`.
+  **Mini-plan.** Extend the existing incident-to-learning path with the failed condition, scoped evidence, attempted remedy and verified outcome. Update or retire advice when a new observation contradicts it.
+  **Done when.** `RecoveryIncidentBookTest` and `CompanionBrainRecoveryIncidentTest` distinguish an unrelated success from an actual workaround. In a scripted repeat of an obstructed route, the verified workaround avoids the earlier failure; opening the original route removes the stale preference for the detour.
+
+- [ ] **921. Retrieve relevant memories across paraphrases and changed preferences.**
+  **Priority.** P2.
+  **Problem and observable result.** Memory ranking requires token overlap even when a remembered place or preference is referred to in different words. A stale preference can also compete with its owner's correction.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetriever.java:56,151,186` and `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java`.
+  **Mini-plan.** Use existing entity and place references, bounded synonym matching and current conversation context alongside text scores. Rank explicit, applicable corrections ahead of older conflicting facts. Keep audience and owner permissions during retrieval.
+  **Done when.** `MemoryRetrievalTest` retrieves the same food chest through a paraphrase and a query in a second supported language. After the owner changes the storage place, the old location loses priority. Unrelated or inaccessible memories stay out of the selected context.
+
+- [ ] **922. Assign teammates by expected completion time and handover cost.**
+  **Priority.** P2. Depends on 895 and 907 for branch eligibility and stock claims.
+  **Problem and observable result.** The crew already records verified work experience. Assignments should also consider each body's location, equipment, current commitments and the cost of handing off the result.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/coordination/WorkExperience.java:29,145` and `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:4036,4077`.
+  **Mini-plan.** Rank the bounded set of eligible workers in existing dispatch, using readiness, travel, tool condition, availability and transfer effort. Preserve authority and stable tie-breaking. Rerank only uncommitted work when conditions change.
+  **Done when.** `TeamDelegationTests` assigns a mine leg to an equipped worker near the mine and a station leg to a worker near base. After varying only the miner's availability or tool condition, the assignment changes to a feasible worker or names the blocker. Verify actual delivered items and elapsed ticks against the same roster-order baseline.
+
+- [ ] **923. Share scoped, expiring world observations across teammates.**
+  **Priority.** P2. Depends on 916 for evidence freshness and verification.
+  **Problem and observable result.** A useful observation such as a blocked farm entrance should inform the next worker, with enough context to avoid treating stale reports as permanent world state.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionPerception.java:64,135`, `engine/src/main/java/dev/friendai/features/acquisition/WorldFacts.java`, and `engine/src/main/java/dev/friendai/features/knowledge/ResourceSite.java`.
+  **Mini-plan.** Extend existing crew perception or resource-site evidence with source, site, dimension, observed tick and verification scope. Share only relevant authorized observations and refresh or invalidate the observation when contradicted.
+  **Done when.** `TeamDelegationTests` has one sibling observe a blocked farm entrance and another choose a verified alternate route without repeating the failed approach. Opening the entrance supersedes the older report. The same coordinates in another dimension and another owner's private observations do not affect the route.
+
+- [ ] **924. Apply standing owner agreements with explicit scope and exceptions.**
+  **Priority.** P2. Use 915 for order scope and 921 for contextual recall.
+  **Problem and observable result.** A preference, a one-project exception and a mandatory stock rule should each affect the decisions the owner intended, including after reload.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/memory/MemoryActions.java`, `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java`, and `engine/src/main/java/dev/friendai/agent/autonomy/AutonomySettings.java`.
+  **Mini-plan.** Resolve duration, scope and authority in the existing memory and settings flows. Use actual autonomy and spending policy for mandatory restrictions, memory for preferences, and the active order for a scoped exception. Support changes and revocation without applying preferences to unrelated owners or projects.
+  **Done when.** `MemoryActionsTest` and `FreeTimeTests` establish spruce as a default, apply oak to one shed, and verify spruce remains the next suggestion. After the owner protects spruce stock in the selected chest and reloads, a routine cannot spend protected stock. Explicitly changing the agreement affects subsequent decisions within its scope.
