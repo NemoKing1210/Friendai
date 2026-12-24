@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Client speech lookahead isolates a synthesis or playback failure to its one reply group: the failed group's waiting
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; CompanionManager caches one ordered live crew membership view per owner and invalidates it on registration or
+    removal, so follower formation, regroup and occupancy ticks reuse membership instead of rebuilding and sorting it
+    per follower while live obstruction checks stay per tick. Client speech lookahead isolates a synthesis or playback failure to its one reply group: the failed group's waiting
     chunks are dropped with a `reply_failed` reason, an already prefetched following job is preserved, and healthy
     replies from another companion keep playing. A team run timeout cancels only its tracked jobs through each worker's targeted cancel, records outstanding outcomes
     with the requested target quantities and a blocked reason, and guards finish with a terminal flag so a late job

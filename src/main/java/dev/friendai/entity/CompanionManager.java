@@ -76,6 +76,8 @@ public final class CompanionManager {
     private final Map<CompanionId, CompanionEntity> byId = new HashMap<>();
     /** Owner to the bodies currently loaded for them, for the owner-wide and primary lookups. */
     private final Map<UUID, java.util.Set<CompanionId>> loadedByOwner = new HashMap<>();
+    /** Sorted live membership reused across follower and crew ticks; invalidated by every membership change. */
+    private final Map<UUID, List<CompanionEntity>> loadedView = new HashMap<>();
 
     private final Map<UUID, java.util.List<UUID>> pendingDeaths = new HashMap<>();
     /** The identity each dead body carried, so its replacement is spawned under the same one. */
@@ -131,7 +133,19 @@ public final class CompanionManager {
     public List<CompanionEntity> loadedForOwner(UUID owner) {
         java.util.Set<CompanionId> ids = loadedByOwner.get(owner);
         if (ids == null || ids.isEmpty()) {
+            loadedView.remove(owner);
             return List.of();
+        }
+        List<CompanionEntity> cached = loadedView.get(owner);
+        if (cached != null) {
+            boolean stale = false;
+            for (CompanionEntity body : cached) {
+                if (body == null || body.isRemoved()) {
+                    stale = true;
+                    break;
+                }
+            }
+            if (!stale) return cached;
         }
         List<CompanionEntity> bodies = new ArrayList<>(ids.size());
         for (CompanionId id : ids) {
@@ -141,7 +155,13 @@ public final class CompanionManager {
             }
         }
         bodies.sort(java.util.Comparator.comparingLong(this::creationOrderOf));
-        return bodies;
+        List<CompanionEntity> view = List.copyOf(bodies);
+        loadedView.put(owner, view);
+        return view;
+    }
+
+    private void invalidateLoaded(UUID owner) {
+        loadedView.remove(owner);
     }
 
     /**
@@ -205,6 +225,7 @@ public final class CompanionManager {
             loadedByOwner
                     .computeIfAbsent(owner, ignored -> new java.util.LinkedHashSet<>())
                     .add(fresh);
+            invalidateLoaded(owner);
             // A second body that loads beside a live one under the same identity is still a real body in the world:
             // it is indexed, and it gets a row so the owner can see it in the menu and dismiss it. Publishing under
             // the fresh identity is stable — the identity is saved with the body, so its next load finds its own row
@@ -226,6 +247,7 @@ public final class CompanionManager {
         loadedByOwner
                 .computeIfAbsent(owner, ignored -> new java.util.LinkedHashSet<>())
                 .add(id);
+        invalidateLoaded(owner);
         // A body's own save may predate the roster: publish it so the identity has a roster row and can be found.
         roster().ensurePublished(owner, id, entity.getUUID(), displayNameOf(entity));
         applyLeaderFlag(entity, owner);
@@ -254,6 +276,7 @@ public final class CompanionManager {
             if (siblings.isEmpty()) {
                 loadedByOwner.remove(owner);
             }
+            invalidateLoaded(owner);
         }
         runtime().skinHandler().onRemoved(entity);
         new ArrayList<>(listeners).forEach(l -> l.onRemoved(owner, id));

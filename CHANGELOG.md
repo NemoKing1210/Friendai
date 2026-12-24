@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.421.0] - 2026-12-24
+
+### Changed
+- Follower and crew ticks reuse one cached ordered live crew membership per owner (invalidated when a companion registers or unloads) instead of rebuilding and sorting it for every follower, keeping live obstruction checks and leader promotion intact.
+
 ## [0.420.0] - 2026-12-24
 
 ### Fixed

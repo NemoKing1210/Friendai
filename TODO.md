@@ -601,7 +601,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `HttpStreamingTransportTest`, `SseFramesTest`, and provider transport coverage with oversized complete bodies, split oversized SSE events and a valid chunked reply. Measure peak buffered response bytes and parser time under identical chunking, and verify one typed failure and transport cancellation for an oversized response.
 
-- [ ] **862. Reuse crew membership across follower ticks.**
+- [x] **862. Reuse crew membership across follower ticks.**
 
   **Priority.** Major. Audit A18 at `f2e591708`.
 
