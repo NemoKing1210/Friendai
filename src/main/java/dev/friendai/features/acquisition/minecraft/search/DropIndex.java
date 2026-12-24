@@ -253,6 +253,7 @@ public final class DropIndex implements SourceBook {
         private final Map<String, List<String>> blockDrops = new LinkedHashMap<>();
         private final Map<String, List<String>> mobDrops = new LinkedHashMap<>();
         private final BlockPos probe;
+        private final String dimension;
         private final FakePlayer player;
         private final long started = System.nanoTime();
         private boolean blocksDone;
@@ -262,6 +263,7 @@ public final class DropIndex implements SourceBook {
         Builder(ServerLevel level) {
             this.level = level;
             this.probe = new BlockPos(PROBE_X, level.getMinY(), PROBE_Z);
+            this.dimension = level.dimension().identifier().toString();
             this.player = fakePlayer(level);
         }
 
@@ -302,8 +304,10 @@ public final class DropIndex implements SourceBook {
                 int depthY = state.is(BlockTags.ORES)
                         ? OreDepths.depthFor(entry.getKey()).orElse(0)
                         : 0;
+                boolean searchable = dev.friendai.features.knowledge.search.ResourceSearchProfile.supportsBlockSearch(
+                        blockId, dimension);
                 sources.computeIfAbsent(entry.getKey(), key -> new ArrayList<>())
-                        .add(new Source.Mine(blockId, drop.tool, drop.perBlock, surface, depthY));
+                        .add(new Source.Mine(blockId, drop.tool, drop.perBlock, surface, depthY, searchable));
                 items.add(entry.getKey());
             }
             blockDrops.put(blockId, List.copyOf(items));

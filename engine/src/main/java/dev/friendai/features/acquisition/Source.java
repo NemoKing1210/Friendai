@@ -2,12 +2,22 @@ package dev.friendai.features.acquisition;
 
 /** A way an item enters the world: a block drop, a mob drop, a harvest, shearing or milking. */
 public sealed interface Source {
-    /** Mining a block; {@code perBlock} is the expected yield of one block. */
-    record Mine(String block, ToolNeed tool, double perBlock, boolean surface, int depthY) implements Source {
+    /**
+     * Mining a block; {@code perBlock} is the expected yield of one block. {@code searchable} is false when the
+     * search strategies have no way to look for this block (for example a placed wall torch), so a shortage must not
+     * spend an exploration budget on it.
+     */
+    record Mine(String block, ToolNeed tool, double perBlock, boolean surface, int depthY, boolean searchable)
+            implements Source {
         public Mine {
             if (perBlock <= 0) {
                 throw new IllegalArgumentException("mine yield must be positive: " + block);
             }
+        }
+
+        /** An indexed source whose block is assumed searchable when no strategy check was supplied. */
+        public Mine(String block, ToolNeed tool, double perBlock, boolean surface, int depthY) {
+            this(block, tool, perBlock, surface, depthY, true);
         }
     }
 

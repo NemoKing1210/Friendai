@@ -1399,7 +1399,9 @@ shutdown), and `PortalTrips` (the navigation adapter for feature tasks that trav
 
 ### Feature tasks: movement, interaction and inventory
 
-- `features/navigation/minecraft/task/` — `CircleTask`, `FlyToTask`, `FollowTask`, `GoToTask` (an owner-targeted walk
+- The acquisition source index carries whether a block has a supported search strategy (`ResourceSearchProfile.supportsBlockSearch`, stored on `Source.Mine.searchable`), and `ObtainPlanner` refuses speculative `Explore`/visit providers and `MineProvider` search for an unsupported block, so a torch shortage never chases a placed wall torch while a natural ore or valid recipe still plans.
+
+`features/navigation/minecraft/task/` — `CircleTask`, `FlyToTask`, `FollowTask`, `GoToTask` (an owner-targeted walk
 is bound to the world it was resolved in and refuses to start anywhere else), `JumpTask`, `RelativeMoveTask`,
 `StayTask`, `TurnTask`, and `TravelThroughPortalTask` (resumable prepare/build/enter/transit/land/outbound phases,
 carried-material portal construction, safe-landing check and a durable `PlaceKind.PORTAL` return anchor); `SneakScope`

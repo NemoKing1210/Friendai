@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.2] - 2026-12-24
+
+### Fixed
+- A material order no longer explores for blocks that have no search strategy, such as a wall torch; supported ores and valid recipes still plan normally.
+
 ## [0.393.1] - 2026-12-24
 
 ### Fixed

@@ -84,6 +84,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public class ObtainTests {
+    private static final String RAW_IRON = "minecraft:raw_iron";
+    private static final String IRON_ORE = "minecraft:iron_ore";
     private static final List<String> STONE_TOOL_IDS = List.of(
             "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:stone_sword");
     private static final List<Item> STONE_TOOLS =
@@ -2022,6 +2024,31 @@ public class ObtainTests {
                 }
             }
         }
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void unsupportedTorchDropBlockIsNotExplored(GameTestHelper h) {
+        DropIndex index = DropIndex.of(h.getLevel());
+        Source.Mine wallTorch = index.sourcesOf("minecraft:torch").stream()
+                .filter(source ->
+                        source instanceof Source.Mine mine && mine.block().equals("minecraft:wall_torch"))
+                .map(source -> (Source.Mine) source)
+                .findFirst()
+                .orElse(null);
+        h.assertTrue(wallTorch != null, "the index carries the wall torch source for a torch");
+        h.assertFalse(wallTorch.searchable(), "a wall torch has no search strategy and must not be searchable");
+        Source.Mine ironOre = mineOf(index, RAW_IRON, IRON_ORE).orElse(null);
+        h.assertTrue(ironOre != null && ironOre.searchable(), "a natural iron ore source stays searchable");
+
+        WorldFacts world = new WorldFacts(Map.of(), Map.of(), Map.of(), Map.of(), Set.of(), true, true);
+        ObtainPlan plan =
+                ObtainPlanner.plan("minecraft:torch", 1, Map.of(), RecipeIndex.of(h.getLevel()), index, world, null);
+        h.assertTrue(
+                plan.steps().stream()
+                        .noneMatch(step -> step instanceof ObtainStep.Explore explore
+                                && explore.block().contains("torch")),
+                "no unsupported torch exploration is planned: " + plan.steps());
+        h.succeed();
     }
 
     private static Optional<Source.Mine> mineOf(DropIndex index, String item, String block) {

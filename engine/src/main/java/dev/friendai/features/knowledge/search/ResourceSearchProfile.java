@@ -78,6 +78,18 @@ public record ResourceSearchProfile(
             "minecraft:soul_soil", "minecraft:the_nether",
             "minecraft:end_stone", "minecraft:the_end");
 
+    /**
+     * Whether a search strategy can look for this block in this dimension. A block whose family has no strategy (for
+     * example a placed wall torch or a decorative block) must never become a speculative mine or exploration target.
+     */
+    public static boolean supportsBlockSearch(String blockId, String dimension) {
+        if (blockId == null || blockId.isBlank()) {
+            return false;
+        }
+        String family = ResourceFamily.ofBlocks(Set.of(blockId)).orElse(blockId);
+        return !builtin(family, dimension == null ? "" : dimension).strategies().isEmpty();
+    }
+
     /** Conservative built-in policy; a catalogued target Y is a hint, not an optimality claim. */
     public static ResourceSearchProfile builtin(String family, String dimension) {
         OptionalInt depth = OreDepths.depthFor(family);

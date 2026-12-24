@@ -157,7 +157,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A planner parser test and BuildTests cover malformed JSON, a valid JSON scalar and a valid generator object encoded as a string. Invalid proposals receive a repairable reason and leave no blocked job. The valid generator builds.
 
-- [ ] **821. Filter speculative mining by the available search strategy.**
+- [x] **821. Filter speculative mining by the available search strategy.**
 
   **Problem and observable result.** The drop index offers a source whose speculative search has no supported executor family. Build protection in 8867a9014 already guards structures and leaves this admission mismatch intact.
 

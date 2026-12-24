@@ -727,6 +727,44 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void unsupportedBlockSourceIsNeverExploredWhileOreAndRecipeStillWork() {
+        WorldFacts explore = new WorldFacts(
+                Map.of(), Map.of(), Map.of(), Map.of(), Set.of(Station.CRAFTING_TABLE.noun()), true, true);
+        var sources = FakeSourceBook.vanillaLike()
+                .add("minecraft:torch", new Source.Mine("minecraft:wall_torch", ToolNeed.HAND, 1, true, 0, false));
+        ObtainPlan unsupported = ObtainPlanner.plan("minecraft:torch", 1, Map.of(), book(), sources, explore);
+        assertTrue(
+                unsupported.steps().stream().noneMatch(step -> step instanceof ObtainStep.Explore),
+                "a wall-torch source has no search strategy and must not be explored: " + unsupported.steps());
+
+        ObtainPlan ore = ObtainPlanner.plan(RAW_IRON, 1, Map.of(), book(), sources, explore);
+        assertTrue(
+                ore.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Explore exploreStep
+                                && exploreStep.block().equals(IRON_ORE)),
+                "a natural ore with a supported strategy may still be searched: " + ore.steps());
+
+        FakeRecipeBook torchBook = FakeRecipeBook.vanillaLike()
+                .add(new Recipe(
+                        "test:torch",
+                        "minecraft:torch",
+                        4,
+                        List.of(Ingredient.of(STICK), Ingredient.of(COAL)),
+                        Station.CRAFTING_TABLE));
+        ObtainPlan crafted = ObtainPlanner.plan("minecraft:torch", 1, Map.of(), torchBook, sources, explore);
+        assertTrue(
+                crafted.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Craft craft
+                                && craft.item().equals("minecraft:torch")),
+                "a valid torch recipe still crafts without exploring the unsupported drop block: " + crafted.steps());
+        assertTrue(
+                crafted.steps().stream()
+                        .noneMatch(step -> step instanceof ObtainStep.Explore exploreStep
+                                && exploreStep.block().contains("torch")),
+                "no torch block becomes a speculative search target: " + crafted.steps());
+    }
+
+    @Test
     void exploreDownForIron() {
         ObtainPlan plan = plan(RAW_IRON, 1, Map.of(STONE_PICKAXE, 1), world(Map.of(STONE, 8), true));
         assertTrue(plan.ok(), plan.missing().toString());

@@ -622,7 +622,7 @@ public final class ObtainPlanner {
                             allowExplore,
                             hinted && world.blocksNearby().getOrDefault(mine.block(), 0) <= 0));
                 }
-                if (allowExplore && world.exploreAllowed()) {
+                if (allowExplore && world.exploreAllowed() && mine.searchable()) {
                     world.resourceCandidates().stream()
                             .filter(candidate -> !candidate.visibleNow()
                                     && candidate.blockId().equals(mine.block()))
@@ -762,6 +762,9 @@ public final class ObtainPlanner {
         }
 
         private boolean explorable(Source.Mine mine) {
+            if (!mine.searchable()) {
+                return false;
+            }
             if (mine.surface()) {
                 return true;
             }
@@ -1350,6 +1353,9 @@ public final class ObtainPlanner {
 
             @Override
             public Candidate take(Search search, Sim sim, int want, int depth, Set<String> path, boolean emitCraft) {
+                if (explore && !source.searchable()) {
+                    return null;
+                }
                 int blocks = Math.max(1, (int) Math.ceil(want / source.perBlock()));
                 Attempt attempt = new Attempt();
                 if (!ensureTool(
