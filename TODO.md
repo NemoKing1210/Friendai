@@ -957,7 +957,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CraftingTests` exercises all three operations through the registered action. Verify matching map identity for a copy, increased scale after expansion, and locked map data after locking. An invalid operation, such as expanding a max-scale map, preserves the inputs.
 
-- [ ] **892. Write and edit signs at the owner's request.**
+- [x] **892. Write and edit signs at the owner's request.**
 
   **Problem and observable result.** A companion can place blocks, and construction boards have automatically generated text. An owner should also be able to ask it to put specified text on a chosen side of a reachable sign.
 

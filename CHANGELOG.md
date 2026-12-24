@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.452.0] - 2026-12-24
+
+### Added
+- The companion can write specified text on a chosen side of a reachable sign with `edit_sign`, preserving the opposite side and the sign's appearance while refusing waxed, unreachable or protected signs.
+
 ## [0.451.0] - 2026-12-24
 
 ### Added

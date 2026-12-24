@@ -12,6 +12,7 @@ import dev.friendai.features.interaction.minecraft.task.ActivateEndPortalTask;
 import dev.friendai.features.interaction.minecraft.task.BucketChoreTask;
 import dev.friendai.features.interaction.minecraft.task.BucketTask;
 import dev.friendai.features.interaction.minecraft.task.ConfigureBeaconTask;
+import dev.friendai.features.interaction.minecraft.task.EditSignTask;
 import dev.friendai.features.interaction.minecraft.task.EnterRoomTask;
 import dev.friendai.features.interaction.minecraft.task.InteractEntityTask;
 import dev.friendai.features.interaction.minecraft.task.MountTask;
@@ -164,6 +165,43 @@ public final class InteractionTools implements FeatureToolContributor {
                         + "a new order, or when the door or route is gone.",
                 SchemaBuilder.object().build(),
                 (c, a) -> new EnterRoomTask(),
+                true);
+        registerTask(
+                registry,
+                "edit_sign",
+                "Write up to four lines on the chosen side of a reachable, editable, unprotected sign; the opposite "
+                        + "side and the sign's colour and glow are preserved. Waxed, unreachable and protected signs "
+                        + "refuse without changing their text.",
+                SchemaBuilder.object()
+                        .integer("x", "Sign X coordinate")
+                        .integer("y", "Sign Y coordinate")
+                        .integer("z", "Sign Z coordinate")
+                        .enumeration("side", "Which side to write on", "front", "back")
+                        .array(
+                                "lines",
+                                "Up to four lines, each at most 15 characters",
+                                com.google.gson.JsonParser.parseString("{\"type\":\"string\",\"maxLength\":15}")
+                                        .getAsJsonObject(),
+                                1,
+                                4)
+                        .required("x", "y", "z", "lines")
+                        .build(),
+                (c, a) -> {
+                    java.util.List<String> lines = new java.util.ArrayList<>();
+                    for (var element : a.getAsJsonArray("lines")) {
+                        lines.add(element.getAsString());
+                    }
+                    String side = a.has("side") && !a.get("side").isJsonNull()
+                            ? a.get("side").getAsString()
+                            : "front";
+                    return new EditSignTask(
+                            new BlockPos(
+                                    a.get("x").getAsInt(),
+                                    a.get("y").getAsInt(),
+                                    a.get("z").getAsInt()),
+                            side,
+                            lines);
+                },
                 true);
         registerTask(
                 registry,

@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; BookTask powers write_book and sign_book: bounded page edits on a carried writable book stay editable until a
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; EditSignTask powers edit_sign: it approaches a reachable sign without digging, refuses waxed or protected signs,
+    writes bounded lines to the chosen side via SignText while preserving the opposite side, colours and glow, and
+    verifies the persisted side before reporting success. BookTask powers write_book and sign_book: bounded page edits on a carried writable book stay editable until a
     separate explicit signing order produces a verified written book with vanilla page/title limits and author.
     Model response ingestion is bounded end to end: HttpStreamingTransport cancels and fails a stream over 8 MiB,
     HttpTransport reads an ordinary body through the same limit, SseFrames caps partial lines and event data at 1 MiB,
