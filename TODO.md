@@ -1216,3 +1216,13 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Use the existing placement permission to make quiet default following movement-only. Retain normal pathing around obstacles and bound waits and retries at a safe reachable stance. Keep explicit movement orders and emergency reflexes on their current policies.
 
   **Done when.** Add a `PathingTests` regression that completes oak collection, resumes quiet follow with the logs carried and places the owner on a raised platform with no walkable route. Assert that no support is placed and the inventory count stays intact. Make a walkable route available and verify the companion resumes following on foot.
+
+- [ ] **927. Require a player-equivalent entrance into a dry crawlspace.**
+
+  **Problem and observable result.** Item 779 added one-block passages and correctly gives a crawling body a low hitbox. The navigator can also start crawling from an upright stance simply because the next cell has a low ceiling. The owner observed a companion going through a dry one-block opening without operating a hatch or using another entrance mechanism. An upright companion approaching a plain dry hole should use another legal route or wait. A companion that enters a low passage through a player-equivalent transition should still be able to cross it and stand back up.
+
+  **Evidence and entry points.** The report concerns Friendai 0.453.0 boot `5ba0a5`; the owner session and game log do not identify the exact movement step. `Standable.java:24-36` checks supported clear feet and a blocked head. `MoveGenerator.java:177-187` admits an entry based on that geometry and an upright exit. `PathExecutor.java:583-590` then sets crawling directly, and `CompanionBody.java:238-249` applies the low `SWIMMING` pose. The dry all-stone fixture in `NavigatorStateTests.java:396-423` explicitly expects this behavior. Follow-up to 779 and to the vanilla gameplay rule in AGENTS.md.
+
+  **Mini-plan.** Separate crawl entry from continuation in the existing navigation and live step checks. Model a verified player-equivalent transition into the low pose and recheck it before entering. Use the existing vanilla interaction path for any required block use and respect reach and protection. Keep a safe exit for a body already in a low passage, and retain the standing transition once clear.
+
+  **Done when.** Update `NavigatorStateTests` to cover both a plain dry opening with no entrance mechanism and a valid vanilla entrance. Assert that an upright body never enters the former and that the latter visibly lowers the body, reaches the far side and stands back up. With a denied interaction or changed entrance, the route waits or replans without forcing the low pose.
