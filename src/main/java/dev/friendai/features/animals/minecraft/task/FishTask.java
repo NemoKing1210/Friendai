@@ -5,7 +5,6 @@ import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
-import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.world.block.OpenWater;
 import dev.friendai.world.movement.Approach;
 import java.util.HashSet;
@@ -53,6 +52,9 @@ public final class FishTask implements Task {
     private int caughtCount;
     private boolean rodBroke;
     private int rodSlot = -1;
+    /** Exact bag rod used for the current cast; wear is written back only while this identity still occupies its slot. */
+    private ItemStack castRod = ItemStack.EMPTY;
+
     private @Nullable DropCollector collector;
 
     public FishTask(int count) {
@@ -146,7 +148,9 @@ public final class FishTask implements Task {
             return stop(c, "I have no minecraft:fishing_rod", false);
         }
         CompanionEntity companion = c.companion();
-        ItemStack rod = companion.inventory().getItem(rodSlot).copyWithCount(1);
+        ItemStack original = companion.inventory().getItem(rodSlot);
+        castRod = original.copy();
+        ItemStack rod = original.copyWithCount(1);
         Vec3 aim = Vec3.atCenterOf(water).add(0.0, 0.8, 0.0);
         if (!companion.hands().castFishingRod(rod, aim)) {
             return stop(c, "could not cast the fishing rod into the water", false);
@@ -189,13 +193,18 @@ public final class FishTask implements Task {
     }
 
     private TaskStatus reel(TaskContext c, CompanionEntity companion, FishingHook hook) {
+        if (!originalRodPresent(companion)) {
+            return stop(c, "the fishing rod changed before the reel", false);
+        }
         Vec3 hookPosition = hook.position();
         Set<UUID> before = nearbyItemIds(c.level(), hookPosition);
         var reel = companion.hands().reelFishingRod();
         if (!reel.retrieved()) {
             return stop(c, "could not reel the fishing rod", false);
         }
-        applyRodWear(companion, reel.rod());
+        if (!applyRodWear(companion, reel.rod())) {
+            return stop(c, "the fishing rod changed before the reel", false);
+        }
         Set<UUID> spawned = new HashSet<>(nearbyItemIds(c.level(), hookPosition));
         spawned.removeAll(before);
         if (spawned.isEmpty()) {
@@ -234,26 +243,28 @@ public final class FishTask implements Task {
         return TaskStatus.RUNNING;
     }
 
-    private void applyRodWear(CompanionEntity companion, ItemStack remainder) {
-        int slot = rodSlot >= 0
-                        && rodSlot < companion.inventory().getContainerSize()
-                        && companion.inventory().getItem(rodSlot).is(Items.FISHING_ROD)
-                ? rodSlot
-                : findRodSlot(companion);
+    private boolean originalRodPresent(CompanionEntity companion) {
+        return rodSlot >= 0
+                && rodSlot < companion.inventory().getContainerSize()
+                && !castRod.isEmpty()
+                && ItemStack.isSameItemSameComponents(companion.inventory().getItem(rodSlot), castRod)
+                && companion.inventory().getItem(rodSlot).getCount() == castRod.getCount();
+    }
+
+    /** Applies the reel wear to the exact bag stack that was cast; a changed or missing stack is left untouched. */
+    private boolean applyRodWear(CompanionEntity companion, ItemStack remainder) {
+        if (!originalRodPresent(companion)) {
+            return false;
+        }
         if (remainder == null || remainder.isEmpty()) {
-            if (slot >= 0) {
-                companion.inventory().setItem(slot, ItemStack.EMPTY);
-                companion.inventory().setChanged();
-            }
-            rodBroke = true;
-            return;
-        }
-        if (slot >= 0) {
-            companion.inventory().setItem(slot, remainder);
+            companion.inventory().setItem(rodSlot, ItemStack.EMPTY);
             companion.inventory().setChanged();
-        } else {
-            InventoryOps.insertOrDrop(companion, remainder);
+            rodBroke = true;
+            return true;
         }
+        companion.inventory().setItem(rodSlot, remainder.copyWithCount(castRod.getCount()));
+        companion.inventory().setChanged();
+        return true;
     }
 
     private static Set<UUID> nearbyItemIds(ServerLevel level, Vec3 around) {

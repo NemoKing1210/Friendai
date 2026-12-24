@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.424.0] - 2026-12-24
+
+### Fixed
+- Fishing rod wear is now bound to the exact rod stack that was cast: removing or replacing it during the cast aborts safely instead of creating a duplicate rod or overwriting the replacement, while normal wear and breakage still work.
+
 ## [0.423.0] - 2026-12-24
 
 ### Fixed

@@ -661,7 +661,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Benchmark identical loaded-owner counts and due, dirty store populations before and after. Compare per-tick capture counts, captured bytes and persistence-stage p95 and maximum milliseconds, and check that all healthy stores eventually save.
 
-- [ ] **867. Keep fishing rod wear bound to the rod actually cast.**
+- [x] **867. Keep fishing rod wear bound to the rod actually cast.**
 
   **Priority.** Blocker. Follow-up audit B01 at `f2e591708`.
 
