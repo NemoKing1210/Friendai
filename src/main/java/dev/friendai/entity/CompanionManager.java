@@ -344,7 +344,7 @@ public final class CompanionManager {
                 killer,
                 level.getGameTime(),
                 drops,
-                respawnPointOf(companion.ownerUuid(), level));
+                respawnPointOf(companion.ownerUuid(), companion.companionId().orElse(null), level));
     }
 
     /**
@@ -360,13 +360,14 @@ public final class CompanionManager {
     }
 
     /** The checkpoint respawn will use, recorded at death so the prompt can say where the body came back. */
-    private DeathRecord.Respawn respawnPointOf(@Nullable UUID owner, ServerLevel level) {
+    private DeathRecord.Respawn respawnPointOf(
+            @Nullable UUID owner, @Nullable CompanionId identity, ServerLevel level) {
         if (owner == null) {
             return null;
         }
         return runtime()
                 .companionLife()
-                .respawnPoint(owner)
+                .respawnPoint(owner, identity)
                 .map(point -> new DeathRecord.Respawn(
                         point.dimension().identifier().getPath(),
                         point.bed().getX(),
@@ -435,7 +436,8 @@ public final class CompanionManager {
         }
         ServerLevel level = server.overworld();
         BlockPos spawn = null;
-        CompanionLifeData.RespawnPoint point = life.respawnPoint(owner).orElse(null);
+        CompanionLifeData.RespawnPoint point =
+                life.respawnPoint(owner, identity).orElse(null);
         if (point != null) {
             ServerLevel checkpointLevel = server.getLevel(point.dimension());
             if (checkpointLevel != null) {

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.11] - 2026-12-24
+
+### Fixed
+- Each companion now keeps its own respawn checkpoint from the bed or respawn anchor it used, so siblings return to their own beds after death or reload; an older shared checkpoint still works as a fallback and removing one bed does not disturb a sibling.
+
 ## [0.393.10] - 2026-12-24
 
 ### Fixed

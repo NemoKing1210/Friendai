@@ -420,9 +420,18 @@ public record TaskContext(
         runtime().sessions().post(owner, target, new BrainEvent.WorldNotice(message));
     }
 
-    /** Sets the owner's respawn point from a sleep task without exposing the companion-life store. */
+    /**
+     * Sets the companion's own respawn point from a sleep or anchor task without exposing the companion-life store;
+     * a test context without a body keeps the owner's legacy shared point.
+     */
     public void setRespawnPoint(UUID owner, CompanionLifeData.RespawnPoint point) {
-        runtime().companionLife().setRespawnPoint(owner, point);
+        if (companion != null && owner != null && owner.equals(companion.ownerUuid())) {
+            runtime()
+                    .companionLife()
+                    .setRespawnPoint(owner, companion.companionId().orElse(null), point);
+        } else {
+            runtime().companionLife().setRespawnPoint(owner, point);
+        }
     }
 
     public ExpeditionChunkHorizon.Lease requestExpeditionChunk(ChunkPos chunk) {

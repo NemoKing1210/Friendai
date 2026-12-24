@@ -337,7 +337,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A focused plan or task-history GameTest queues work from one owner request, records a second unrelated line, and finishes the first task. The first history row opens the first line after delayed activation or reload. An autonomous run carries no unrelated owner line and an expired or invisible transcript reference follows the existing safe behavior.
 
-- [ ] **839. Give each companion its own respawn checkpoint.**
+- [x] **839. Give each companion its own respawn checkpoint.**
 
   **Problem and observable result.** Siblings respawn as distinct companions, but their saved bed or respawn anchor is shared through the owner's state. Two companions assigned separate beds should each return to their own checkpoint, including after reload. A legacy shared point should remain available as a fallback.
 

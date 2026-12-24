@@ -63,6 +63,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Death keeps what the companion carries, resumes its work and leaves one prompt line behind. */
 public class CompanionDeathTests {
@@ -802,6 +803,78 @@ public class CompanionDeathTests {
             h.assertTrue(
                     state.companionLife().followModeChoice(ownerId).orElse(false),
                     "the follow preference must survive");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void siblingsRespawnAtTheirOwnBedsAndOneRemovedKeepsTheOther(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        UUID ownerId = owner.getUUID();
+        BlockPos bed1 = new BlockPos(8, 2, 8);
+        BlockPos bed2 = new BlockPos(12, 2, 12);
+        for (BlockPos foot : List.of(bed1, bed2)) {
+            h.setBlock(foot, Blocks.BED.red().defaultBlockState());
+            h.setBlock(
+                    foot.north(),
+                    Blocks.BED.red().defaultBlockState().setValue(BlockStateProperties.BED_PART, BedPart.HEAD));
+        }
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Bunk").body().orElseThrow();
+        CompanionId firstId = first.companionId().orElseThrow();
+        CompanionId secondId = second.companionId().orElseThrow();
+        CompanionLifeData life = runtime.companionLife();
+        CompanionLifeData.RespawnPoint firstPoint =
+                new CompanionLifeData.RespawnPoint(h.getLevel().dimension(), h.absolutePos(bed1));
+        CompanionLifeData.RespawnPoint secondPoint =
+                new CompanionLifeData.RespawnPoint(h.getLevel().dimension(), h.absolutePos(bed2));
+        life.setRespawnPoint(ownerId, firstId, firstPoint);
+        life.setRespawnPoint(ownerId, secondId, secondPoint);
+
+        CompoundTag saved = (CompoundTag) CompanionLifeData.TYPE
+                .codec()
+                .encodeStart(NbtOps.INSTANCE, life)
+                .getOrThrow();
+        CompanionLifeData reloaded =
+                CompanionLifeData.TYPE.codec().parse(NbtOps.INSTANCE, saved).getOrThrow();
+        h.assertValueEqual(firstPoint, reloaded.respawnPoint(ownerId, firstId).orElse(null), "first saved bed");
+        h.assertValueEqual(secondPoint, reloaded.respawnPoint(ownerId, secondId).orElse(null), "second saved bed");
+
+        kill(first, h);
+        int[] stage = {0};
+        UUID[] dead = {second.getUUID()};
+        h.succeedWhen(() -> {
+            if (stage[0] == 0) {
+                CompanionEntity back = manager.findById(firstId)
+                        .filter(body -> !body.getUUID().equals(first.getUUID()))
+                        .orElse(null);
+                if (back == null) return;
+                h.assertTrue(
+                        back.position().distanceTo(Vec3.atCenterOf(firstPoint.bed())) <= 4.0,
+                        "the first sibling returned to its own bed, at " + back.position());
+                // Removing the first bed leaves the second sibling's checkpoint and respawn intact.
+                h.setBlock(bed1, Blocks.AIR.defaultBlockState());
+                h.setBlock(bed1.north(), Blocks.AIR.defaultBlockState());
+                h.assertValueEqual(
+                        secondPoint,
+                        life.respawnPoint(ownerId, secondId).orElse(null),
+                        "the other sibling keeps its own checkpoint after the first bed is gone");
+                kill(second, h);
+                stage[0] = 1;
+                return;
+            }
+            CompanionEntity back = manager.findById(secondId)
+                    .filter(body -> !body.getUUID().equals(dead[0]))
+                    .orElse(null);
+            if (back == null) return;
+            h.assertTrue(
+                    back.position().distanceTo(Vec3.atCenterOf(secondPoint.bed())) <= 4.0,
+                    "the second sibling returned to its own bed, at " + back.position());
+            h.assertTrue(
+                    life.respawnPoint(ownerId, firstId).isPresent(),
+                    "the removed bed's stored point is not silently cleared");
         });
     }
 

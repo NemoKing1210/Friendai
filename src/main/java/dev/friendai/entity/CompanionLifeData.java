@@ -22,20 +22,32 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 public final class CompanionLifeData extends SavedData {
     public record RespawnPoint(ResourceKey<Level> dimension, BlockPos bed) {}
 
-    /** @param followMode the owner's follow switch; empty until they make the choice, so the config default applies */
+    /**
+     * @param followMode the owner's follow switch; empty until they make the choice, so the config default applies
+     * @param companionRespawns per-companion checkpoints keyed by the logical companion id, falling back to the shared
+     *     {@code respawnPoint} for older saves and pre-roster companions
+     */
     private record OwnerState(
             boolean autoRespawn,
             String respawnPoint,
             boolean creativeMode,
             Optional<Boolean> followMode,
-            boolean outline) {
+            boolean outline,
+            Map<String, String> companionRespawns) {
         static final Codec<OwnerState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                         Codec.BOOL.optionalFieldOf("autoRespawn", true).forGetter(OwnerState::autoRespawn),
                         Codec.STRING.optionalFieldOf("respawnPoint", "").forGetter(OwnerState::respawnPoint),
                         Codec.BOOL.optionalFieldOf("creativeMode", false).forGetter(OwnerState::creativeMode),
                         Codec.BOOL.optionalFieldOf("followMode").forGetter(OwnerState::followMode),
-                        Codec.BOOL.optionalFieldOf("outline", false).forGetter(OwnerState::outline))
+                        Codec.BOOL.optionalFieldOf("outline", false).forGetter(OwnerState::outline),
+                        Codec.unboundedMap(Codec.STRING, Codec.STRING)
+                                .optionalFieldOf("companionRespawns", Map.of())
+                                .forGetter(OwnerState::companionRespawns))
                 .apply(instance, OwnerState::new));
+
+        OwnerState {
+            companionRespawns = companionRespawns == null ? Map.of() : Map.copyOf(companionRespawns);
+        }
     }
 
     private static final Codec<CompanionLifeData> CODEC = Codec.unboundedMap(UUIDUtil.STRING_CODEC, OwnerState.CODEC)
@@ -64,12 +76,29 @@ public final class CompanionLifeData extends SavedData {
     }
 
     private OwnerState state(UUID owner) {
-        return owners.getOrDefault(owner, new OwnerState(true, "", false, Optional.empty(), false));
+        return owners.getOrDefault(owner, new OwnerState(true, "", false, Optional.empty(), false, Map.of()));
     }
 
     public Optional<RespawnPoint> respawnPoint(UUID owner) {
-        String saved = state(owner).respawnPoint();
-        if (saved.isBlank()) {
+        return parseRespawn(state(owner).respawnPoint());
+    }
+
+    /**
+     * The checkpoint for one logical companion, falling back to the owner's shared legacy point when that companion
+     * has none of its own (an older save or a companion the roster has not recorded yet).
+     */
+    public Optional<RespawnPoint> respawnPoint(UUID owner, dev.friendai.foundation.companion.CompanionId companion) {
+        if (owner == null) return Optional.empty();
+        if (companion != null) {
+            Optional<RespawnPoint> own =
+                    parseRespawn(state(owner).companionRespawns().get(companion.toString()));
+            if (own.isPresent()) return own;
+        }
+        return respawnPoint(owner);
+    }
+
+    private static Optional<RespawnPoint> parseRespawn(String saved) {
+        if (saved == null || saved.isBlank()) {
             return Optional.empty();
         }
         int separator = saved.lastIndexOf('|');
@@ -89,6 +118,12 @@ public final class CompanionLifeData extends SavedData {
         }
     }
 
+    private static String encodeRespawn(RespawnPoint point) {
+        return point == null
+                ? ""
+                : point.dimension().identifier() + "|" + point.bed().asLong();
+    }
+
     public void setAutoRespawn(UUID owner, boolean enabled) {
         OwnerState current = state(owner);
         if (current.autoRespawn() != enabled) {
@@ -99,16 +134,15 @@ public final class CompanionLifeData extends SavedData {
                             current.respawnPoint(),
                             current.creativeMode(),
                             current.followMode(),
-                            current.outline()));
+                            current.outline(),
+                            current.companionRespawns()));
             setDirty();
         }
     }
 
     public void setRespawnPoint(UUID owner, RespawnPoint point) {
         OwnerState current = state(owner);
-        String next = point == null
-                ? ""
-                : point.dimension().identifier() + "|" + point.bed().asLong();
+        String next = encodeRespawn(point);
         if (!current.respawnPoint().equals(next)) {
             owners.put(
                     owner,
@@ -117,9 +151,42 @@ public final class CompanionLifeData extends SavedData {
                             next,
                             current.creativeMode(),
                             current.followMode(),
-                            current.outline()));
+                            current.outline(),
+                            current.companionRespawns()));
             setDirty();
         }
+    }
+
+    /** Sets one logical companion's own checkpoint, leaving the other siblings' points untouched. */
+    public void setRespawnPoint(
+            UUID owner, dev.friendai.foundation.companion.CompanionId companion, RespawnPoint point) {
+        if (companion == null) {
+            setRespawnPoint(owner, point);
+            return;
+        }
+        OwnerState current = state(owner);
+        String key = companion.toString();
+        String next = encodeRespawn(point);
+        String previous = current.companionRespawns().get(key);
+        if (next.equals(previous == null ? "" : previous)) {
+            return;
+        }
+        Map<String, String> points = new HashMap<>(current.companionRespawns());
+        if (next.isEmpty()) {
+            points.remove(key);
+        } else {
+            points.put(key, next);
+        }
+        owners.put(
+                owner,
+                new OwnerState(
+                        current.autoRespawn(),
+                        current.respawnPoint(),
+                        current.creativeMode(),
+                        current.followMode(),
+                        current.outline(),
+                        points));
+        setDirty();
     }
 
     /** The owner's follow switch, empty until they choose; the config default applies otherwise. */
@@ -138,7 +205,8 @@ public final class CompanionLifeData extends SavedData {
                             current.respawnPoint(),
                             current.creativeMode(),
                             Optional.of(enabled),
-                            current.outline()));
+                            current.outline(),
+                            current.companionRespawns()));
             setDirty();
         }
     }
@@ -153,7 +221,8 @@ public final class CompanionLifeData extends SavedData {
                             current.respawnPoint(),
                             enabled,
                             current.followMode(),
-                            current.outline()));
+                            current.outline(),
+                            current.companionRespawns()));
             setDirty();
         }
     }
@@ -173,7 +242,8 @@ public final class CompanionLifeData extends SavedData {
                             current.respawnPoint(),
                             current.creativeMode(),
                             current.followMode(),
-                            enabled));
+                            enabled,
+                            current.companionRespawns()));
             setDirty();
         }
     }
