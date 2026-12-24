@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.400.0] - 2026-12-24
+
+### Added
+- Free time now maintains an established base from measured facts: it replenishes a real food shortage, collects a finished furnace batch, and restores one known dark spot inside an approved loaded home with a carried torch. Each issue starts one bounded action, the companion moves on after the real effect is verified, and full stock, intact facilities or unapproved/unobserved areas cause no repeated work.
+
 ## [0.399.0] - 2026-12-24
 
 ### Added

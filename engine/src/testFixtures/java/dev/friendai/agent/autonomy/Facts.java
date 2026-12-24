@@ -49,6 +49,7 @@ final class Facts {
     private int planksTotal;
     private int plankFamilyBlocks;
     private String seedItem = "minecraft:wheat_seeds";
+    private MaintenanceFacts maintenance = MaintenanceFacts.NONE;
     private int cobblestone;
     private int dirt;
     private final List<TradeRef> trades = new ArrayList<>();
@@ -304,6 +305,11 @@ final class Facts {
         return this;
     }
 
+    Facts maintenance(MaintenanceFacts value) {
+        maintenance = value;
+        return this;
+    }
+
     AutonomyFacts build() {
         return new AutonomyFacts(
                 freeSlots,
@@ -350,6 +356,7 @@ final class Facts {
                         seedItem),
                 trades,
                 portalKnown,
-                now);
+                now,
+                maintenance);
     }
 }

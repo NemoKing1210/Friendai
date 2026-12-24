@@ -48,7 +48,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 
 | Package | Owns | Entry classes |
 |---|---|---|
-| `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder, durable development milestone | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder`, `DevelopmentPlan`, `FreeTimePriority`, `AutonomyBounds`, `SpendingFloors` |
+| `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder, durable development milestone | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder`, `DevelopmentPlan`, `FreeTimePriority`, `AutonomyBounds`, `SpendingFloors`, `MaintenanceFacts` |
 | `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
 | `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims and crew formation | `TeamAssignment`, `TeamAdmission`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |

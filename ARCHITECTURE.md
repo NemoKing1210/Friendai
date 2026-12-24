@@ -427,7 +427,10 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; `SpendingFloors` holds the owner's optional
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an
+    approved, loaded home; unknown or unapproved areas produce none); `NeedsAssessor` adds one bounded light
+    maintenance need, `ReflexPlans` places a carried torch at the exact site, and a completed maintenance shift cools
+    the light need so the companion moves on after the effect is verified; `SpendingFloors` holds the owner's optional
     minimum carried stock per item (`autonomy.spendFloors`), exposed as usable surplus in autonomy inventory facts and
     enforced for autonomous craft, smelt input and fuel, container withdrawals and deposits, while owner orders,
     handovers and urgent self-care stay on their existing paths; at most two model requests per shift, and a failed

@@ -46,7 +46,8 @@ public record AutonomyFacts(
         SelfFacts self,
         java.util.List<TradeRef> trades,
         boolean portalKnown,
-        long nowMillis) {
+        long nowMillis,
+        MaintenanceFacts maintenance) {
 
     public AutonomyFacts {
         stock = stock == null || stock.isEmpty() ? Map.of() : Map.copyOf(new EnumMap<>(stock));
@@ -59,6 +60,7 @@ public record AutonomyFacts(
         farms = farms == null ? List.of() : List.copyOf(farms);
         self = self == null ? SelfFacts.NONE : self;
         trades = trades == null ? List.of() : List.copyOf(trades);
+        maintenance = maintenance == null ? MaintenanceFacts.NONE : maintenance;
     }
 
     /** Self facts with safe defaults, for callers that predate them. */
@@ -116,7 +118,8 @@ public record AutonomyFacts(
                 SelfFacts.NONE,
                 List.of(),
                 false,
-                nowMillis);
+                nowMillis,
+                MaintenanceFacts.NONE);
     }
 
     public int count(StockKind kind) {

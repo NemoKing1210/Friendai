@@ -153,7 +153,23 @@ public final class NeedsAssessor {
                     Executor.DIRECTOR,
                     "food is low and there is no farm; breed or hunt animals near home"));
         }
-        if (f.count(StockKind.TORCHES) < TORCHES_LOW && f.count(StockKind.COAL) >= COAL_FOR_TORCHES) {
+        if (f.maintenance().hasDarkSite()) {
+            var site = f.maintenance().firstDarkSite();
+            if (f.count(StockKind.TORCHES) > 0) {
+                needs.add(new Need(
+                        NeedKind.LIGHT,
+                        43,
+                        Executor.REFLEX,
+                        "a known " + site.detail() + " at " + site.x() + "," + site.y() + "," + site.z()
+                                + "; light it with a carried torch"));
+            } else if (s.allowBuilding()) {
+                needs.add(new Need(
+                        NeedKind.LIGHT,
+                        41,
+                        Executor.DIRECTOR,
+                        "a known " + site.detail() + "; craft or obtain torches and light it"));
+            }
+        } else if (f.count(StockKind.TORCHES) < TORCHES_LOW && f.count(StockKind.COAL) >= COAL_FOR_TORCHES) {
             needs.add(new Need(
                     NeedKind.LIGHT,
                     40,

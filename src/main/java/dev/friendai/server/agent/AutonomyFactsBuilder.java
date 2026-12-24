@@ -1,7 +1,9 @@
 package dev.friendai.server.agent;
 
+import dev.friendai.agent.autonomy.AutonomyBounds;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.FarmRef;
+import dev.friendai.agent.autonomy.MaintenanceFacts;
 import dev.friendai.agent.autonomy.PlaceRef;
 import dev.friendai.agent.autonomy.SelfFacts;
 import dev.friendai.agent.autonomy.SpendingFloors;
@@ -19,6 +21,7 @@ import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.item.Tier;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
+import dev.friendai.foundation.places.PlaceProtection;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.interact.ContainerAccess;
 import dev.friendai.world.block.BlockMatcher;
@@ -251,6 +254,7 @@ final class AutonomyFactsBuilder {
                 .findFirst()
                 .map(r -> readyFurnaces(level, r.place()))
                 .orElse(0);
+        MaintenanceFacts maintenance = maintenance(companion, level, homeHere.orElse(null), placeService);
 
         return new AutonomyFacts(
                 free,
@@ -280,7 +284,78 @@ final class AutonomyFactsBuilder {
                 self,
                 tradeRefs,
                 portalKnown,
-                nowMillis);
+                nowMillis,
+                maintenance);
+    }
+
+    /** Known dark spots inside the home estate; unloaded or unapproved areas stay uninspected and unrefined. */
+    private static MaintenanceFacts maintenance(
+            CompanionEntity companion, ServerLevel level, PlaceQuery.Result home, PlaceService placeService) {
+        if (home == null || !home.sameDimension()) return MaintenanceFacts.NONE;
+        Place place = home.place();
+        var policy = AutonomyBounds.Policy.from(companion.serverSettings().autonomy());
+        if (!policy.buildPlaces().isEmpty() && !named(policy.buildPlaces(), place)) {
+            return new MaintenanceFacts(java.util.List.of(), true, false);
+        }
+        int radius = Math.min(6, place.radius());
+        java.util.List<Place> all = placeService.book(companion).all();
+        String dimension = level.dimension().identifier().toString();
+        java.util.List<MaintenanceFacts.Site> sites = new java.util.ArrayList<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = 0; dy <= Math.min(4, place.above()); dy++) {
+                    BlockPos at = new BlockPos(
+                            place.anchor().x() + dx,
+                            place.anchor().y() + dy,
+                            place.anchor().z() + dz);
+                    if (!level.hasChunkAt(at)) {
+                        return new MaintenanceFacts(java.util.List.of(), true, false);
+                    }
+                }
+            }
+        }
+        for (int dx = -radius; dx <= radius && sites.size() < 4; dx++) {
+            for (int dz = -radius; dz <= radius && sites.size() < 4; dz++) {
+                for (int dy = 0; dy <= Math.min(4, place.above()) && sites.size() < 4; dy++) {
+                    BlockPos at = new BlockPos(
+                            place.anchor().x() + dx,
+                            place.anchor().y() + dy,
+                            place.anchor().z() + dz);
+                    if (level.getBrightness(LightLayer.BLOCK, at) >= LightAreaTask.DARK_BELOW) continue;
+                    if (level.getBrightness(LightLayer.SKY, at) > 0 && !level.isDarkOutside()) continue;
+                    if (!level.getBlockState(at).getCollisionShape(level, at).isEmpty()) continue;
+                    BlockPos below = at.below();
+                    if (level.getBlockState(below)
+                            .getCollisionShape(level, below)
+                            .isEmpty()) continue;
+                    Place protectedBy = PlaceProtection.blocker(
+                                    all,
+                                    dimension,
+                                    new dev.friendai.foundation.spatial.Pos(at.getX(), at.getY(), at.getZ()),
+                                    "place_block",
+                                    true)
+                            .orElse(null);
+                    if (protectedBy != null && !named(policy.buildPlaces(), protectedBy)) continue;
+                    sites.add(new MaintenanceFacts.Site(
+                            MaintenanceFacts.Kind.LIGHT,
+                            at.getX(),
+                            at.getY(),
+                            at.getZ(),
+                            "dark spot at " + place.name()));
+                }
+            }
+        }
+        return new MaintenanceFacts(sites, true, true);
+    }
+
+    private static boolean named(java.util.List<String> approved, Place place) {
+        if (place == null) return false;
+        String name = place.name().strip().toLowerCase(java.util.Locale.ROOT);
+        if (approved.contains(name)) return true;
+        for (String alias : place.aliases()) {
+            if (alias != null && approved.contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) return true;
+        }
+        return false;
     }
 
     /** Remaining durability of one stack, 1 for anything that cannot wear out. */

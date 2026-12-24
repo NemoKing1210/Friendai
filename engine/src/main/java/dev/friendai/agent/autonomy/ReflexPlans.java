@@ -42,6 +42,7 @@ public final class ReflexPlans {
             case SURVIVE -> Optional.of(survivePlan(f));
             case COLLECT ->
                 f.homeHere().map(home -> List.of(step("go_to_place", "name", home.name()), step("collect_smelted")));
+            case LIGHT -> maintenanceLightPlan(f);
             default -> Optional.empty();
         };
     }
@@ -68,6 +69,21 @@ public final class ReflexPlans {
     /** The template for a need kind, for callers that only have the stored shift's kind. */
     public static Optional<List<ReflexStep>> fallback(NeedKind kind, AutonomyFacts f) {
         return fallback(new Need(kind, 50, Executor.DIRECTOR, ""), f);
+    }
+
+    /** One known dark maintenance site at home: approach and place the carried torch at the exact cell. */
+    private static Optional<List<ReflexStep>> maintenanceLightPlan(AutonomyFacts f) {
+        var site = f.maintenance().firstDarkSite();
+        if (site == null || f.count(StockKind.TORCHES) <= 0) return Optional.empty();
+        JsonObject place = new JsonObject();
+        place.addProperty("block", "minecraft:torch");
+        place.addProperty("x", site.x());
+        place.addProperty("y", site.y());
+        place.addProperty("z", site.z());
+        List<ReflexStep> steps = new ArrayList<>();
+        f.homeHere().ifPresent(home -> steps.add(step("go_to_place", "name", home.name())));
+        steps.add(new ReflexStep("place_block", place));
+        return Optional.of(List.copyOf(steps));
     }
 
     private static List<ReflexStep> survivePlan(AutonomyFacts f) {

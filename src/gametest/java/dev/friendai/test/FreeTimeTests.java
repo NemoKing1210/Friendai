@@ -2370,6 +2370,69 @@ public class FreeTimeTests {
         if (result.error()) throw new IllegalStateException(result.content());
     }
 
+    /** One known dark base site starts one bounded lighting action and stops once the real block is lit. */
+    @GameTest(
+            environment = "friendai-gametest:free_time_maintenance",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 800)
+    public void knownDarkBaseSiteStartsOneBoundedMaintenanceActionAndStopsAfterItIsLit(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.allowBuilding = true;
+        config.autonomy.approvedBuildPlaces = List.of("home");
+        runtime.applyConfig(config);
+        rememberPlace(h, c, "home", PlaceKind.HOUSE, 5, 2, 5, 4);
+        h.setBlock(new BlockPos(4, 2, 4), Blocks.AIR);
+        c.inventory().setItem(0, new ItemStack(Items.TORCH, 2));
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.LEGS, new ItemStack(Items.IRON_LEGGINGS));
+        c.setItemSlot(net.minecraft.world.entity.EquipmentSlot.FEET, new ItemStack(Items.IRON_BOOTS));
+        var driver = driver(h);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        FreeTimeTickTestAccess.tick(driver, c, System.currentTimeMillis() + 120_000L);
+        long[] phase = {0};
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            if (phase[0] == 0) {
+                h.assertValueEqual(
+                        c.inventory().countItem(Items.TORCH),
+                        1,
+                        "the maintenance used exactly one carried torch; state=" + driver.state(owner));
+                h.assertTrue(
+                        c.executionCoordinator().queue().archives().stream()
+                                .anyMatch(record -> record.goal().startsWith("free time: ")
+                                        && record.stepCount() == 2
+                                        && record.success()),
+                        "one bounded maintenance shift finished: "
+                                + c.executionCoordinator().queue().archives());
+                BlockPos anchor = h.absolutePos(new BlockPos(5, 2, 5));
+                int lit = 0;
+                for (int dx = -4; dx <= 4; dx++) {
+                    for (int dz = -4; dz <= 4; dz++) {
+                        for (int dy = 0; dy <= 4; dy++) {
+                            if (h.getLevel()
+                                    .getBlockState(anchor.offset(dx, dy, dz))
+                                    .is(Blocks.TORCH)) lit++;
+                        }
+                    }
+                }
+                h.assertValueEqual(lit, 1, "exactly one torch was placed inside the approved estate");
+                FreeTimeTickTestAccess.tick(driver, c, System.currentTimeMillis() + 180_000L);
+                var after = driver.state(owner);
+                h.assertTrue(
+                        after.shift() == null || after.shift().need() != NeedKind.LIGHT,
+                        "the resolved light site starts no repeated maintenance: " + after);
+                h.assertValueEqual(c.inventory().countItem(Items.TORCH), 1, "no second torch is spent");
+                driver.stop(owner, "test over");
+                phase[0] = 1;
+            }
+        });
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

@@ -64,8 +64,26 @@ public final class PlaceGuard {
         if (!c.autonomous() || !enabled(c)) {
             return null;
         }
-        return PlaceProtection.blocker(placesHere(c), dimension(c), toPos(pos), tool(c), true)
+        Place blocked = PlaceProtection.blocker(placesHere(c), dimension(c), toPos(pos), tool(c), true)
                 .orElse(null);
+        if (blocked != null && c.autonomous() && constructionApproved(c, blocked)) return null;
+        return blocked;
+    }
+
+    /** The owner explicitly approved this place for autonomous construction, so it is a work area there. */
+    private static boolean constructionApproved(TaskContext c, Place place) {
+        if (place == null) return false;
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        if (policy.buildPlaces().isEmpty()) return false;
+        if (AutonomyBounds.workKind(tool(c)) != AutonomyBounds.WorkKind.CONSTRUCTION) return false;
+        String name = place.name().strip().toLowerCase(java.util.Locale.ROOT);
+        if (policy.buildPlaces().contains(name)) return true;
+        for (String alias : place.aliases()) {
+            if (alias != null && policy.buildPlaces().contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** True when {@code pos} lies inside an owner-known place in the companion's dimension. */

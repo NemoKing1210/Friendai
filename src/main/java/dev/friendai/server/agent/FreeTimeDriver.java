@@ -775,6 +775,15 @@ public final class FreeTimeDriver {
         outcome.cooldownUntil()
                 .ifPresent(until ->
                         coolDownNeed(owner, companion.companionId().orElse(null), shift.need(), settledFacts, until));
+        if (success && shift.need() == NeedKind.LIGHT && shift.goal().contains("dark spot")) {
+            // One repaired maintenance site is enough for this cycle: move on instead of chaining lamp-by-lamp work.
+            coolDownNeed(
+                    owner,
+                    companion.companionId().orElse(null),
+                    NeedKind.LIGHT,
+                    settledFacts,
+                    ShiftOutcome.retryAt(now, config.get().autonomy.toSettings()));
+        }
         CompanionId body = companion.companionId().orElse(null);
         if (success) {
             // Any finished shift, template included, shows the companion is working: retry the director later.
