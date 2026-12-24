@@ -57,18 +57,36 @@ public final class PetOrderTask implements Task {
         Optional<Bond> found = service.bond(owner, kind);
         if (found.isEmpty()) return fail("I don't have a " + label());
         Bond bond = found.get();
-        TamableAnimal pet = livePet(c, bond);
         if (action.equals("forget")) {
-            service.forget(owner, kind);
-            if (pet != null && pet.getOwner() == c.companion()) {
+            TamableAnimal pet = c.level() instanceof ServerLevel level ? PetBondService.findPet(level, bond) : null;
+            if (pet == null) {
+                return fail("the " + label() + " is not here; " + PetBonds.location(bond));
+            }
+            var currentOwner = pet.getOwner();
+            boolean alreadyReleased =
+                    currentOwner == null || (currentOwner.getUUID() != null && owner.equals(currentOwner.getUUID()));
+            if (!alreadyReleased) {
+                boolean bondedCompanion = currentOwner instanceof dev.friendai.entity.CompanionEntity ownerBody
+                        && (bond.companionId() == null
+                                || bond.companionId()
+                                        .equals(ownerBody.companionId().orElse(null)));
+                if (!bondedCompanion) {
+                    return fail("the " + label() + " belongs to someone else");
+                }
                 pet.setOrderedToSit(false);
                 pet.setInSittingPose(false);
                 pet.setOwnerReference(EntityReference.of(owner));
+                var after = pet.getOwnerReference();
+                if (after == null || !owner.equals(after.getUUID())) {
+                    return fail("could not release the " + label() + " from my care");
+                }
             }
+            service.forget(owner, kind);
             summary = "forgot the " + label();
             terminal = TaskStatus.SUCCESS;
             return terminal;
         }
+        TamableAnimal pet = livePet(c, bond);
         if (pet == null) {
             return fail("the " + label() + " is not here; " + PetBonds.location(bond));
         }

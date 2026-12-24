@@ -853,7 +853,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Dragon combat GameTest. Create a cage requiring scaffold, destroy its crystal and verify cleanup. Stop a second run mid-cage and preserve an externally replaced block.
 
-- [ ] **883. Keep a pet bond until release of ownership is verified.**
+- [x] **883. Keep a pet bond until release of ownership is verified.**
 
   **Priority.** Major. Follow-up audit B16 at `f2e591708`.
 

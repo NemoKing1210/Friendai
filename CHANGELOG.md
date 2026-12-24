@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.438.0] - 2026-12-24
+
+### Fixed
+- Forgetting a pet now resolves the actual bonded animal in its recorded dimension even from another companion, verifies ownership is released to the owner before removing the bond, and keeps an unavailable or foreign pet's bond retryable.
+
 ## [0.437.0] - 2026-12-24
 
 ### Fixed

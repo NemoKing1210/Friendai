@@ -143,6 +143,15 @@ public final class PetBondService {
         }
     }
 
+    /** Resolves the bonded animal in the dimension recorded on the bond, regardless of the acting body's level. */
+    public static @org.jetbrains.annotations.Nullable TamableAnimal findPet(ServerLevel current, Bond bond) {
+        if (current == null || bond == null) return null;
+        ServerLevel petLevel = levelFor(current, bond.dimension());
+        if (petLevel == null) return null;
+        Entity found = petLevel.getEntity(bond.entityUuid());
+        return found instanceof TamableAnimal pet && pet.isAlive() && !pet.isRemoved() ? pet : null;
+    }
+
     private static ServerLevel levelFor(ServerLevel current, String dimension) {
         String here = current.dimension().identifier().toString();
         if (here.equals(dimension)) return current;
