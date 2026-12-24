@@ -234,7 +234,12 @@ public final class CollectSmeltedTask implements Task {
 
     private TaskStatus take(TaskContext c, Target current) {
         BlockPos pos = current.pos();
-        FurnaceJob job = settled.contains(pos) ? null : current.job();
+        if (settled.contains(pos)) {
+            // A station this order already settled is never revisited for a new player batch.
+            nextTarget();
+            return TaskStatus.RUNNING;
+        }
+        FurnaceJob job = current.job();
         if (job != null && !inJobDimension(c, job)) {
             noteOtherDimension(job);
             nextTarget();
@@ -512,7 +517,14 @@ public final class CollectSmeltedTask implements Task {
             return TaskStatus.FAILED;
         }
         if (waitTicks % WAIT_INTERVAL == 0) {
-            index = 0;
+            int next = 0;
+            while (next < targets.size() && settled.contains(targets.get(next).pos())) {
+                next++;
+            }
+            if (next >= targets.size()) {
+                return finish(c);
+            }
+            index = next;
             phase = Phase.APPROACH;
             approach = null;
             pendingCooking = false;

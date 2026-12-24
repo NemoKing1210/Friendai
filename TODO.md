@@ -745,7 +745,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** CompanionDeathTests. Force a live drop to become unreachable during a retrieval round, then open a path and collect on retry.
 
-- [ ] **874. Skip settled furnaces while waiting for other batches.**
+- [x] **874. Skip settled furnaces while waiting for other batches.**
 
   **Priority.** Major. Follow-up audit B07 at `f2e591708`.
 
