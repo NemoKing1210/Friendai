@@ -88,7 +88,7 @@ final class ShiftPlanRequester {
         void apply(UUID owner, CompanionEntity companion, NeedKind need, long nowMillis);
     }
 
-    /** Closing the shift the driver owns. */
+    /** Closing the shift the driver owns, with an optional typed failure code for the shift's diagnosis. */
     interface ShiftEnd {
         void finish(
                 UUID owner,
@@ -98,7 +98,8 @@ final class ShiftPlanRequester {
                 String summary,
                 ShiftStopWhen stopWhen,
                 long nowMillis,
-                boolean report);
+                boolean report,
+                String diagnosisKind);
     }
 
     /** One in-flight proposal. It owns its cancellation flag, so no callback reads a server-owned map off-thread. */
@@ -307,7 +308,8 @@ final class ShiftPlanRequester {
                                 refusedNow.reason().summary(),
                                 ShiftStopWhen.WORK_CONFLICTS,
                                 FreeTimeDriver.now(),
-                                false);
+                                false,
+                                refusedNow.reason().code());
                         return;
                     }
                     Optional<String> refused = error == null && proposal != null
@@ -323,7 +325,8 @@ final class ShiftPlanRequester {
                                 "the queue already holds this work",
                                 ShiftStopWhen.WORK_CONFLICTS,
                                 FreeTimeDriver.now(),
-                                true);
+                                true,
+                                "");
                         brains.plannerDebug(owner, "planner disposition=refused: " + refused.get());
                         logPlanner(owner, companion, subject, "fallback", "refused", durationMs, 0L);
                         return;
@@ -344,7 +347,8 @@ final class ShiftPlanRequester {
                                     "no plan: " + gate.reason(),
                                     ShiftStopWhen.WORK_CONFLICTS,
                                     now,
-                                    true);
+                                    true,
+                                    gate.code());
                             budgets.apply(owner, body).failed();
                             if (cooldown != null) {
                                 cooldown.apply(owner, companion, need, now);
@@ -443,7 +447,8 @@ final class ShiftPlanRequester {
                                 "no plan: " + endReason,
                                 ShiftStopWhen.WORK_CONFLICTS,
                                 now,
-                                !ownerWish);
+                                !ownerWish,
+                                code);
                         if (ownerWish) {
                             Shift failedWish = state.shiftFor(body);
                             String wish = failedWish == null ? "" : failedWish.goal();
@@ -506,7 +511,8 @@ final class ShiftPlanRequester {
                     refusedNow.reason().summary(),
                     ShiftStopWhen.WORK_CONFLICTS,
                     FreeTimeDriver.now(),
-                    false);
+                    false,
+                    refusedNow.reason().code());
             return;
         }
         long now = FreeTimeDriver.now();
@@ -551,7 +557,8 @@ final class ShiftPlanRequester {
                 "no plan: " + endReason,
                 ShiftStopWhen.WORK_CONFLICTS,
                 now,
-                !ownerWish);
+                !ownerWish,
+                "");
         if (ownerWish) {
             Shift failedWish = state.shiftFor(body);
             String wish = failedWish == null ? "" : failedWish.goal();

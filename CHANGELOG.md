@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.7] - 2026-12-24
+
+### Fixed
+- A free-time shift that fails because the planner reply was cut off or another typed planner failure now records that specific cause in its shift-end diagnosis instead of an unknown cause, without starting any task.
+
 ## [0.393.6] - 2026-12-24
 
 ### Fixed

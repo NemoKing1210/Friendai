@@ -625,11 +625,24 @@ public final class FreeTimeDriver {
             ShiftStopWhen stopWhen,
             long nowMillis,
             boolean report) {
+        finishShift(owner, companion, shift, success, summary, stopWhen, nowMillis, report, "");
+    }
+
+    private void finishShift(
+            UUID owner,
+            CompanionEntity companion,
+            Shift shift,
+            boolean success,
+            String summary,
+            ShiftStopWhen stopWhen,
+            long nowMillis,
+            boolean report,
+            String diagnosisKind) {
         // A shift that ends — on its deadline, because the owner came back or paused, or through an interruption —
         // ends what it was planning for: the request still with the provider stops retrying, and the one planning slot
         // is free for the next shift instead of waiting for an answer that can no longer be applied.
         invalidatePlanning(owner, companion.companionId().orElse(null));
-        reporter.finish(owner, companion, shift, success, summary, stopWhen, nowMillis, report);
+        reporter.finish(owner, companion, shift, success, summary, stopWhen, nowMillis, report, diagnosisKind);
     }
 
     /** Cancels a free-time plan on purpose, so its end is not reported as news. */

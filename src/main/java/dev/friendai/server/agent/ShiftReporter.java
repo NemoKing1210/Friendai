@@ -47,10 +47,21 @@ final class ShiftReporter {
             String summary,
             ShiftStopWhen stopWhen,
             long nowMillis,
-            boolean report) {
+            boolean report,
+            String diagnosisKind) {
         var diagnosis = success || summary == null || summary.isBlank()
                 ? null
                 : new dev.friendai.agent.recover.RecoveryAdvisor().diagnose("", summary, Set.of());
+        String kind = diagnosis == null ? "" : diagnosis.kind().name();
+        String detail = diagnosis == null ? "" : diagnosis.detail();
+        if (!success && diagnosisKind != null && !diagnosisKind.isBlank()) {
+            // A known planner or admission failure code is the cause even when the task-text rules would call the
+            // summary unclear; the detail stays the bounded summary and never includes a provider reply body.
+            kind = diagnosisKind;
+            if (detail.isBlank() || "unclear cause".equalsIgnoreCase(detail)) {
+                detail = summary == null ? "" : summary;
+            }
+        }
         if (companion != null && companion.companionId().isPresent()) {
             service.finishShift(owner, companion.companionId().orElseThrow(), success, summary, nowMillis, stopWhen);
         } else {
@@ -65,8 +76,8 @@ final class ShiftReporter {
                 success,
                 stopWhen.name(),
                 summary,
-                diagnosis == null ? "" : diagnosis.kind().name(),
-                diagnosis == null ? "" : diagnosis.detail()));
+                kind,
+                detail));
         if (report) {
             reportEnd(owner, companion, shift, success, summary, stopWhen);
         }

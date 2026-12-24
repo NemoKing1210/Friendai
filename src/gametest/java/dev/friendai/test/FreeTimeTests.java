@@ -2957,6 +2957,53 @@ public class FreeTimeTests {
         });
     }
 
+    @GameTest(maxTicks = 300)
+    public void truncatedPlannerFailureIsRecordedInShiftEndWithoutStartingATask(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        MockOwner owner = mockOwner(h);
+        drainSystemMessages(owner.channel());
+        CompanionEntity companion = registered(h, owner.player().getUUID());
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var brains = runtime.sessions();
+        brains.setGatewayOverride(
+                owner.player().getUUID(),
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("I could not plan that.", List.of(), StopReason.END, new Usage(0, 0))));
+        CompletableFuture<dev.friendai.agent.plan.PlanProposal> pending = new CompletableFuture<>();
+        brains.setPlannerOverride(owner.player().getUUID(), input -> pending);
+        var started =
+                driver(h).start(companion, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "make a small camp");
+        h.assertTrue(started.shift() != null, "the owner wish starts a shift");
+        pending.completeExceptionally(
+                new dev.friendai.agent.plan.PlannerException(new dev.friendai.agent.plan.PlanFailure(
+                        dev.friendai.agent.plan.PlanFailure.Code.TRUNCATED,
+                        "reply was cut at the output token limit",
+                        1)));
+
+        h.succeedWhen(() -> {
+            UUID ownerId = owner.player().getUUID();
+            var state = driver(h).state(ownerId);
+            if (state.shift() != null) return;
+            h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "no plan was started");
+            h.assertValueEqual(companion.executionCoordinator().queue().jobCount(), 0, "no task was started");
+            List<LogRecord> records = durableRecords(h, runtime, brains.logRootFor(ownerId));
+            LogRecord end = records.stream()
+                    .filter(record -> LogEvents.SHIFT_END.equals(record.event()))
+                    .filter(record -> record.data().getOrDefault("summary", "").contains("TRUNCATED"))
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(end != null, "shift.end carries the typed planner failure: " + records);
+            h.assertValueEqual("TRUNCATED", end.data().get("diagnosisKind"), "the known planner code is the diagnosis");
+            h.assertTrue(
+                    !end.data().getOrDefault("diagnosisDetail", "").contains("reply was cut"),
+                    "provider parser detail stays out of the shift diagnosis: " + end.data());
+            h.assertTrue(
+                    records.stream().noneMatch(record -> LogEvents.PLAN_DELIVERED.equals(record.event())),
+                    "no planner delivery was recorded for the failed shift");
+            driver(h).stop(ownerId, "test over");
+        });
+    }
+
     /** A chat turn during a shift that reaches for the owner is refused, and the work keeps running. */
     @GameTest(maxTicks = 3600)
     public void approachRefusedDuringShift(GameTestHelper h) {

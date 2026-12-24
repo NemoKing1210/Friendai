@@ -207,7 +207,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A focused lookahead test drives at least a changed goal and a changed execution gate or queue and sees distinct durable reasons and phases, with identical discard behavior.
 
-- [ ] **826. Carry typed planner failures into free-time shift diagnostics.**
+- [x] **826. Carry typed planner failures into free-time shift diagnostics.**
 
   **Problem and observable result.** Plan failure has a known type, but the shift reporter infers a separate result from a generic task-style message. Finished item 812 caps requests and repairs, but does not preserve this diagnosis if a failure still occurs.
 
