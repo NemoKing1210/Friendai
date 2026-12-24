@@ -197,7 +197,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** LlmPlannerTest or a planner-adapter test interleaves two independently built planners for one companion. Each consultation receives a distinct ID and retains that ID through its repair and terminal records.
 
-- [ ] **825. Retain the reason a prepared plan becomes stale.**
+- [x] **825. Retain the reason a prepared plan becomes stale.**
 
   **Problem and observable result.** Goal changes, execution gates and queue/authority changes can produce the same reason. A safety discard cannot be distinguished from unnecessary lookahead churn.
 

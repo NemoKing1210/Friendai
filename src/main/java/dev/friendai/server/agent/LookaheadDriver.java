@@ -81,7 +81,8 @@ final class LookaheadDriver {
             PlanProposal proposal,
             Caller actor,
             String queueEpoch,
-            long startedNanos) {}
+            long startedNanos,
+            long readyNanos) {}
 
     private record PreparedTemplate(
             LookaheadPolicy.ShiftNext subject,
@@ -347,19 +348,10 @@ final class LookaheadDriver {
         PreparedPlan plan = preparedPlans.get(key);
         if (plan != null) {
             Goal live = board.find(plan.subject().goalId()).orElse(null);
-            boolean stale = live == null
-                    || live.status() != GoalStatus.ACTIVE
-                    || live.planId() != plan.subject().planId()
-                    || !GoalRevision.same(live, plan.goalSnapshot())
-                    || gate.pausedOrStopped()
-                    || gate.suspended()
-                    || gate.combatOrAsleep()
-                    || gate.autonomy() == null
-                    || gate.autonomy() == Autonomy.PASSIVE
-                    || !QueueEpoch.of(queue, plan.subject().planId()).equals(plan.queueEpoch());
-            if (stale) {
+            String reason = preparedPlanStaleReason(plan, live, gate, queue);
+            if (!reason.isEmpty()) {
                 preparedPlans.remove(key, plan);
-                noteStale(owner, companion, plan.subject(), plan.startedNanos(), "goal-changed");
+                noteStale(owner, companion, plan.subject(), plan.startedNanos(), plan.readyNanos(), "prepared", reason);
             }
         }
         PreparedTemplate template = preparedTemplates.get(key);
@@ -501,7 +493,7 @@ final class LookaheadDriver {
                 active.subject().goalId(), active.subject().unmet());
         if (!current || active.request().isCancelled() || error != null || proposal == null) {
             if (!current || active.request().isCancelled()) {
-                noteStale(owner, companion, active.subject(), active.startedNanos(), "cancelled");
+                noteStale(owner, companion, active.subject(), active.startedNanos(), -1L, "request", "cancelled");
             } else {
                 PlanFailure failure =
                         PlanFailure.unwrap(error) instanceof PlannerException planner ? planner.failure() : null;
@@ -516,7 +508,7 @@ final class LookaheadDriver {
             return;
         }
         if (!brains.acceptingWork() || !isCurrentBody(owner, companion)) {
-            noteStale(owner, companion, active.subject(), active.startedNanos(), "body-changed");
+            noteStale(owner, companion, active.subject(), active.startedNanos(), -1L, "request", "body-changed");
             return;
         }
         GoalBoard board = goals.board(owner);
@@ -525,28 +517,49 @@ final class LookaheadDriver {
                 || live.status() != GoalStatus.ACTIVE
                 || live.planId() != active.subject().planId()
                 || !GoalRevision.same(live, goalSnapshot)) {
-            noteStale(owner, companion, active.subject(), active.startedNanos(), "goal-changed");
+            noteStale(owner, companion, active.subject(), active.startedNanos(), -1L, "request", "goal-changed");
             return;
         }
         LookaheadPolicy.Gate gate =
                 gate(owner, companion, brains.sessionFor(companion).orElse(null), config.get());
         if (!answersStillAllowed(owner, companion, gate)) {
-            noteStale(owner, companion, active.subject(), active.startedNanos(), "gate-changed");
+            noteStale(owner, companion, active.subject(), active.startedNanos(), -1L, "request", "gate-changed");
             return;
         }
         var currentQueue = companion.executionCoordinator().queue();
         String epoch = QueueEpoch.of(currentQueue, active.subject().planId());
         if (!epoch.equals(active.queueEpoch())) {
-            noteStale(owner, companion, active.subject(), active.startedNanos(), "queue-changed");
+            noteStale(owner, companion, active.subject(), active.startedNanos(), -1L, "request", "queue-changed");
             return;
         }
         BodyKey key = bodyKey(owner, companion);
         preparedPlans.put(
                 key,
                 new PreparedPlan(
-                        active.subject(), goalSnapshot, proposal, actor, active.queueEpoch(), active.startedNanos()));
+                        active.subject(),
+                        goalSnapshot,
+                        proposal,
+                        actor,
+                        active.queueEpoch(),
+                        active.startedNanos(),
+                        System.nanoTime()));
         brains.plannerDebug(
                 owner, "preparedPlan.prepared goal #" + active.subject().goalId());
+    }
+
+    /** The bounded stale reason for one prepared goal plan, or empty while it is still valid. */
+    private static String preparedPlanStaleReason(
+            PreparedPlan plan, Goal live, LookaheadPolicy.Gate gate, JobQueue queue) {
+        if (live == null
+                || live.status() != GoalStatus.ACTIVE
+                || live.planId() != plan.subject().planId()) {
+            return "goal-changed";
+        }
+        if (!GoalRevision.same(live, plan.goalSnapshot())) return "goal-changed";
+        if (gate.pausedOrStopped() || gate.suspended() || gate.combatOrAsleep()) return "gate-changed";
+        if (gate.autonomy() == null || gate.autonomy() == Autonomy.PASSIVE) return "gate-changed";
+        if (!QueueEpoch.of(queue, plan.subject().planId()).equals(plan.queueEpoch())) return "queue-changed";
+        return "";
     }
 
     private boolean answersStillAllowed(UUID owner, CompanionEntity companion, LookaheadPolicy.Gate gate) {
@@ -569,14 +582,24 @@ final class LookaheadDriver {
         PreparedPlan prepared = preparedPlans.remove(key);
         if (prepared == null || prepared.subject().planId() != planId) {
             if (prepared != null) {
-                noteStale(owner, companion, prepared.subject(), prepared.startedNanos(), "wrong-plan");
+                noteStale(
+                        owner,
+                        companion,
+                        prepared.subject(),
+                        prepared.startedNanos(),
+                        prepared.readyNanos(),
+                        "boundary",
+                        "wrong-plan");
             }
             if (hasActiveGoal(owner)) {
                 noteMissed(owner, companion, "goal");
             }
             return false;
         }
-        long durationMs = (System.nanoTime() - prepared.startedNanos()) / 1_000_000L;
+        long nowNanos = System.nanoTime();
+        long durationMs = (nowNanos - prepared.startedNanos()) / 1_000_000L;
+        long providerMs = Math.max(0L, (prepared.readyNanos() - prepared.startedNanos()) / 1_000_000L);
+        long heldMs = Math.max(0L, (nowNanos - prepared.readyNanos()) / 1_000_000L);
         PlanSubject.ActiveGoal subject = new PlanSubject.ActiveGoal(
                 prepared.subject().goalId(), prepared.subject().unmet());
         GoalBoard board = goals.board(owner);
@@ -588,16 +611,20 @@ final class LookaheadDriver {
         // (criteria, order, owner, lessons, budget) still rejects it, and the snapshot is refreshed to the live goal so
         // the admission below sees the current stage rather than the pre-boundary one.
         boolean stageOnly = live != null && GoalRevision.sameIgnoringStage(live, prepared.goalSnapshot());
+        String boundaryReason = "";
         if (live == null
                 || live.status() != GoalStatus.ACTIVE
                 || live.planId() != 0
-                || !(stageOnly || GoalRevision.same(live, prepared.goalSnapshot()))
-                || !answersStillAllowed(owner, companion, gate)
-                || !QueueEpoch.of(companion.executionCoordinator().queue(), planId)
-                        .equals(prepared.queueEpoch())) {
-            brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, "fallback", "stale", durationMs, 0L));
-            companion.executionCoordinator().loopMetrics().preparedPlanStale();
-            brains.plannerDebug(owner, "preparedPlan.stale goal #" + subject.goalId());
+                || !(stageOnly || GoalRevision.same(live, prepared.goalSnapshot()))) {
+            boundaryReason = "goal-changed";
+        } else if (!answersStillAllowed(owner, companion, gate)) {
+            boundaryReason = "gate-changed";
+        } else if (!QueueEpoch.of(companion.executionCoordinator().queue(), planId)
+                .equals(prepared.queueEpoch())) {
+            boundaryReason = "queue-changed";
+        }
+        if (!boundaryReason.isEmpty()) {
+            rejectPrepared(owner, companion, subject, durationMs, providerMs, heldMs, boundaryReason, "boundary");
             return false;
         }
         Caller liveActor = brains.currentCaller(companion, prepared.actor().uuid());
@@ -605,9 +632,7 @@ final class LookaheadDriver {
                 || liveActor.access() == null
                 || prepared.actor().access() == null
                 || liveActor.access().ordinal() < prepared.actor().access().ordinal()) {
-            brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, "fallback", "stale", durationMs, 0L));
-            companion.executionCoordinator().loopMetrics().preparedPlanStale();
-            brains.plannerDebug(owner, "preparedPlan.stale authority goal #" + subject.goalId());
+            rejectPrepared(owner, companion, subject, durationMs, providerMs, heldMs, "authority-changed", "boundary");
             return false;
         }
         Optional<ToolResult> admitted = brains.admitPrepared(
@@ -618,9 +643,7 @@ final class LookaheadDriver {
                 live == null ? prepared.goalSnapshot() : live,
                 prepared.proposal());
         if (admitted.isEmpty()) {
-            brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, "fallback", "stale", durationMs, 0L));
-            companion.executionCoordinator().loopMetrics().preparedPlanStale();
-            brains.plannerDebug(owner, "preparedPlan.stale goal-changed #" + subject.goalId());
+            rejectPrepared(owner, companion, subject, durationMs, providerMs, heldMs, "admission-refused", "boundary");
             return false;
         }
         ToolResult result = admitted.get();
@@ -631,10 +654,16 @@ final class LookaheadDriver {
                     || content.contains("already met")
                     || content.contains("access was revoked");
             String code = stale ? "stale" : "refused";
+            String reason = !stale
+                    ? "admission-refused"
+                    : content.contains("access was revoked") ? "access-revoked" : "goal-changed";
             if (stale) companion.executionCoordinator().loopMetrics().preparedPlanStale();
             else companion.executionCoordinator().loopMetrics().preparedPlanRefused();
-            brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, "fallback", code, durationMs, 0L));
-            brains.plannerDebug(owner, "preparedPlan." + code + " goal #" + subject.goalId());
+            brains.logPlanner(
+                    owner,
+                    companion,
+                    attemptWithFacts(subject, "fallback", code, durationMs, "boundary", reason, providerMs, heldMs));
+            brains.plannerDebug(owner, "preparedPlan." + code + " goal #" + subject.goalId() + " " + reason);
             return false;
         }
         long newPlanId = planIdIn(result.content());
@@ -793,20 +822,69 @@ final class LookaheadDriver {
             CompanionEntity companion,
             LookaheadPolicy.GoalStage subject,
             long startedNanos,
+            long readyNanos,
+            String phase,
             String reason) {
-        long durationMs = (System.nanoTime() - startedNanos) / 1_000_000L;
+        long nowNanos = System.nanoTime();
+        long durationMs = Math.max(0L, (nowNanos - startedNanos) / 1_000_000L);
+        long providerMs;
+        long heldMs;
+        if (readyNanos > 0L) {
+            providerMs = Math.max(0L, (readyNanos - startedNanos) / 1_000_000L);
+            heldMs = Math.max(0L, (nowNanos - readyNanos) / 1_000_000L);
+        } else {
+            providerMs = durationMs;
+            heldMs = 0L;
+        }
         companion.executionCoordinator().loopMetrics().preparedPlanStale();
         brains.logPlanner(
                 owner,
                 companion,
-                new PlannerAttempt(
+                attemptWithFacts(
                         new PlanSubject.ActiveGoal(subject.goalId(), subject.unmet()),
-                        1,
                         "fallback",
                         "stale",
                         durationMs,
-                        0L));
-        brains.plannerDebug(owner, "preparedPlan.stale goal #" + subject.goalId() + " " + reason);
+                        phase,
+                        reason,
+                        providerMs,
+                        heldMs));
+        brains.plannerDebug(owner, "preparedPlan.stale goal #" + subject.goalId() + " " + phase + " " + reason);
+    }
+
+    private void rejectPrepared(
+            UUID owner,
+            CompanionEntity companion,
+            PlanSubject.ActiveGoal subject,
+            long durationMs,
+            long providerMs,
+            long heldMs,
+            String reason,
+            String phase) {
+        companion.executionCoordinator().loopMetrics().preparedPlanStale();
+        brains.logPlanner(
+                owner,
+                companion,
+                attemptWithFacts(subject, "fallback", "stale", durationMs, phase, reason, providerMs, heldMs));
+        brains.plannerDebug(owner, "preparedPlan.stale goal #" + subject.goalId() + " " + phase + " " + reason);
+    }
+
+    /** One fallback attempt with bounded stale reason/phase and separate provider and holding time. */
+    private static PlannerAttempt attemptWithFacts(
+            PlanSubject subject,
+            String disposition,
+            String code,
+            long durationMs,
+            String phase,
+            String reason,
+            long providerMs,
+            long heldMs) {
+        Map<String, String> facts = new java.util.LinkedHashMap<>();
+        facts.put("phase", phase);
+        facts.put("reason", reason);
+        facts.put("providerMs", Long.toString(Math.max(0L, providerMs)));
+        facts.put("heldMs", Long.toString(Math.max(0L, heldMs)));
+        return new PlannerAttempt(subject, 1, disposition, code, durationMs, 0L, facts);
     }
 
     private void noteMissed(UUID owner, CompanionEntity companion, String kind) {

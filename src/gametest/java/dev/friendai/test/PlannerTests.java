@@ -756,6 +756,80 @@ public class PlannerTests {
             var facts = c.executionCoordinator().loopMetrics().facts(System.currentTimeMillis());
             h.assertTrue(Integer.parseInt(facts.get("preparedPlan.stale")) >= 1, "the stale drop is counted: " + facts);
             h.assertTrue(Integer.parseInt(facts.get("preparedPlan.hit")) == 0, "nothing stale was admitted: " + facts);
+            h.assertTrue(
+                    brains.debug().logOf(owner).after(0, 100).stream()
+                            .anyMatch(entry -> entry.text().contains("planner fallback")
+                                    && entry.text().contains("phase=")
+                                    && entry.text().contains("reason=goal-changed")),
+                    "the stale fallback record names its phase and goal reason");
+        });
+    }
+
+    /** A changed execution gate records its own stale reason while discarding the prepared plan identically. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500, environment = "friendai-gametest:lookahead_goal")
+    public void lookahead_records_a_gate_change_distinctly_from_a_goal_change(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.agent.autonomy = "assistive";
+        cfg.agent.plannerMode = "auto";
+        cfg.agent.goalTickSec = 600;
+        cfg.brain.cooldownMs = 0;
+        cfg.autonomy.enabled = false;
+        state.applyConfig(cfg);
+        UUID owner = player.getUUID();
+        CompanionSessions brains = state.sessions();
+        AtomicInteger plannerCalls = new AtomicInteger();
+        brains.setPlannerOverride(owner, input -> {
+            plannerCalls.incrementAndGet();
+            CompletableFuture<PlanProposal> pending = new CompletableFuture<>();
+            h.runAfterDelay(10, () -> pending.complete(waitProposal(5)));
+            return pending;
+        });
+        brains.setGatewayOverride(
+                owner,
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        Caller ownerCaller = new Caller(owner, "Steve", AccessLevel.OWNER);
+        String setGoal = "{\"text\":\"Bring bread\",\"criteria\":[{\"text\":\"owner has bread\","
+                + "\"type\":\"has_item\",\"item\":\"minecraft:bread\",\"count\":1}]}";
+        h.assertFalse(
+                brains.runTool(owner, tool("set_goal", setGoal), ownerCaller).error(), "set_goal failed");
+        long goalId = state.goals().board(owner).primary().orElseThrow().id();
+        String queueJson = "{\"goal\":\"Bring bread\",\"goal_id\":" + goalId
+                + ",\"steps\":[{\"tool\":\"wait\",\"args\":{\"seconds\":6}}]}";
+        ToolResult queued = brains.runTool(owner, tool("queue_add", queueJson), ownerCaller);
+        h.assertFalse(queued.error(), "queue_add failed: " + queued.content());
+        long firstPlan = planId(queued.content());
+        h.runAfterDelay(45, () -> {
+            h.assertTrue(plannerCalls.get() == 1, "the lookahead planner was asked: " + plannerCalls.get());
+            c.executionCoordinator().setPaused(true);
+        });
+        h.succeedWhen(() -> {
+            h.assertValueEqual(1, plannerCalls.get(), "one lookahead planner request");
+            var stale = brains.debug().logOf(owner).after(0, 100).stream()
+                    .filter(entry -> entry.text().contains("planner fallback")
+                            && entry.text().contains("reason=")
+                            && entry.text().contains("phase="))
+                    .toList();
+            if (stale.isEmpty()) return;
+            String text = stale.getLast().text();
+            h.assertTrue(text.contains("reason=gate-changed"), "the gate reason is durable: " + text);
+            h.assertTrue(text.contains("phase=prepared"), "the holding phase is durable: " + text);
+            h.assertTrue(
+                    text.contains("providerMs=") && text.contains("heldMs="),
+                    "provider elapsed time and holding time are separate: " + text);
+            var facts = c.executionCoordinator().loopMetrics().facts(System.currentTimeMillis());
+            h.assertTrue(Integer.parseInt(facts.get("preparedPlan.stale")) >= 1, "the stale drop is counted: " + facts);
+            h.assertTrue(Integer.parseInt(facts.get("preparedPlan.hit")) == 0, "nothing stale was admitted: " + facts);
+            h.assertTrue(
+                    c.executionCoordinator().queue().plans().stream().allMatch(plan -> plan.id() == firstPlan),
+                    "no stale next plan was queued; plans="
+                            + c.executionCoordinator().queue().plans());
+            c.executionCoordinator().setPaused(false);
         });
     }
 

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.6] - 2026-12-24
+
+### Fixed
+- Prepared lookahead plans that are discarded now record why they became stale (goal, gate, queue, authority or admission change) and how long the provider answered versus how long the plan was held, instead of one undifferentiated stale reason.
+
 ## [0.393.5] - 2026-12-24
 
 ### Fixed

@@ -3239,6 +3239,8 @@ and bounded reply, while owner status and menu diagnostics show the effective pl
 total planner attempts and validates profile selection; schema 16 adds the free-time watchdog timeout.
 
 
+Lookahead stale fallback records carry the bounded phase and reason (`goal-changed`, `gate-changed`, `queue-changed`, `authority-changed`, `admission-refused`, request `cancelled`/`body-changed`) and separate `providerMs` from `heldMs` in the existing `planner.attempt` record; the discard behavior stays the same.
+
 Crew travelling uses `CrewFormation`: same-owner followers get distinct open-terrain slots, a single-file line in
 constrained passages, and a bounded regroup wait for a lagging sibling. `FollowTask` may follow either the owner or
 one same-owner companion by `CompanionId`, with a leader-role mode that resolves the roster primary live so a

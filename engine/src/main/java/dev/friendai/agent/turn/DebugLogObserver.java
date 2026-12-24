@@ -204,7 +204,11 @@ public final class DebugLogObserver implements BrainObserver {
                 cause,
                 attempt.durationMs(),
                 "planner " + attempt.disposition() + " " + subject
-                        + (attempt.failureCode().isEmpty() ? "" : " " + attempt.failureCode()),
+                        + (attempt.failureCode().isEmpty() ? "" : " " + attempt.failureCode())
+                        + (attempt.facts().containsKey("providerMs")
+                                ? " providerMs=" + attempt.facts().get("providerMs") + " heldMs="
+                                        + attempt.facts().getOrDefault("heldMs", "0")
+                                : ""),
                 data,
                 null);
     }
