@@ -2075,6 +2075,162 @@ public class BuildTests {
      * A gather child that advances its own progress for longer than the task's stall window must keep a build alive;
      * the build's stale progress stamp made the watchdog kill the TAKE phase while it was actively gathering.
      */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void materialSupplyWaitingReportsChildMaterialAndDeadline(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Blueprint single = parse("""
+                {
+                  "palette": { "S": "minecraft:sponge" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "S" } ]
+                }
+                """);
+        BuildTask.ObtainFactory factory = (item, count) -> waitingGather(42, 120);
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(result);
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 4));
+        BuildTask build = new BuildTask(single, origin, Placement.rotationFor(Direction.SOUTH), true, true, factory);
+        runner.start(build, "build_structure");
+        boolean[] checked = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (build.waitingTicks() < 0 && result.status == null) return;
+            if (!checked[0]) {
+                h.assertValueEqual(42, build.waitingTicks(), "the gather child's wait ticks reach the build");
+                h.assertValueEqual(120, build.waitingLimitTicks(), "the gather child's deadline reaches the build");
+                String status = build.debugStatus();
+                h.assertTrue(status.contains("taking materials"), "the TAKE phase is named: " + status);
+                h.assertTrue(status.contains("minecraft:sponge"), "the gathered material is named: " + status);
+                h.assertTrue(status.contains("obtain sponge"), "the active child is named: " + status);
+                h.assertTrue(status.contains("wait deadline 120"), "the declared deadline is reported: " + status);
+                checked[0] = true;
+            }
+            if (result.status != null) {
+                h.assertTrue(result.status == TaskStatus.FAILED, "the stalled wait still fails truthfully");
+                h.succeed();
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aNonWaitingGatherChildStillFailsOnMissingProgress(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        Blueprint single = parse("""
+                {
+                  "palette": { "S": "minecraft:sponge" },
+                  "ops": [ { "op": "box", "from": [0,0,0], "to": [0,0,0], "block": "S" } ]
+                }
+                """);
+        BuildTask.ObtainFactory factory = (item, count) -> stalledGather();
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1, () -> false);
+        runner.setEventSink(result);
+        BlockPos origin = h.absolutePos(new BlockPos(4, 2, 4));
+        BuildTask build = new BuildTask(single, origin, Placement.rotationFor(Direction.SOUTH), true, true, factory);
+        runner.start(build, "build_structure");
+        boolean[] sawNoWait = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            String status = build.debugStatus();
+            if (status.contains("no declared wait")) sawNoWait[0] = true;
+            if (result.status == null) return;
+            h.assertTrue(
+                    sawNoWait[0] || status.contains("no declared wait"), "the missing wait was reported: " + status);
+            h.assertValueEqual(TaskStatus.FAILED, result.status, "a non-waiting stalled child fails normally");
+            h.assertTrue(
+                    result.summary.contains("no progress for"),
+                    "the stall watchdog names missing progress, not an expired declared wait: " + result.summary);
+            h.succeed();
+        });
+    }
+
+    private static Task waitingGather(int waiting, int limit) {
+        return new Task() {
+            @Override
+            public String type() {
+                return "obtain_item";
+            }
+
+            @Override
+            public void start(TaskContext context) {}
+
+            @Override
+            public TaskStatus tick(TaskContext context) {
+                return TaskStatus.RUNNING;
+            }
+
+            @Override
+            public void stop(TaskContext context) {}
+
+            @Override
+            public String describe() {
+                return "obtain sponge";
+            }
+
+            @Override
+            public String debugStatus() {
+                return "step 1 explore 3/100 ticks";
+            }
+
+            @Override
+            public String resultSummary() {
+                return "still gathering";
+            }
+
+            @Override
+            public int waitingTicks() {
+                return waiting;
+            }
+
+            @Override
+            public int waitingLimitTicks() {
+                return limit;
+            }
+
+            @Override
+            public long progressStamp() {
+                return 0L;
+            }
+        };
+    }
+
+    private static Task stalledGather() {
+        return new Task() {
+            @Override
+            public String type() {
+                return "obtain_item";
+            }
+
+            @Override
+            public void start(TaskContext context) {}
+
+            @Override
+            public TaskStatus tick(TaskContext context) {
+                return TaskStatus.RUNNING;
+            }
+
+            @Override
+            public void stop(TaskContext context) {}
+
+            @Override
+            public String describe() {
+                return "obtain sponge";
+            }
+
+            @Override
+            public String resultSummary() {
+                return "stalled";
+            }
+
+            @Override
+            public long progressStamp() {
+                return 0L;
+            }
+        };
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void gatherProgressKeepsTheBuildOutOfTheStallWatchdog(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

@@ -167,7 +167,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** In ObtainPlannerTest and ObtainTests, a torch shortage with no visible source never produces wall-torch exploration. A supported natural ore permits search and a valid recipe permits crafting. Compare rejected exploration attempts in the same fixture.
 
-- [ ] **822. Report the active material-supply step while a build is waiting.**
+- [x] **822. Report the active material-supply step while a build is waiting.**
 
   **Problem and observable result.** The report points at placement while the build is gathering supplies. The log does not establish whether the child had declared a bounded wait at that time.
 

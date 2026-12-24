@@ -178,6 +178,41 @@ final class BuildMaterialSupply {
         return child == dev.friendai.task.ProgressWatch.UNKNOWN ? 0L : child;
     }
 
+    /** The declared wait of the active gather child, or -1 when it declares none. */
+    int waitingTicks() {
+        return gatherTask == null ? -1 : gatherTask.waitingTicks();
+    }
+
+    /** The active gather child's own wait deadline in ticks, or zero when it has none. */
+    int waitingLimitTicks() {
+        if (gatherTask == null || gatherTask.waitingTicks() < 0) return 0;
+        return gatherTask.waitingLimitTicks();
+    }
+
+    /**
+     * What the TAKE phase is doing now: the storage session or the active gather child, the material it is gathering
+     * and its declared wait deadline when it has one. Read by the build's diagnostics and wait hooks so a waiting
+     * build never reports a bare placement stage while its material supply is the active work.
+     */
+    String debugStatus() {
+        if (takeSession != null) {
+            String material = takeKey == null ? "material" : takeKey.substring(0, Math.max(0, takeKey.indexOf('|')));
+            return "storage take " + material + " x" + takeCount + " from "
+                    + (takeTarget == null ? "-" : targetCoords(takeTarget));
+        }
+        if (gatherTask != null) {
+            int limit = waitingLimitTicks();
+            return "gather " + host.itemId(gatherItem) + " x" + gatherCount + " child " + gatherTask.describe()
+                    + " [" + gatherTask.debugStatus() + "], "
+                    + (limit > 0 ? "wait deadline " + limit + " ticks" : "no declared wait");
+        }
+        return "selecting materials";
+    }
+
+    private static String targetCoords(BlockPos pos) {
+        return pos.getX() + " " + pos.getY() + " " + pos.getZ();
+    }
+
     Map<Item, Integer> missing(TaskContext c) {
         if (c.canUseCreativeAction(CreativeAction.FREE_MATERIALS)) {
             return Map.of();

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.3] - 2026-12-24
+
+### Fixed
+- A build gathering missing materials now reports the active supply step, material and declared wait deadline instead of a placement status, while a stalled child with no declared wait still fails normally.
+
 ## [0.393.2] - 2026-12-24
 
 ### Fixed

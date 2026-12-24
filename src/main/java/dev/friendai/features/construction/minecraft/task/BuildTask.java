@@ -2381,6 +2381,17 @@ public final class BuildTask implements Task {
         return placedCount * 1_000_000L + (phase == Phase.TAKE ? Math.max(0L, supply.progressStamp()) : 0L);
     }
 
+    /** A gather child that declared its own wait reports it through the build; one with none lets the stall watch fire. */
+    @Override
+    public int waitingTicks() {
+        return phase == Phase.TAKE ? supply.waitingTicks() : -1;
+    }
+
+    @Override
+    public int waitingLimitTicks() {
+        return phase == Phase.TAKE ? supply.waitingLimitTicks() : 0;
+    }
+
     @Override
     public String describe() {
         String part = "";
@@ -2534,6 +2545,10 @@ public final class BuildTask implements Task {
 
     @Override
     public String debugStatus() {
+        if (phase == Phase.TAKE) {
+            return "build taking materials: " + supply.debugStatus() + " at " + coords(origin) + ", waiting="
+                    + waitingTicks() + "/" + waitingLimitTicks();
+        }
         String cell = currentPos == null ? "-" : coords(currentPos);
         String why = refusal != null
                 ? refusal.cause()
