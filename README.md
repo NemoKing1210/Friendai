@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.404.0-blue)
+![Version](https://img.shields.io/badge/version-0.405.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -53,7 +53,7 @@ When a shared facility milestone needs a real item and its placement, free sibli
 
 Tell the crew or one companion to follow another companion or the leader ("everyone follow the leader", "follow Ada"), and the leader can order nearby teammates to follow it; "follow me" returns everyone to following you. Keep teammates within speaking distance to hear them coordinate. They can ask each other about current work or carried supplies and occasionally chat during a lull. Ask one to share a specific item or a small mixed kit with a named teammate and watch the giver drop the whole bundle once for the receiver to pick up; two companions of yours can swap items in one trip, a request can relay what it receives to you or another teammate, and a blocked or partial pickup records the exact leftovers for a follow-up collection order.
 
-In the Tasks tab you can select a live job and pause, resume or defer that single job without touching other eligible work; stale or another companion's rows are refused. You can keep up to eight named recurring routines per owner, such as morning feeding and evening torch replenishment; each has its own due time, replacing or cancelling one leaves the others untouched, and a saved single routine loads as the first of the collection. When a companion shows a plan for your approval, the Overview tab shows a pending plan card with the actual validated steps, expiry and Approve/Reject buttons; the card acts on that exact proposal, disappears when it expires or is replaced, and the `/friendai plan approve <id>` command keeps working.
+An ordinary `go_to` across a wide river now uses a carried boat as one travel order: the companion walks to shore, launches its own boat, rows, docks, recovers the boat and continues on foot to the destination; an unowned nearby boat is never taken, and a river without a safe landing fails at the shore without spending the boat. In the Tasks tab you can select a live job and pause, resume or defer that single job without touching other eligible work; stale or another companion's rows are refused. You can keep up to eight named recurring routines per owner, such as morning feeding and evening torch replenishment; each has its own due time, replacing or cancelling one leaves the others untouched, and a saved single routine loads as the first of the collection. When a companion shows a plan for your approval, the Overview tab shows a pending plan card with the actual validated steps, expiry and Approve/Reject buttons; the card acts on that exact proposal, disappears when it expires or is replaced, and the `/friendai plan approve <id>` command keeps working.
 
 ## Requirements
 

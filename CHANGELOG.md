@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.405.0] - 2026-12-24
+
+### Added
+- A single ordinary `go_to` can now cross a wide river with the companion's carried boat as one travel order: the companion walks to shore, launches its own boat (never a nearby unowned one), rows, docks physically, recovers the boat and continues on foot to the destination. A river without a safe landing fails honestly at the shore without spending the boat, and cancelling mid-river releases control and leaves exactly one recoverable boat.
+
 ## [0.404.0] - 2026-12-24
 
 ### Added

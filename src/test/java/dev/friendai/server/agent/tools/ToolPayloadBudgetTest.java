@@ -57,7 +57,7 @@ class ToolPayloadBudgetTest {
 
     static final int RECOVERY_BYTES = 77_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
-    static final int ACTION_NOTES = 6_700;
+    static final int ACTION_NOTES = 6_900;
 
     /** One turn's input: the words, whose turn it is, and whether a plan is blocked. */
     private record Script(String text, TurnKind turn, boolean blocked) {}

@@ -38,7 +38,7 @@ public final class MovementTools implements FeatureToolContributor {
     private static final String STAY_HINT =
             "- Use stay to wait where you are; it ends early when queued work is ready, and it is not a way to refuse following.";
     private static final String GO_TO_HINT =
-            "- Use go_to for one destination the owner named; it may dig and bridge, stays in your dimension, and reports a failure when no route exists.";
+            "- Use go_to for one destination the owner named; it may dig and bridge, crosses a wide water barrier with a carried boat when a safe landing exists, stays in your dimension, and reports a failure when no route exists.";
     private static final String PORTAL_HINT =
             "- Use travel_through_portal to go to the nether, the end or back to the overworld. It walks into a lit"
                     + " portal within 16 blocks or a remembered one, builds and lights a nether portal from 10 obsidian"

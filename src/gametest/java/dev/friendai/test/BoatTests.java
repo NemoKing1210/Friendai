@@ -2,6 +2,7 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.features.navigation.minecraft.task.GoToTask;
 import dev.friendai.features.navigation.minecraft.task.NavigationCheckpoints;
 import dev.friendai.features.navigation.minecraft.task.RideVehicleTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
@@ -12,7 +13,9 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
@@ -70,6 +73,34 @@ public class BoatTests {
                     h.setBlock(x, 2, z, Blocks.STONE);
                     h.setBlock(x, 3, z, Blocks.STONE);
                 }
+            }
+        }
+    }
+
+    /** A wide river with a far bank extending well beyond the river for an ordinary go_to destination. */
+    private static void goToRiverArena(GameTestHelper h, boolean landing) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 0; x <= 15; x++) {
+            for (int z = 0; z <= 11; z++) {
+                h.setBlock(x, 2, z, Blocks.AIR);
+                h.setBlock(x, 3, z, Blocks.AIR);
+                h.setBlock(x, 4, z, Blocks.AIR);
+                h.setBlock(x, 5, z, Blocks.AIR);
+            }
+        }
+        for (int x = 0; x <= 15; x++) {
+            for (int z = 0; z <= 11; z++) {
+                if (x <= 1 || (landing && x >= 11) || (!landing && x >= 14)) {
+                    h.setBlock(x, 2, z, Blocks.STONE);
+                    h.setBlock(x, 3, z, Blocks.STONE);
+                }
+            }
+        }
+        int waterRight = landing ? 10 : 12;
+        for (int x = 2; x <= waterRight; x++) {
+            for (int z = 2; z <= 9; z++) {
+                h.setBlock(x, 2, z, Blocks.WATER);
+                h.setBlock(x, 3, z, Blocks.WATER);
             }
         }
     }
@@ -306,5 +337,139 @@ public class BoatTests {
         h.assertTrue(task.resultSummary().contains("goal_not_water"), task.resultSummary());
         h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "the carried boat was not consumed");
         h.succeed();
+    }
+
+    /**
+     * One ordinary go_to across a wide river walks to the shore, launches the carried owned boat, rows, docks
+     * physically, retrieves it and continues on foot beyond the far bank. A nearby unowned empty boat is untouched.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2_000)
+    public void goToCrossesAWideRiverWithItsOwnedBoatAndContinuesOnFoot(GameTestHelper h) {
+        goToRiverArena(h, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        var unrelated = h.spawn(EntityTypes.OAK_BOAT, 3, 4, 2);
+        unrelated.setPos(h.absoluteVec(new Vec3(3.5, 4.0, 2.5)));
+        Vec3 destination = new Vec3(14.5, 4.0, 6.5);
+        GoToTask task = new GoToTask(h.absoluteVec(destination));
+        Outcome out = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 180, () -> false);
+        runner.setEventSink(out);
+        runner.start(task, "go_to");
+        AbstractBoat[] ownBoat = {null};
+        boolean[] boatOverWater = {false};
+        boolean[] dockedOnFarBank = {false};
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
+            runner.tick();
+            if (c.getVehicle() instanceof AbstractBoat boat) {
+                if (boat != unrelated) ownBoat[0] = boat;
+                BlockPos at = boat.blockPosition();
+                if (h.getLevel().getFluidState(at).is(FluidTags.WATER)
+                        || h.getLevel().getFluidState(at.below()).is(FluidTags.WATER)) {
+                    boatOverWater[0] = true;
+                }
+            } else if (ownBoat[0] != null && ownBoat[0].isAlive()) {
+                dockedOnFarBank[0] = true;
+            }
+            h.assertTrue(out.status != null, "still travelling: " + task.resultSummary());
+            h.assertTrue(out.status == TaskStatus.SUCCESS, "go_to failed: " + out.summary);
+            h.assertTrue(
+                    ownBoat[0] != null && ownBoat[0] != unrelated,
+                    "the automatic leg launched its own carried boat, never the nearby unowned one");
+            h.assertTrue(boatOverWater[0], "the owned boat physically crossed the river water");
+            h.assertTrue(dockedOnFarBank[0], "the companion physically dismounted at the far bank");
+            h.assertTrue(
+                    c.position().distanceTo(h.absoluteVec(destination)) <= 2.0,
+                    "the companion travelled beyond the far bank to the land destination, at "
+                            + h.relativePos(c.blockPosition()));
+            h.assertTrue(
+                    !c.isInWater() && !c.isInLava() && !c.isOnFire(),
+                    "the companion finished on land beyond the far bank");
+            h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "the owned boat came back once");
+            h.assertTrue(unrelated.isAlive() && !unrelated.isRemoved(), "the unowned nearby boat is untouched");
+            h.assertTrue(
+                    h.getLevel()
+                            .getEntitiesOfClass(
+                                    AbstractBoat.class,
+                                    new AABB(h.absoluteVec(destination), h.absoluteVec(destination)).inflate(8.0),
+                                    boat -> boat.isAlive() && !boat.isRemoved() && boat != unrelated)
+                            .isEmpty(),
+                    "the owned boat was broken and picked up, leaving no duplicate hull");
+        });
+    }
+
+    /** A river with no viable landing fails honestly at the shore without spending or duplicating the boat. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void goToRefusesARiverWithoutAViableLanding(GameTestHelper h) {
+        goToRiverArena(h, false);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        Vec3 destination = new Vec3(14.5, 4.0, 6.5);
+        GoToTask task = new GoToTask(h.absoluteVec(destination));
+        Outcome out = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 180, () -> false);
+        runner.setEventSink(out);
+        runner.start(task, "go_to");
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(out.status != null, "still travelling: " + task.resultSummary());
+            h.assertTrue(out.status == TaskStatus.FAILED, "no viable landing must fail, got " + out.status);
+            h.assertTrue(out.summary.contains("safe landing"), out.summary);
+            h.assertTrue(
+                    c.position().distanceTo(h.absoluteVec(new Vec3(1.5, 4.0, 5.5))) <= 3.0,
+                    "the companion stays at the shore instead of claiming arrival, at "
+                            + h.relativePos(c.blockPosition()));
+            h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "the carried boat is not spent");
+            h.assertTrue(
+                    h.getLevel()
+                            .getEntitiesOfClass(
+                                    AbstractBoat.class,
+                                    new AABB(h.absoluteVec(destination), h.absoluteVec(destination)).inflate(8.0),
+                                    boat -> boat.isAlive() && !boat.isRemoved())
+                            .isEmpty(),
+                    "no boat was dropped for an unsafe landing");
+        });
+    }
+
+    /** Cancelling an in-progress automatic water leg releases control and leaves exactly one recoverable boat. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1_200)
+    public void cancellingAnAutomaticBoatLegReleasesControlAndLeavesOneBoat(GameTestHelper h) {
+        goToRiverArena(h, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        Vec3 destination = new Vec3(14.5, 4.0, 6.5);
+        GoToTask task = new GoToTask(h.absoluteVec(destination));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        task.start(context);
+        AbstractBoat[] boatRef = {null};
+        boolean[] cancelled = {false};
+        int[] waited = {0};
+        h.succeedWhen(() -> {
+            if (!cancelled[0]) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.RUNNING, "ended before cancellation: " + task.resultSummary());
+                if (c.getVehicle() instanceof AbstractBoat boat
+                        && boat.getDeltaMovement().horizontalDistanceSqr() > 0.01) {
+                    boatRef[0] = boat;
+                    task.stop(context);
+                    cancelled[0] = true;
+                }
+                return;
+            }
+            h.assertTrue(
+                    boatRef[0] != null && boatRef[0].isAlive() && !boatRef[0].isRemoved(),
+                    "the launched boat stays in the world as one recoverable boat");
+            int owned = InventoryOps.count(c.inventory(), OAK_BOAT)
+                    + h.getLevel()
+                            .getEntitiesOfClass(
+                                    AbstractBoat.class,
+                                    c.getBoundingBox().inflate(48.0),
+                                    boat -> boat.isAlive() && !boat.isRemoved())
+                            .size();
+            h.assertValueEqual(owned, 1, "cancellation leaves exactly one boat, never a duplicate");
+            h.assertTrue(!task.resultSummary().contains("reached"), "cancellation never claims arrival");
+            double speed = boatRef[0].getDeltaMovement().horizontalDistance();
+            if (++waited[0] < 160 && speed > 0.01) {
+                return;
+            }
+            h.assertTrue(speed <= 0.02, "the stopped boat coasts to rest without an active control override: " + speed);
+        });
     }
 }

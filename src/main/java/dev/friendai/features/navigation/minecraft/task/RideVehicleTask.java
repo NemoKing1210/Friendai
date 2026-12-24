@@ -15,6 +15,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
@@ -105,6 +106,12 @@ public final class RideVehicleTask implements Task {
     private final Vec3 destination;
     private final Kind kind;
     private final Role role;
+    /**
+     * An automatic travel leg uses only the boat the companion carries, never an empty boat left nearby by someone
+     * else, and retrieves only the hull it launched itself.
+     */
+    private final boolean carriedOnly;
+
     private boolean ownBoat;
     private @Nullable BlockPos launchWater;
     private @Nullable BlockPos launchAim;
@@ -149,10 +156,16 @@ public final class RideVehicleTask implements Task {
     }
 
     public RideVehicleTask(Vec3 destination, Kind kind, Role role, boolean ownBoat, @Nullable UUID vehicleId) {
+        this(destination, kind, role, ownBoat, vehicleId, false);
+    }
+
+    public RideVehicleTask(
+            Vec3 destination, Kind kind, Role role, boolean ownBoat, @Nullable UUID vehicleId, boolean carriedOnly) {
         this.destination = destination;
         this.kind = kind == null ? Kind.ANY : kind;
         this.role = role == null ? Role.HELM : role;
-        this.ownBoat = ownBoat;
+        this.carriedOnly = carriedOnly;
+        this.ownBoat = ownBoat || carriedOnly;
         this.vehicleId = vehicleId;
         if (this.role == Role.PASSENGER && this.kind == Kind.MINECART) {
             throw new IllegalArgumentException("the passenger role only applies to boats");
@@ -459,21 +472,23 @@ public final class RideVehicleTask implements Task {
             if (launchPending) {
                 return checkLaunchedBoat(c);
             }
-            List<Entity> found = c.level()
-                    .getEntitiesOfClass(
-                            Entity.class,
-                            companion.getBoundingBox().inflate(SEARCH_RADIUS),
-                            entity -> entity.isAlive() && matches(entity));
-            if (!found.isEmpty()) {
-                found.sort(Comparator.comparingDouble(entity -> entity.distanceToSqr(companion)));
-                for (Entity entity : found) {
-                    if (entity.getPassengers().isEmpty()) {
-                        setVehicle(entity);
-                        return Resolve.READY;
+            if (!carriedOnly) {
+                List<Entity> found = c.level()
+                        .getEntitiesOfClass(
+                                Entity.class,
+                                companion.getBoundingBox().inflate(SEARCH_RADIUS),
+                                entity -> entity.isAlive() && matches(entity));
+                if (!found.isEmpty()) {
+                    found.sort(Comparator.comparingDouble(entity -> entity.distanceToSqr(companion)));
+                    for (Entity entity : found) {
+                        if (entity.getPassengers().isEmpty()) {
+                            setVehicle(entity);
+                            return Resolve.READY;
+                        }
                     }
+                    summary = "the " + label(found.getFirst()) + " is occupied";
+                    return Resolve.FAILED;
                 }
-                summary = "the " + label(found.getFirst()) + " is occupied";
-                return Resolve.FAILED;
             }
             if (kind != Kind.MINECART && carriedBoats(companion) > 0) {
                 return tryLaunchFromStock(c, companion);
@@ -932,6 +947,27 @@ public final class RideVehicleTask implements Task {
         }
         retrieving = false;
         docking = false;
+    }
+
+    /** Restores an automatic owned-boat leg from the same v1 checkpoint shape as the explicit ride task. */
+    static Optional<RideVehicleTask> restore(String data, boolean carriedOnly) {
+        if (data == null || data.isBlank()) return Optional.empty();
+        try {
+            String[] p = data.split("\\|", -1);
+            if (p.length != 8 || !"v1".equals(p[0])) return Optional.empty();
+            double x = Double.parseDouble(p[1]);
+            double y = Double.parseDouble(p[2]);
+            double z = Double.parseDouble(p[3]);
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return Optional.empty();
+            Kind kind = Kind.parse(p[4]);
+            Role role = Role.parse(p[5]);
+            if (!(p[6].equals("true") || p[6].equals("false"))) return Optional.empty();
+            boolean ownBoat = Boolean.parseBoolean(p[6]);
+            UUID vehicleId = p[7].isBlank() ? null : UUID.fromString(p[7]);
+            return Optional.of(new RideVehicleTask(new Vec3(x, y, z), kind, role, ownBoat, vehicleId, carriedOnly));
+        } catch (RuntimeException invalid) {
+            return Optional.empty();
+        }
     }
 
     @Override

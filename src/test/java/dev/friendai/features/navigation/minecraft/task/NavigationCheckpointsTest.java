@@ -168,4 +168,13 @@ class NavigationCheckpointsTest {
         assertEquals(RideVehicleTask.Kind.ANY, RideVehicleTask.Kind.parse("any"), "the saved name parses back");
         assertEquals(RideVehicleTask.Kind.ANY, RideVehicleTask.Kind.parse("ANY"), "case does not matter");
     }
+
+    @Test
+    void aWalkKeepsAnInProgressAutomaticBoatLegCheckpoint() {
+        String saved = "14.500000,4.000000,6.500000,0,minecraft:overworld|boat:v1|10.5|4.0|6.5|BOAT|HELM|true|";
+        GoToTask restored = restore(NavigationCheckpoints.goTo(new TaskState("go_to", saved), null), GoToTask.class);
+        assertEquals(saved, restored.saveData(), "the in-progress water leg survives the walk checkpoint");
+        assertTrue(NavigationCheckpoints.goTo(new TaskState("go_to", "1,2,3,0,minecraft:overworld|boat:"), null)
+                .isEmpty());
+    }
 }
