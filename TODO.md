@@ -994,7 +994,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Carry autonomous origin through shared-objective admission, execution and restoration. Reuse the free-time eligibility and live policy checks, including explicit stop and approved places.
   **Done when.** `TeamDelegationTests` starts a milestone with a stopped sibling, rejects a route outside the approved radius, and disables building while a prerequisite runs. The sibling stays stopped, the route stays inside its limits, and the dependent build makes no world changes. An eligible owner-directed job still follows its normal path.
 
-- [ ] **896. Respect protected food stock during routine free-time acquisition.**
+- [x] **896. Respect protected food stock during routine free-time acquisition.**
   **Priority.** P0. Follow-up to 833.
   **Problem and observable result.** Ordinary `get_food` can remove the last protected food from a known chest. Stock-up should take only permitted surplus and try another eligible source when necessary.
   **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/GetFoodTask.java:296,452,472` and `src/main/java/dev/friendai/task/interact/ContainerTakeRun.java:189`.

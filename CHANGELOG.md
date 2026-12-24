@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.454.0] - 2026-12-24
+
+### Fixed
+- Routine food acquisition now takes only food above the owner's protected spending floor, chooses another eligible chest when the first has no surplus, rechecks the floor immediately before withdrawing, and keeps explicit orders and emergency self-care unchanged.
+
 ## [0.453.0] - 2026-12-24
 
 ### Fixed

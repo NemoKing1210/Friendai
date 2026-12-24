@@ -294,16 +294,37 @@ public final class GetFoodTask implements Task {
     }
 
     /** The nearest known storage container that actually holds ready-to-eat food the quest may take. */
-    private static Optional<BlockPos> nearestFoodContainer(TaskContext c) {
+    private static Optional<BlockPos> nearestFoodContainer(TaskContext c, boolean protectFloors) {
+        java.util.Map<String, Integer> floors = protectFloors
+                ? dev.friendai.agent.autonomy.SpendingFloors.of(
+                        c.companion().serverSettings().autonomy())
+                : java.util.Map.of();
         for (BlockPos pos : ContainerAccess.known(c, CONTAINER_RADIUS)) {
             Optional<Container> container = ContainerAccess.at(c.level(), pos);
             if (container.isEmpty()) {
                 continue;
             }
-            for (int slot = 0; slot < container.get().getContainerSize(); slot++) {
-                if (isReadyFood(c.companion(), container.get().getItem(slot))) {
-                    return Optional.of(pos);
+            java.util.Map<String, Integer> totals = new java.util.LinkedHashMap<>();
+            if (!floors.isEmpty()) {
+                for (int slot = 0; slot < container.get().getContainerSize(); slot++) {
+                    ItemStack stack = container.get().getItem(slot);
+                    if (!stack.isEmpty()) totals.merge(idOf(stack), stack.getCount(), Integer::sum);
                 }
+            }
+            for (int slot = 0; slot < container.get().getContainerSize(); slot++) {
+                ItemStack stack = container.get().getItem(slot);
+                if (!isReadyFood(c.companion(), stack)) continue;
+                int allowed = stack.getCount();
+                if (!floors.isEmpty()) {
+                    String id = idOf(stack);
+                    allowed = Math.min(
+                            allowed,
+                            Math.max(
+                                    0,
+                                    totals.getOrDefault(id, 0)
+                                            - dev.friendai.agent.autonomy.SpendingFloors.floor(floors, id)));
+                }
+                if (allowed > 0) return Optional.of(pos);
             }
         }
         return Optional.empty();
@@ -339,7 +360,8 @@ public final class GetFoodTask implements Task {
         CompanionEntity companion = c.companion();
         return switch (option) {
             case COOKING -> hasRawFood(c, respectCommitments) && hasAllowedFuel(c);
-            case CHEST -> nearestFoodContainer(c).isPresent();
+            case CHEST ->
+                nearestFoodContainer(c, c.autonomous() && respectCommitments).isPresent();
             case BAKING -> (respectCommitments ? wheatAvailable(c) : wheatCount(companion)) >= WHEAT_PER_BREAD;
             case HARVESTING -> nearestMatureCrop(c).isPresent();
             case HUNTING -> nearestHuntable(c) != null;
@@ -375,7 +397,7 @@ public final class GetFoodTask implements Task {
         ServerLevel level = c.level();
         return switch (option) {
             case COOKING -> foodTasks.cook(remaining);
-            case CHEST -> new TakeFoodFromChestTask(remaining);
+            case CHEST -> new TakeFoodFromChestTask(remaining, c.autonomous() && !spendingCommitments);
             case BAKING -> {
                 int wheat = spendingCommitments ? wheatCount(companion) : wheatAvailable(c);
                 int loaves = Math.min(remaining, wheat / WHEAT_PER_BREAD);
@@ -423,14 +445,16 @@ public final class GetFoodTask implements Task {
     /** Chest contents are inspected only after the companion has walked to and opened a known container. */
     private static final class TakeFoodFromChestTask implements Task {
         private final int wanted;
+        private final boolean protectFloors;
         private final ContainerSession session;
         private String summary = "";
 
-        private TakeFoodFromChestTask(int wanted) {
+        private TakeFoodFromChestTask(int wanted, boolean protectFloors) {
             this.wanted = wanted;
+            this.protectFloors = protectFloors;
             this.session = new ContainerSession(
                     null,
-                    GetFoodTask::nearestFoodContainer,
+                    c -> nearestFoodContainer(c, protectFloors),
                     false,
                     () -> "no known storage container within " + CONTAINER_RADIUS + " blocks",
                     position -> "the storage container is no longer there");
@@ -452,9 +476,26 @@ public final class GetFoodTask implements Task {
         private TaskStatus takeFood(TaskContext c, BlockPos containerPos, Container container) {
             int bestSlot = -1;
             FoodProperties best = null;
+            java.util.Map<String, Integer> floors = protectFloors && c.autonomous()
+                    ? dev.friendai.agent.autonomy.SpendingFloors.of(
+                            c.companion().serverSettings().autonomy())
+                    : java.util.Map.of();
+            java.util.Map<String, Integer> totals = new java.util.LinkedHashMap<>();
+            if (!floors.isEmpty()) {
+                for (int slot = 0; slot < container.getContainerSize(); slot++) {
+                    ItemStack stack = container.getItem(slot);
+                    if (!stack.isEmpty()) totals.merge(idOf(stack), stack.getCount(), Integer::sum);
+                }
+            }
             for (int slot = 0; slot < container.getContainerSize(); slot++) {
                 ItemStack stack = container.getItem(slot);
                 if (!isReadyFood(c.companion(), stack)) continue;
+                if (!floors.isEmpty()) {
+                    String id = idOf(stack);
+                    int surplus =
+                            totals.getOrDefault(id, 0) - dev.friendai.agent.autonomy.SpendingFloors.floor(floors, id);
+                    if (surplus <= 0) continue;
+                }
                 FoodProperties food = stack.get(DataComponents.FOOD);
                 if (best == null
                         || food.nutrition() > best.nutrition()
@@ -465,11 +506,24 @@ public final class GetFoodTask implements Task {
             }
             if (bestSlot < 0) {
                 summary = "the " + ContainerAccess.shortLabel(c.level(), containerPos) + " at " + coords(containerPos)
-                        + " has no ready food";
+                        + (floors.isEmpty()
+                                ? " has no ready food"
+                                : " has no ready food above the owner's protected floor");
                 return TaskStatus.FAILED;
             }
             ItemStack source = container.getItem(bestSlot);
-            ItemStack removed = container.removeItem(bestSlot, Math.min(wanted, source.getCount()));
+            int allowed = Math.min(wanted, source.getCount());
+            if (!floors.isEmpty()) {
+                String id = idOf(source);
+                int surplus = totals.getOrDefault(id, 0) - dev.friendai.agent.autonomy.SpendingFloors.floor(floors, id);
+                allowed = Math.min(allowed, Math.max(0, surplus));
+            }
+            if (allowed <= 0) {
+                summary = "the ready food in the " + ContainerAccess.shortLabel(c.level(), containerPos) + " at "
+                        + coords(containerPos) + " is protected by the owner's spending floor";
+                return TaskStatus.FAILED;
+            }
+            ItemStack removed = container.removeItem(bestSlot, allowed);
             int taken = removed.getCount();
             ItemStack leftover = c.companion().inventory().addItem(removed);
             taken -= leftover.getCount();
