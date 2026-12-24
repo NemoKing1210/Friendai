@@ -66,6 +66,16 @@ public final class FreeTimeSave {
             companionCooldowns.add(companion.toString(), body);
         });
         root.add("companionCooldowns", companionCooldowns);
+        JsonObject development = new JsonObject();
+        state.development().forEach((companion, milestone) -> {
+            JsonObject row = new JsonObject();
+            row.addProperty("id", milestone.milestoneId());
+            row.addProperty("started", milestone.startedMillis());
+            row.addProperty("next", milestone.nextStep());
+            row.addProperty("blocker", milestone.blocker());
+            development.add(companion.toString(), row);
+        });
+        if (!development.isEmpty()) root.add("development", development);
         root.add("away", strings(state.away()));
         return root.toString();
     }
@@ -147,6 +157,25 @@ public final class FreeTimeSave {
                     }
                 }
             }
+            Map<CompanionId, DevelopmentPlan.State> development = new java.util.LinkedHashMap<>();
+            if (root.has("development") && root.get("development").isJsonObject()) {
+                for (Map.Entry<String, JsonElement> entry :
+                        root.getAsJsonObject("development").entrySet()) {
+                    CompanionId companion = CompanionId.parse(entry.getKey()).orElse(null);
+                    if (companion == null || !entry.getValue().isJsonObject()) continue;
+                    try {
+                        JsonObject row = entry.getValue().getAsJsonObject();
+                        DevelopmentPlan.State state = new DevelopmentPlan.State(
+                                row.get("id").getAsString(),
+                                row.get("started").getAsLong(),
+                                row.has("next") ? row.get("next").getAsString() : "",
+                                row.has("blocker") ? row.get("blocker").getAsString() : "");
+                        if (state.active()) development.put(companion, state);
+                    } catch (RuntimeException badRow) {
+                        // Skip this milestone only; the rest of the free-time state still restores.
+                    }
+                }
+            }
             return Optional.of(new FreeTime(
                     root.get("on").getAsBoolean(),
                     FreeTime.Origin.valueOf(root.get("origin").getAsString()),
@@ -161,7 +190,8 @@ public final class FreeTimeSave {
                     strings(root.getAsJsonArray("away")),
                     shifts,
                     awaitingCompanions,
-                    companionCooldowns));
+                    companionCooldowns,
+                    development));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

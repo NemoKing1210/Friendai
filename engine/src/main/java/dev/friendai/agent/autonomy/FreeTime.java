@@ -35,7 +35,8 @@ public record FreeTime(
         List<String> away,
         Map<CompanionId, Shift> companionShifts,
         Set<CompanionId> awaitingCompanions,
-        Map<CompanionId, Map<NeedKind, Long>> companionCooldowns) {
+        Map<CompanionId, Map<NeedKind, Long>> companionCooldowns,
+        Map<CompanionId, DevelopmentPlan.State> development) {
 
     public static final int MAX_HISTORY = 5;
     public static final int MAX_LESSONS = 5;
@@ -73,6 +74,7 @@ public record FreeTime(
                 away,
                 Map.of(),
                 Set.of(),
+                Map.of(),
                 Map.of());
     }
 
@@ -105,6 +107,41 @@ public record FreeTime(
                 away,
                 companionShifts,
                 awaitingCompanions,
+                Map.of(),
+                Map.of());
+    }
+
+    /** The roster shape with per-companion cooldowns but no stored development milestones yet. */
+    public FreeTime(
+            boolean on,
+            Origin origin,
+            String wish,
+            long sinceMillis,
+            Shift shift,
+            boolean awaitingChoice,
+            long nextShiftId,
+            List<ShiftRecord> history,
+            List<String> lessons,
+            Map<NeedKind, Long> cooldownUntil,
+            List<String> away,
+            Map<CompanionId, Shift> companionShifts,
+            Set<CompanionId> awaitingCompanions,
+            Map<CompanionId, Map<NeedKind, Long>> companionCooldowns) {
+        this(
+                on,
+                origin,
+                wish,
+                sinceMillis,
+                shift,
+                awaitingChoice,
+                nextShiftId,
+                history,
+                lessons,
+                cooldownUntil,
+                away,
+                companionShifts,
+                awaitingCompanions,
+                companionCooldowns,
                 Map.of());
     }
 
@@ -159,6 +196,28 @@ public record FreeTime(
             });
         }
         companionCooldowns = Collections.unmodifiableMap(byBody);
+        Map<CompanionId, DevelopmentPlan.State> milestones = new LinkedHashMap<>();
+        if (development != null) {
+            development.forEach((companion, state) -> {
+                if (companion != null && state != null && state.active()) milestones.put(companion, state);
+            });
+        }
+        development = Collections.unmodifiableMap(milestones);
+    }
+
+    /** The durable development milestone for one companion, or null when none is active. */
+    public DevelopmentPlan.State developmentFor(CompanionId companion) {
+        return companion == null ? null : development.get(companion);
+    }
+
+    /** The milestone shown by owner status: the active shift body's, else the first stored one. */
+    public DevelopmentPlan.State activeDevelopment() {
+        for (Shift active : companionShifts.values()) {
+            if (active.companion() != null && development.containsKey(active.companion())) {
+                return development.get(active.companion());
+            }
+        }
+        return development.isEmpty() ? null : development.values().iterator().next();
     }
 
     /** The shift owned by one companion, falling back to the legacy single shift. */
@@ -209,7 +268,8 @@ public record FreeTime(
                 away,
                 companionShifts,
                 awaitingCompanions,
-                companionCooldowns);
+                companionCooldowns,
+                development);
     }
 
     /** Every active shift, in insertion order, for owner-wide stop and reporting. */

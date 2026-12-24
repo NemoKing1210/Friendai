@@ -107,6 +107,7 @@
   "friendai.command.freetime.status.off": "Free time: off. Planner: %s.",
   "friendai.command.freetime.status.on": "Free time: on. Current activity: %s. Finished shifts remembered: %s.",
   "friendai.command.freetime.status.detail": "Free time: on. Activity: %s (why: %s). Next: %s. Budget: %s. Last: %s. Planner: %s.",
+  "friendai.command.freetime.status.development": "Improving: %s; next: %s; blocker: %s",
   "friendai.command.status": "Provider: %s / %s. Task: %s. Thinking: %s.",
   "friendai.common.yes": "yes",
   "friendai.common.no": "no",

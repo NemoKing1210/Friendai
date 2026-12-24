@@ -413,11 +413,17 @@ plan; there is no second scheduler.
     when no model-drafted plan exists for those words — it plans nothing deterministically, so a guessed template can
     never turn a paraphrase into work the owner never asked for, and the shift's need, which is the general agenda's,
     cannot become the owner's work), `ShiftOutcome` (record, lesson, cooldown, new stage),
-    `AwaySummary`, `FreeTimeStatus`/`FreeTimeText` (owner and model lines); at most two model requests per shift, and
+    `AwaySummary`, `DevelopmentPlan` (one durable milestone per companion from `BaseAgenda` facilities and
+    `ProgressionLadder` gear, with measurable completion, bounded material target and next step; sibling claims skip
+    shared facilities, construction permissions filter building steps, and unavailable prerequisites keep a concrete
+    blocker; `FreeTimeSave` stores the small optional `development` map with backward loading), `FreeTimeStatus`/`FreeTimeText`
+    (owner and model lines, including the milestone, next step and blocker); at most two model requests per shift, and
     a failed shift is not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
-    `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread) and `AutonomyFactsBuilder`
-    (world → `AutonomyFacts`, cached 5 s).
+    `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread; resolves and persists the
+    companion's development milestone each tick from live facilities and sibling claims, emits `shift.development` on a
+    change and includes the milestone line in the director's `FreeTimeShift` event), `DevelopmentFactsBuilder` (bounded
+    house/bed/light/storage/station/food scan) and `AutonomyFactsBuilder` (world → `AutonomyFacts`, cached 5 s).
   - Goal tools: `set_goal`, `update_goal`, `finish_goal` (OWNER only: a goal is replayed with the owner's authority).
 
 ### Plan queue, guards and archives

@@ -107,6 +107,7 @@
   "friendai.command.freetime.status.off": "空闲时间：关闭。规划器：%s。",
   "friendai.command.freetime.status.on": "空闲时间：开启。当前活动：%s。已记录的班次：%s。",
   "friendai.command.freetime.status.detail": "空闲时间：开启。活动：%s（原因：%s）。下一步：%s。预算：%s。上次：%s。规划器：%s。",
+  "friendai.command.freetime.status.development": "正在提升：%s；下一步：%s；阻碍：%s",
   "friendai.command.status": "提供方：%s / %s。任务：%s。思考中：%s。",
   "friendai.common.yes": "是",
   "friendai.common.no": "否",

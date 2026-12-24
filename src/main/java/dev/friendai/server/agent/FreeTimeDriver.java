@@ -7,6 +7,7 @@ import dev.friendai.agent.autonomy.AutonomousWork;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.AwaySummary;
+import dev.friendai.agent.autonomy.DevelopmentPlan;
 import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
@@ -987,6 +988,23 @@ public final class FreeTimeDriver {
             runner.markAutonomousPlan(shiftPlan); // after a restart the runner forgot its marks
         }
         AutonomyFacts f = facts.build(companion, owner, nowMillis, placeService);
+        DevelopmentPlan.State previousDevelopment = state.developmentFor(bodyId);
+        DevelopmentPlan.Resolution development = resolveDevelopment(companion, owner, bodyId, state, f, s, nowMillis);
+        if (!java.util.Objects.equals(previousDevelopment, development.state())) {
+            long developmentPlan = state.shift() == null ? 0L : state.shift().planId();
+            state = service().setDevelopment(owner, bodyId, development.state()).forCompanion(bodyId);
+            brains.logFreeTime(FreeTimeLogEvents.development(
+                    owner,
+                    companion.getUUID(),
+                    brains.logSession(companion),
+                    developmentPlan,
+                    development.milestone() == null
+                            ? ""
+                            : DevelopmentPlan.goal(development.milestone().id()),
+                    development.nextStep(),
+                    development.blocker(),
+                    development.completed()));
+        }
         BodyKey bodyKey = new BodyKey(owner, bodyId);
         Long hungerBlock = hungerBlockedWithoutFood.get(bodyKey);
         if (hungerBlock != null && (hungerBlock <= nowMillis || f.foodPoints() > 0)) {
@@ -1252,6 +1270,27 @@ public final class FreeTimeDriver {
         return status == PlanStatus.ACTIVE || status == PlanStatus.NEEDS_DECISION;
     }
 
+    /** Resolves this companion's durable development milestone from live facilities and sibling claims. */
+    private DevelopmentPlan.Resolution resolveDevelopment(
+            CompanionEntity companion,
+            UUID owner,
+            CompanionId bodyId,
+            FreeTime state,
+            AutonomyFacts f,
+            AutonomySettings s,
+            long nowMillis) {
+        DevelopmentPlan.Facts devFacts = DevelopmentFactsBuilder.build(server, placeService, companion, f, s);
+        Set<String> claimed = new java.util.LinkedHashSet<>();
+        for (CompanionEntity other : CompanionManager.get(server).loadedForOwner(owner)) {
+            if (other == companion) continue;
+            CompanionId otherId = other.companionId().orElse(null);
+            if (otherId == null) continue;
+            DevelopmentPlan.State otherState = state.developmentFor(otherId);
+            if (otherState != null && otherState.active()) claimed.add(otherState.milestoneId());
+        }
+        return DevelopmentPlan.resolve(devFacts, state.developmentFor(bodyId), claimed, Set.of());
+    }
+
     /** Asks the director, through one brain event, to choose the next activity. */
     void askDirector(UUID owner, CompanionEntity companion, AutonomyFacts f, long nowMillis) {
         CompanionId companionId = companion.companionId().orElseThrow();
@@ -1263,6 +1302,7 @@ public final class FreeTimeDriver {
         service().awaitChoice(owner, companionId);
         awaitingSince.put(new BodyKey(owner, companionId), nowMillis);
         budget(owner, companionId).record(nowMillis);
+        DevelopmentPlan.State development = state.developmentFor(companionId);
         brains.post(
                 owner,
                 companion.companionId().orElseThrow(),
@@ -1271,7 +1311,8 @@ public final class FreeTimeDriver {
                         ProgressionLadder.evaluate(f).line(),
                         FreeTimeText.recent(state),
                         state.lessons(),
-                        state.wish()));
+                        state.wish(),
+                        DevelopmentPlan.promptLine(development)));
     }
 
     /**

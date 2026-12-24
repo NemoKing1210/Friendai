@@ -107,6 +107,7 @@
   "friendai.command.freetime.status.off": "Вільний час: вимкнено. Планувальник: %s.",
   "friendai.command.freetime.status.on": "Вільний час: увімкнено. Поточна діяльність: %s. Завершених змін запам'ятовано: %s.",
   "friendai.command.freetime.status.detail": "Вільний час: увімкнено. Діяльність: %s (причина: %s). Далі: %s. Бюджет: %s. Останнє: %s. Планувальник: %s.",
+  "friendai.command.freetime.status.development": "Розвиток: %s; наступне: %s; блокування: %s",
   "friendai.command.status": "Провайдер: %s / %s. Завдання: %s. Міркую: %s.",
   "friendai.common.yes": "так",
   "friendai.common.no": "ні",

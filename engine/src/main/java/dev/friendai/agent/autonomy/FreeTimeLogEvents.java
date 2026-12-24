@@ -63,6 +63,38 @@ public final class FreeTimeLogEvents {
                 data);
     }
 
+    /**
+     * One resolution of a companion's durable development milestone: the selected milestone, its next concrete step,
+     * any blocker and whether a prior milestone just completed. Bounded strings only; never a prompt or plan body.
+     */
+    public static LogRecord development(
+            UUID owner,
+            UUID companion,
+            String session,
+            long plan,
+            String milestone,
+            String nextStep,
+            String blocker,
+            boolean completed) {
+        Map<String, String> data = new LinkedHashMap<>();
+        data.put("plan", Long.toString(Math.max(0L, plan)));
+        data.put("milestone", text(milestone));
+        data.put("next", text(nextStep));
+        data.put("blocker", text(blocker));
+        data.put("completed", Boolean.toString(completed));
+        return record(
+                LogEvents.SHIFT_DEVELOPMENT,
+                LogLevel.INFO,
+                owner,
+                companion,
+                session,
+                plan,
+                "development milestone: " + (text(milestone).isEmpty() ? "none" : text(milestone))
+                        + (text(nextStep).isEmpty() ? "" : " -> " + text(nextStep))
+                        + (text(blocker).isEmpty() ? "" : " (" + text(blocker) + ")"),
+                data);
+    }
+
     /** One owner-facing line, recorded by its translation key so the text can be looked up later. */
     public static LogRecord report(UUID owner, UUID companion, String session, long plan, String key) {
         Map<String, String> data = new LinkedHashMap<>();

@@ -429,7 +429,8 @@ public sealed interface BrainEvent {
             String ladder,
             java.util.List<String> recent,
             java.util.List<String> lessons,
-            String wish)
+            String wish,
+            String development)
             implements BrainEvent {
         public FreeTimeShift {
             agenda = java.util.List.copyOf(agenda);
@@ -437,6 +438,16 @@ public sealed interface BrainEvent {
             lessons = java.util.List.copyOf(lessons);
             ladder = ladder == null ? "" : ladder;
             wish = wish == null ? "" : wish;
+            development = development == null ? "" : development;
+        }
+
+        public FreeTimeShift(
+                java.util.List<String> agenda,
+                String ladder,
+                java.util.List<String> recent,
+                java.util.List<String> lessons,
+                String wish) {
+            this(agenda, ladder, recent, lessons, wish, "");
         }
 
         @Override
@@ -456,6 +467,9 @@ public sealed interface BrainEvent {
             agenda.forEach(line -> sb.append('\n').append(line));
             if (!ladder.isBlank()) {
                 sb.append('\n').append(ladder);
+            }
+            if (!development.isBlank()) {
+                sb.append("\nDevelopment milestone: ").append(development);
             }
             section(sb, "Recent shifts:", recent);
             section(sb, "Lessons:", lessons);

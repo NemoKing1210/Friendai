@@ -1774,6 +1774,171 @@ public class FreeTimeTests {
         });
     }
 
+    /** A planner proposal with one action step; the shape a free-time director receives. */
+    private static dev.friendai.agent.plan.PlanProposal singleStepProposal(
+            String tool, com.google.gson.JsonObject args) {
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                tool,
+                args.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        com.google.gson.JsonArray steps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject node = new com.google.gson.JsonObject();
+        node.addProperty("tool", tool);
+        node.add("args", args.deepCopy());
+        steps.add(node);
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
+                steps,
+                "",
+                "");
+    }
+
+    /**
+     * A durable development milestone spans shifts: the first shift crafts the material deficit, an owner order and a
+     * reload keep the same milestone, the next shift places the facility through a real task, and only the verified
+     * world block advances the milestone.
+     */
+    @GameTest(
+            environment = "friendai-gametest:free_time_daylight",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 2400)
+    public void developmentMilestoneCarriesAcrossShiftsAndAdvancesOnVerifiedWorldResult(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        BlockPos anchor = h.absolutePos(new BlockPos(5, 2, 5));
+        var book = runtime.placeService().book(c);
+        for (String name : List.of("hut", "pantry")) {
+            book.remember(
+                    new PlaceValues(
+                            name,
+                            name.equals("hut") ? PlaceKind.HOUSE : PlaceKind.STORAGE,
+                            "",
+                            c.level().dimension().identifier().toString(),
+                            new Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                            2,
+                            Set.of(),
+                            PlaceSource.MANUAL,
+                            owner,
+                            ""),
+                    c.level().getGameTime());
+        }
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
+        h.setBlock(new BlockPos(4, 2, 5), Blocks.CRAFTING_TABLE);
+        h.setBlock(new BlockPos(4, 2, 6), Blocks.FURNACE);
+        h.setBlock(new BlockPos(2, 2, 5), Blocks.AIR);
+        BlockPos placeTarget = h.absolutePos(new BlockPos(2, 2, 5));
+        c.inventory().addItem(new ItemStack(Items.BREAD, 4));
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+        c.inventory().addItem(new ItemStack(Items.STICK, 1));
+        var brains = runtime.sessions();
+        brains.setPlannerOverride(owner, input -> {
+            String goal = input.goal().text();
+            if (goal.contains("torch") && !goal.contains("place")) {
+                com.google.gson.JsonObject craft = new com.google.gson.JsonObject();
+                craft.addProperty("item", "minecraft:torch");
+                craft.addProperty("count", 1);
+                return CompletableFuture.completedFuture(singleStepProposal("craft_item", craft));
+            }
+            com.google.gson.JsonObject place = new com.google.gson.JsonObject();
+            place.addProperty("block", "minecraft:torch");
+            place.addProperty("x", placeTarget.getX());
+            place.addProperty("y", placeTarget.getY());
+            place.addProperty("z", placeTarget.getZ());
+            return CompletableFuture.completedFuture(singleStepProposal("place_block", place));
+        });
+        var driver = driver(h);
+        dev.friendai.foundation.companion.CompanionId body = c.companionId().orElseThrow();
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        int[] stage = {0};
+        h.succeedWhen(() -> {
+            var state = driver.state(owner);
+            if (stage[0] == 0) {
+                h.assertTrue(state.awaitingChoice(), "waiting for the first director choice: " + state);
+                var result = driver.choose(
+                        c,
+                        "craft torches for the base",
+                        List.of("home has one more light source"),
+                        "the development milestone needs lighting",
+                        5,
+                        "LIGHT");
+                h.assertFalse(result.error(), result.content());
+                stage[0] = 1;
+                h.assertTrue(false, "waiting for the craft shift to finish");
+                return;
+            }
+            if (stage[0] == 1) {
+                h.assertTrue(!state.history().isEmpty(), "waiting for the craft shift to finish: " + state);
+                h.assertValueEqual(state.history().getFirst().success(), true, "craft shift succeeded: " + state);
+                h.assertTrue(c.inventory().countItem(Items.TORCH) > 0, "the craft supplied the real torch deficit");
+                var milestone = state.developmentFor(body);
+                h.assertTrue(
+                        milestone != null && "LIGHTING".equals(milestone.milestoneId()),
+                        "lighting is still unfinished: " + milestone);
+                driver.stop(owner, "owner order");
+                var stopped = driver.state(owner);
+                h.assertFalse(stopped.on(), "owner order ended free time");
+                var reloaded = dev.friendai.agent.autonomy.FreeTimeSave.decode(
+                                dev.friendai.agent.autonomy.FreeTimeSave.encode(stopped))
+                        .orElseThrow();
+                runtime.freeTime().update(owner, ignored -> reloaded);
+                driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+                FreeTimeTickTestAccess.tick(driver, c, System.currentTimeMillis() + 120_000L);
+                stage[0] = 2;
+                h.assertTrue(false, "waiting for the second director choice after the reload");
+                return;
+            }
+            if (stage[0] == 2) {
+                h.assertTrue(state.awaitingChoice(), "waiting for the second director choice: " + state);
+                var milestone = state.developmentFor(body);
+                h.assertTrue(
+                        milestone != null && "LIGHTING".equals(milestone.milestoneId()),
+                        "the same unfinished milestone resumed after reload: " + milestone);
+                h.assertTrue(
+                        milestone.nextStep().contains("torch"),
+                        "the next step names the lighting action: " + milestone);
+                var result = driver.choose(
+                        c,
+                        "place torches around home",
+                        List.of("home has one more light source"),
+                        "the development milestone needs lighting",
+                        5,
+                        "LIGHT");
+                h.assertFalse(result.error(), result.content());
+                stage[0] = 3;
+                h.assertTrue(false, "waiting for the place shift to finish");
+                return;
+            }
+            if (stage[0] == 3) {
+                h.assertTrue(
+                        !state.history().isEmpty()
+                                && state.history().getFirst().goal().contains("place"),
+                        "waiting for the place shift to finish: " + state);
+                h.assertValueEqual(state.history().getFirst().success(), true, "place shift succeeded: " + state);
+                h.assertTrue(h.getLevel().getBlockState(placeTarget).is(Blocks.TORCH), "the torch was really placed");
+                FreeTimeTickTestAccess.tick(driver, c, System.currentTimeMillis() + 360_000L);
+                var after = driver.state(owner);
+                var milestone = after.developmentFor(body);
+                h.assertTrue(
+                        milestone == null || !"LIGHTING".equals(milestone.milestoneId()),
+                        "the verified light advanced the milestone: " + milestone);
+                h.assertTrue(
+                        milestone != null && "GEAR_WOOD".equals(milestone.milestoneId()),
+                        "the next unmet milestone is chosen: " + milestone);
+                h.assertTrue(logged(h, owner, "development milestone:"), "the milestone change is logged");
+                driver.stop(owner, "test over");
+                stage[0] = 4;
+            }
+        });
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();
@@ -3192,6 +3357,27 @@ public class FreeTimeTests {
     }
 
     /** Two online companions of one owner, with the model disabled so only the free-time stack runs. */
+    /** Two siblings do not select the same shared base facility for their development milestones. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void siblingsDoNotClaimTheSameSharedDevelopmentFacility(GameTestHelper h) {
+        OnlineCrew crew = onlineCrew(h, "dev-siblings");
+        var driver = driver(h);
+        driver.start(crew.first(), dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long now = System.currentTimeMillis() + 120_000L;
+        FreeTimeTickTestAccess.tick(driver, crew.first(), now);
+        FreeTimeTickTestAccess.tick(driver, crew.second(), now);
+        var state = driver.state(crew.owner());
+        var first = state.developmentFor(crew.first().companionId().orElseThrow());
+        var second = state.developmentFor(crew.second().companionId().orElseThrow());
+        h.assertTrue(first != null && second != null, "both siblings have a milestone: " + first + " / " + second);
+        h.assertTrue(!"SHELTER".equals(second.milestoneId()), "the sibling did not duplicate the shelter claim");
+        h.assertTrue(
+                !first.milestoneId().equals(second.milestoneId()),
+                "shared facility claims stay distinct: " + first.milestoneId() + " / " + second.milestoneId());
+        driver.stop(crew.owner(), "test over");
+        h.succeed();
+    }
+
     private record OnlineCrew(UUID owner, CompanionEntity first, CompanionEntity second) {}
 
     private static OnlineCrew onlineCrew(GameTestHelper h, String name) {

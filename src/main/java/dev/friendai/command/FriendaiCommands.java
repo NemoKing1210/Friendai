@@ -591,6 +591,16 @@ public final class FriendaiCommands {
                         status.last().isBlank() ? "-" : status.last(),
                         status.plannerModel().isBlank() ? "-" : status.plannerModel());
         ctx.getSource().sendSuccess(() -> answer, false);
+        if (status.on() && (!status.milestone().isBlank() || !status.blocker().isBlank())) {
+            ctx.getSource()
+                    .sendSuccess(
+                            () -> Component.translatable(
+                                    "friendai.command.freetime.status.development",
+                                    status.milestone().isBlank() ? "-" : status.milestone(),
+                                    status.developmentNext().isBlank() ? "-" : status.developmentNext(),
+                                    status.blocker().isBlank() ? "-" : status.blocker()),
+                            false);
+        }
         return status.on() ? 1 : 0;
     }
 

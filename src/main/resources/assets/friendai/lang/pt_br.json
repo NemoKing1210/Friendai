@@ -107,6 +107,7 @@
   "friendai.command.freetime.status.off": "Tempo livre: desativado. Planejador: %s.",
   "friendai.command.freetime.status.on": "Tempo livre: ativado. Atividade atual: %s. Turnos concluídos lembrados: %s.",
   "friendai.command.freetime.status.detail": "Tempo livre: ativado. Atividade: %s (motivo: %s). Próximo: %s. Orçamento: %s. Último: %s. Planejador: %s.",
+  "friendai.command.freetime.status.development": "Melhorando: %s; próximo: %s; bloqueio: %s",
   "friendai.command.status": "Provedor: %s / %s. Tarefa: %s. Pensando: %s.",
   "friendai.common.yes": "sim",
   "friendai.common.no": "não",

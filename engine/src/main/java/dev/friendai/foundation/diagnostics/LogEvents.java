@@ -54,6 +54,7 @@ public final class LogEvents {
     public static final String SHIFT_END = "shift.end";
     public static final String SHIFT_REPORT = "shift.report";
     public static final String SHIFT_WAIT = "shift.wait";
+    public static final String SHIFT_DEVELOPMENT = "shift.development";
     public static final String EFFECTIVENESS_WINDOW = "effectiveness.window";
     public static final String TEAM_OBJECTIVE = "team.objective";
     public static final String TEAM_ASSIGNMENT = "team.assignment";
@@ -137,6 +138,7 @@ public final class LogEvents {
             SHIFT_END,
             SHIFT_REPORT,
             SHIFT_WAIT,
+            SHIFT_DEVELOPMENT,
             EFFECTIVENESS_WINDOW,
             TEAM_OBJECTIVE,
             TEAM_ASSIGNMENT,

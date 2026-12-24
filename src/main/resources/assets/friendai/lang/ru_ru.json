@@ -107,6 +107,7 @@
   "friendai.command.freetime.status.off": "Свободное время: выключено. Планировщик: %s.",
   "friendai.command.freetime.status.on": "Свободное время: включено. Сейчас: %s. Запомнено смен: %s.",
   "friendai.command.freetime.status.detail": "Свободное время: включено. Занятие: %s (причина: %s). Дальше: %s. Бюджет: %s. Последнее: %s. Планировщик: %s.",
+  "friendai.command.freetime.status.development": "Развитие: %s; следующее: %s; блокировка: %s",
   "friendai.command.status": "Провайдер: %s / %s. Задача: %s. Думает: %s.",
   "friendai.common.yes": "да",
   "friendai.common.no": "нет",

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.395.0] - 2026-12-24
+
+### Added
+- Free time now keeps one durable development milestone per companion — a safe shelter, beds, food, lighting, shared storage, a workshop or personal gear — across short shifts and reloads. It chooses the milestone from real base facilities and inventory, names the next concrete step and any blocker in the free-time status, advances only after the world confirms the result, lets siblings claim different shared facilities, and respects disabled construction; the milestone is also recorded in the structured log.
+
 ## [0.394.0] - 2026-12-24
 
 ### Added

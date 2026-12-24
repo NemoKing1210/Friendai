@@ -247,7 +247,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Existing chat and voice switch GameTests distinguish a deliberate switch, out-of-earshot fallback and protected confirmation in structured logs. Accepted and refused cases each have one attributable decision, up from zero in the reviewed voice sequence, without leaking transcript content.
 
-- [ ] **830. Give free-time shifts a development plan that carries across sessions.**
+- [x] **830. Give free-time shifts a development plan that carries across sessions.**
 
   **Problem and observable result.** Free time already has a gear ladder, ranked needs, and a separate shared base agenda. The free-time director still receives a fresh agenda and chooses a new shift goal in words. Shift history and cooldowns survive, but the next free-time shift has no durable commitment to finish the same development milestone. A companion should be able to answer what it is improving, what it has already verified, and which concrete action comes next. Start with a useful early-survival base and working equipment. Define the result through safe shelter, food, lighting, storage, workstations and appropriate tools, with the sequence chosen from actual facilities, inventory, accessible resources and permissions.
 

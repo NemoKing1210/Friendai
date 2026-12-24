@@ -248,6 +248,13 @@ public final class FreeTimeText {
         if (!status.next().isBlank()) {
             sb.append("; next: ").append(status.next());
         }
+        if (!status.milestone().isBlank()) {
+            sb.append("; improving: ").append(status.milestone());
+            if (!status.developmentNext().isBlank()) sb.append("; next step: ").append(status.developmentNext());
+            if (!status.blocker().isBlank()) sb.append("; blocked: ").append(status.blocker());
+        } else if (!status.blocker().isBlank()) {
+            sb.append("; development: ").append(status.blocker());
+        }
         if (!status.budget().isBlank()) {
             sb.append("; budget: ").append(status.budget());
         }

@@ -474,7 +474,8 @@ public final class FreeTimeService {
                     s.away(),
                     s.companionShifts(),
                     s.awaitingCompanions(),
-                    byBody);
+                    byBody,
+                    s.development());
         });
     }
 
@@ -496,7 +497,38 @@ public final class FreeTimeService {
                     s.away(),
                     s.companionShifts(),
                     s.awaitingCompanions(),
-                    s.companionCooldowns());
+                    s.companionCooldowns(),
+                    s.development());
+        });
+    }
+
+    /** Stores or clears one companion's durable development milestone. */
+    public FreeTime setDevelopment(UUID owner, CompanionId companion, DevelopmentPlan.State state) {
+        if (companion == null) return state(owner);
+        return update(owner, s -> {
+            if (java.util.Objects.equals(s.developmentFor(companion), state)) return s;
+            Map<CompanionId, DevelopmentPlan.State> next = new LinkedHashMap<>(s.development());
+            if (state == null || !state.active()) {
+                next.remove(companion);
+            } else {
+                next.put(companion, state);
+            }
+            return new FreeTime(
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    s.shift(),
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.lessons(),
+                    s.cooldownUntil(),
+                    s.away(),
+                    s.companionShifts(),
+                    s.awaitingCompanions(),
+                    s.companionCooldowns(),
+                    next);
         });
     }
 
@@ -560,6 +592,7 @@ public final class FreeTimeService {
                 s.away(),
                 shifts,
                 awaitingCompanions,
-                s.companionCooldowns());
+                s.companionCooldowns(),
+                s.development());
     }
 }

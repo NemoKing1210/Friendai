@@ -107,6 +107,7 @@
   "friendai.command.freetime.status.off": "Freizeit: aus. Planer: %s.",
   "friendai.command.freetime.status.on": "Freizeit: an. Aktuelle Tätigkeit: %s. Gemerkte abgeschlossene Schichten: %s.",
   "friendai.command.freetime.status.detail": "Freizeit: an. Tätigkeit: %s (Grund: %s). Als Nächstes: %s. Budget: %s. Zuletzt: %s. Planer: %s.",
+  "friendai.command.freetime.status.development": "Entwicklung: %s; als Nächstes: %s; Blockade: %s",
   "friendai.command.status": "Anbieter: %s / %s. Aufgabe: %s. Denkt nach: %s.",
   "friendai.common.yes": "ja",
   "friendai.common.no": "nein",
