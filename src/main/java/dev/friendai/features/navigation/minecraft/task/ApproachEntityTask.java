@@ -40,7 +40,9 @@ public final class ApproachEntityTask implements Task {
 
     @Override
     public TaskStatus tick(TaskContext context) {
-        if (target.level() != context.level()) {
+        // Validate the target before opening or maintaining a long leg: a removed entity must not pull chunk tickets
+        // toward its old position far beyond the local approach range.
+        if (!target.isAlive() || target.isRemoved() || target.level() != context.level()) {
             journeyStop(context);
             return approachTick(context);
         }

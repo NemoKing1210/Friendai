@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.422.0] - 2026-12-24
+
+### Fixed
+- Approaching an entity that is removed while more than 64 blocks away now stops promptly and releases its chunk ticket instead of walking toward the old position; a live target keeps the normal approach.
+
 ## [0.421.0] - 2026-12-24
 
 ### Changed

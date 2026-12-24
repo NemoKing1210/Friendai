@@ -625,7 +625,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `TeamDelegationTests` with a live leftover while the receiving companion changes dimensions or the drop chunk unloads. The recovery record survives the inaccessible attempt and the actual drop remains collectible when reachable.
 
-- [ ] **864. Stop distant approaches to removed entities.**
+- [x] **864. Stop distant approaches to removed entities.**
 
   **Priority.** Minor. Audit A16 at `f2e591708`.
 
