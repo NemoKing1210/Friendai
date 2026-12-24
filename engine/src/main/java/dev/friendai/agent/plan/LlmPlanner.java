@@ -79,7 +79,11 @@ public final class LlmPlanner implements Planner {
     private final int timeoutSec, maxSteps, maxArgs, maxTotal, attempts;
     private final Consumer<Event> observer;
     private final Consumer<Signal> signals;
-    private final java.util.concurrent.atomic.AtomicLong requestIds =
+    /**
+     * One process-wide consultation identity source: the adapter builds a fresh planner for every request, so a
+     * per-instance counter restarted at the same value and two overlapping consultations became indistinguishable.
+     */
+    private static final java.util.concurrent.atomic.AtomicLong NEXT_REQUEST_ID =
             new java.util.concurrent.atomic.AtomicLong(1_000_000L);
 
     public LlmPlanner(
@@ -149,7 +153,7 @@ public final class LlmPlanner implements Planner {
         private final List<Message> messages;
         private final CompletableFuture<PlanProposal> result = new CompletableFuture<>();
         /** The id every record of this consultation carries, so a start and its terminal can be paired. */
-        private final long requestId = requestIds.incrementAndGet();
+        private final long requestId = NEXT_REQUEST_ID.incrementAndGet();
         /** The provider future or retry timer. Handoff and cancellation share this consultation's monitor. */
         private CompletableFuture<?> pending;
 

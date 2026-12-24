@@ -187,7 +187,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** ActiveTaskLifecycleTests verifies one timed_out task.finish and one tasks.timedOut increment after a declared wait expires. A no-progress stall without a deadline remains failed and queue behavior stays covered.
 
-- [ ] **824. Give planner consultations distinct request identifiers.**
+- [x] **824. Give planner consultations distinct request identifiers.**
 
   **Problem and observable result.** A new planner instance restarts its request counter. This loses latency and retry attribution for overlapping consultations.
 

@@ -104,6 +104,41 @@ class LlmPlannerTest {
     }
 
     @Test
+    void twoIndependentPlannersKeepDistinctConsultationIdsThroughRepairAndTerminalRecords() throws Exception {
+        ScriptedGateway firstGateway = new ScriptedGateway();
+        ScriptedGateway secondGateway = new ScriptedGateway();
+        firstGateway.enqueue(FakeGateway.text("{\"steps\":[{\"tool\":\"missing\"}]}"));
+        firstGateway.enqueue(FakeGateway.text(GOOD));
+        secondGateway.enqueue(FakeGateway.text(GOOD));
+        List<LlmPlanner.Event> firstEvents = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<LlmPlanner.Signal> firstSignals = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<LlmPlanner.Event> secondEvents = java.util.Collections.synchronizedList(new ArrayList<>());
+        List<LlmPlanner.Signal> secondSignals = java.util.Collections.synchronizedList(new ArrayList<>());
+        LlmPlanner first = new LlmPlanner(
+                () -> firstGateway, text -> text, 30, 12, 8192, 49152, 2, firstEvents::add, firstSignals::add);
+        LlmPlanner second = new LlmPlanner(
+                () -> secondGateway, text -> text, 30, 12, 8192, 49152, 2, secondEvents::add, secondSignals::add);
+
+        var firstResult = first.propose(input());
+        var secondResult = second.propose(input());
+        firstResult.get(5, TimeUnit.SECONDS);
+        secondResult.get(5, TimeUnit.SECONDS);
+
+        assertTrue(firstEvents.size() >= 2, "the first consultation records its repair and terminal: " + firstEvents);
+        long firstId = firstEvents.getFirst().requestId();
+        assertTrue(firstId > 0L);
+        assertTrue(firstEvents.stream().allMatch(event -> event.requestId() == firstId), firstEvents.toString());
+        assertTrue(
+                firstSignals.stream().allMatch(signal -> signal.requestId() == firstId),
+                "every start and warning carries the consultation id: " + firstSignals);
+        long secondId = secondEvents.getFirst().requestId();
+        assertTrue(secondId > 0L);
+        assertTrue(secondEvents.stream().allMatch(event -> event.requestId() == secondId), secondEvents.toString());
+        assertTrue(secondSignals.stream().allMatch(signal -> signal.requestId() == secondId), secondSignals.toString());
+        assertTrue(firstId != secondId, "two independently built planners must not reuse one request id: " + firstId);
+    }
+
+    @Test
     void requestHasNoToolsAttached() throws Exception {
         gateway.enqueue(FakeGateway.text(GOOD));
         planner.propose(input()).get();

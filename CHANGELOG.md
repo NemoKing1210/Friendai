@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.5] - 2026-12-24
+
+### Fixed
+- Planner log records from overlapping consultations now carry distinct request identifiers, so each request can be followed from its start through retries and its terminal record.
+
 ## [0.393.4] - 2026-12-24
 
 ### Fixed
