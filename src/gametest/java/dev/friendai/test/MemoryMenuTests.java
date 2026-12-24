@@ -2,12 +2,16 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
+import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.CompanionDescription;
 import dev.friendai.features.memory.CompanionProfile;
 import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.OwnerProfile;
 import dev.friendai.features.memory.PersonaPresets;
+import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.conversation.Audience;
+import dev.friendai.protocol.memory.MemoryRequest;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import java.util.HashSet;
@@ -265,6 +269,106 @@ public class MemoryMenuTests {
         h.assertTrue(viewers.viewers().contains(a.getUUID()), "MEMORY_OPEN should register the viewer");
         TestMenuRequests.handle(a, TestMenuRequests.menuRequest(TestMenuRequests.Action.MEMORY_CLOSE));
         h.assertTrue(!viewers.viewers().contains(a.getUUID()), "MEMORY_CLOSE should drop the viewer");
+        h.succeed();
+    }
+
+    /** Pending inferred memories are reviewed only by their owner, with stale ids and stale sources refused. */
+    @GameTest(maxTicks = 100)
+    public void pendingInferredReviewIsOwnerOnlyAndRefusesStaleActions(GameTestHelper h) {
+        noControlRateLimit(h);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerPlayer other = GameTestSupport.mockPlayerAt(h, 4, 2, 2);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        MemoryBook book = runtime.memory().book(owner.getUUID());
+        var limits = runtime.config().memory.limits();
+        var first = book.stagePendingFact(
+                        Category.PREFERENCE, "The owner likes oak.", java.util.List.of(), 1_000L, limits)
+                .orElseThrow();
+        var second = book.stagePendingFact(
+                        Category.PREFERENCE, "The owner likes spruce.", java.util.List.of(), 1_000L, limits)
+                .orElseThrow();
+
+        // Another player cannot approve or reject the owner's proposal, and their own book stays empty.
+        TestMenuRequests.handle(other, new MemoryRequest.PendingApprove(first.id()));
+        TestMenuRequests.handle(other, new MemoryRequest.PendingReject(second.id()));
+        h.assertTrue(book.pendingFact(first.id()).isPresent(), "a foreign player cannot approve A's proposal");
+        h.assertTrue(book.pendingFact(second.id()).isPresent(), "a foreign player cannot reject A's proposal");
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID()))
+                        .isEmpty(),
+                "a foreign review action left A's facts empty");
+        h.assertTrue(
+                runtime.memory()
+                        .book(other.getUUID())
+                        .facts(dev.friendai.features.memory.Subject.player(other.getUUID()))
+                        .isEmpty(),
+                "the foreign player's book gained nothing");
+
+        TestMenuRequests.handle(owner, new MemoryRequest.PendingApprove(first.id()));
+        h.assertTrue(book.pendingFact(first.id()).isEmpty(), "approval resolves the chosen proposal");
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID())).stream()
+                        .anyMatch(fact -> fact.text().equals("The owner likes oak.")),
+                "the chosen proposal is now an active fact");
+        h.assertTrue(book.pendingFact(second.id()).isPresent(), "the other proposal is untouched");
+        TestMenuRequests.handle(owner, new MemoryRequest.PendingReject(second.id()));
+        h.assertTrue(book.pendingFact(second.id()).isEmpty(), "rejection resolves the second proposal");
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID())).stream()
+                        .noneMatch(fact -> fact.text().contains("spruce")),
+                "a rejected proposal never becomes active");
+        TestMenuRequests.handle(owner, new MemoryRequest.PendingApprove(first.id()));
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID()))
+                                .size()
+                        == 1,
+                "a stale approval of an already approved id changes nothing");
+
+        // A named public transcript source authorizes review while retained; clearing it drops the proposal.
+        var entry = runtime.transcripts()
+                .book(owner.getUUID())
+                .add(
+                        owner.getUUID(),
+                        owner.getName().getString(),
+                        Speaker.PLAYER,
+                        "I love birch.",
+                        System.currentTimeMillis(),
+                        Audience.PUBLIC,
+                        null);
+        var sourced = book.stagePendingFact(
+                        Category.PREFERENCE, "The owner likes birch.", java.util.List.of(entry.id()), 2_000L, limits)
+                .orElseThrow();
+        TestMenuRequests.handle(owner, new MemoryRequest.PendingApprove(sourced.id()));
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID())).stream()
+                        .anyMatch(fact -> fact.text().contains("birch")),
+                "a pending proposal with a retained source can be approved");
+
+        var missingSource = book.stagePendingFact(
+                        Category.PREFERENCE,
+                        "The owner likes jungle wood.",
+                        java.util.List.of(999_999L),
+                        3_000L,
+                        limits)
+                .orElseThrow();
+        TestMenuRequests.handle(owner, new MemoryRequest.PendingApprove(missingSource.id()));
+        h.assertTrue(book.pendingFact(missingSource.id()).isPresent(), "a dead source link refuses approval");
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID())).stream()
+                        .noneMatch(fact -> fact.text().contains("jungle")),
+                "an unverifiable proposal never becomes active");
+
+        var toClear = book.stagePendingFact(
+                        Category.PREFERENCE, "The owner likes acacia.", java.util.List.of(entry.id()), 4_000L, limits)
+                .orElseThrow();
+        TestMenuRequests.handle(owner, new MemoryRequest.TranscriptClear());
+        h.assertTrue(book.pendingFact(toClear.id()).isEmpty(), "clearing the transcript drops its pending proposals");
+        h.assertTrue(book.pendingFact(missingSource.id()).isEmpty(), "clearing drops every pending proposal");
+        TestMenuRequests.handle(owner, new MemoryRequest.PendingApprove(toClear.id()));
+        h.assertTrue(
+                book.facts(dev.friendai.features.memory.Subject.player(owner.getUUID())).stream()
+                        .noneMatch(fact -> fact.text().contains("acacia")),
+                "a stale approval after transcript clear cannot restore deleted content");
         h.succeed();
     }
 }

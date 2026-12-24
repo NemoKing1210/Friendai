@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "Job #%s paused.",
   "friendai.menu.job.resumed": "Job #%s resumed.",
   "friendai.menu.job.deferred": "Job #%s deferred.",
-  "friendai.menu.job.stale": "Job #%s is no longer live; refresh the queue."
+  "friendai.menu.job.stale": "Job #%s is no longer live; refresh the queue.",
+  "friendai.menu.memory.status.pending_approved": "Approved pending memory #%s as fact #%s.",
+  "friendai.menu.memory.status.pending_rejected": "Rejected pending memory #%s.",
+  "friendai.menu.memory.error.pending_missing": "Pending memory #%s is no longer waiting for review.",
+  "friendai.menu.memory.error.pending_stale": "Pending memory #%s can no longer be reviewed because its conversation source is gone.",
+  "friendai.menu.memory.pending": "Pending review",
+  "friendai.menu.memory.pending_approve": "Approve",
+  "friendai.menu.memory.pending_reject": "Reject",
+  "friendai.menu.memory.pending_source": "from conversation"
 }

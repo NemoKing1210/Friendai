@@ -142,6 +142,46 @@ public final class MemoryMenuActions {
         return ok("friendai.menu.memory.status.cleared", book.clearFacts(group.get()));
     }
 
+    /** Approves one pending inferred proposal by its stable id through the ordinary fact validation path. */
+    public MenuStatus approvePending(String id) {
+        if (!enabled) {
+            return error("friendai.menu.memory.error.disabled");
+        }
+        Integer pendingId = factId(id);
+        if (pendingId == null) {
+            return error("friendai.menu.memory.error.bad_request");
+        }
+        try {
+            Optional<Fact> approved = book.approvePendingFact(pendingId, owner, ownerName, now, limits);
+            if (approved.isEmpty()) {
+                return error("friendai.menu.memory.error.pending_missing", pendingId);
+            }
+            return ok(
+                    "friendai.menu.memory.status.pending_approved",
+                    pendingId,
+                    approved.get().id());
+        } catch (MemoryLimitException e) {
+            return limitError(e);
+        } catch (RuntimeException e) {
+            return error("friendai.menu.memory.error.bad_request");
+        }
+    }
+
+    /** Rejects one pending inferred proposal by its stable id; nothing is stored. */
+    public MenuStatus rejectPending(String id) {
+        if (!enabled) {
+            return error("friendai.menu.memory.error.disabled");
+        }
+        Integer pendingId = factId(id);
+        if (pendingId == null) {
+            return error("friendai.menu.memory.error.bad_request");
+        }
+        if (!book.rejectPendingFact(pendingId)) {
+            return error("friendai.menu.memory.error.pending_missing", pendingId);
+        }
+        return ok("friendai.menu.memory.status.pending_rejected", pendingId);
+    }
+
     public MenuStatus trust(String uuid, String flag) {
         if (!"true".equals(flag) && !"false".equals(flag)) {
             return error("friendai.menu.memory.error.bad_request");

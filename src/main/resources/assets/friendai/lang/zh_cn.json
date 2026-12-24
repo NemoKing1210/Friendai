@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "任务 #%s 已暂停。",
   "friendai.menu.job.resumed": "任务 #%s 已继续。",
   "friendai.menu.job.deferred": "任务 #%s 已延后。",
-  "friendai.menu.job.stale": "任务 #%s 已不再活跃；请刷新队列。"
+  "friendai.menu.job.stale": "任务 #%s 已不再活跃；请刷新队列。",
+  "friendai.menu.memory.status.pending_approved": "待审记忆 #%s 已批准为事实 #%s。",
+  "friendai.menu.memory.status.pending_rejected": "待审记忆 #%s 已拒绝。",
+  "friendai.menu.memory.error.pending_missing": "待审记忆 #%s 已不再等待审核。",
+  "friendai.menu.memory.error.pending_stale": "待审记忆 #%s 无法再审核，因为其对话来源已消失。",
+  "friendai.menu.memory.pending": "待审核",
+  "friendai.menu.memory.pending_approve": "批准",
+  "friendai.menu.memory.pending_reject": "拒绝",
+  "friendai.menu.memory.pending_source": "来自对话"
 }

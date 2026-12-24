@@ -10,7 +10,10 @@ import dev.friendai.features.memory.ConversationExtraction;
 import dev.friendai.features.memory.Fact;
 import dev.friendai.features.memory.MemoryActions;
 import dev.friendai.features.memory.MemoryBook;
+import dev.friendai.features.memory.PendingFact;
 import dev.friendai.features.memory.Subject;
+import dev.friendai.features.memory.transcript.TranscriptBook;
+import dev.friendai.features.memory.transcript.TranscriptEntry;
 import dev.friendai.features.social.OwnTopics;
 import dev.friendai.features.social.TopicRing;
 import dev.friendai.foundation.companion.CompanionId;
@@ -94,6 +97,9 @@ final class ConversationExtractionCoordinator {
     private final Function<UUID, String> ownerName;
     private final MinecraftServer server;
     private final BiPredicate<UUID, String> topicAllowed;
+    /** Optional transcript lookup for safe source links on pending inferred facts; null in pure tests. */
+    private Function<UUID, TranscriptBook> transcriptFor = owner -> null;
+
     private final Map<UUID, OwnerState> states = new HashMap<>();
     /** The wall clock the retry backoff compares against; a test injects a clock it can advance. */
     private java.util.function.LongSupplier clock = System::currentTimeMillis;
@@ -114,6 +120,15 @@ final class ConversationExtractionCoordinator {
 
     ConversationExtractionCoordinator(
             MinecraftServer server, MemoryStore memory, AgentGatewayFactory gateways, Supplier<ServerConfig> config) {
+        this(server, memory, gateways, config, owner -> null);
+    }
+
+    ConversationExtractionCoordinator(
+            MinecraftServer server,
+            MemoryStore memory,
+            AgentGatewayFactory gateways,
+            Supplier<ServerConfig> config,
+            Function<UUID, TranscriptBook> transcriptFor) {
         this(
                 server::execute,
                 memory,
@@ -128,6 +143,7 @@ final class ConversationExtractionCoordinator {
                 (owner, id) -> ServerRuntimeRegistry.find(server)
                         .map(runtime -> runtime.socialDirector().allowsTopic(owner, id))
                         .orElse(true));
+        this.transcriptFor = transcriptFor == null ? owner -> null : transcriptFor;
     }
 
     ConversationExtractionCoordinator(
@@ -157,6 +173,12 @@ final class ConversationExtractionCoordinator {
         this.ownerName = ownerName;
         this.server = server;
         this.topicAllowed = topicAllowed == null ? (owner, id) -> true : topicAllowed;
+    }
+
+    /** Test seam: gives pending extraction source links from a live transcript book. */
+    ConversationExtractionCoordinator withTranscripts(Function<UUID, TranscriptBook> transcriptFor) {
+        this.transcriptFor = transcriptFor == null ? owner -> null : transcriptFor;
+        return this;
     }
 
     /** Test seam: the clock the bounded retry backoff reads. */
@@ -217,6 +239,9 @@ final class ConversationExtractionCoordinator {
     void onTranscriptCleared(UUID owner) {
         if (owner == null) return;
         retained.remove(owner);
+        // Pending inferred proposals came from the cleared conversation and must not outlive it, even when this
+        // coordinator never observed a live session for the owner.
+        if (memory != null) memory.book(owner).clearPendingFacts();
         OwnerState state = states.get(owner);
         if (state == null) return;
         state.clearWatermark++;
@@ -410,13 +435,14 @@ final class ConversationExtractionCoordinator {
         MemoryBook book = memory.book(owner);
         String name = ownerName.apply(owner);
         String ownerName = name == null ? "owner" : name;
+        long now = System.currentTimeMillis();
         Caller caller = new Caller(owner, ownerName, AccessLevel.OWNER);
         MemoryActions actions = new MemoryActions(
                 book,
                 owner,
                 caller,
                 cfg.memory.limits(),
-                System.currentTimeMillis(),
+                now,
                 name1 -> Optional.empty(),
                 redactor,
                 cfg.memory.compactAtPercent,
@@ -431,7 +457,10 @@ final class ConversationExtractionCoordinator {
                 ownerEvidence.add(line.text());
             }
         }
+        boolean review = cfg.memory.reviewConversationFacts;
+        List<Long> sourceLinks = review ? sourceEntryIds(owner, companionId, ownerEvidence) : List.of();
         int stored = 0;
+        int pending = 0;
         int unsupported = 0;
         for (ConversationExtraction.FactProposal fact : update.facts()) {
             if (!ConversationExtraction.supportedBy(fact.text(), ownerEvidence)) {
@@ -439,8 +468,15 @@ final class ConversationExtractionCoordinator {
                 continue;
             }
             try {
-                actions.rememberFromConversation(fact.category(), fact.text());
-                stored++;
+                if (review) {
+                    if (book.stagePendingFact(fact.category(), fact.text(), sourceLinks, now, cfg.memory.limits())
+                            .isPresent()) {
+                        pending++;
+                    }
+                } else {
+                    actions.rememberFromConversation(fact.category(), fact.text());
+                    stored++;
+                }
             } catch (RuntimeException refused) {
                 LOGGER.debug("Conversation memory fact rejected for {}: {}", owner, refused.getMessage());
             }
@@ -449,13 +485,43 @@ final class ConversationExtractionCoordinator {
         int topicsStored = applyOwnTopics(owner, book, actions, update.topics());
         state.journal.acknowledge(batch);
         LOGGER.info(
-                "Conversation memory extraction stored {} fact(s), {} manner update(s) and {} topic(s) for {}"
+                "Conversation memory extraction stored {} fact(s), queued {} pending review, {} manner update(s) and "
+                        + "{} topic(s) for {}"
                         + (unsupported > 0 ? " ({} unsupported dropped)" : ""),
                 stored,
+                pending,
                 traitChanged ? 1 : 0,
                 topicsStored,
                 owner,
                 unsupported);
+    }
+
+    /**
+     * Safe source links for pending proposals: ids of the owner's public transcript lines that are still retained and
+     * match owner evidence in this batch. Only ids travel, never the line text, so private content is never copied.
+     */
+    private List<Long> sourceEntryIds(UUID owner, CompanionId companionId, List<String> ownerEvidence) {
+        if (ownerEvidence.isEmpty()) return List.of();
+        TranscriptBook transcript = transcriptFor.apply(owner);
+        if (transcript == null) return List.of();
+        long now = clock.getAsLong();
+        long cutoff = transcript.retentionCutoff(now);
+        List<TranscriptEntry> entries = new ArrayList<>(transcript.query(owner, cutoff, 0, 200, false, companionId));
+        java.util.LinkedHashSet<Long> ids = new java.util.LinkedHashSet<>();
+        for (int i = entries.size() - 1; i >= 0 && ids.size() < PendingFact.MAX_SOURCE_LINKS; i--) {
+            TranscriptEntry entry = entries.get(i);
+            if (entry.speaker() != dev.friendai.features.memory.transcript.Speaker.PLAYER) continue;
+            if (!entry.audience().broadcast()) continue;
+            for (String evidence : ownerEvidence) {
+                if (entry.text().equals(evidence)
+                        || entry.text().startsWith(evidence)
+                        || evidence.startsWith(entry.text())) {
+                    ids.add(entry.id());
+                    break;
+                }
+            }
+        }
+        return List.copyOf(ids);
     }
 
     /** Applies at most one positive manner step and immediate drops; rejected manners never grow back. */

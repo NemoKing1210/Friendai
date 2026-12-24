@@ -17,6 +17,7 @@ public final class MemoryTabModel {
     private MemoryView view;
     private String groupKey;
     private Integer selectedId;
+    private Integer selectedPendingId;
     private Integer editingId;
     private Category draftCategory = Category.PROFILE;
     private String draftText = "";
@@ -42,6 +43,9 @@ public final class MemoryTabModel {
         }
         if (selectedId != null && next.facts().stream().noneMatch(f -> f.id() == selectedId)) {
             selectedId = null;
+        }
+        if (selectedPendingId != null && next.pending().stream().noneMatch(p -> p.id() == selectedPendingId)) {
+            selectedPendingId = null;
         }
         if (editingId != null && next.facts().stream().noneMatch(f -> f.id() == editingId)) {
             cancelEdit();
@@ -69,6 +73,7 @@ public final class MemoryTabModel {
         personaSelected = true;
         transcriptSelected = false;
         selectedId = null;
+        selectedPendingId = null;
         cancelEdit();
         clearArmedAt = -1;
         clearTranscriptArmedAt = -1;
@@ -84,6 +89,7 @@ public final class MemoryTabModel {
         transcriptSelected = true;
         personaSelected = false;
         selectedId = null;
+        selectedPendingId = null;
         cancelEdit();
         clearArmedAt = -1;
         clearTranscriptArmedAt = -1;
@@ -149,6 +155,7 @@ public final class MemoryTabModel {
         transcriptSelected = false;
         groupKey = groups.get(index).key();
         selectedId = null;
+        selectedPendingId = null;
         cancelEdit();
         clearArmedAt = -1;
         statusVisible = false;
@@ -163,6 +170,7 @@ public final class MemoryTabModel {
             transcriptSelected = false;
             groupKey = key;
             selectedId = null;
+            selectedPendingId = null;
             clearArmedAt = -1;
             statusVisible = false;
             return;
@@ -171,6 +179,7 @@ public final class MemoryTabModel {
             personaSelected = false;
             groupKey = key;
             selectedId = null;
+            selectedPendingId = null;
             statusVisible = false;
             return;
         }
@@ -179,6 +188,7 @@ public final class MemoryTabModel {
         }
         groupKey = key;
         selectedId = null;
+        selectedPendingId = null;
         cancelEdit();
         clearArmedAt = -1;
         statusVisible = false;
@@ -190,6 +200,22 @@ public final class MemoryTabModel {
 
     public OptionalInt selected() {
         return selectedId == null ? OptionalInt.empty() : OptionalInt.of(selectedId);
+    }
+
+    /** Inferred proposals awaiting the owner's review, shown on the owner's group only. */
+    public List<MemoryView.PendingRow> pending() {
+        if (view == null || personaSelected || transcriptSelected) return List.of();
+        return group().map(g -> g.role() == MemoryView.Role.OWNER ? view.pending() : List.<MemoryView.PendingRow>of())
+                .orElse(List.of());
+    }
+
+    public void selectPending(int pendingId) {
+        selectedPendingId = pendingId;
+        selectedId = null;
+    }
+
+    public OptionalInt selectedPending() {
+        return selectedPendingId == null ? OptionalInt.empty() : OptionalInt.of(selectedPendingId);
     }
 
     /** Copies the selected fact into the draft. False when there is no selection. */

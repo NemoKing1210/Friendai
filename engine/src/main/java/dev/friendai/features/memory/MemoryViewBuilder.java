@@ -89,6 +89,35 @@ public final class MemoryViewBuilder {
             String serverPersona,
             List<MemoryView.TranscriptRow> transcript,
             java.util.function.UnaryOperator<String> redactor) {
+        return build(
+                book,
+                owner,
+                ownerName,
+                online,
+                enabled,
+                limits,
+                status,
+                profile,
+                serverPersona,
+                transcript,
+                List.of(),
+                redactor);
+    }
+
+    /** As above, carrying the bounded pending inferred proposals awaiting owner review. */
+    public static MemoryView build(
+            MemoryBook book,
+            UUID owner,
+            String ownerName,
+            List<PlayerRef> online,
+            boolean enabled,
+            MemoryLimits limits,
+            Optional<MenuStatus> status,
+            CompanionProfile profile,
+            String serverPersona,
+            List<MemoryView.TranscriptRow> transcript,
+            List<MemoryView.PendingRow> pending,
+            java.util.function.UnaryOperator<String> redactor) {
         java.util.function.UnaryOperator<String> clean = redactor == null ? text -> text : redactor;
         Map<UUID, String> onlineNames = new LinkedHashMap<>();
         for (PlayerRef ref : online) {
@@ -156,7 +185,24 @@ public final class MemoryViewBuilder {
         MemoryView.PersonaView persona = new MemoryView.PersonaView(
                 customPersona ? profile.description().summary() : serverPersona == null ? "" : serverPersona,
                 customPersona);
-        return new MemoryView(enabled, limits, List.copyOf(groups), List.copyOf(facts), status, persona, transcript);
+        List<MemoryView.PendingRow> pendingRows = new ArrayList<>();
+        if (enabled && pending != null) {
+            for (MemoryView.PendingRow row : pending) {
+                if (row == null) continue;
+                if (pendingRows.size() >= MemoryBook.MAX_PENDING_FACTS) break;
+                pendingRows.add(new MemoryView.PendingRow(
+                        row.id(), row.category(), clean.apply(row.text()), row.sourceEntryIds()));
+            }
+        }
+        return new MemoryView(
+                enabled,
+                limits,
+                List.copyOf(groups),
+                List.copyOf(facts),
+                status,
+                persona,
+                transcript,
+                List.copyOf(pendingRows));
     }
 
     private static String label(String name) {

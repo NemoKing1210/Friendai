@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "Задача #%s приостановлена.",
   "friendai.menu.job.resumed": "Задача #%s продолжена.",
   "friendai.menu.job.deferred": "Задача #%s отложена.",
-  "friendai.menu.job.stale": "Задача #%s больше не активна; обновите очередь."
+  "friendai.menu.job.stale": "Задача #%s больше не активна; обновите очередь.",
+  "friendai.menu.memory.status.pending_approved": "Ожидающая память #%s одобрена как факт #%s.",
+  "friendai.menu.memory.status.pending_rejected": "Ожидающая память #%s отклонена.",
+  "friendai.menu.memory.error.pending_missing": "Ожидающая память #%s больше не ждёт проверки.",
+  "friendai.menu.memory.error.pending_stale": "Ожидающую память #%s нельзя проверить: её источник разговора недоступен.",
+  "friendai.menu.memory.pending": "На проверке",
+  "friendai.menu.memory.pending_approve": "Одобрить",
+  "friendai.menu.memory.pending_reject": "Отклонить",
+  "friendai.menu.memory.pending_source": "из разговора"
 }

@@ -11,9 +11,23 @@ public record MemoryView(
         List<FactRow> facts,
         Optional<MenuStatus> status,
         PersonaView persona,
-        List<TranscriptRow> transcript) {
+        List<TranscriptRow> transcript,
+        List<PendingRow> pending) {
     public MemoryView {
         transcript = transcript == null ? List.of() : List.copyOf(transcript);
+        pending = pending == null ? List.of() : List.copyOf(pending);
+    }
+
+    /** A view with no pending review rows, for callers built before inferred review existed. */
+    public MemoryView(
+            boolean enabled,
+            MemoryLimits limits,
+            List<Group> groups,
+            List<FactRow> facts,
+            Optional<MenuStatus> status,
+            PersonaView persona,
+            List<TranscriptRow> transcript) {
+        this(enabled, limits, groups, facts, status, persona, transcript, List.of());
     }
 
     /** A view with no transcript, for callers that do not show it. */
@@ -49,6 +63,13 @@ public record MemoryView(
 
     /** One fact row. {@code authorName} is empty when the owner wrote it. */
     public record FactRow(int id, String groupKey, Category category, String text, String authorName) {}
+
+    /** One inferred fact waiting for the owner's review; only transcript ids travel, never source text. */
+    public record PendingRow(int id, Category category, String text, List<Long> sourceEntryIds) {
+        public PendingRow {
+            sourceEntryIds = sourceEntryIds == null ? List.of() : List.copyOf(sourceEntryIds);
+        }
+    }
 
     /** One recent chat line shown in the memory tab; {@code playerKey} is the speaking player's UUID. */
     public record TranscriptRow(

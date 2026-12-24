@@ -454,7 +454,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         .orElse(List.of()));
         reload(initial);
         this.conversationExtraction =
-                new ConversationExtractionCoordinator(server, memory, gateways, () -> this.config);
+                new ConversationExtractionCoordinator(server, memory, gateways, () -> this.config, transcripts::book);
         emitStreamStart(fileLog instanceof dev.friendai.debug.LogWriterService writer ? writer.boot() : "");
     }
     /** Free time: the companion working on its own. */

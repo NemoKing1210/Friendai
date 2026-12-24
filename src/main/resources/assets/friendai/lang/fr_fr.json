@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "Tâche #%s mise en pause.",
   "friendai.menu.job.resumed": "Tâche #%s reprise.",
   "friendai.menu.job.deferred": "Tâche #%s reportée.",
-  "friendai.menu.job.stale": "La tâche #%s n’est plus active ; actualisez la file."
+  "friendai.menu.job.stale": "La tâche #%s n’est plus active ; actualisez la file.",
+  "friendai.menu.memory.status.pending_approved": "Mémoire en attente #%s approuvée comme fait #%s.",
+  "friendai.menu.memory.status.pending_rejected": "Mémoire en attente #%s rejetée.",
+  "friendai.menu.memory.error.pending_missing": "La mémoire en attente #%s n’attend plus de révision.",
+  "friendai.menu.memory.error.pending_stale": "La mémoire en attente #%s ne peut plus être révisée car sa source de conversation a disparu.",
+  "friendai.menu.memory.pending": "Révision en attente",
+  "friendai.menu.memory.pending_approve": "Approuver",
+  "friendai.menu.memory.pending_reject": "Rejeter",
+  "friendai.menu.memory.pending_source": "de la conversation"
 }

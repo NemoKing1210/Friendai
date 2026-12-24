@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "Trabajo #%s pausado.",
   "friendai.menu.job.resumed": "Trabajo #%s reanudado.",
   "friendai.menu.job.deferred": "Trabajo #%s aplazado.",
-  "friendai.menu.job.stale": "El trabajo #%s ya no está activo; actualiza la cola."
+  "friendai.menu.job.stale": "El trabajo #%s ya no está activo; actualiza la cola.",
+  "friendai.menu.memory.status.pending_approved": "Memoria pendiente #%s aprobada como hecho #%s.",
+  "friendai.menu.memory.status.pending_rejected": "Memoria pendiente #%s rechazada.",
+  "friendai.menu.memory.error.pending_missing": "La memoria pendiente #%s ya no espera revisión.",
+  "friendai.menu.memory.error.pending_stale": "La memoria pendiente #%s ya no puede revisarse porque su fuente de conversación desapareció.",
+  "friendai.menu.memory.pending": "Revisión pendiente",
+  "friendai.menu.memory.pending_approve": "Aprobar",
+  "friendai.menu.memory.pending_reject": "Rechazar",
+  "friendai.menu.memory.pending_source": "de la conversación"
 }

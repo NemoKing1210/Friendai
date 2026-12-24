@@ -20,6 +20,7 @@ public final class MemoryProtocolViewCodec {
     public static final int MAX_FACTS = 2_000;
     public static final int MAX_GROUPS = 500;
     public static final int MAX_TRANSCRIPT_ROWS = 50;
+    public static final int MAX_PENDING_ROWS = 8;
     public static final int MAX_FRAME_BYTES = 1 << 20;
     private static final int MAX_GROUP_KEY_BYTES = 36;
     private static final int MAX_NAME_BYTES = 128;
@@ -67,7 +68,8 @@ public final class MemoryProtocolViewCodec {
     private static byte[] encodeBody(MemoryView view, int maxBytes) {
         if (view.groups().size() > MAX_GROUPS
                 || view.facts().size() > MAX_FACTS
-                || view.transcript().size() > MAX_TRANSCRIPT_ROWS)
+                || view.transcript().size() > MAX_TRANSCRIPT_ROWS
+                || view.pending().size() > MAX_PENDING_ROWS)
             throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
         ProtocolBodyWriter out = new ProtocolBodyWriter(maxBytes);
         out.writeBoolean(view.enabled());
@@ -101,6 +103,14 @@ public final class MemoryProtocolViewCodec {
             out.writeBoolean(row.companion());
             out.writeString(row.text(), MAX_TRANSCRIPT_TEXT_BYTES);
             out.writeLong(row.atMillis());
+        }
+        ProtocolViewBodies.writeCount(out, view.pending().size(), MAX_PENDING_ROWS);
+        for (MemoryView.PendingRow row : view.pending()) {
+            out.writeInt(row.id());
+            out.writeUnsignedByte(categoryId(row.category()));
+            out.writeString(row.text(), MAX_FACT_TEXT_BYTES);
+            ProtocolViewBodies.writeCount(out, row.sourceEntryIds().size(), 4);
+            for (Long link : row.sourceEntryIds()) out.writeLong(link);
         }
         return out.toByteArray();
     }
@@ -141,7 +151,19 @@ public final class MemoryProtocolViewCodec {
                     in.readString(MAX_TRANSCRIPT_TEXT_BYTES),
                     in.readLong()));
         }
-        return new MemoryView(enabled, limits, List.copyOf(groups), List.copyOf(facts), status, persona, transcript);
+        int pendingCount = ProtocolViewBodies.readCount(in, MAX_PENDING_ROWS);
+        List<MemoryView.PendingRow> pending = new ArrayList<>(pendingCount);
+        for (int i = 0; i < pendingCount; i++) {
+            int id = in.readInt();
+            Category category = category(in.readUnsignedByte());
+            String text = in.readString(MAX_FACT_TEXT_BYTES);
+            int linkCount = ProtocolViewBodies.readCount(in, 4);
+            List<Long> links = new ArrayList<>(linkCount);
+            for (int j = 0; j < linkCount; j++) links.add(in.readLong());
+            pending.add(new MemoryView.PendingRow(id, category, text, links));
+        }
+        return new MemoryView(
+                enabled, limits, List.copyOf(groups), List.copyOf(facts), status, persona, transcript, pending);
     }
 
     private static MemoryView withFacts(MemoryView view, List<MemoryView.FactRow> facts) {
@@ -152,7 +174,8 @@ public final class MemoryProtocolViewCodec {
                 List.copyOf(facts),
                 view.status(),
                 view.persona(),
-                view.transcript());
+                view.transcript(),
+                view.pending());
     }
 
     private static int roleId(MemoryView.Role role) {

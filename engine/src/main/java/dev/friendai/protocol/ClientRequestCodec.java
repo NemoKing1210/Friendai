@@ -102,6 +102,8 @@ public final class ClientRequestCodec {
             case 7 -> new MemoryRequest.TrustSet(in.readUuid(), in.readBoolean());
             case 8 -> new MemoryRequest.PersonaSet(in.readString(8_192));
             case 9 -> new MemoryRequest.TranscriptClear();
+            case 10 -> new MemoryRequest.PendingApprove(readPositiveInt(in));
+            case 11 -> new MemoryRequest.PendingReject(readPositiveInt(in));
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

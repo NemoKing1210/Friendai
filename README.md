@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.405.0-blue)
+![Version](https://img.shields.io/badge/version-0.406.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -293,7 +293,7 @@ Memory retrieval is an opt-in, default-off setting under `memory.retrieval` in `
 
 ## Conversation memory extraction
 
-An opt-in, default-off `memory.conversationExtraction` setting in `config/friendai-server.json` lets an owner ask the companion to condense recent ordinary conversation into remembered facts. The pass runs through the existing model gateway in bounded batches, keeps at most one request in flight per owner, masks keys before sending, accepts only strict JSON facts without secrets, URLs or coordinates, and stores accepted facts as ordinary owner facts with conversation provenance; turning memory off stops extraction and a failed request leaves the pending lines for a retry.
+An opt-in, default-off `memory.conversationExtraction` setting in `config/friendai-server.json` lets an owner ask the companion to condense recent ordinary conversation into remembered facts. The pass runs through the existing model gateway in bounded batches, keeps at most one request in flight per owner, masks keys before sending, accepts only strict JSON facts without secrets, URLs or coordinates, and stores accepted facts as ordinary owner facts with conversation provenance; turning memory off stops extraction and a failed request leaves the pending lines for a retry. Set `memory.reviewConversationFacts` to hold inferred facts as a bounded pending review list in the Memory tab instead of activating them immediately: approve or reject each proposal by its stable id, approval inserts it through the ordinary memory checks, source links show only retained public conversation line ids, clearing the chat drops pending proposals, and explicit remember commands still take effect at once.
 
 ## Languages
 

@@ -13,6 +13,7 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.memory.MemoryMenuActions;
 import dev.friendai.features.memory.MenuStatus;
+import dev.friendai.features.memory.PendingFact;
 import dev.friendai.features.memory.PlayerRef;
 import dev.friendai.features.memory.transcript.TranscriptMenuActions;
 import dev.friendai.features.places.PlaceRegistry;
@@ -585,7 +586,40 @@ public final class CompanionRequestHandler {
             runtime.sessions().clearConversationHistory(owner);
             return status;
         }
+        if (request instanceof MemoryRequest.PendingApprove approve) {
+            PendingFact pending = runtime.memory()
+                    .book(owner)
+                    .pendingFact(approve.pendingId())
+                    .orElse(null);
+            if (pending != null && !pendingSourcesAvailable(runtime, owner, pending)) {
+                return MenuStatus.error("friendai.menu.memory.error.pending_stale", approve.pendingId());
+            }
+            return actions.approvePending(Integer.toString(approve.pendingId()));
+        }
+        if (request instanceof MemoryRequest.PendingReject reject) {
+            return actions.rejectPending(Integer.toString(reject.pendingId()));
+        }
         return null;
+    }
+
+    /** Source links must still name retained public lines of the owner's own transcript. */
+    private static boolean pendingSourcesAvailable(ServerRuntime runtime, UUID owner, PendingFact pending) {
+        if (pending.sourceEntryIds().isEmpty()) return true;
+        long now = System.currentTimeMillis();
+        var entries = runtime.transcripts()
+                .book(owner)
+                .query(owner, runtime.transcripts().book(owner).retentionCutoff(now), 0, 1_000, false, null);
+        java.util.Set<Long> available = new java.util.HashSet<>();
+        for (var entry : entries) {
+            if (entry.speaker() == dev.friendai.features.memory.transcript.Speaker.PLAYER
+                    && entry.audience().broadcast()) {
+                available.add(entry.id());
+            }
+        }
+        for (Long link : pending.sourceEntryIds()) {
+            if (!available.contains(link)) return false;
+        }
+        return true;
     }
 
     private static String categoryName(int categoryId) {

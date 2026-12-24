@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.406.0] - 2026-12-24
+
+### Added
+- An opt-in `memory.reviewConversationFacts` setting holds inferred conversation facts as a bounded pending review list in the Memory tab instead of activating them immediately. The owner can approve or reject each proposal by its stable id (approval runs the ordinary fact checks), unreviewed or rejected proposals never affect replies, source labels show only still-retained public conversation line ids, clearing the transcript drops pending proposals, and explicit remember commands still write at once.
+
 ## [0.405.0] - 2026-12-24
 
 ### Added

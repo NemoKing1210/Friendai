@@ -387,7 +387,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `BoatTests` starts a single `go_to` across a wide river and observes land approach, a real owned boat crossing, physical docking and travel beyond the far bank. Add cases for no viable landing and cancellation. A refusal or aborted leg cannot claim arrival, duplicate the boat or leave an active vehicle-control override.
 
-- [ ] **844. Offer optional owner review of inferred conversational memories.**
+- [x] **844. Offer optional owner review of inferred conversational memories.**
 
   **Problem and observable result.** The owner can edit or forget a fact after extraction stores it. Add an opt-in review mode that lets the owner approve or reject an inferred fact before it becomes active and can influence a reply. Explicit remember commands should still take effect immediately.
 
@@ -936,3 +936,53 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Use the existing walk-without-digging approach for ordinary menu interactions. Keep deliberate terrain work on its explicit task.
 
   **Done when.** AnvilSkillTests. Behind a closed wall the route leaves every block untouched. An accessible route through an appropriate entrance still opens the station.
+
+- [ ] **890. Apply a requested banner pattern at a loom.**
+
+  **Problem and observable result.** A companion can wash a banner in a cauldron, but it cannot take a carried banner to a loom and add a requested pattern in a chosen dye color. The finished banner should retain its existing layers and show the new layer.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/task/CauldronTask.java:23` supports washing. `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java:532-535` leaves loom operations unsupported. Start from the station handling in `src/main/java/dev/friendai/features/crafting/minecraft/Stations.java` and the task registration in `src/main/java/dev/friendai/features/crafting/minecraft/tool/CraftingTools.java`.
+
+  **Mini-plan.** Resolve the banner, dye and pattern, including a required pattern item where applicable. Approach a reachable permitted loom, perform the vanilla operation and verify the resulting layer before reporting success. Preserve carried inputs if the operation is refused or canceled before the result is taken.
+
+  **Done when.** `CraftingTests` sends the registered action to a companion with an already patterned banner, verifies the ordered layers and vanilla ingredient costs, and checks that a missing pattern item or inaccessible loom leaves the banner and dye intact.
+
+- [ ] **891. Copy, expand or lock a filled map at a cartography table.**
+
+  **Problem and observable result.** A companion can read a carried filled map. Give it three explicit operations on a selected map so it can return a copy, expand its coverage or lock it against further updates.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/ReadNavigationItemTask.java:89-115` reads map data. `src/main/java/dev/friendai/features/crafting/minecraft/task/CraftTask.java:532-535` leaves cartography table operations unsupported. Reuse station discovery in `src/main/java/dev/friendai/features/crafting/minecraft/Stations.java`.
+
+  **Mini-plan.** Resolve the exact carried map and the operation's second input. Approach a reachable permitted cartography table and use the vanilla operation. Check the actual map data and inventory result before claiming success.
+
+  **Done when.** `CraftingTests` exercises all three operations through the registered action. Verify matching map identity for a copy, increased scale after expansion, and locked map data after locking. An invalid operation, such as expanding a max-scale map, preserves the inputs.
+
+- [ ] **892. Write and edit signs at the owner's request.**
+
+  **Problem and observable result.** A companion can place blocks, and construction boards have automatically generated text. An owner should also be able to ask it to put specified text on a chosen side of a reachable sign.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java:28` registers block placement. `src/main/java/dev/friendai/server/construction/BuildSiteBoardService.java:431-460` writes text for managed build boards. `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:170` registers general block use.
+
+  **Mini-plan.** Add a bounded sign-edit action with a target position, side and lines. Reuse the normal block approach and enforce the game's edit, wax and protection rules. Verify the selected side after saving and preserve the opposite side and the sign's appearance.
+
+  **Done when.** `ToolTests` submits an edit through the registry and checks the chosen side and preserved opposite side. Waxed, unreachable and protected signs reject the edit and retain their original text.
+
+- [ ] **893. Write and sign books at the owner's request.**
+
+  **Problem and observable result.** The owner should be able to give the companion text to put in a carried book and separately ask it to sign the draft with a title. The resulting book should be a readable vanilla item the companion can return using the existing handover action.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/tools/FriendaiTools.java:123-154` registers the gameplay actions and has no book-writing contributor. Start from `src/main/java/dev/friendai/features/inventory/minecraft/tool/InventoryTools.java` for carried-item actions and the existing handover.
+
+  **Mini-plan.** Add bounded draft edits and a separate explicit signing action. Resolve the specific carried book, apply vanilla page and title limits, and use the game's book content and author rules. Verify the contents of the resulting item before reporting success.
+
+  **Done when.** `ToolTests` submits an edit and a separate sign order through the registry, verifies that the draft stays editable until signing and that the signed book has the expected pages and title. Invalid input, a missing draft or an already signed book preserves the carried items.
+
+- [ ] **894. Build and verify a single-item redstone sorting module.**
+
+  **Problem and observable result.** The companion can place blocks, configure some redstone components and build simple preset mechanisms. Let the owner request a sorter for one eligible stackable item, select a permitted site and get a working module that sends matching items to one chest and passes other items to an overflow chest.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/interaction/minecraft/tool/ChoreTools.java:154` registers `redstone_mechanism`. `engine/src/main/java/dev/friendai/features/construction/RedstoneMechanism.java:10-20` lists piston, dispenser and hopper presets. `src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java:170-199` supports block use and repeater and comparator settings.
+
+  **Mini-plan.** Extend the existing mechanism flow with a bounded sorter layout. Validate the selected item, material stock, footprint and permissions before building. Use ordinary block placement, component configuration and inventory transfers. Test the circuit with both matching and nonmatching items and verify their destinations before reporting success.
+
+  **Done when.** `ToolTests` issues a sorter request and observes real items reach the correct two chests. Missing materials and a protected or occupied footprint refuse without modifying the site. A failed sorting check cannot report a working sorter.

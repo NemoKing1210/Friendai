@@ -6,6 +6,7 @@ import dev.friendai.features.memory.MemoryBook;
 import dev.friendai.features.memory.MemoryView;
 import dev.friendai.features.memory.MemoryViewBuilder;
 import dev.friendai.features.memory.MenuStatus;
+import dev.friendai.features.memory.PendingFact;
 import dev.friendai.features.memory.PlayerRef;
 import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptEntry;
@@ -14,7 +15,9 @@ import dev.friendai.protocol.ProtocolFamily;
 import dev.friendai.protocol.memory.MemoryProtocolViewCodec;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -126,6 +129,7 @@ public final class MemoryViewStream {
                 new CompanionProfile(ownerProfile.name(), description, ownerProfile.ownerProfile()),
                 runtime.config().companion.description,
                 transcriptRows(runtime, uuid),
+                pendingRows(runtime, uuid, book),
                 runtime.sessions().redactor());
         boolean sent = runtime.protocolConnections()
                 .sendView(player, ProtocolFamily.MEMORY, MemoryProtocolViewCodec.encodeFitting(view, requestId));
@@ -152,6 +156,39 @@ public final class MemoryViewStream {
      * codec caps them again on the wire. An entry that aged out while the panel was open disappears on the next
      * revision push even when nobody wrote anything.
      */
+    /**
+     * Bounded pending inferred proposals for review. Source links survive only while the public owner transcript
+     * lines they name are still retained; a proposal whose named sources are gone is omitted instead of shown with a
+     * dead or private link.
+     */
+    private static List<MemoryView.PendingRow> pendingRows(ServerRuntime runtime, UUID owner, MemoryBook book) {
+        if (!runtime.config().memory.enabled) return List.of();
+        List<PendingFact> pending = book.pendingFacts();
+        if (pending.isEmpty()) return List.of();
+        UnaryOperator<String> redact = runtime.sessions().redactor();
+        long now = System.currentTimeMillis();
+        Map<Long, TranscriptEntry> eligible = new HashMap<>();
+        for (TranscriptEntry entry : runtime.transcripts().book(owner).all(500, now)) {
+            if (entry.playerUuid().equals(owner)
+                    && entry.speaker() == Speaker.PLAYER
+                    && entry.audience().broadcast()) {
+                eligible.put(entry.id(), entry);
+            }
+        }
+        List<MemoryView.PendingRow> rows = new ArrayList<>();
+        for (PendingFact proposal : pending) {
+            if (rows.size() >= MemoryBook.MAX_PENDING_FACTS) break;
+            List<Long> links = new ArrayList<>();
+            for (Long id : proposal.sourceEntryIds()) {
+                if (eligible.containsKey(id)) links.add(id);
+            }
+            if (!proposal.sourceEntryIds().isEmpty() && links.isEmpty()) continue;
+            rows.add(new MemoryView.PendingRow(
+                    proposal.id(), proposal.category(), redact.apply(proposal.text()), links));
+        }
+        return List.copyOf(rows);
+    }
+
     private static List<MemoryView.TranscriptRow> transcriptRows(ServerRuntime runtime, UUID owner) {
         UnaryOperator<String> redact = runtime.sessions().redactor();
         List<MemoryView.TranscriptRow> rows = new ArrayList<>();

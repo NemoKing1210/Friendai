@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "Auftrag #%s pausiert.",
   "friendai.menu.job.resumed": "Auftrag #%s fortgesetzt.",
   "friendai.menu.job.deferred": "Auftrag #%s verschoben.",
-  "friendai.menu.job.stale": "Auftrag #%s ist nicht mehr aktiv; Warteschlange aktualisieren."
+  "friendai.menu.job.stale": "Auftrag #%s ist nicht mehr aktiv; Warteschlange aktualisieren.",
+  "friendai.menu.memory.status.pending_approved": "Ausstehende Erinnerung #%s als Fakt #%s genehmigt.",
+  "friendai.menu.memory.status.pending_rejected": "Ausstehende Erinnerung #%s abgelehnt.",
+  "friendai.menu.memory.error.pending_missing": "Ausstehende Erinnerung #%s wartet nicht mehr auf Prüfung.",
+  "friendai.menu.memory.error.pending_stale": "Ausstehende Erinnerung #%s kann nicht mehr geprüft werden, da ihre Gesprächsquelle fehlt.",
+  "friendai.menu.memory.pending": "Ausstehende Prüfung",
+  "friendai.menu.memory.pending_approve": "Genehmigen",
+  "friendai.menu.memory.pending_reject": "Ablehnen",
+  "friendai.menu.memory.pending_source": "aus Gespräch"
 }

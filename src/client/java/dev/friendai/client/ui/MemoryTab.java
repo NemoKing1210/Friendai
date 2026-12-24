@@ -40,6 +40,8 @@ final class MemoryTab extends StatefulMenuTab {
     private FlatButton clear;
     private FlatButton edit;
     private FlatButton forget;
+    private FlatButton pendingApprove;
+    private FlatButton pendingReject;
     private FlatButton categoryButton;
     private EditBox text;
     private MultiLineEditBox personaBox;
@@ -49,6 +51,7 @@ final class MemoryTab extends StatefulMenuTab {
 
     private List<Row> rows = List.of();
     private List<MemoryView.FactRow> builtFor = List.of();
+    private List<MemoryView.PendingRow> builtPendingFor = List.of();
     private int builtWidth = -1;
     private int builtTranscriptWidth = -1;
     private int sideLeft;
@@ -73,7 +76,12 @@ final class MemoryTab extends StatefulMenuTab {
 
     private final List<FocusRow> factRows = new ArrayList<>();
 
-    private record Row(int factId, MemoryView.FactRow fact, List<FormattedCharSequence> lines, int height) {}
+    private record Row(
+            int factId,
+            MemoryView.FactRow fact,
+            MemoryView.PendingRow pending,
+            List<FormattedCharSequence> lines,
+            int height) {}
 
     /**
      * One transcript row ready to draw. The age is kept as the row's own timestamp, not as a rendered string: a cached
@@ -145,6 +153,23 @@ final class MemoryTab extends StatefulMenuTab {
                 Component.translatable("friendai.menu.memory.forget"),
                 Ui.WARN,
                 this::clickForget));
+        int pendingX = headLeft + 70 + GAP + 70 + GAP;
+        pendingApprove = host.add(new FlatButton(
+                pendingX,
+                actionY,
+                62,
+                ROW,
+                Component.translatable("friendai.menu.memory.pending_approve"),
+                Ui.GOOD,
+                this::clickPendingApprove));
+        pendingReject = host.add(new FlatButton(
+                Math.min(headLeft + headWidth - 62, pendingX + 66),
+                actionY,
+                62,
+                ROW,
+                Component.translatable("friendai.menu.memory.pending_reject"),
+                Ui.BAD,
+                this::clickPendingReject));
 
         // At the smallest GUI the rail leaves a narrow content column: shrink the form instead of overlapping it.
         boolean narrow = headWidth < 260;
@@ -325,6 +350,8 @@ final class MemoryTab extends StatefulMenuTab {
             trust.visible = false;
             edit.visible = false;
             forget.visible = false;
+            pendingApprove.visible = false;
+            pendingReject.visible = false;
             categoryButton.visible = false;
             text.visible = false;
             addOrSave.visible = false;
@@ -355,6 +382,8 @@ final class MemoryTab extends StatefulMenuTab {
             trust.visible = false;
             edit.visible = false;
             forget.visible = false;
+            pendingApprove.visible = false;
+            pendingReject.visible = false;
             categoryButton.visible = false;
             text.visible = false;
             addOrSave.visible = true;
@@ -384,6 +413,10 @@ final class MemoryTab extends StatefulMenuTab {
         }
         edit.visible = enabled;
         forget.visible = enabled;
+        pendingApprove.visible = enabled;
+        pendingReject.visible = enabled;
+        pendingApprove.active = enabled && model.selectedPending().isPresent();
+        pendingReject.active = enabled && model.selectedPending().isPresent();
         categoryButton.visible = enabled;
         text.visible = enabled;
         addOrSave.visible = enabled;
@@ -427,6 +460,14 @@ final class MemoryTab extends StatefulMenuTab {
 
     private void clickForget() {
         model.selected().ifPresent(id -> CompanionRequests.send(new MemoryRequest.FactForget(id)));
+    }
+
+    private void clickPendingApprove() {
+        model.selectedPending().ifPresent(id -> CompanionRequests.send(new MemoryRequest.PendingApprove(id)));
+    }
+
+    private void clickPendingReject() {
+        model.selectedPending().ifPresent(id -> CompanionRequests.send(new MemoryRequest.PendingReject(id)));
     }
 
     private void clickClear() {
@@ -779,24 +820,32 @@ final class MemoryTab extends StatefulMenuTab {
         return (hours / 24) + "d";
     }
 
-    private void rebuildRows(Font font, List<MemoryView.FactRow> facts, int width) {
+    private void rebuildRows(
+            Font font, List<MemoryView.FactRow> facts, List<MemoryView.PendingRow> pending, int width) {
         builtFor = facts;
+        builtPendingFor = pending;
         builtWidth = width;
         List<Row> built = new ArrayList<>();
+        for (MemoryView.PendingRow proposal : pending) {
+            List<FormattedCharSequence> lines =
+                    font.split(Component.literal(proposal.text()), Math.max(20, width - 2 * PAD - 8));
+            built.add(new Row(0, null, proposal, lines, 18 + lines.size() * (font.lineHeight + 1) + 4));
+        }
         for (MemoryView.FactRow fact : facts) {
             List<FormattedCharSequence> lines =
                     font.split(Component.literal(fact.text()), Math.max(20, width - 2 * PAD - 8));
-            built.add(new Row(fact.id(), fact, lines, 18 + lines.size() * (font.lineHeight + 1) + 4));
+            built.add(new Row(fact.id(), fact, null, lines, 18 + lines.size() * (font.lineHeight + 1) + 4));
         }
         rows = built;
     }
 
     private void drawFacts(GuiGraphicsExtractor g, Font font) {
         List<MemoryView.FactRow> facts = model.facts();
-        if (!facts.equals(builtFor) || builtWidth != listWidth) {
-            rebuildRows(font, facts, listWidth);
+        List<MemoryView.PendingRow> pending = model.pending();
+        if (!facts.equals(builtFor) || !pending.equals(builtPendingFor) || builtWidth != listWidth) {
+            rebuildRows(font, facts, pending, listWidth);
         }
-        if (facts.isEmpty()) {
+        if (rows.isEmpty()) {
             Ui.text(
                     g,
                     font,
@@ -811,6 +860,7 @@ final class MemoryTab extends StatefulMenuTab {
             total += row.height() + GAP;
         }
         int selected = model.selected().orElse(-1);
+        int selectedPending = model.selectedPending().orElse(-1);
         reveal(factRows, factsView, listTop, listTop + listHeight);
         factsView.begin(g, listLeft, listTop, listWidth, listHeight, total);
         int y = factsView.top();
@@ -818,7 +868,8 @@ final class MemoryTab extends StatefulMenuTab {
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             if (factsView.visible(y, row.height())) {
-                boolean current = row.factId() == selected;
+                boolean pendingRow = row.pending() != null;
+                boolean current = pendingRow ? row.pending().id() == selectedPending : row.factId() == selected;
                 Ui.card(
                         g,
                         listLeft,
@@ -827,12 +878,20 @@ final class MemoryTab extends StatefulMenuTab {
                         row.height(),
                         current ? Ui.CARD_HOVER : Ui.CARD,
                         current ? Ui.ACCENT : Ui.BORDER);
-                int color = categoryColor(row.fact().category());
+                Category rowCategory =
+                        pendingRow ? row.pending().category() : row.fact().category();
+                int color = pendingRow ? Ui.WARN : categoryColor(rowCategory);
                 g.fill(listLeft, y, listLeft + 3, y + row.height(), color);
                 int x = listLeft + PAD;
-                x += Ui.badge(g, font, categoryLabel(row.fact().category()).getString(), x, y + 3, color) + 5;
-                Ui.text(g, font, "#" + row.factId(), x, y + 5, Ui.DIM);
-                if (!row.fact().authorName().isEmpty()) {
+                x += Ui.badge(g, font, categoryLabel(rowCategory).getString(), x, y + 3, color) + 5;
+                Ui.text(g, font, pendingRow ? "?" + row.pending().id() : "#" + row.factId(), x, y + 5, Ui.DIM);
+                if (pendingRow) {
+                    if (!row.pending().sourceEntryIds().isEmpty()) {
+                        String from = Component.translatable("friendai.menu.memory.pending_source")
+                                .getString();
+                        Ui.text(g, font, from, listLeft + cardWidth - PAD - font.width(from), y + 5, Ui.DIM);
+                    }
+                } else if (!row.fact().authorName().isEmpty()) {
                     String from = Component.translatable(
                                     "friendai.menu.memory.from", row.fact().authorName())
                             .getString();
@@ -909,8 +968,9 @@ final class MemoryTab extends StatefulMenuTab {
     /** Wraps the facts into rows before the row widgets are matched to them; the same work render would do. */
     private void refreshRows() {
         List<MemoryView.FactRow> facts = model.facts();
-        if (!facts.equals(builtFor) || builtWidth != listWidth) {
-            rebuildRows(font, facts, listWidth);
+        List<MemoryView.PendingRow> pending = model.pending();
+        if (!facts.equals(builtFor) || !pending.equals(builtPendingFor) || builtWidth != listWidth) {
+            rebuildRows(font, facts, pending, listWidth);
         }
     }
 
@@ -954,7 +1014,11 @@ final class MemoryTab extends StatefulMenuTab {
             row.visible = used;
             row.active = used;
             if (used) {
-                row.setMessage(Component.literal(rows.get(i).fact().text()));
+                Row modelRow = rows.get(i);
+                row.setMessage(Component.literal(
+                        modelRow.pending() != null
+                                ? modelRow.pending().text()
+                                : modelRow.fact().text()));
             }
         }
     }
@@ -983,7 +1047,9 @@ final class MemoryTab extends StatefulMenuTab {
 
     private void selectFact(int index) {
         if (index < rows.size()) {
-            model.select(rows.get(index).factId());
+            Row row = rows.get(index);
+            if (row.pending() != null) model.selectPending(row.pending().id());
+            else model.select(row.factId());
             sync();
         }
     }

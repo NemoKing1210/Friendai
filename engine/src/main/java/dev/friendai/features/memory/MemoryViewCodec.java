@@ -58,6 +58,14 @@ public final class MemoryViewCodec {
             }
             writeString(out, view.persona().text());
             out.writeBoolean(view.persona().custom());
+            out.writeInt(view.pending().size());
+            for (MemoryView.PendingRow row : view.pending()) {
+                out.writeInt(row.id());
+                out.writeInt(row.category().ordinal());
+                writeString(out, row.text());
+                out.writeInt(row.sourceEntryIds().size());
+                for (Long link : row.sourceEntryIds()) out.writeLong(link);
+            }
             return bytes.toByteArray();
         } catch (IOException e) {
             throw new IllegalStateException(e);
@@ -87,7 +95,14 @@ public final class MemoryViewCodec {
 
     private static MemoryView withFacts(MemoryView view, List<MemoryView.FactRow> facts) {
         return new MemoryView(
-                view.enabled(), view.limits(), view.groups(), List.copyOf(facts), view.status(), view.persona());
+                view.enabled(),
+                view.limits(),
+                view.groups(),
+                List.copyOf(facts),
+                view.status(),
+                view.persona(),
+                view.transcript(),
+                view.pending());
     }
 
     public static MemoryView decode(byte[] data) {
@@ -131,10 +146,32 @@ public final class MemoryViewCodec {
                 status = Optional.of(new MenuStatus(ok, new UserMessage(key, args)));
             }
             MemoryView.PersonaView persona = new MemoryView.PersonaView(readString(in), in.readBoolean());
+            int pendingCount = readCount(in, MemoryBook.MAX_PENDING_FACTS);
+            List<MemoryView.PendingRow> pending = new ArrayList<>();
+            for (int i = 0; i < pendingCount; i++) {
+                int id = in.readInt();
+                int category = in.readInt();
+                if (category < 0 || category >= categories.length) {
+                    throw new IllegalArgumentException("bad category " + category);
+                }
+                String text = readString(in);
+                int sourceCount = readCount(in, PendingFact.MAX_SOURCE_LINKS);
+                List<Long> sourceIds = new ArrayList<>();
+                for (int j = 0; j < sourceCount; j++) sourceIds.add(in.readLong());
+                pending.add(new MemoryView.PendingRow(id, categories[category], text, sourceIds));
+            }
             if (in.available() != 0) {
                 throw new IllegalArgumentException("trailing bytes");
             }
-            return new MemoryView(enabled, limits, List.copyOf(groups), List.copyOf(facts), status, persona);
+            return new MemoryView(
+                    enabled,
+                    limits,
+                    List.copyOf(groups),
+                    List.copyOf(facts),
+                    status,
+                    persona,
+                    List.of(),
+                    List.copyOf(pending));
         } catch (IOException e) {
             throw new IllegalArgumentException("malformed memory view", e);
         }

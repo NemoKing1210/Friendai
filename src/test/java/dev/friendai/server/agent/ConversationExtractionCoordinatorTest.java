@@ -8,11 +8,20 @@ import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.turn.LlmGateway;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.features.memory.ConversationExtraction;
+import dev.friendai.features.memory.MemoryActions;
 import dev.friendai.features.memory.MemoryBook;
+import dev.friendai.features.memory.MemoryLimits;
+import dev.friendai.features.memory.MemoryViewBuilder;
 import dev.friendai.features.memory.Subject;
+import dev.friendai.features.memory.transcript.Speaker;
+import dev.friendai.features.memory.transcript.TranscriptBook;
+import dev.friendai.features.memory.transcript.TranscriptLimits;
 import dev.friendai.features.social.OwnTopics;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.social.Traits;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.memory.MemoryStore;
@@ -435,6 +444,118 @@ class ConversationExtractionCoordinatorTest {
 
             assertEquals(2, calls.get(), "the delayed retry runs after the backoff");
             assertEquals(1, memory.book(owner).facts(Subject.player(owner)).size());
+        }
+    }
+
+    @Test
+    void reviewModeHoldsPendingFactsUntilTheOwnerApprovesOnlyTheChosenOne() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        cfg.memory.reviewConversationFacts = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            TranscriptBook transcript = new TranscriptBook(TranscriptLimits.DEFAULTS);
+            var companionId = CompanionId.create();
+            var entry = transcript.add(
+                    owner, "Owner", Speaker.PLAYER, "I love oak and spruce.", 1_000L, Audience.PUBLIC, companionId);
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner")
+                    .withClock(() -> 1_000L)
+                    .withTranscripts(id -> transcript);
+            CompanionSession session = new CompanionSession(companionId, owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            gateway.set((system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                    "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes oak wood.\"},"
+                            + "{\"category\":\"PREFERENCE\",\"text\":\"The owner likes spruce wood.\"}]}",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(1, 1))));
+            coordinator.observePlayer(session, owner, "I love oak and spruce.");
+
+            MemoryBook book = memory.book(owner);
+            assertTrue(book.facts(Subject.player(owner)).isEmpty(), "unreviewed proposals never become active facts");
+            assertTrue(
+                    MemoryViewBuilder.build(
+                                    book,
+                                    owner,
+                                    "Owner",
+                                    List.of(),
+                                    true,
+                                    cfg.memory.limits(),
+                                    java.util.Optional.empty())
+                            .facts()
+                            .isEmpty(),
+                    "unreviewed proposals never enter the active view or retrieval");
+            var pending = book.pendingFacts();
+            assertEquals(2, pending.size(), "both supported proposals are retained for review");
+            assertTrue(
+                    pending.stream().allMatch(p -> p.sourceEntryIds().contains(entry.id())),
+                    "pending proposals link only the eligible owner transcript id: " + pending);
+
+            var first = pending.getFirst();
+            var second = pending.getLast();
+            assertTrue(
+                    book.approvePendingFact(first.id(), owner, "Owner", 2_000L, MemoryLimits.DEFAULTS)
+                            .isPresent(),
+                    "approval inserts the chosen pending fact");
+            assertEquals(1, book.facts(Subject.player(owner)).size());
+            assertEquals(
+                    "The owner likes oak wood.",
+                    book.facts(Subject.player(owner)).getFirst().text());
+            assertEquals(1, book.pendingFacts().size(), "the other proposal is still waiting");
+            assertTrue(
+                    book.approvePendingFact(first.id(), owner, "Owner", 2_000L, MemoryLimits.DEFAULTS)
+                            .isEmpty(),
+                    "a stale approval cannot approve again");
+            assertTrue(book.rejectPendingFact(second.id()), "the other proposal can be rejected");
+            assertTrue(book.facts(Subject.player(owner)).stream()
+                    .noneMatch(f -> f.text().contains("spruce")));
+            assertTrue(book.pendingFacts().isEmpty());
+            assertFalse(book.rejectPendingFact(second.id()), "a stale rejection is refused");
+
+            new MemoryActions(
+                            book,
+                            owner,
+                            new Caller(owner, "Owner", AccessLevel.OWNER),
+                            MemoryLimits.DEFAULTS,
+                            3_000L,
+                            name -> java.util.Optional.empty())
+                    .remember("me", "PREFERENCE", "The owner likes birch.");
+            assertTrue(
+                    book.facts(Subject.player(owner)).stream()
+                            .anyMatch(f -> f.text().contains("birch")),
+                    "an explicit direct remember still writes immediately in review mode");
+        }
+    }
+
+    @Test
+    void clearingTheTranscriptDropsPendingProposalsWithTheirSource() {
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.memory.conversationExtraction = true;
+        cfg.memory.reviewConversationFacts = true;
+        UUID owner = UUID.randomUUID();
+        AtomicReference<LlmGateway> gateway = new AtomicReference<>();
+        try (MemoryStore memory = new MemoryStore(temp, () -> 1_000L)) {
+            TranscriptBook transcript = new TranscriptBook(TranscriptLimits.DEFAULTS);
+            var companionId = CompanionId.create();
+            transcript.add(owner, "Owner", Speaker.PLAYER, "I love oak.", 1_000L, Audience.PUBLIC, companionId);
+            ConversationExtractionCoordinator coordinator = new ConversationExtractionCoordinator(
+                            Runnable::run, memory, session -> gateway.get(), text -> text, () -> cfg, id -> "Owner")
+                    .withClock(() -> 1_000L)
+                    .withTranscripts(id -> transcript);
+            CompanionSession session = new CompanionSession(companionId, owner, new MemoryBook());
+            coordinator.onOwnerJoined(owner);
+            gateway.set((system, messages, tools) -> CompletableFuture.completedFuture(new LlmResponse(
+                    "{\"facts\":[{\"category\":\"PREFERENCE\",\"text\":\"The owner likes oak wood.\"}]}",
+                    List.of(),
+                    StopReason.END,
+                    new Usage(1, 1))));
+            coordinator.observePlayer(session, owner, "I love oak.");
+            assertEquals(1, memory.book(owner).pendingFacts().size());
+            coordinator.onTranscriptCleared(owner);
+            assertTrue(memory.book(owner).pendingFacts().isEmpty(), "cleared conversation drops its pending proposal");
+            assertTrue(memory.book(owner).facts(Subject.player(owner)).isEmpty());
         }
     }
 }

@@ -20,6 +20,10 @@ import java.util.UUID;
 public final class MemoryBook {
     private final Map<UUID, PlayerRecord> players = new LinkedHashMap<>();
     private final TreeMap<Integer, Fact> facts = new TreeMap<>();
+    /** Small bounded set of inferred facts awaiting the owner's review; never read by prompts or retrieval. */
+    private final TreeMap<Integer, PendingFact> pendingFacts = new TreeMap<>();
+
+    public static final int MAX_PENDING_FACTS = 8;
     /**
      * The owner's bond with the companion, keyed by the owner so a guest or another player never reads it. Only the
      * server writes it; the book just remembers it.
@@ -48,6 +52,7 @@ public final class MemoryBook {
     private static final int MAX_RETRIEVAL_OWNERS = 4;
 
     private int nextId = 1;
+    private int nextPendingId = 1;
     private long revision;
     private boolean dirty;
     /** Derived indexes are notified at the mutation itself, so erased text leaves memory before the next prompt. */
@@ -443,6 +448,77 @@ public final class MemoryBook {
                 .toList();
     }
 
+    /** Pending inferred facts awaiting owner approval, oldest first; outside all active retrieval and prompts. */
+    public List<PendingFact> pendingFacts() {
+        return List.copyOf(pendingFacts.values());
+    }
+
+    public Optional<PendingFact> pendingFact(int id) {
+        return Optional.ofNullable(pendingFacts.get(id));
+    }
+
+    /**
+     * Stages one inferred conversational fact for review after the same text validation as a stored fact, bounded to
+     * {@link #MAX_PENDING_FACTS}; a duplicate of an existing or pending fact is skipped and returns empty.
+     */
+    public Optional<PendingFact> stagePendingFact(
+            Category category, String text, List<Long> sourceEntryIds, long now, MemoryLimits limits) {
+        if (category == null) throw new IllegalArgumentException("a pending fact needs a category");
+        String normalized = normalize(text);
+        checkText(normalized, limits);
+        String key = duplicateKey(normalized);
+        if (facts.values().stream().anyMatch(fact -> duplicateKey(fact.text()).equals(key))) return Optional.empty();
+        if (pendingFacts.values().stream()
+                .anyMatch(fact -> duplicateKey(fact.text()).equals(key))) {
+            return Optional.empty();
+        }
+        while (pendingFacts.size() >= MAX_PENDING_FACTS) {
+            pendingFacts.pollFirstEntry();
+        }
+        PendingFact pending = new PendingFact(nextPendingId++, category, normalized, sourceEntryIds, now);
+        pendingFacts.put(pending.id(), pending);
+        dirty = true;
+        revision++;
+        return Optional.of(pending);
+    }
+
+    /** Approves one pending fact by its stable id through the ordinary fact validation path. */
+    public Optional<Fact> approvePendingFact(int id, UUID owner, String ownerName, long now, MemoryLimits limits) {
+        PendingFact pending = pendingFacts.get(id);
+        if (pending == null) return Optional.empty();
+        Fact fact = addFact(
+                Subject.player(owner),
+                pending.category(),
+                pending.text(),
+                owner,
+                "conversation",
+                now,
+                limits,
+                Fact.Source.INFERRED);
+        pendingFacts.remove(id);
+        dirty = true;
+        revision++;
+        return Optional.of(fact);
+    }
+
+    /** Rejects one pending fact by its stable id; false when it was already resolved or never existed. */
+    public boolean rejectPendingFact(int id) {
+        if (pendingFacts.remove(id) == null) return false;
+        dirty = true;
+        revision++;
+        return true;
+    }
+
+    /** Drops every pending proposal, e.g. when the owner clears the transcript that was their only evidence. */
+    public int clearPendingFacts() {
+        int removed = pendingFacts.size();
+        if (removed == 0) return 0;
+        pendingFacts.clear();
+        dirty = true;
+        revision++;
+        return removed;
+    }
+
     /**
      * Adds a fact, or replaces the same subject's fact with the same text key (case, whitespace and punctuation
      * folded) in place. Throws {@link IllegalArgumentException} with a message written for the model.
@@ -738,6 +814,16 @@ public final class MemoryBook {
     public MemoryFile toFile() {
         MemoryFile file = new MemoryFile();
         file.nextId = nextId;
+        file.nextPendingId = nextPendingId;
+        for (PendingFact pending : pendingFacts.values()) {
+            MemoryFile.PendingEntry entry = new MemoryFile.PendingEntry();
+            entry.id = pending.id();
+            entry.category = pending.category().name();
+            entry.text = pending.text();
+            entry.sourceEntryIds = new ArrayList<>(pending.sourceEntryIds());
+            entry.createdAt = pending.createdAt();
+            file.pending.add(entry);
+        }
         for (Fact fact : facts.values()) {
             MemoryFile.FactEntry entry = new MemoryFile.FactEntry();
             entry.id = fact.id();
@@ -832,6 +918,19 @@ public final class MemoryBook {
                 }
                 book.foodRules.put(entry.item, entry.allowed);
             }
+        }
+        if (file != null && file.pending != null) {
+            int maxPending = 0;
+            for (MemoryFile.PendingEntry entry : file.pending) {
+                if (entry == null || entry.id < 1) continue;
+                Category category = Category.parse(entry.category).orElse(null);
+                if (category == null || entry.text == null || entry.text.isBlank()) continue;
+                book.pendingFacts.put(
+                        entry.id,
+                        new PendingFact(entry.id, category, entry.text, entry.sourceEntryIds, entry.createdAt));
+                maxPending = Math.max(maxPending, entry.id);
+            }
+            book.nextPendingId = Math.max(Math.max(1, file.nextPendingId), maxPending + 1);
         }
         book.dirty = false;
         return book;

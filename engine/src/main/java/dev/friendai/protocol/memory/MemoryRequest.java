@@ -13,7 +13,9 @@ public sealed interface MemoryRequest extends ClientRequest
                 MemoryRequest.FactClear,
                 MemoryRequest.TrustSet,
                 MemoryRequest.PersonaSet,
-                MemoryRequest.TranscriptClear {
+                MemoryRequest.TranscriptClear,
+                MemoryRequest.PendingApprove,
+                MemoryRequest.PendingReject {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.MEMORY;
@@ -80,6 +82,30 @@ public sealed interface MemoryRequest extends ClientRequest
         @Override
         public int operationId() {
             return 9;
+        }
+    }
+
+    /** Approves one pending inferred proposal by its stable id. */
+    record PendingApprove(int pendingId) implements MemoryRequest {
+        public PendingApprove {
+            if (pendingId <= 0) throw new IllegalArgumentException("pending id");
+        }
+
+        @Override
+        public int operationId() {
+            return 10;
+        }
+    }
+
+    /** Rejects one pending inferred proposal by its stable id. */
+    record PendingReject(int pendingId) implements MemoryRequest {
+        public PendingReject {
+            if (pendingId <= 0) throw new IllegalArgumentException("pending id");
+        }
+
+        @Override
+        public int operationId() {
+            return 11;
         }
     }
 }

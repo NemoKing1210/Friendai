@@ -1422,5 +1422,13 @@
   "friendai.menu.job.paused": "Завдання #%s призупинено.",
   "friendai.menu.job.resumed": "Завдання #%s продовжено.",
   "friendai.menu.job.deferred": "Завдання #%s відкладено.",
-  "friendai.menu.job.stale": "Завдання #%s більше не активне; оновіть чергу."
+  "friendai.menu.job.stale": "Завдання #%s більше не активне; оновіть чергу.",
+  "friendai.menu.memory.status.pending_approved": "Очікувану пам’ять #%s схвалено як факт #%s.",
+  "friendai.menu.memory.status.pending_rejected": "Очікувану пам’ять #%s відхилено.",
+  "friendai.menu.memory.error.pending_missing": "Очікувана пам’ять #%s більше не чекає перевірки.",
+  "friendai.menu.memory.error.pending_stale": "Очікувану пам’ять #%s не можна перевірити, бо її джерело розмови зникло.",
+  "friendai.menu.memory.pending": "На перевірці",
+  "friendai.menu.memory.pending_approve": "Схвалити",
+  "friendai.menu.memory.pending_reject": "Відхилити",
+  "friendai.menu.memory.pending_source": "із розмови"
 }

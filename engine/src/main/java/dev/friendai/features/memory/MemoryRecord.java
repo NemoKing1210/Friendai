@@ -39,8 +39,10 @@ public record MemoryRecord(
         Map<String, Traits> traits,
         Map<String, RetrievalIndex> retrieval,
         Map<String, Traits> companionTraits,
-        Map<String, Map<String, Integer>> companionExperience) {
-    public static final int FORMAT_VERSION = 8;
+        Map<String, Map<String, Integer>> companionExperience,
+        int nextPendingId,
+        List<PendingEntry> pending) {
+    public static final int FORMAT_VERSION = 9;
 
     /** The oldest format this build can read; everything between it and the current version is migrated on read. */
     private static final int OLDEST_FORMAT = 1;
@@ -66,7 +68,9 @@ public record MemoryRecord(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                1,
+                List.of());
     }
 
     /** The shape before per-companion verified work experience, kept for callers that build old snapshots. */
@@ -94,7 +98,9 @@ public record MemoryRecord(
                 traits,
                 retrieval,
                 companionTraits,
-                Map.of());
+                Map.of(),
+                1,
+                List.of());
     }
 
     /** The shape before the traits map, so a reader that only knows the journal keeps compiling. */
@@ -119,7 +125,9 @@ public record MemoryRecord(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                1,
+                List.of());
     }
 
     /** The shape before the derived retrieval index, so a reader that only knows traits keeps compiling. */
@@ -145,7 +153,9 @@ public record MemoryRecord(
                 traits,
                 Map.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                1,
+                List.of());
     }
 
     public MemoryRecord {
@@ -159,6 +169,8 @@ public record MemoryRecord(
         retrieval = copyRetrieval(retrieval);
         companionTraits = copyTraits(companionTraits);
         companionExperience = copyExperience(companionExperience);
+        nextPendingId = Math.max(1, nextPendingId);
+        pending = List.copyOf(pending == null ? List.of() : pending);
     }
 
     /** Conservative worst-case UTF-8 JSON size, used to bound one store flush without serializing on the caller. */
@@ -186,6 +198,12 @@ public record MemoryRecord(
             if (index == null) continue;
             bytes += 96 + textBytes(index.backend());
             if (index.entries() != null) bytes += 4_096L * index.entries().size();
+        }
+        for (PendingEntry entry : pending) {
+            bytes += 64
+                    + textBytes(entry.category())
+                    + textBytes(entry.text())
+                    + 16L * entry.sourceEntryIds().size();
         }
         return bytes;
     }
@@ -228,6 +246,9 @@ public record MemoryRecord(
         Map<String, Map<String, Integer>> companionExperience = new LinkedHashMap<>();
         book.companionExperience()
                 .forEach((companion, value) -> companionExperience.put(companion.toString(), value.persisted()));
+        List<PendingEntry> pending = file.pending.stream()
+                .map(p -> new PendingEntry(p.id, p.category, p.text, p.sourceEntryIds, p.createdAt))
+                .toList();
         return new MemoryRecord(
                 FORMAT_VERSION,
                 book.revision(),
@@ -240,12 +261,24 @@ public record MemoryRecord(
                 traits,
                 retrieval,
                 companionTraits,
-                companionExperience);
+                companionExperience,
+                file.nextPendingId,
+                pending);
     }
 
     public MemoryFile toFile() {
         MemoryFile file = new MemoryFile();
         file.nextId = Math.max(1, nextId);
+        file.nextPendingId = Math.max(1, nextPendingId);
+        for (PendingEntry entry : pending) {
+            MemoryFile.PendingEntry item = new MemoryFile.PendingEntry();
+            item.id = entry.id();
+            item.category = entry.category();
+            item.text = entry.text();
+            item.sourceEntryIds = new java.util.ArrayList<>(entry.sourceEntryIds());
+            item.createdAt = entry.createdAt();
+            file.pending.add(item);
+        }
         for (PlayerEntry entry : players) {
             MemoryFile.PlayerEntry player = new MemoryFile.PlayerEntry();
             player.uuid = entry.uuid();
@@ -391,6 +424,14 @@ public record MemoryRecord(
                 String authorName,
                 long createdAt) {
             this(id, subject, category, text, authorUuid, authorName, createdAt, "DIRECT", 0);
+        }
+    }
+
+    /** One pending inferred proposal in the persisted snapshot; source links are transcript entry ids only. */
+    public record PendingEntry(int id, String category, String text, List<Long> sourceEntryIds, long createdAt) {
+        public PendingEntry {
+            sourceEntryIds = sourceEntryIds == null ? List.of() : List.copyOf(sourceEntryIds);
+            createdAt = Math.max(0L, createdAt);
         }
     }
 }
