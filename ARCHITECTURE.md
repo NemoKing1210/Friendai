@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; FightDragonTask schedules ledger-backed scaffold cleanup as soon as its cage crystal is destroyed and returns a
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; ExploreEndCityTask restricts container candidates to the verified structure site's own bounds and credits progress
+    from ContainerTakeRun's measured withdrawal receipts, so pre-carried stock and nearby outside storage are neither
+    counted nor touched. FightDragonTask schedules ledger-backed scaffold cleanup as soon as its cage crystal is destroyed and returns a
     safe ScaffoldCleanupTask from cleanupAfterCancel, which only removes blocks still matching the recorded placement.
     Forgetting a pet resolves the actual bonded animal in its recorded dimension even from another sibling, verifies a
     real ownership transition back to the owner (or an already-released animal) before deleting the bond, and leaves

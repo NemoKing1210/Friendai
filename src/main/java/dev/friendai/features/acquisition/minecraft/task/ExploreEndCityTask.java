@@ -10,7 +10,6 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.interact.ContainerAccess;
 import dev.friendai.task.interact.ContainerTakeRun;
-import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.MoveHelper;
 import java.util.LinkedHashSet;
@@ -45,6 +44,10 @@ public final class ExploreEndCityTask implements Task {
     private final ItemMatcher matcher;
     private String summary = "";
     private BlockPos anchor;
+    private int siteRadius = 8;
+    private int siteBelow = 16;
+    private int siteAbove = 16;
+    private int acquired;
     private BlockPos exit;
     private BlockPos gateway;
     private MoveHelper mover;
@@ -93,6 +96,10 @@ public final class ExploreEndCityTask implements Task {
         gatewayEntered = false;
         returningWithLoot = false;
         anchor = null;
+        siteRadius = 8;
+        siteBelow = 16;
+        siteAbove = 16;
+        acquired = 0;
         gateway = null;
         take = null;
         mover = null;
@@ -145,7 +152,7 @@ public final class ExploreEndCityTask implements Task {
                     matcher,
                     count,
                     null,
-                    context -> ContainerAccess.withdrawals(context, matcher::accepts, 16),
+                    context -> siteWithdrawals(context),
                     true,
                     () -> "no storage container with " + matcher.label() + " within 16 blocks",
                     new LinkedHashSet<>());
@@ -154,13 +161,31 @@ public final class ExploreEndCityTask implements Task {
         TaskStatus status = take.tick(c);
         if (status == TaskStatus.RUNNING) return TaskStatus.RUNNING;
         String childSummary = take.resultSummary();
+        acquired = take.moved();
         stopChild(c);
-        if (status == TaskStatus.SUCCESS && InventoryOps.count(c.companion().inventory(), matcher) >= count) {
+        if (status == TaskStatus.SUCCESS && acquired >= count) {
             returningWithLoot = true;
             mover = new MoveHelper(1.0, EXIT_REACHED, false);
             return TaskStatus.RUNNING;
         }
-        return fail("could not bring back " + count + " " + item + " from the " + shortName() + ": " + childSummary);
+        return fail("could only bring back " + acquired + " of " + count + " " + item + " from the " + shortName()
+                + ": " + childSummary);
+    }
+
+    /** Bounded storage candidates strictly inside the verified structure site, never unrelated nearby storage. */
+    private ContainerAccess.WithdrawalTargets siteWithdrawals(TaskContext context) {
+        ContainerAccess.WithdrawalTargets found = ContainerAccess.withdrawals(context, matcher::accepts, 16);
+        return new ContainerAccess.WithdrawalTargets(
+                found.recorded().stream().filter(this::insideSite).toList(),
+                found.visible().stream().filter(this::insideSite).toList());
+    }
+
+    private boolean insideSite(BlockPos pos) {
+        if (pos == null || anchor == null) return false;
+        return Math.abs(pos.getX() - anchor.getX()) <= siteRadius
+                && Math.abs(pos.getZ() - anchor.getZ()) <= siteRadius
+                && pos.getY() >= anchor.getY() - siteBelow
+                && pos.getY() <= anchor.getY() + siteAbove;
     }
 
     private boolean findPlace(TaskContext c) {
@@ -183,6 +208,9 @@ public final class ExploreEndCityTask implements Task {
         if (best == null) return false;
         anchor =
                 new BlockPos(best.anchor().x(), best.anchor().y(), best.anchor().z());
+        siteRadius = Math.max(1, best.radius());
+        siteBelow = Math.max(0, best.below());
+        siteAbove = Math.max(0, best.above());
         return true;
     }
 

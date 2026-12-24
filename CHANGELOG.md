@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.440.0] - 2026-12-24
+
+### Fixed
+- An End city or ship expedition now withdraws only from containers inside the verified structure site and reports the measured items actually acquired, so pre-carried stock and nearby outside storage are no longer counted or touched.
+
 ## [0.439.0] - 2026-12-24
 
 ### Fixed

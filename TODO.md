@@ -829,7 +829,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** FarmingTests. Put a full or unreachable chest nearer than an empty accessible chest. Verify harvest reaches the usable chest and seed reserve remains intact.
 
-- [ ] **881. Credit End city loot from verified on-site withdrawals.**
+- [x] **881. Credit End city loot from verified on-site withdrawals.**
 
   **Priority.** Major. Follow-up audit B14 at `f2e591708`.
 

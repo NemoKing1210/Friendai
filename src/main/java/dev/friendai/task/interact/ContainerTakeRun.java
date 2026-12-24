@@ -245,6 +245,11 @@ public final class ContainerTakeRun {
         }
     }
 
+    /** Measured items this run actually withdrew from its bounded candidates. */
+    public int moved() {
+        return moved;
+    }
+
     public String describe() {
         return "taking " + requested + " " + matcher.label() + " from a container";
     }
