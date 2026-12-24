@@ -517,7 +517,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `TeamDelegationTests` with a progressing approach longer than 600 ticks that ends in real pickup. Verify that actual inactivity and the absolute cap still settle cleanly.
 
-- [ ] **855. Honor a newer owner stop or order during a handoff.**
+- [x] **855. Honor a newer owner stop or order during a handoff.**
 
   **Priority.** Major. Audit A08 at `f2e591708`.
 

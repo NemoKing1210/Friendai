@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; HandoffReceiveTask publishes ticks since the last giver progress to the activation watchdog, keeping the absolute
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Swap and relay second legs recheck continuation eligibility on the original bodies before admission: an owner stop,
+    pause, hold or newer direct work between legs refuses the continuation and settles the partial progress instead of
+    releasing the stop or replacing the newer order. HandoffReceiveTask publishes ticks since the last giver progress to the activation watchdog, keeping the absolute
     2400-tick ceiling inside its own tick, so a progressing long-distance approach survives the 600-tick inactivity
     deadline while actual inactivity still expires. A long ResourceJourney arrival is followed by the ordinary final destination check (horizontal 1.5, vertical 1)
     before GoToTask reports success; a journey ending on another loaded floor at the same X/Z walks or fails honestly

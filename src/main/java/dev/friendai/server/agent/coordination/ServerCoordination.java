@@ -2343,6 +2343,26 @@ public final class ServerCoordination {
     }
 
     /** One shared per-tick admission call per pending owner; each granted assignment starts on its worker's queue. */
+    /**
+     * Whether a second handoff leg may still take the body: an owner stop, pause, hold or newer direct work between
+     * legs refuses the continuation instead of releasing the stop or replacing the newer order.
+     */
+    private static boolean continuationAllowed(CompanionEntity body) {
+        if (body == null || !body.isAlive() || body.isRemoved()) return false;
+        var runner = body.executionCoordinator();
+        if (runner.stoppedByOrder()
+                || runner.paused()
+                || runner.suspended()
+                || !runner.holdReason().isEmpty()) {
+            return false;
+        }
+        return runner.current().isEmpty() || runner.currentIsDefaultActivity();
+    }
+
+    private static boolean bothContinuationsAllowed(CompanionEntity first, CompanionEntity second) {
+        return continuationAllowed(first) && continuationAllowed(second);
+    }
+
     /** Whether the body is still inside one of the physical handoff tasks rather than idle follow or other work. */
     private static boolean inHandoffTask(CompanionEntity body) {
         return body.executionCoordinator()
@@ -2435,6 +2455,12 @@ public final class ServerCoordination {
                 if (refusal != null) {
                     phaseTwo.abandon(refusal);
                     emitSwapOutcome(swap, first, second, "swap_failed", refusal);
+                    swaps.remove(entry.getKey());
+                    continue;
+                }
+                if (!bothContinuationsAllowed(giverTwo, receiverTwo)) {
+                    phaseTwo.abandon("the owner stopped or gave newer work before the second swap direction");
+                    emitSwapOutcome(swap, first, second, "swap_partial", phaseTwo.reason());
                     swaps.remove(entry.getKey());
                     continue;
                 }
@@ -2533,6 +2559,12 @@ public final class ServerCoordination {
                         relays.remove(entry.getKey());
                         continue;
                     }
+                    if (!continuationAllowed(courier)) {
+                        relay.markFailed("the owner stopped or gave newer work before the relay delivery");
+                        emitRelayOutcome(run, "relay_failed", relay.reason());
+                        relays.remove(entry.getKey());
+                        continue;
+                    }
                     run.phase = 3;
                     run.ownerDeliveryStarted = true;
                     courier.executionCoordinator()
@@ -2565,6 +2597,12 @@ public final class ServerCoordination {
                 }
                 if (!HandoffValidation.hasRoom(destination, courier, deliver)) {
                     relay.markFailed("the destination companion has no room for the relayed items");
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                if (!bothContinuationsAllowed(courier, destination)) {
+                    relay.markFailed("the owner stopped or gave newer work before the relay delivery");
                     emitRelayOutcome(run, "relay_failed", relay.reason());
                     relays.remove(entry.getKey());
                     continue;
