@@ -122,11 +122,22 @@ public final class ResourceJourney {
             }
             navigator.setGoal(
                     new GoalPoint(waypoint.x() + 0.5, waypoint.y(), waypoint.z() + 0.5, 1.0, returnTrip ? 0.75 : 2));
-            if (!requestChunks && level.getChunkSource().getChunkNow(waypoint.x() >> 4, waypoint.z() >> 4) == null) {
+            ChunkPos needed = new ChunkPos(waypoint.x() >> 4, waypoint.z() >> 4);
+            boolean loaded = level.getChunkSource().getChunkNow(needed.x(), needed.z()) != null;
+            if (!requestChunks && !loaded) {
                 return tryAlternate(context) ? State.WORKING : State.BLOCKED;
             }
-            if (requestChunks && context.companion().ownerUuid() != null) {
-                lease = context.requestExpeditionChunk(new ChunkPos(waypoint.x() >> 4, waypoint.z() >> 4));
+            if (loaded) {
+                // A loaded waypoint needs no ticket: requesting one displaced another leg's lease for nothing.
+                if (lease != null) {
+                    lease.close();
+                    lease = null;
+                }
+            } else if (requestChunks && context.companion().ownerUuid() != null) {
+                if (lease == null || !lease.chunk().equals(needed)) {
+                    if (lease != null) lease.close();
+                    lease = context.requestExpeditionChunk(needed);
+                }
             }
         }
         if (lease != null && !lease.ready()) {

@@ -469,7 +469,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `CompanionSiblingTests` with a real checkpoint restore while the owner and leader are in different directions. Assert the follower moves toward the leader before and after a leader promotion and that role followers share their formation.
 
-- [ ] **851. Prevent one companion from revoking a sibling's route ticket.**
+- [x] **851. Prevent one companion from revoking a sibling's route ticket.**
 
   **Priority.** Major. Audit A06 at `f2e591708`.
 

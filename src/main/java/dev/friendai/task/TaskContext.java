@@ -437,7 +437,8 @@ public record TaskContext(
     public ExpeditionChunkHorizon.Lease requestExpeditionChunk(ChunkPos chunk) {
         UUID owner = companion.ownerUuid();
         if (owner == null) throw new IllegalStateException("chunk lease is unavailable without an owner");
-        return runtime().chunkLoader().expeditionHorizon().request(owner, level, chunk);
+        String holder = companion.companionId().map(Object::toString).orElse(companion.getStringUUID());
+        return runtime().chunkLoader().expeditionHorizon().request(owner, holder, level, chunk);
     }
 
     public ServerConfig config() {

@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Restored leader-role follow orders resolve the current leader before the owner path even when they carry no fixed
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Expedition chunk tickets are keyed by owner and holding companion, so siblings of one owner keep independent route
+    leases; a journey requests a ticket only for an unloaded waypoint and reuses the same-chunk lease, while disabled
+    and loaded legs hold none. Restored leader-role follow orders resolve the current leader before the owner path even when they carry no fixed
     target id, so a saved role follower keeps following the leader (and shares role formation) instead of falling back
     to the owner. A show-only preview is read-only across the whole response and its asynchronous isolated follow-up: a mixed batch
     may contain only show-only `request_plan` calls (a normal `request_plan` or any other tool is refused in place),

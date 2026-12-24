@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.413.0] - 2026-12-24
+
+### Fixed
+- Two companions of one owner can now travel long routes without revoking each other's chunk ticket: expedition tickets are keyed per companion holder, and a leg whose waypoint is already loaded no longer requests or replaces a ticket.
+
 ## [0.412.0] - 2026-12-24
 
 ### Fixed

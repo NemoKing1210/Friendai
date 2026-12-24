@@ -16,7 +16,10 @@ public final class ExpeditionChunkHorizon {
             new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING | TicketType.FLAG_KEEP_DIMENSION_ACTIVE);
     private final MinecraftServer server;
     private final BooleanSupplier enabled;
-    private final Map<UUID, Lease> owners = new HashMap<>();
+    /** One lease per owner and holding companion; siblings never close each other's route ticket. */
+    private record Holder(UUID owner, String companion) {}
+
+    private final Map<Holder, Lease> owners = new HashMap<>();
     private final Map<Key, Integer> references = new HashMap<>();
 
     public ExpeditionChunkHorizon(MinecraftServer server, BooleanSupplier enabled) {
@@ -25,30 +28,39 @@ public final class ExpeditionChunkHorizon {
     }
 
     public synchronized Lease request(UUID owner, ServerLevel level, ChunkPos nextLegChunk) {
+        return request(owner, "", level, nextLegChunk);
+    }
+
+    /**
+     * Requests the next-leg ticket for one companion holder under the owner's expedition budget. Only that holder's
+     * previous ticket is replaced, so a sibling journey keeps its own ticket.
+     */
+    public synchronized Lease request(UUID owner, String companion, ServerLevel level, ChunkPos nextLegChunk) {
         if (owner == null || level == null || nextLegChunk == null)
             throw new IllegalArgumentException("owner, level and chunk are required");
-        closeOwner(owner);
-        if (!enabled.getAsBoolean()) return Lease.disabled(this, owner, level, nextLegChunk);
+        Holder holder = new Holder(owner, companion == null ? "" : companion);
+        closeHolder(holder);
+        if (!enabled.getAsBoolean()) return Lease.disabled(this, holder, level, nextLegChunk);
         Key key = new Key(level.dimension().identifier().toString(), nextLegChunk.pack());
         int refs = references.merge(key, 1, Integer::sum);
         if (refs == 1) level.getChunkSource().addTicketWithRadius(TICKET, nextLegChunk, 2);
         Lease lease = new Lease(
-                this, owner, level, nextLegChunk, key, server.overworld().getGameTime() + TIMEOUT_TICKS);
-        owners.put(owner, lease);
+                this, holder, level, nextLegChunk, key, server.overworld().getGameTime() + TIMEOUT_TICKS);
+        owners.put(holder, lease);
         return lease;
     }
 
     public synchronized void tick() {
         if (!enabled.getAsBoolean()) {
-            owners.keySet().stream().toList().forEach(this::closeOwner);
+            owners.keySet().stream().toList().forEach(this::closeHolder);
             return;
         }
         long now = server.overworld().getGameTime();
-        owners.values().stream()
-                .filter(lease -> now >= lease.deadline)
-                .map(lease -> lease.owner)
+        owners.entrySet().stream()
+                .filter(entry -> now >= entry.getValue().deadline)
+                .map(java.util.Map.Entry::getKey)
                 .toList()
-                .forEach(this::closeOwner);
+                .forEach(this::closeHolder);
     }
 
     public synchronized void release(UUID owner) {
@@ -57,7 +69,7 @@ public final class ExpeditionChunkHorizon {
 
     /** Releases all outstanding runtime-only chunk tickets during server shutdown. */
     public synchronized void closeAll() {
-        owners.keySet().stream().toList().forEach(this::closeOwner);
+        owners.keySet().stream().toList().forEach(this::closeHolder);
     }
 
     public synchronized int activeLeases() {
@@ -77,7 +89,15 @@ public final class ExpeditionChunkHorizon {
     }
 
     private void closeOwner(UUID owner) {
-        Lease lease = owners.remove(owner);
+        owners.entrySet().stream()
+                .filter(entry -> entry.getKey().owner().equals(owner))
+                .map(java.util.Map.Entry::getKey)
+                .toList()
+                .forEach(this::closeHolder);
+    }
+
+    private void closeHolder(Holder holder) {
+        Lease lease = owners.remove(holder);
         if (lease != null) release(lease);
     }
 
@@ -103,7 +123,7 @@ public final class ExpeditionChunkHorizon {
 
     public static final class Lease implements AutoCloseable {
         private final ExpeditionChunkHorizon horizon;
-        private final UUID owner;
+        private final Holder owner;
         private final ServerLevel level;
         private final ChunkPos chunk;
         private final Key key;
@@ -111,7 +131,12 @@ public final class ExpeditionChunkHorizon {
         private boolean closed;
 
         private Lease(
-                ExpeditionChunkHorizon horizon, UUID owner, ServerLevel level, ChunkPos chunk, Key key, long deadline) {
+                ExpeditionChunkHorizon horizon,
+                Holder owner,
+                ServerLevel level,
+                ChunkPos chunk,
+                Key key,
+                long deadline) {
             this.horizon = horizon;
             this.owner = owner;
             this.level = level;
@@ -120,7 +145,7 @@ public final class ExpeditionChunkHorizon {
             this.deadline = deadline;
         }
 
-        private static Lease disabled(ExpeditionChunkHorizon horizon, UUID owner, ServerLevel level, ChunkPos chunk) {
+        private static Lease disabled(ExpeditionChunkHorizon horizon, Holder owner, ServerLevel level, ChunkPos chunk) {
             return new Lease(horizon, owner, level, chunk, null, 0);
         }
 
