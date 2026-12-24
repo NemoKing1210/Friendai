@@ -2751,10 +2751,25 @@ public final class ServerCoordination {
                 teamDispatch.cancel(run.owner);
             }
             if (!run.refs.isEmpty() && tick - run.startedTick >= TEAM_RUN_TICKS) {
-                for (TeamAssignment.AssignmentRef ref : run.refs.values()) {
-                    run.outcomes.add(new TeamAssignment.Outcome(ref, "", 0, 0, true));
-                }
+                List<Map.Entry<JobKey, TeamAssignment.AssignmentRef>> expired = new ArrayList<>(run.refs.entrySet());
                 run.refs.clear();
+                for (Map.Entry<JobKey, TeamAssignment.AssignmentRef> entry : expired) {
+                    TeamAssignment.AssignmentRef ref = entry.getValue();
+                    TeamAssignment.WorkTarget target = run.targets.remove(entry.getKey());
+                    String item = target == null ? "" : run.types.getOrDefault(target.key(), "");
+                    int requested =
+                            target == null ? 0 : Math.max(1, target.footprint().size());
+                    CompanionEntity worker =
+                            runtime.companions().findById(ref.worker()).orElse(null);
+                    if (worker != null) {
+                        // Targeted cancellation only: unrelated jobs on the same body keep running.
+                        worker.executionCoordinator().cancelJob(ref.localJobId(), Job.TEAM_STOPPED);
+                    }
+                    run.outcomes.add(new TeamAssignment.Outcome(
+                            ref, item, requested, 0, true, null, "team run time limit reached"));
+                }
+                run.slicePlans.clear();
+                run.recovering.clear();
             }
             if (run.pending.isEmpty() && run.refs.isEmpty()) {
                 finished.add(run.owner);
@@ -4292,6 +4307,8 @@ public final class ServerCoordination {
     }
 
     private void finish(TeamRun run) {
+        if (run.finished) return;
+        run.finished = true;
         TeamAssignment.Report report = reportOf(run);
         int blocked = report.blocked();
         logTeamReport(run, report, blocked);
@@ -4513,6 +4530,7 @@ public final class ServerCoordination {
         private final Set<CompanionId> used = new HashSet<>();
         private final Set<CompanionId> announced = new HashSet<>();
         private int blockedWithoutJob;
+        private boolean finished;
 
         private TeamRun(
                 UUID owner,

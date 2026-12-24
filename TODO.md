@@ -541,7 +541,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `TeamDelegationTests` with a courier that had some of the same item before the relay, a partial throw and a drop that stays on the ground. Assert exact per-item results for the throw and for any confirmed pickup.
 
-- [ ] **857. Settle worker jobs and outstanding quantities on team timeout.**
+- [x] **857. Settle worker jobs and outstanding quantities on team timeout.**
 
   **Priority.** Major. Audit A10 at `f2e591708`.
 

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.419.0] - 2026-12-24
+
+### Fixed
+- A crew order that reaches its time limit now cancels only the worker jobs it created (an unrelated job on the same companion keeps running), retains the requested and verified outstanding quantities in its blocked outcomes, and guards its terminal report so a late job receipt cannot create a second one.
+
 ## [0.418.0] - 2026-12-24
 
 ### Fixed
