@@ -769,7 +769,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** TradingTaskTests. Require two different allowed offers to reach the next tier. Verify both fills and the shared cap, plus refusal after an external offer change.
 
-- [ ] **876. Preflight remaining merchant stock before exact trades.**
+- [x] **876. Preflight remaining merchant stock before exact trades.**
 
   **Priority.** Major. Follow-up audit B09 at `f2e591708`.
 

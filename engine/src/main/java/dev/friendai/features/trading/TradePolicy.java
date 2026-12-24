@@ -55,6 +55,13 @@ public final class TradePolicy {
         if (plannedOutput > order.desiredOutputCount() && !order.allowOvershoot()) {
             return deny("offer would exceed requested output");
         }
+        if (!order.allowPartial()) {
+            long remainingUses = Math.max(0L, (long) live.maxUses() - live.uses());
+            if (transactions > remainingUses) {
+                return deny("offer stock is insufficient: needs " + transactions + " use(s), " + remainingUses
+                        + " remaining");
+            }
+        }
 
         Map<String, Long> inputCosts = new HashMap<>();
         try {

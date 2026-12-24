@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.433.0] - 2026-12-24
+
+### Fixed
+- An exact trade order now preflights the merchant's remaining stock and refuses before any payment when the required fills exceed the live offer's uses; a partial-mode order still performs one verified fill and reports the shortfall.
+
 ## [0.432.0] - 2026-12-24
 
 ### Fixed
