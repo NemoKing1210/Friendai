@@ -421,7 +421,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add a mining GameTest with a reachable ore target behind a recorded wall and an available alternate route. Verify that gathering leaves the wall intact and actually mines the ore. Cover an explicitly authorized demolition as an independent control.
 
-- [ ] **847. Keep queued autonomous hunts out of marked pens.**
+- [x] **847. Keep queued autonomous hunts out of marked pens.**
 
   **Priority.** Blocker. Audit A05 at `f2e591708`.
 

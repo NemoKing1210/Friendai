@@ -73,11 +73,17 @@ public final class HuntTask implements Task {
         target = null;
     }
 
+    /** Explicit owner intent only: free-time queue work runs under the owner principal but stays autonomous. */
+    private boolean ownerIntent(TaskContext c) {
+        return ownerOrdered && !c.autonomous();
+    }
+
     @Override
     public TaskStatus tick(TaskContext c) {
         CompanionEntity companion = c.companion();
         CombatController controller = companion.combatController();
-        if (target != null && !ownerOrdered && inPen(c, target)) {
+        boolean ownerOrder = ownerIntent(c);
+        if (target != null && !ownerOrder && inPen(c, target)) {
             if (controller.state() == CombatController.State.FIGHTING) controller.stopFight();
             skipped.add(target.getUUID());
             target = null;
@@ -125,6 +131,7 @@ public final class HuntTask implements Task {
 
     private LivingEntity nearest(TaskContext c) {
         CompanionEntity companion = c.companion();
+        boolean ownerOrder = ownerIntent(c);
         List<LivingEntity> nearby = c.level()
                 .getEntitiesOfClass(
                         LivingEntity.class,
@@ -142,7 +149,7 @@ public final class HuntTask implements Task {
                                     companion))
                             .getType()
                     != HitResult.Type.MISS) continue;
-            if (Threats.isProtected(entity, companion, ownerOrdered) || (!ownerOrdered && inPen(c, entity))) {
+            if (Threats.isProtected(entity, companion, ownerOrder) || (!ownerOrder && inPen(c, entity))) {
                 skipped.add(entity.getUUID());
                 continue;
             }

@@ -445,7 +445,10 @@ plan; there is no second scheduler.
     `ControlRequest.QueueJobEdit` (operation 32, gated by `friendai:control.job_holds`) names the shown companion, job id,
     tool and visible row state; the handler rechecks the selected companion, identity, live state and terminal status
     before applying the existing `QueueHold` pause/defer or release operation on that job, so a stale click or a tab
-    switch cannot touch a different job or sibling. Mining routes apply the same build-protection refusal to planned excavation and committed incidental breaks:
+    switch cannot touch a different job or sibling. Hunt owner intent is decided from the live activation origin rather than the caller alone: an autonomous free-time
+    `attack` queued under the owner principal is not an explicit owner order, so it skips animals in marked pens and
+    protected species both at target selection and immediately before the strike, while an explicit owner hunt keeps
+    its permission checks. Mining routes apply the same build-protection refusal to planned excavation and committed incidental breaks:
     `ExcavationGuard` marks recorded builds unbreakable in its planning view and rejects their cells/live steps when
     resource gathering is on, `MiningSession` passes that protection into `PathExecutor`, and the executor's
     `BreakAction` rechecks it at the committed break; explicit demolition authorization keeps ordinary protection.

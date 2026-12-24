@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.409.0] - 2026-12-24
+
+### Fixed
+- A free-time queued `attack` no longer treats the owner principal as an explicit owner order: it skips livestock in marked pens and protected species when choosing a target and before striking, including when the prey crosses into a pen, while an explicit owner hunt keeps its intended permission checks.
+
 ## [0.408.0] - 2026-12-24
 
 ### Fixed
