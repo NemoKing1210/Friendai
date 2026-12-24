@@ -12,8 +12,12 @@ import dev.friendai.agent.chat.TeamWorkload;
 import dev.friendai.agent.coordination.AssignmentReadiness;
 import dev.friendai.agent.coordination.CompanionClaim;
 import dev.friendai.agent.coordination.HandoffBook;
+import dev.friendai.agent.coordination.HandoffBundle;
+import dev.friendai.agent.coordination.HandoffEntry;
+import dev.friendai.agent.coordination.HandoffRelay;
 import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HandoffRun;
+import dev.friendai.agent.coordination.HandoffSwap;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
 import dev.friendai.agent.coordination.LeaderPlanSplit;
@@ -37,8 +41,11 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.companion.view.TeamPlanView;
 import dev.friendai.features.conversation.AudienceOrigin;
+import dev.friendai.features.coordination.minecraft.task.HandoffCollectTask;
+import dev.friendai.features.coordination.minecraft.task.HandoffGiveOwnerTask;
 import dev.friendai.features.coordination.minecraft.task.HandoffReceiveTask;
 import dev.friendai.features.coordination.minecraft.task.HandoffThrowTask;
+import dev.friendai.features.coordination.minecraft.tool.HandoffEntries;
 import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.minecraft.tool.GatheringTools;
@@ -88,6 +95,15 @@ public final class ServerCoordination {
     private final ServerRuntime runtime;
     private final HelpRequestBook requests = new HelpRequestBook();
     private final HandoffBook handoffs = new HandoffBook();
+    /** Recent physical handoff runs per receiver, kept in memory only for exact leftover follow-up collection. */
+    private final Map<UUID, List<HandoffRun>> recentHandoffs = new LinkedHashMap<>();
+    /** Same-owner two-way swaps in flight, keyed by the first companion identity. */
+    private final Map<CompanionId, SwapRun> swaps = new LinkedHashMap<>();
+    /** Relays receiving from a donor and delivering to the owner or another teammate, keyed by the courier. */
+    private final Map<CompanionId, RelayRun> relays = new LinkedHashMap<>();
+
+    private static final int RECENT_HANDOFFS_PER_RECEIVER = 8;
+    private static final long LEFTOVER_TTL_TICKS = 12_000;
     /** Bounded multi-turn teammate exchanges, one bounded register per owner. */
     private final Map<UUID, TeammateConversations> teammateConversations = new LinkedHashMap<>();
 
@@ -235,6 +251,13 @@ public final class ServerCoordination {
     }
 
     public ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count) {
+        if (count < 1 || count > HandoffRequest.MAX_COUNT) {
+            return ToolResult.error("count must be 1.." + HandoffRequest.MAX_COUNT);
+        }
+        return shareItems(sender, targetName, HandoffBundle.single(item, count));
+    }
+
+    public ToolResult shareItems(CompanionEntity sender, String targetName, List<HandoffEntry> rawEntries) {
         UUID owner = sender == null ? null : sender.ownerUuid();
         CompanionId id = sender == null ? null : sender.companionId().orElse(null);
         if (owner == null || !isLiveBody(sender, id)) {
@@ -252,7 +275,7 @@ public final class ServerCoordination {
         if (recipient == null || !recipient.isAlive() || recipient.isRemoved()) {
             return ToolResult.error(target.name() + " is not loaded right now");
         }
-        return shareBetween(sender, recipient, item, count);
+        return shareBetween(sender, recipient, rawEntries);
     }
 
     /**
@@ -261,6 +284,13 @@ public final class ServerCoordination {
      * reserves the donor's own stack and starts the ordinary physical handoff, never moving items by itself.
      */
     public ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
+        if (count < 1 || count > HandoffRequest.MAX_COUNT) {
+            return ToolResult.error("count must be 1.." + HandoffRequest.MAX_COUNT);
+        }
+        return requestTeamItem(requester, targetName, HandoffBundle.single(item, count));
+    }
+
+    public ToolResult requestTeamItem(CompanionEntity requester, String targetName, List<HandoffEntry> rawEntries) {
         UUID owner = requester == null ? null : requester.ownerUuid();
         if (owner == null || !isLiveBody(requester, requester.companionId().orElse(null))) {
             return ToolResult.error("the requesting companion is not available");
@@ -291,31 +321,44 @@ public final class ServerCoordination {
         if (!canShareNow(donor)) {
             preemptAutonomousWork(donor, owner);
         }
-        ItemMatcher matcher = item == null || item.length() > HandoffRequest.MAX_TEXT
-                ? null
-                : ItemMatcher.parse(item)
-                        .filter(found -> !found.label().startsWith("#"))
-                        .orElse(null);
-        if (matcher == null) return ToolResult.error("name one exact item, not an item tag");
-        int held = InventoryOps.count(donor.inventory(), matcher);
+        HandoffEntries.Parsed resolved = HandoffEntries.resolveForDonor(donor, rawEntries);
+        if (!resolved.ok()) return ToolResult.error(resolved.error());
+        List<HandoffEntry> entries = resolved.entries();
+        Map<String, Integer> heldByItem = new LinkedHashMap<>();
+        Map<String, Integer> reservedByItem = new LinkedHashMap<>();
+        boolean freeEnough = true;
+        for (HandoffEntry line : entries) {
+            ItemMatcher matcher = ItemMatcher.parse(line.item()).orElse(null);
+            if (matcher == null || matcher.label().startsWith("#")) {
+                return ToolResult.error("unknown item or tag: " + line.item());
+            }
+            int held = InventoryOps.count(donor.inventory(), matcher);
+            int reserved = HandoffValidation.reservedFor(donor, matcher.label());
+            heldByItem.put(matcher.label(), held);
+            reservedByItem.put(matcher.label(), reserved);
+            if (Math.max(0, held - reserved) < line.count()) freeEnough = false;
+        }
         // The donor's own active task and queued plan may need this item; handing it away would break that work.
-        int donorReserved = donorReservedFor(donor, matcher);
-        boolean room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), matcher, count);
+        boolean room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), entries);
         boolean donorBusy = !canShareNow(donor);
         boolean requesterBusy = !canShareNow(requester);
-        boolean allowed = count >= 1
-                && count <= HandoffRequest.MAX_COUNT
-                && CreativeModeService.mayStartWorldChangingTask(donor, owner)
+        boolean allowed = CreativeModeService.mayStartWorldChangingTask(donor, owner)
                 && CreativeModeService.mayStartWorldChangingTask(requester, owner);
-        var request = new dev.friendai.agent.coordination.TeamResourceRequest.Request(
-                requester.companionId().orElseThrow(),
-                entry.id(),
-                matcher.label(),
-                Math.max(1, Math.min(count, HandoffRequest.MAX_COUNT)));
-        var decision = dev.friendai.agent.coordination.TeamResourceRequest.decide(
-                request,
-                new dev.friendai.agent.coordination.TeamResourceRequest.Facts(
-                        held, donorReserved, donorBusy, requesterBusy, ownerOnline, room, allowed));
+        var decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT;
+        if (!ownerOnline) {
+            decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_OWNER_OFFLINE;
+        } else if (!allowed) {
+            decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_NOT_ALLOWED;
+        } else if (donorBusy) {
+            decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_DONOR_BUSY;
+        } else if (requesterBusy) {
+            decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_RECEIVER_BUSY;
+        } else if (!freeEnough) {
+            decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_RESERVED;
+        } else if (!room) {
+            decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_NO_ROOM;
+        }
+        String label = HandoffBundle.summary(entries);
         emitTeam(TeamLogEvents.handoff(
                 owner,
                 donor.getUUID(),
@@ -325,8 +368,8 @@ public final class ServerCoordination {
                 decision == dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT
                         ? "requested"
                         : "refused",
-                matcher.label(),
-                request.count(),
+                label,
+                HandoffBundle.total(entries),
                 decision.name().toLowerCase(java.util.Locale.ROOT)));
         if (decision != dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT) {
             if (decision == dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_DONOR_BUSY) {
@@ -342,16 +385,13 @@ public final class ServerCoordination {
             return ToolResult.error("request refused: "
                     + decision.name().toLowerCase(java.util.Locale.ROOT).replace("refuse_", ""));
         }
-        startHandoff(
-                donor,
-                requester,
-                HandoffRun.forTeammates(owner, matcher.label(), request.count(), donor.getUUID(), requester.getUUID()));
-        return ToolResult.ok("asked " + donor.getName().getString() + " for " + request.count() + " " + matcher.label()
-                + "; pickup has not happened yet");
+        startHandoff(donor, requester, HandoffRun.forTeammates(owner, entries, donor.getUUID(), requester.getUUID()));
+        return ToolResult.ok("asked " + donor.getName().getString() + " for " + HandoffBundle.total(entries) + " "
+                + label + "; pickup has not happened yet");
     }
 
     /** Admits two physical tasks for an authorized same-owner share, without changing either bag. */
-    private ToolResult shareBetween(CompanionEntity source, CompanionEntity target, String item, int count) {
+    private ToolResult shareBetween(CompanionEntity source, CompanionEntity target, List<HandoffEntry> rawEntries) {
         UUID owner = source.ownerUuid();
         if (target == null
                 || source == target
@@ -381,25 +421,25 @@ public final class ServerCoordination {
                 || !CreativeModeService.mayStartWorldChangingTask(target, owner)) {
             return ToolResult.error("only the online operator owner can share items with a creative companion");
         }
-        if (count < 1 || count > HandoffRequest.MAX_COUNT) {
-            return ToolResult.error("count must be 1.." + HandoffRequest.MAX_COUNT);
+        HandoffEntries.Parsed resolved = HandoffEntries.resolveForDonor(source, rawEntries);
+        if (!resolved.ok()) return ToolResult.error(resolved.error());
+        List<HandoffEntry> entries = resolved.entries();
+        for (HandoffEntry line : entries) {
+            ItemMatcher matcher = ItemMatcher.parse(line.item()).orElse(null);
+            if (matcher == null || matcher.label().startsWith("#")) {
+                return ToolResult.error("unknown item or tag: " + line.item());
+            }
+            int held = InventoryOps.count(source.inventory(), matcher);
+            if (held < line.count()) {
+                return ToolResult.error("the giving companion is carrying only " + held + " " + matcher.label());
+            }
+            int reserved = HandoffValidation.reservedFor(source, matcher.label());
+            if (held - reserved < line.count()) {
+                return ToolResult.error("the giving companion has only " + Math.max(0, held - reserved) + " free "
+                        + matcher.label() + "; the rest is reserved for its current work");
+            }
         }
-        ItemMatcher matcher = item == null || item.length() > HandoffRequest.MAX_TEXT
-                ? null
-                : ItemMatcher.parse(item)
-                        .filter(found -> !found.label().startsWith("#"))
-                        .orElse(null);
-        if (matcher == null) return ToolResult.error("name one exact item, not an item tag");
-        int held = InventoryOps.count(source.inventory(), matcher);
-        if (held < count) {
-            return ToolResult.error("the giving companion is carrying only " + held + " " + matcher.label());
-        }
-        int reserved = donorReservedFor(source, matcher);
-        if (held - reserved < count) {
-            return ToolResult.error("the giving companion has only " + Math.max(0, held - reserved) + " free "
-                    + matcher.label() + "; the rest is reserved for its current work");
-        }
-        if (!HandoffValidation.hasRoom(target.inventory(), source.inventory(), matcher, count)) {
+        if (!HandoffValidation.hasRoom(target, source, entries)) {
             return ToolResult.error("the receiving companion has no room for that quantity");
         }
 
@@ -410,25 +450,444 @@ public final class ServerCoordination {
                 sessionOf(owner),
                 "",
                 "accepted",
-                matcher.label(),
-                count,
+                HandoffBundle.summary(entries),
+                HandoffBundle.total(entries),
                 ""));
-        startHandoff(
-                source,
-                target,
-                HandoffRun.forTeammates(owner, matcher.label(), count, source.getUUID(), target.getUUID()));
-        return ToolResult.ok("walking over to share " + count + " " + matcher.label() + " with "
-                + target.getName().getString() + "; pickup has not happened yet");
+        startHandoff(source, target, HandoffRun.forTeammates(owner, entries, source.getUUID(), target.getUUID()));
+        return ToolResult.ok("walking over to share " + HandoffBundle.total(entries) + " "
+                + HandoffBundle.summary(entries) + " with " + target.getName().getString()
+                + "; pickup has not happened yet");
+    }
+
+    /**
+     * Arranges a same-owner two-way swap as one bounded flow. Both directions are validated before either body moves;
+     * a refusal changes no bag, and an accepted swap runs the two physical directions through the same throw and
+     * receive pair.
+     */
+    public ToolResult swapItems(
+            CompanionEntity first, String targetName, List<HandoffEntry> rawGive, List<HandoffEntry> rawWant) {
+        UUID owner = first == null ? null : first.ownerUuid();
+        CompanionId firstId = first == null ? null : first.companionId().orElse(null);
+        if (owner == null || !isLiveBody(first, firstId)) {
+            return ToolResult.error("the swapping companion is not available");
+        }
+        if (rawGive == null || rawGive.isEmpty() || rawWant == null || rawWant.isEmpty()) {
+            return ToolResult.error("a swap needs what you give and what you want");
+        }
+        CompanionRoster.Entry entry = runtime.companions()
+                .roster()
+                .roster()
+                .findByName(owner, targetName == null ? "" : targetName.strip())
+                .orElse(null);
+        if (entry == null) return ToolResult.error("no companion of the owner is called " + safeName(targetName));
+        CompanionEntity second = runtime.companions().findById(entry.id()).orElse(null);
+        if (second == null
+                || second == first
+                || !second.isAlive()
+                || second.isRemoved()
+                || !owner.equals(second.ownerUuid())) {
+            return ToolResult.error("that teammate is not available");
+        }
+        if (first.level() != second.level()) {
+            return ToolResult.error("the companions are in different dimensions");
+        }
+        var server = first.level().getServer();
+        boolean ownerOnline = server != null && server.getPlayerList().getPlayer(owner) != null;
+        if (!canShareNow(first) || !canShareNow(second)) {
+            preemptAutonomousWork(first, owner);
+            preemptAutonomousWork(second, owner);
+        }
+        HandoffEntries.Parsed giveParsed = HandoffEntries.resolveForDonor(first, rawGive);
+        if (!giveParsed.ok()) return ToolResult.error(giveParsed.error());
+        HandoffEntries.Parsed wantParsed = HandoffEntries.resolveForDonor(second, rawWant);
+        if (!wantParsed.ok()) return ToolResult.error(wantParsed.error());
+        List<HandoffEntry> give = giveParsed.entries();
+        List<HandoffEntry> want = wantParsed.entries();
+        HandoffSwap.Request request = new HandoffSwap.Request(firstId, entry.id(), give, want);
+        boolean firstHasGive = true;
+        boolean firstFreeGive = true;
+        boolean secondHasWant = true;
+        boolean secondFreeWant = true;
+        Map<String, Integer> firstHeld = new LinkedHashMap<>();
+        Map<String, Integer> firstReserved = new LinkedHashMap<>();
+        Map<String, Integer> secondHeld = new LinkedHashMap<>();
+        Map<String, Integer> secondReserved = new LinkedHashMap<>();
+        for (HandoffEntry line : give) {
+            int held = HandoffEntries.held(first, line.item());
+            int reserved = HandoffValidation.reservedFor(first, line.item());
+            firstHeld.put(line.item(), held);
+            firstReserved.put(line.item(), reserved);
+            if (held < line.count()) firstHasGive = false;
+            if (Math.max(0, held - reserved) < line.count()) firstFreeGive = false;
+        }
+        for (HandoffEntry line : want) {
+            int held = HandoffEntries.held(second, line.item());
+            int reserved = HandoffValidation.reservedFor(second, line.item());
+            secondHeld.put(line.item(), held);
+            secondReserved.put(line.item(), reserved);
+            if (held < line.count()) secondHasWant = false;
+            if (Math.max(0, held - reserved) < line.count()) secondFreeWant = false;
+        }
+        boolean authorized = CreativeModeService.mayStartWorldChangingTask(first, owner)
+                && CreativeModeService.mayStartWorldChangingTask(second, owner);
+        boolean firstRoom = HandoffValidation.firstSwapRoom(first, give, second, want);
+        boolean secondRoom = HandoffValidation.secondSwapRoom(first, give, second, want);
+        var decision = HandoffSwap.decide(
+                request,
+                new HandoffSwap.Facts(
+                        ownerOnline,
+                        authorized,
+                        !canShareNow(first),
+                        !canShareNow(second),
+                        firstHasGive,
+                        secondHasWant,
+                        firstFreeGive,
+                        secondFreeWant,
+                        firstRoom,
+                        secondRoom,
+                        first.isAlive(),
+                        second.isAlive()));
+        emitTeam(TeamLogEvents.handoff(
+                owner,
+                first.getUUID(),
+                second.getUUID(),
+                sessionOf(owner),
+                "",
+                decision == HandoffSwap.Decision.ACCEPT ? "swap_accepted" : "swap_refused",
+                HandoffBundle.summary(give) + " for " + HandoffBundle.summary(want),
+                HandoffBundle.total(give) + HandoffBundle.total(want),
+                decision.name().toLowerCase(java.util.Locale.ROOT)));
+        if (decision != HandoffSwap.Decision.ACCEPT) {
+            return ToolResult.error(swapRefusal(
+                    decision, first, second, give, want, firstHeld, firstReserved, secondHeld, secondReserved));
+        }
+        if (swaps.containsKey(firstId)
+                || swaps.containsKey(entry.id())
+                || activeSwapBody(first.getUUID(), second.getUUID())) {
+            return ToolResult.error("one of the companions is already swapping items");
+        }
+        // Either body may need to give its outgoing bundle before it has room for the incoming one. Pick a safe
+        // sequential order when at least one direction can receive first; a swap that needs both sides to empty
+        // first is refused before any body moves.
+        boolean forwardRoom = HandoffValidation.hasRoom(second, first, give);
+        boolean reverseRoom = HandoffValidation.hasRoom(first, second, want);
+        if (!forwardRoom && !reverseRoom) {
+            return ToolResult.error(
+                    "both companions' bags are too full to start the swap before giving the outgoing items");
+        }
+        boolean reversed = !forwardRoom;
+        HandoffRun firstRun = HandoffRun.forTeammates(owner, give, first.getUUID(), second.getUUID());
+        HandoffRun secondRun = HandoffRun.forTeammates(owner, want, second.getUUID(), first.getUUID());
+        SwapRun swap = reversed
+                ? new SwapRun(
+                        owner,
+                        firstId,
+                        entry.id(),
+                        firstRun,
+                        secondRun,
+                        entry.id(),
+                        firstId,
+                        firstId,
+                        entry.id(),
+                        clock())
+                : new SwapRun(
+                        owner,
+                        firstId,
+                        entry.id(),
+                        firstRun,
+                        secondRun,
+                        firstId,
+                        entry.id(),
+                        entry.id(),
+                        firstId,
+                        clock());
+        swaps.put(firstId, swap);
+        startHandoff(reversed ? second : first, reversed ? first : second, reversed ? secondRun : firstRun);
+        return ToolResult.ok("swapping " + HandoffBundle.total(give) + " " + HandoffBundle.summary(give) + " for "
+                + HandoffBundle.total(want) + " " + HandoffBundle.summary(want) + " with "
+                + second.getName().getString() + "; pickup has not happened yet");
+    }
+
+    private String swapRefusal(
+            HandoffSwap.Decision decision,
+            CompanionEntity first,
+            CompanionEntity second,
+            List<HandoffEntry> give,
+            List<HandoffEntry> want,
+            Map<String, Integer> firstHeld,
+            Map<String, Integer> firstReserved,
+            Map<String, Integer> secondHeld,
+            Map<String, Integer> secondReserved) {
+        return switch (decision) {
+            case REFUSE_OWNER_OFFLINE -> "the owner must be online to authorize a swap";
+            case REFUSE_NOT_ALLOWED -> "only the online operator owner can swap items with a creative companion";
+            case REFUSE_FIRST_BUSY ->
+                first.getName().getString() + " is busy with " + blockingWork(first) + "; retry after it finishes";
+            case REFUSE_SECOND_BUSY ->
+                second.getName().getString() + " is busy with " + blockingWork(second) + "; retry after it finishes";
+            case REFUSE_FIRST_STOCK -> HandoffBundle.stockRefusal(give, firstHeld, java.util.Map.of());
+            case REFUSE_SECOND_STOCK -> HandoffBundle.stockRefusal(want, secondHeld, java.util.Map.of());
+            case REFUSE_FIRST_FREE -> HandoffBundle.stockRefusal(give, firstHeld, firstReserved);
+            case REFUSE_SECOND_FREE -> HandoffBundle.stockRefusal(want, secondHeld, secondReserved);
+            case REFUSE_FIRST_ROOM -> first.getName().getString() + " has no room for the swapped items";
+            case REFUSE_SECOND_ROOM -> second.getName().getString() + " has no room for the swapped items";
+            case REFUSE_PICKUP -> "both companions must be able to pick up the swapped items";
+            default -> "the swap cannot start";
+        };
+    }
+
+    private boolean activeSwapBody(UUID firstBody, UUID secondBody) {
+        for (SwapRun swap : swaps.values()) {
+            CompanionEntity first = runtime.companions().findById(swap.firstId).orElse(null);
+            CompanionEntity second =
+                    runtime.companions().findById(swap.secondId).orElse(null);
+            if (first != null
+                    && (first.getUUID().equals(firstBody) || first.getUUID().equals(secondBody))) return true;
+            if (second != null
+                    && (second.getUUID().equals(firstBody) || second.getUUID().equals(secondBody))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Arranges a relay: the speaking companion receives an exact bundle from a named donor teammate and delivers only
+     * the verified received amount to the owner (blank destination) or another named teammate. Every blocker is
+     * checked before the donor is asked; the phase transitions follow the existing handoff runs.
+     */
+    public ToolResult relayItems(
+            CompanionEntity courier, String donorName, List<HandoffEntry> rawEntries, String destinationName) {
+        UUID owner = courier == null ? null : courier.ownerUuid();
+        CompanionId courierId = courier == null ? null : courier.companionId().orElse(null);
+        if (owner == null || !isLiveBody(courier, courierId)) {
+            return ToolResult.error("the relaying companion is not available");
+        }
+        if (rawEntries == null || rawEntries.isEmpty()) return ToolResult.error("at least one item is required");
+        CompanionRoster.Entry donorEntry = runtime.companions()
+                .roster()
+                .roster()
+                .findByName(owner, donorName == null ? "" : donorName.strip())
+                .orElse(null);
+        if (donorEntry == null) {
+            return ToolResult.error(
+                    "relay refused: donor_missing: no companion of the owner is called " + safeName(donorName));
+        }
+        CompanionEntity donor = runtime.companions().findById(donorEntry.id()).orElse(null);
+        if (donor == null
+                || donor == courier
+                || !donor.isAlive()
+                || donor.isRemoved()
+                || !owner.equals(donor.ownerUuid())) {
+            return ToolResult.error("relay refused: donor_missing: that teammate is not available");
+        }
+        if (donor.level() != courier.level()) {
+            return ToolResult.error("relay refused: wrong_dimension: the companions are in different dimensions");
+        }
+        String destinationText = destinationName == null ? "" : destinationName.strip();
+        boolean toOwner = destinationText.isEmpty()
+                || destinationText.equalsIgnoreCase("owner")
+                || destinationText.equalsIgnoreCase("me")
+                || destinationText.equalsIgnoreCase("my owner");
+        CompanionRoster.Entry destinationEntry = null;
+        if (!toOwner) {
+            destinationEntry = runtime.companions()
+                    .roster()
+                    .roster()
+                    .findByName(owner, destinationText)
+                    .orElse(null);
+            if (destinationEntry == null) {
+                return ToolResult.error("relay refused: destination_missing: no companion of the owner is called "
+                        + safeName(destinationText));
+            }
+        }
+        CompanionEntity destination = null;
+        if (destinationEntry != null) {
+            destination = runtime.companions().findById(destinationEntry.id()).orElse(null);
+            if (destination == null
+                    || destination == courier
+                    || destination == donor
+                    || !destination.isAlive()
+                    || destination.isRemoved()
+                    || !owner.equals(destination.ownerUuid())) {
+                return ToolResult.error(
+                        "relay refused: destination_missing: that destination companion is not available");
+            }
+            if (destination.level() != courier.level()) {
+                return ToolResult.error("relay refused: wrong_dimension: the destination is in another dimension");
+            }
+        }
+        var server = courier.level().getServer();
+        boolean ownerOnline = server != null && server.getPlayerList().getPlayer(owner) != null;
+        if (!ownerOnline) return ToolResult.error("relay refused: owner_offline: the owner must be online");
+        var ownerPlayer = server == null ? null : server.getPlayerList().getPlayer(owner);
+        if (toOwner && (ownerPlayer == null || ownerPlayer.level() != courier.level())) {
+            return ToolResult.error("relay refused: destination_unavailable: the owner must be in this dimension");
+        }
+        if (!canShareNow(donor) || !canShareNow(courier) || (destination != null && !canShareNow(destination))) {
+            preemptAutonomousWork(donor, owner);
+            preemptAutonomousWork(courier, owner);
+            if (destination != null) preemptAutonomousWork(destination, owner);
+        }
+        if (!canShareNow(donor)) {
+            return ToolResult.error(
+                    "relay refused: donor_busy: " + donor.getName().getString() + " is busy with " + blockingWork(donor)
+                            + "; retry after it finishes");
+        }
+        if (!canShareNow(courier)) {
+            return ToolResult.error(
+                    "relay refused: courier_busy: " + courier.getName().getString() + " is busy with "
+                            + blockingWork(courier) + "; retry after it finishes");
+        }
+        if (destination != null && !canShareNow(destination)) {
+            return ToolResult.error(
+                    "relay refused: destination_busy: " + destination.getName().getString() + " is busy with "
+                            + blockingWork(destination) + "; retry after it finishes");
+        }
+        if (!CreativeModeService.mayStartWorldChangingTask(donor, owner)
+                || !CreativeModeService.mayStartWorldChangingTask(courier, owner)
+                || (destination != null && !CreativeModeService.mayStartWorldChangingTask(destination, owner))) {
+            return ToolResult.error("relay refused: creative_mode: only the online operator owner can relay items "
+                    + "with a creative companion");
+        }
+        if (relays.containsKey(courierId) || activeRelayBody(donor.getUUID(), courier.getUUID(), destination)) {
+            return ToolResult.error("relay refused: already_relaying: one of the companions is already relaying items");
+        }
+        HandoffEntries.Parsed resolved = HandoffEntries.resolveForDonor(donor, rawEntries);
+        if (!resolved.ok()) return ToolResult.error("relay refused: donor_short: " + resolved.error());
+        List<HandoffEntry> entries = resolved.entries();
+        Map<String, Integer> held = new LinkedHashMap<>();
+        Map<String, Integer> reserved = new LinkedHashMap<>();
+        for (HandoffEntry line : entries) {
+            int have = HandoffEntries.held(donor, line.item());
+            int keep = HandoffValidation.reservedFor(donor, line.item());
+            held.put(line.item(), have);
+            reserved.put(line.item(), keep);
+            if (have < line.count()) {
+                return ToolResult.error("relay refused: donor_short: "
+                        + donor.getName().getString() + " is carrying only " + have + " " + line.item());
+            }
+            if (Math.max(0, have - keep) < line.count()) {
+                return ToolResult.error(
+                        "relay refused: donor_reserved: " + donor.getName().getString()
+                                + " has only " + Math.max(0, have - keep) + " free " + line.item()
+                                + "; the rest is reserved for its current work");
+            }
+        }
+        if (!HandoffValidation.hasRoom(courier.inventory(), donor.inventory(), entries)) {
+            return ToolResult.error("relay refused: receiver_no_room: "
+                    + courier.getName().getString() + " has no room for the relayed items");
+        }
+        CompanionId destinationId =
+                destination == null ? null : destination.companionId().orElse(null);
+        if (destination != null && !HandoffValidation.hasRoom(destination.inventory(), donor.inventory(), entries)) {
+            return ToolResult.error("relay refused: destination_no_room: "
+                    + destination.getName().getString() + " has no room for the relayed items");
+        }
+        HandoffRelay relay = new HandoffRelay(
+                owner,
+                courierId.value(),
+                donor.companionId().orElseThrow().value(),
+                destinationId == null ? null : destinationId.value(),
+                entries);
+        HandoffRun receiveRun = HandoffRun.forTeammates(owner, entries, donor.getUUID(), courier.getUUID());
+        relays.put(courierId, new RelayRun(relay, donorEntry.id(), courierId, destinationId, receiveRun, clock()));
+        emitTeam(TeamLogEvents.handoff(
+                owner,
+                donor.getUUID(),
+                courier.getUUID(),
+                sessionOf(owner),
+                "",
+                "relay_requested",
+                HandoffBundle.summary(entries),
+                HandoffBundle.total(entries),
+                destination == null ? "owner" : destination.getName().getString()));
+        startHandoff(donor, courier, receiveRun);
+        return ToolResult.ok("asked " + donor.getName().getString() + " for " + HandoffBundle.total(entries) + " "
+                + HandoffBundle.summary(entries) + " to relay to "
+                + (destination == null ? "the owner" : destination.getName().getString())
+                + "; pickup has not happened yet");
+    }
+
+    private boolean activeRelayBody(UUID donorBody, UUID courierBody, @Nullable CompanionEntity destination) {
+        for (RelayRun relay : relays.values()) {
+            CompanionEntity donor = runtime.companions().findById(relay.donorId).orElse(null);
+            CompanionEntity courier =
+                    runtime.companions().findById(relay.courierId).orElse(null);
+            CompanionEntity target = relay.destinationId == null
+                    ? null
+                    : runtime.companions().findById(relay.destinationId).orElse(null);
+            if (matchesBody(donor, donorBody) || matchesBody(donor, courierBody)) return true;
+            if (matchesBody(courier, donorBody) || matchesBody(courier, courierBody)) return true;
+            if (destination != null
+                    && (matchesBody(target, destination.getUUID())
+                            || matchesBody(donor, destination.getUUID())
+                            || matchesBody(courier, destination.getUUID()))) return true;
+        }
+        return false;
+    }
+
+    private static boolean matchesBody(@Nullable CompanionEntity body, UUID id) {
+        return body != null && body.getUUID().equals(id);
+    }
+
+    /** Starts one bounded collection task over the exact leftover drops of recent handoffs to this receiver. */
+    public ToolResult collectLeftovers(CompanionEntity receiver) {
+        UUID owner = receiver == null ? null : receiver.ownerUuid();
+        CompanionId id = receiver == null ? null : receiver.companionId().orElse(null);
+        if (owner == null || !isLiveBody(receiver, id)) {
+            return ToolResult.error("the companion is not available");
+        }
+        var server = receiver.level().getServer();
+        if (server == null || server.getPlayerList().getPlayer(owner) == null) {
+            return ToolResult.error("the owner must be online to collect handoff leftovers");
+        }
+        List<HandoffRun> runs = recentHandoffs.getOrDefault(receiver.getUUID(), List.of()).stream()
+                .filter(run -> !run.leftovers().isEmpty())
+                .toList();
+        if (runs.isEmpty()) return ToolResult.error("there are no recorded leftover drops to collect");
+        if (!canShareNow(receiver)) preemptAutonomousWork(receiver, owner);
+        if (!canShareNow(receiver)) {
+            return ToolResult.error(
+                    "the collecting companion is busy with " + blockingWork(receiver) + "; retry after it finishes");
+        }
+        if (!CreativeModeService.mayStartWorldChangingTask(receiver, owner)) {
+            return ToolResult.error("only the online operator owner can collect leftovers for a creative companion");
+        }
+        int leftTotal = 0;
+        int leftDrops = 0;
+        for (HandoffRun run : runs) {
+            for (HandoffRun.Leftover leftover : run.leftovers()) {
+                leftTotal += leftover.count();
+                leftDrops++;
+            }
+        }
+        receiver.executionCoordinator()
+                .start(
+                        new HandoffCollectTask(runs),
+                        "handoff_collect",
+                        new Caller(owner, "", AccessLevel.OWNER),
+                        true,
+                        ExecutionCoordinator.ORIGIN_COMMAND);
+        emitTeam(TeamLogEvents.handoff(
+                owner,
+                receiver.getUUID(),
+                null,
+                sessionOf(owner),
+                "",
+                "leftover_collect",
+                "leftovers",
+                leftTotal,
+                "drops=" + leftDrops));
+        return ToolResult.ok("collecting " + leftTotal + " recorded leftover items from " + leftDrops + " drops");
     }
 
     /**
      * How many of this item the donor's active task and remaining plan have set aside. The matcher is always one
-     * exact item here (tags are refused above), so its label is the id the reserve is keyed by.
+     * exact item here (tags are resolved before admission), so its label is the id the reserve is keyed by.
      */
     private static int donorReservedFor(CompanionEntity donor, ItemMatcher matcher) {
-        var reserve = donor.materialReserve();
-        if (reserve == null) return 0;
-        return reserve.reserved(matcher.label());
+        return HandoffValidation.reservedFor(donor, matcher.label());
     }
 
     /**
@@ -459,7 +918,8 @@ public final class ServerCoordination {
     }
 
     /** Shared dispatch after either two-owner acceptance or same-owner instruction has been validated. */
-    private static void startHandoff(CompanionEntity source, CompanionEntity target, HandoffRun run) {
+    private void startHandoff(CompanionEntity source, CompanionEntity target, HandoffRun run) {
+        rememberHandoff(run);
         source.executionCoordinator()
                 .start(
                         new HandoffThrowTask(run, target),
@@ -474,6 +934,25 @@ public final class ServerCoordination {
                         null,
                         false,
                         ExecutionCoordinator.ORIGIN_COMMAND);
+    }
+
+    /** Keeps the run only while its drops may still matter for a follow-up collection; bounded per receiver. */
+    private void rememberHandoff(HandoffRun run) {
+        List<HandoffRun> runs = recentHandoffs.computeIfAbsent(run.targetId(), ignored -> new ArrayList<>());
+        runs.add(run);
+        while (runs.size() > RECENT_HANDOFFS_PER_RECEIVER) runs.remove(0);
+    }
+
+    /** Drops bounded, expired runs so the leftover register cannot grow without limit. */
+    private void pruneRecentHandoffs(long now) {
+        var iterator = recentHandoffs.entrySet().iterator();
+        while (iterator.hasNext()) {
+            List<HandoffRun> runs = iterator.next().getValue();
+            runs.removeIf(run -> run.settled()
+                    && (run.leftovers().isEmpty()
+                            || run.settledTick() > 0 && now - run.settledTick() > LEFTOVER_TTL_TICKS));
+            if (runs.isEmpty()) iterator.remove();
+        }
     }
 
     /**
@@ -1856,12 +2335,298 @@ public final class ServerCoordination {
     }
 
     /** One shared per-tick admission call per pending owner; each granted assignment starts on its worker's queue. */
+    /** Whether the body is still inside one of the physical handoff tasks rather than idle follow or other work. */
+    private static boolean inHandoffTask(CompanionEntity body) {
+        return body.executionCoordinator()
+                .current()
+                .map(task -> {
+                    String type = task.type();
+                    return "handoff_throw".equals(type)
+                            || "handoff_receive".equals(type)
+                            || "handoff_collect".equals(type)
+                            || "handoff_give_owner".equals(type);
+                })
+                .orElse(false);
+    }
+
+    /** Drives the second direction of each accepted two-way swap after the first receipt is verified. */
+    private void tickSwaps(long tick) {
+        if (swaps.isEmpty()) return;
+        for (Map.Entry<CompanionId, SwapRun> entry : new ArrayList<>(swaps.entrySet())) {
+            SwapRun swap = entry.getValue();
+            CompanionEntity first = runtime.companions().findById(swap.firstId).orElse(null);
+            CompanionEntity second =
+                    runtime.companions().findById(swap.secondId).orElse(null);
+            if (first == null || second == null || !first.isAlive() || !second.isAlive()) {
+                if (swap.phaseTwoRun().pending()) swap.phaseTwoRun().abandon("a swapping companion is no longer there");
+                emitTeam(TeamLogEvents.handoff(
+                        swap.owner,
+                        first == null ? null : first.getUUID(),
+                        second == null ? null : second.getUUID(),
+                        sessionOf(swap.owner),
+                        "",
+                        "swap_failed",
+                        swap.firstRun.item() + " for " + swap.secondRun.item(),
+                        swap.firstRun.count() + swap.secondRun.count(),
+                        "a swapping companion is no longer there"));
+                swaps.remove(entry.getKey());
+                continue;
+            }
+            if (swap.phase == 1) {
+                HandoffRun phaseOne = swap.phaseOneRun();
+                HandoffRun phaseTwo = swap.phaseTwoRun();
+                if (phaseOne.abandoned()) {
+                    emitSwapOutcome(swap, first, second, "swap_failed", phaseOne.reason());
+                    swaps.remove(entry.getKey());
+                    continue;
+                }
+                if (!phaseOne.settled()) continue;
+                if (!phaseOne.fullyReceived()) {
+                    if (phaseTwo.pending()) phaseTwo.abandon("the first swap direction was not received");
+                    emitSwapOutcome(swap, first, second, "swap_partial", "the first swap direction was not received");
+                    swaps.remove(entry.getKey());
+                    continue;
+                }
+                CompanionEntity giverOne =
+                        runtime.companions().findById(swap.phaseOneGiverId).orElse(null);
+                CompanionEntity receiverOne =
+                        runtime.companions().findById(swap.phaseOneReceiverId).orElse(null);
+                if (inHandoffTask(giverOne) || inHandoffTask(receiverOne)) continue;
+                CompanionEntity giverTwo =
+                        runtime.companions().findById(swap.phaseTwoGiverId).orElse(null);
+                CompanionEntity receiverTwo =
+                        runtime.companions().findById(swap.phaseTwoReceiverId).orElse(null);
+                if (giverTwo == null || receiverTwo == null) {
+                    phaseTwo.abandon("a swapping companion is no longer there");
+                    emitSwapOutcome(swap, first, second, "swap_failed", phaseTwo.reason());
+                    swaps.remove(entry.getKey());
+                    continue;
+                }
+                Map<String, Integer> secondHeld = new LinkedHashMap<>();
+                Map<String, Integer> secondReserved = new LinkedHashMap<>();
+                for (HandoffEntry line : phaseTwo.entries()) {
+                    secondHeld.put(line.item(), HandoffEntries.held(giverTwo, line.item()));
+                    secondReserved.put(line.item(), HandoffValidation.reservedFor(giverTwo, line.item()));
+                }
+                String refusal = HandoffBundle.stockRefusal(phaseTwo.entries(), secondHeld, secondReserved);
+                if (refusal == null && !HandoffValidation.hasRoom(receiverTwo, giverTwo, phaseTwo.entries())) {
+                    refusal = "the receiving companion has no room for the exact handoff";
+                }
+                if (refusal != null) {
+                    phaseTwo.abandon(refusal);
+                    emitSwapOutcome(swap, first, second, "swap_failed", refusal);
+                    swaps.remove(entry.getKey());
+                    continue;
+                }
+                swap.phase = 2;
+                startHandoff(giverTwo, receiverTwo, phaseTwo);
+                continue;
+            }
+            HandoffRun phaseTwo = swap.phaseTwoRun();
+            if (phaseTwo.abandoned()) {
+                emitSwapOutcome(swap, first, second, "swap_failed", phaseTwo.reason());
+                swaps.remove(entry.getKey());
+                continue;
+            }
+            if (phaseTwo.settled()) {
+                emitSwapOutcome(
+                        swap,
+                        first,
+                        second,
+                        phaseTwo.fullyReceived() ? "swap_completed" : "swap_partial",
+                        phaseTwo.fullyReceived() ? "" : "the second swap direction was not fully received");
+                swaps.remove(entry.getKey());
+            }
+        }
+    }
+
+    private void emitSwapOutcome(
+            SwapRun swap, CompanionEntity first, CompanionEntity second, String phase, String reason) {
+        emitTeam(TeamLogEvents.handoff(
+                swap.owner,
+                first.getUUID(),
+                second.getUUID(),
+                sessionOf(swap.owner),
+                "",
+                phase,
+                swap.firstRun.item() + " for " + swap.secondRun.item(),
+                swap.firstRun.count() + swap.secondRun.count(),
+                reason == null ? "" : reason));
+    }
+
+    /** Drives relay phase transitions from the verified receipt to the destination delivery. */
+    private void tickRelays(long tick) {
+        if (relays.isEmpty()) return;
+        for (Map.Entry<CompanionId, RelayRun> entry : new ArrayList<>(relays.entrySet())) {
+            RelayRun run = entry.getValue();
+            HandoffRelay relay = run.relay;
+            CompanionEntity courier =
+                    runtime.companions().findById(run.courierId).orElse(null);
+            if (courier == null || !courier.isAlive() || courier.isRemoved()) {
+                relay.markFailed("the courier is no longer there");
+                emitRelayOutcome(run, "relay_failed", relay.reason());
+                relays.remove(entry.getKey());
+                continue;
+            }
+            if (run.phase == 1) {
+                if (run.receiveRun.abandoned()) {
+                    relay.markFailed(run.receiveRun.reason());
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                if (!run.receiveRun.settled()) continue;
+                List<HandoffRelay.ReceiptLine> lines = new ArrayList<>();
+                for (HandoffRun.Receipt receipt : run.receiveRun.receipts()) {
+                    lines.add(new HandoffRelay.ReceiptLine(receipt.item(), receipt.received()));
+                }
+                if (!relay.onReceipt(lines)) {
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                run.phase = 2;
+                emitRelayOutcome(run, "relay_received", "");
+                continue;
+            }
+            if (run.phase == 2) {
+                if (inHandoffTask(courier)) continue;
+                List<HandoffEntry> deliver = relay.deliverableEntries();
+                Map<String, Integer> held = new LinkedHashMap<>();
+                Map<String, Integer> reserved = new LinkedHashMap<>();
+                for (HandoffEntry line : deliver) {
+                    held.put(line.item(), HandoffEntries.held(courier, line.item()));
+                    reserved.put(line.item(), HandoffValidation.reservedFor(courier, line.item()));
+                }
+                String stock = HandoffBundle.stockRefusal(deliver, held, reserved);
+                if (stock != null) {
+                    relay.markFailed("the courier no longer has the relayed items: " + stock);
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                if (relay.destinationIsOwner()) {
+                    var ownerPlayer = runtime.server().getPlayerList().getPlayer(relay.owner());
+                    if (ownerPlayer == null || ownerPlayer.level() != courier.level()) {
+                        relay.markFailed("the owner is not available in this dimension");
+                        emitRelayOutcome(run, "relay_failed", relay.reason());
+                        relays.remove(entry.getKey());
+                        continue;
+                    }
+                    run.phase = 3;
+                    run.ownerDeliveryStarted = true;
+                    courier.executionCoordinator()
+                            .start(
+                                    new HandoffGiveOwnerTask(deliver),
+                                    "handoff_give_owner",
+                                    new Caller(relay.owner(), "", AccessLevel.OWNER),
+                                    true,
+                                    ExecutionCoordinator.ORIGIN_COMMAND);
+                    emitRelayOutcome(run, "relay_delivering", "owner");
+                    continue;
+                }
+                CompanionEntity destination =
+                        runtime.companions().findById(run.destinationId).orElse(null);
+                if (destination == null
+                        || !destination.isAlive()
+                        || destination.isRemoved()
+                        || destination.level() != courier.level()) {
+                    relay.markFailed("the destination companion is no longer there");
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                if (!canShareNow(destination)) preemptAutonomousWork(destination, relay.owner());
+                if (!canShareNow(destination) || inHandoffTask(destination)) {
+                    relay.markFailed("the destination is busy with " + blockingWork(destination));
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                if (!HandoffValidation.hasRoom(destination, courier, deliver)) {
+                    relay.markFailed("the destination companion has no room for the relayed items");
+                    emitRelayOutcome(run, "relay_failed", relay.reason());
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                run.deliverRun =
+                        HandoffRun.forTeammates(relay.owner(), deliver, courier.getUUID(), destination.getUUID());
+                run.phase = 3;
+                startHandoff(courier, destination, run.deliverRun);
+                emitRelayOutcome(run, "relay_delivering", destination.getName().getString());
+                continue;
+            }
+            if (run.phase == 3) {
+                if (run.ownerDeliveryStarted) {
+                    boolean stillRunning = courier.executionCoordinator()
+                            .current()
+                            .map(task -> task.type().equals("handoff_give_owner"))
+                            .orElse(false);
+                    if (stillRunning) continue;
+                    boolean anyHeld = false;
+                    for (HandoffEntry line : relay.deliverableEntries()) {
+                        if (HandoffEntries.held(courier, line.item()) > 0) {
+                            anyHeld = true;
+                            break;
+                        }
+                    }
+                    if (!anyHeld && relay.markDelivered()) {
+                        emitRelayOutcome(run, "relay_delivered", "owner");
+                    } else {
+                        relay.markFailed("the owner delivery did not complete");
+                        emitRelayOutcome(run, "relay_failed", relay.reason());
+                    }
+                    relays.remove(entry.getKey());
+                    continue;
+                }
+                if (run.deliverRun != null) {
+                    if (!run.deliverRun.abandoned() && !run.deliverRun.settled()) continue;
+                    if (run.deliverRun.settled() && run.deliverRun.fullyReceived()) {
+                        if (relay.markDelivered()) emitRelayOutcome(run, "relay_delivered", "companion");
+                    } else {
+                        relay.markFailed(
+                                run.deliverRun.abandoned()
+                                        ? run.deliverRun.reason()
+                                        : "the destination did not pick up every relayed item");
+                        emitRelayOutcome(run, "relay_failed", relay.reason());
+                    }
+                    relays.remove(entry.getKey());
+                }
+            }
+        }
+    }
+
+    private void emitRelayOutcome(RelayRun run, String phase, String reason) {
+        int count = 0;
+        String item = "";
+        if (run.relay.state() == HandoffRelay.State.DELIVERING || run.relay.state() == HandoffRelay.State.DELIVERED) {
+            item = HandoffBundle.summary(run.relay.deliverableEntries());
+            count = HandoffBundle.total(run.relay.deliverableEntries());
+        } else {
+            item = HandoffBundle.summary(run.relay.requested());
+            count = HandoffBundle.total(run.relay.requested());
+        }
+        emitTeam(TeamLogEvents.handoff(
+                run.relay.owner(),
+                null,
+                null,
+                sessionOf(run.relay.owner()),
+                "",
+                phase,
+                item,
+                count,
+                reason == null ? "" : reason));
+    }
+
     public void tickTeams() {
         renewObjectiveReservations();
+        long tick = clock();
+        pruneRecentHandoffs(tick);
+        tickSwaps(tick);
+        tickRelays(tick);
         if (teamRuns.isEmpty()) {
             return;
         }
-        long tick = clock();
         List<UUID> finished = new ArrayList<>();
         for (TeamRun run : teamRuns.values()) {
             if (!run.unassignedTargets.isEmpty() && run.pending.isEmpty() && tick - run.lastWaveTick >= 20) {
@@ -3445,6 +4210,81 @@ public final class ServerCoordination {
     private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
 
     private record PersistedTeamJob(CompanionId worker, Job job) {}
+
+    private static final class SwapRun {
+        final UUID owner;
+        final CompanionId firstId;
+        final CompanionId secondId;
+        final HandoffRun firstRun;
+        final HandoffRun secondRun;
+        final CompanionId phaseOneGiverId;
+        final CompanionId phaseOneReceiverId;
+        final CompanionId phaseTwoGiverId;
+        final CompanionId phaseTwoReceiverId;
+        int phase = 1;
+        final long startedTick;
+
+        SwapRun(
+                UUID owner,
+                CompanionId firstId,
+                CompanionId secondId,
+                HandoffRun firstRun,
+                HandoffRun secondRun,
+                CompanionId phaseOneGiverId,
+                CompanionId phaseOneReceiverId,
+                CompanionId phaseTwoGiverId,
+                CompanionId phaseTwoReceiverId,
+                long startedTick) {
+            this.owner = owner;
+            this.firstId = firstId;
+            this.secondId = secondId;
+            this.firstRun = firstRun;
+            this.secondRun = secondRun;
+            this.phaseOneGiverId = phaseOneGiverId;
+            this.phaseOneReceiverId = phaseOneReceiverId;
+            this.phaseTwoGiverId = phaseTwoGiverId;
+            this.phaseTwoReceiverId = phaseTwoReceiverId;
+            this.startedTick = startedTick;
+        }
+
+        HandoffRun phaseOneRun() {
+            return phaseOneGiverId.equals(firstId) ? firstRun : secondRun;
+        }
+
+        HandoffRun phaseTwoRun() {
+            return phaseTwoGiverId.equals(firstId) ? firstRun : secondRun;
+        }
+    }
+
+    private static final class RelayRun {
+        final HandoffRelay relay;
+        final CompanionId donorId;
+        final CompanionId courierId;
+        final @Nullable CompanionId destinationId;
+        final HandoffRun receiveRun;
+
+        @Nullable
+        HandoffRun deliverRun;
+
+        int phase = 1;
+        boolean ownerDeliveryStarted;
+        final long startedTick;
+
+        RelayRun(
+                HandoffRelay relay,
+                CompanionId donorId,
+                CompanionId courierId,
+                @Nullable CompanionId destinationId,
+                HandoffRun receiveRun,
+                long startedTick) {
+            this.relay = relay;
+            this.donorId = donorId;
+            this.courierId = courierId;
+            this.destinationId = destinationId;
+            this.receiveRun = receiveRun;
+            this.startedTick = startedTick;
+        }
+    }
 
     private static final class TeamRun {
         private final UUID owner;

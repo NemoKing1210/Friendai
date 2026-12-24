@@ -50,7 +50,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 |---|---|---|
 | `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder` |
 | `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
-| `agent/coordination` | Team assignment, handoffs, help requests, claims and crew formation | `TeamAssignment`, `TeamAdmission`, `HandoffBook`, `HandoffRequest`, `HandoffRun`, `HelpRequestBook`, `CompanionClaim` |
+| `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims and crew formation | `TeamAssignment`, `TeamAdmission`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
 | `agent/llm` | HTTP transport ports and request telemetry types | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry` |
 | `agent/llm/model` | Provider-neutral messages, tool calls, requests/responses, usage, system prompts | `Message`, `ToolCall`, `LlmRequest`, `LlmResponse`, `SystemPrompt`, `Usage` |
@@ -200,8 +200,8 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/cooking/minecraft/task` | Smelting, cooking and station collection tasks | `SmeltTask`, `CookFoodTask`, `CollectSmeltedTask`, `CollectStationTask`, `CookingCheckpoints` |
 | `features/cooking/minecraft/tool` | Cooking tool contributor | `CookingTools` |
 | `features/coordination/minecraft` | Handoff text adapter | `HandoffText` |
-| `features/coordination/minecraft/task` | Handoff throw and receive tasks | `HandoffThrowTask`, `HandoffReceiveTask` |
-| `features/coordination/minecraft/tool` | Coordination tool contributor and access | `CoordinationTools`, `CoordinationAccess`, `HandoffValidation` |
+| `features/coordination/minecraft/task` | Handoff throw, receive, leftover collection and owner delivery tasks | `HandoffThrowTask`, `HandoffReceiveTask`, `HandoffCollectTask`, `HandoffGiveOwnerTask` |
+| `features/coordination/minecraft/tool` | Coordination tool contributor, access and handover validation | `CoordinationTools`, `CoordinationAccess`, `HandoffValidation`, `HandoffEntries` |
 | `features/crafting/minecraft` | Recipe index and station finding | `RecipeIndex`, `Stations` |
 | `features/crafting/minecraft/task` | Craft tasks | `CraftTask` |
 | `features/crafting/minecraft/tool` | Crafting tool contributor | `CraftingTools` |

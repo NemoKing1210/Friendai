@@ -2412,6 +2412,403 @@ public class TeamDelegationTests {
         return args;
     }
 
+    /** One owner share carries a mixed bundle resolved from a tag in one approach with exact per-item receipts. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void anOwnerShareSendsAMixedBundleInOneApproachWithPerItemReceipts(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-bundle", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity giver = manager.summon(owner);
+        CompanionEntity recipient = manager.create(owner, "Receiver").body().orElseThrow();
+        var giverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(3.0, 2, 3.0));
+        giver.teleportTo(giverSpot.x, giverSpot.y, giverSpot.z);
+        var recipientSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(6.0, 2, 3.0));
+        recipient.teleportTo(recipientSpot.x, recipientSpot.y, recipientSpot.z);
+        giver.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 2));
+        giver.inventory().setItem(1, new ItemStack(Items.OAK_LOG, 3));
+        giver.inventory().setItem(2, new ItemStack(Items.STONE, 4));
+        var jungle = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        var oak = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:oak_log")
+                .orElseThrow();
+        var stone =
+                dev.friendai.task.inventory.ItemMatcher.parse("minecraft:stone").orElseThrow();
+        JsonArray items = new JsonArray();
+        JsonObject logs = new JsonObject();
+        logs.addProperty("item", "#minecraft:logs");
+        logs.addProperty("count", 3);
+        items.add(logs);
+        JsonObject stoneEntry = new JsonObject();
+        stoneEntry.addProperty("item", "minecraft:stone");
+        stoneEntry.addProperty("count", 2);
+        items.add(stoneEntry);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Receiver");
+        args.add("items", items);
+        ToolResult started = run(runtime, giver, "share_items", args, owner);
+        h.assertFalse(started.error(), started.content());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), jungle),
+                0,
+                "no credit before pickup");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), stone), 4, "no debit before throw");
+        TaskTrace.of(h, giver.executionCoordinator(), giver).succeedWhen(() -> {
+            giver.executionCoordinator().tick();
+            recipient.executionCoordinator().tick();
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), jungle),
+                    2,
+                    "the receiver got the concrete jungle logs resolved from the tag");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), oak),
+                    1,
+                    "the tag bundle filled its remainder with the concrete oak log");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(recipient.inventory(), stone),
+                    2,
+                    "the exact stone line arrived in the same handoff");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), jungle),
+                    0,
+                    "giver kept no jungle");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), oak),
+                    2,
+                    "giver kept the remainder");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), stone),
+                    2,
+                    "giver kept its remainder");
+        });
+    }
+
+    /** An accepted swap runs both physical directions only after both sides pass all-or-nothing validation. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void anOwnerSwapTransfersBothDirectionsOnlyAfterValidation(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-swap", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        var firstSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(3.0, 2, 3.0));
+        first.teleportTo(firstSpot.x, firstSpot.y, firstSpot.z);
+        var secondSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(6.0, 2, 3.0));
+        second.teleportTo(secondSpot.x, secondSpot.y, secondSpot.z);
+        first.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 5));
+        second.inventory().setItem(0, new ItemStack(Items.COBBLESTONE, 6));
+        var jungle = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        var cobble = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:cobblestone")
+                .orElseThrow();
+        JsonArray give = new JsonArray();
+        JsonObject giveEntry = new JsonObject();
+        giveEntry.addProperty("item", "minecraft:jungle_log");
+        giveEntry.addProperty("count", 3);
+        give.add(giveEntry);
+        JsonArray want = new JsonArray();
+        JsonObject wantEntry = new JsonObject();
+        wantEntry.addProperty("item", "minecraft:cobblestone");
+        wantEntry.addProperty("count", 4);
+        want.add(wantEntry);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Second");
+        args.add("give", give);
+        args.add("want", want);
+        ToolResult started = run(runtime, first, "swap_items", args, owner);
+        h.assertFalse(started.error(), started.content());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(first.inventory(), jungle),
+                5,
+                "no debit before approach");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(second.inventory(), cobble),
+                6,
+                "no debit before approach");
+        TaskTrace.of(h, first.executionCoordinator(), first).succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(first.inventory(), jungle),
+                    2,
+                    "first gave its logs");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(first.inventory(), cobble),
+                    4,
+                    "first picked up the wanted cobblestone");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(second.inventory(), cobble),
+                    2,
+                    "second gave its cobblestone");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(second.inventory(), jungle),
+                    3,
+                    "second picked up the received logs");
+        });
+    }
+
+    /** A refused swap changes no bag and starts no task on either body. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aRefusedSwapChangesNoBagOrTask(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "crew-swap-refuse", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        first.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 5));
+        second.inventory().setItem(0, new ItemStack(Items.COBBLESTONE, 2));
+        var jungle = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        var cobble = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:cobblestone")
+                .orElseThrow();
+        JsonArray give = new JsonArray();
+        JsonObject giveEntry = new JsonObject();
+        giveEntry.addProperty("item", "minecraft:jungle_log");
+        giveEntry.addProperty("count", 3);
+        give.add(giveEntry);
+        JsonArray want = new JsonArray();
+        JsonObject wantEntry = new JsonObject();
+        wantEntry.addProperty("item", "minecraft:cobblestone");
+        wantEntry.addProperty("count", 4);
+        want.add(wantEntry);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Second");
+        args.add("give", give);
+        args.add("want", want);
+        ToolResult refused = run(runtime, first, "swap_items", args, owner);
+        h.assertTrue(refused.error(), "the short side refuses the whole swap: " + refused.content());
+        h.assertTrue(refused.content().contains("only 2 minecraft:cobblestone"), refused.content());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(first.inventory(), jungle), 5, "first bag unchanged");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(second.inventory(), cobble), 2, "second bag unchanged");
+        h.assertTrue(!first.executionCoordinator().hasWork(), "no task started on the first body");
+        h.assertTrue(!second.executionCoordinator().hasWork(), "no task started on the second body");
+        h.succeed();
+    }
+
+    /** A request with deliver_to=owner receives from the donor and drops only the received amount at the owner. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aRelayTakesFromATeammateAndBringsTheReceivedAmountToTheOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-relay", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity donor = manager.summon(owner);
+        CompanionEntity courier = manager.create(owner, "Courier").body().orElseThrow();
+        var donorSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(4.0, 2, 4.0));
+        donor.teleportTo(donorSpot.x, donorSpot.y, donorSpot.z);
+        var courierSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(7.0, 2, 4.0));
+        courier.teleportTo(courierSpot.x, courierSpot.y, courierSpot.z);
+        donor.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 5));
+        donor.inventory().setItem(1, new ItemStack(Items.COBBLESTONE, 4));
+        var jungle = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        var cobble = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:cobblestone")
+                .orElseThrow();
+        JsonArray items = new JsonArray();
+        JsonObject logs = new JsonObject();
+        logs.addProperty("item", "minecraft:jungle_log");
+        logs.addProperty("count", 3);
+        items.add(logs);
+        JsonObject stones = new JsonObject();
+        stones.addProperty("item", "minecraft:cobblestone");
+        stones.addProperty("count", 2);
+        items.add(stones);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", donor.getName().getString());
+        args.add("items", items);
+        args.addProperty("deliver_to", "owner");
+        ToolResult started = run(runtime, courier, "request_team_item", args, owner);
+        h.assertFalse(started.error(), started.content());
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(donor.inventory(), jungle), 5, "no immediate debit");
+        h.assertValueEqual(
+                dev.friendai.task.inventory.InventoryOps.count(courier.inventory(), jungle), 0, "no immediate credit");
+        TaskTrace.of(h, donor.executionCoordinator(), donor).succeedWhen(() -> {
+            donor.executionCoordinator().tick();
+            courier.executionCoordinator().tick();
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(donor.inventory(), jungle),
+                    2,
+                    "the donor paid the exact received amount");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(donor.inventory(), cobble),
+                    2,
+                    "donor kept remainder");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(courier.inventory(), jungle),
+                    0,
+                    "the courier delivered what it received");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(courier.inventory(), cobble),
+                    0,
+                    "the courier did not keep the relayed stack");
+            int logsOnGround = h
+                    .getLevel()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            new AABB(owner.blockPosition()).inflate(10),
+                            entity -> entity.getItem().is(Items.JUNGLE_LOG))
+                    .stream()
+                    .mapToInt(entity -> entity.getItem().getCount())
+                    .sum();
+            int cobbleOnGround = h
+                    .getLevel()
+                    .getEntitiesOfClass(
+                            ItemEntity.class,
+                            new AABB(owner.blockPosition()).inflate(10),
+                            entity -> entity.getItem().is(Items.COBBLESTONE))
+                    .stream()
+                    .mapToInt(entity -> entity.getItem().getCount())
+                    .sum();
+            h.assertValueEqual(logsOnGround, 3, "the owner got the exact relayed logs at their feet");
+            h.assertValueEqual(cobbleOnGround, 2, "the owner got the exact relayed cobblestone");
+        });
+    }
+
+    /** A relay can deliver its verified receipt to another named teammate through the same throw and receive pair. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aRelayTakesFromATeammateAndDeliversToAnotherTeammate(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "crew-relay-dest", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity donor = manager.summon(owner);
+        CompanionEntity courier = manager.create(owner, "Courier").body().orElseThrow();
+        CompanionEntity destination = manager.create(owner, "Dest").body().orElseThrow();
+        var donorSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(4.0, 2, 4.0));
+        donor.teleportTo(donorSpot.x, donorSpot.y, donorSpot.z);
+        var courierSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(7.0, 2, 4.0));
+        courier.teleportTo(courierSpot.x, courierSpot.y, courierSpot.z);
+        var destSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(10.0, 2, 4.0));
+        destination.teleportTo(destSpot.x, destSpot.y, destSpot.z);
+        donor.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 4));
+        var jungle = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        JsonObject args = new JsonObject();
+        args.addProperty("name", donor.getName().getString());
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 2);
+        args.addProperty("deliver_to", "Dest");
+        ToolResult started = run(runtime, courier, "request_team_item", args, owner);
+        h.assertFalse(started.error(), started.content());
+        TaskTrace.of(h, donor.executionCoordinator(), donor).succeedWhen(() -> {
+            donor.executionCoordinator().tick();
+            courier.executionCoordinator().tick();
+            destination.executionCoordinator().tick();
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(donor.inventory(), jungle),
+                    2,
+                    "the donor gave the exact requested amount");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(courier.inventory(), jungle),
+                    0,
+                    "the courier handed the whole receipt to the destination");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(destination.inventory(), jungle),
+                    2,
+                    "the destination picked up the relayed amount");
+        });
+    }
+
+    /** A blocked pickup records exact leftovers and a follow-up collect order retrieves them once room returns. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void aPartialPickupReportsExactLeftoversAndFollowUpCollectsThem(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "crew-leftover", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity giver = manager.summon(owner);
+        CompanionEntity receiver = manager.create(owner, "Receiver").body().orElseThrow();
+        var giverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(3.0, 2, 3.0));
+        giver.teleportTo(giverSpot.x, giverSpot.y, giverSpot.z);
+        var receiverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(6.0, 2, 3.0));
+        receiver.teleportTo(receiverSpot.x, receiverSpot.y, receiverSpot.z);
+        giver.inventory().setItem(0, new ItemStack(Items.JUNGLE_LOG, 5));
+        var jungle = dev.friendai.task.inventory.ItemMatcher.parse("minecraft:jungle_log")
+                .orElseThrow();
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Receiver");
+        args.addProperty("item", "minecraft:jungle_log");
+        args.addProperty("count", 3);
+        ToolResult started = run(runtime, giver, "share_items", args, owner);
+        h.assertFalse(started.error(), started.content());
+        int[] stage = {0};
+        TaskTrace.of(h, giver.executionCoordinator(), giver).succeedWhen(() -> {
+            giver.executionCoordinator().tick();
+            receiver.executionCoordinator().tick();
+            if (stage[0] == 0) {
+                List<ItemEntity> placed = h.getLevel()
+                        .getEntitiesOfClass(
+                                ItemEntity.class,
+                                receiver.getBoundingBox().inflate(10),
+                                entity -> entity.getItem().is(Items.JUNGLE_LOG));
+                h.assertTrue(!placed.isEmpty(), "the giver has not placed the drop yet");
+                // The drop exists with vanilla pickup delay; fill the receiver's bag before it can be taken.
+                for (int slot = 0; slot < receiver.inventory().getContainerSize(); slot++) {
+                    receiver.inventory().setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+                }
+                stage[0] = 1;
+                h.assertTrue(false, "waiting for the blocked pickup to settle");
+                return;
+            }
+            if (stage[0] == 1) {
+                boolean receiving = receiver.executionCoordinator()
+                        .current()
+                        .map(task -> task.type().equals("handoff_receive"))
+                        .orElse(false);
+                h.assertTrue(!receiving, "waiting for the blocked receiver to finish its round");
+                h.assertValueEqual(
+                        dev.friendai.task.inventory.InventoryOps.count(receiver.inventory(), jungle),
+                        0,
+                        "a full bag is not credited with the drop");
+                boolean logged = runtime
+                        .sessions()
+                        .debug()
+                        .logOf(owner.getUUID())
+                        .query(new dev.friendai.foundation.diagnostics.DebugLog.Query(
+                                java.util.Set.of(dev.friendai.foundation.diagnostics.LogKind.TASK), 0, 0, 500, false))
+                        .stream()
+                        .anyMatch(entry -> entry.text().contains("friendai.coordination.handoff_leftovers")
+                                && entry.text().contains("3 minecraft:jungle_log"));
+                h.assertTrue(logged, "the debug log records the exact leftover item and count");
+                receiver.inventory().setItem(0, ItemStack.EMPTY);
+                JsonObject collect = new JsonObject();
+                ToolResult collecting = run(runtime, receiver, "collect_leftovers", collect, owner);
+                h.assertFalse(collecting.error(), collecting.content());
+                stage[0] = 2;
+                h.assertTrue(false, "waiting for the follow-up collection task");
+                return;
+            }
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(receiver.inventory(), jungle),
+                    3,
+                    "the follow-up order collected the exact recorded leftover");
+            h.assertValueEqual(
+                    dev.friendai.task.inventory.InventoryOps.count(giver.inventory(), jungle),
+                    2,
+                    "the giver paid exactly once");
+            h.assertTrue(
+                    h.getLevel()
+                            .getEntitiesOfClass(
+                                    ItemEntity.class,
+                                    receiver.getBoundingBox().inflate(10),
+                                    entity -> entity.getItem().is(Items.JUNGLE_LOG))
+                            .isEmpty(),
+                    "no recorded leftover drop remains in the world");
+        });
+    }
+
     private static ToolResult run(
             ServerRuntime runtime, CompanionEntity body, String tool, JsonObject args, ServerPlayer owner) {
         ToolCall call = new ToolCall("test-" + java.util.UUID.randomUUID(), tool, args, args.toString(), null);

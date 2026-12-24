@@ -1,5 +1,6 @@
 package dev.friendai.server.agent.coordination;
 
+import dev.friendai.agent.coordination.HandoffEntry;
 import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.turn.BrainEvent;
@@ -11,6 +12,7 @@ import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.server.runtime.ServerRuntimeRegistry;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -143,9 +145,46 @@ public final class CoordinationToolAccess implements CoordinationAccess {
     }
 
     @Override
+    public ToolResult shareItems(CompanionEntity sender, String targetName, List<HandoffEntry> entries) {
+        return runtime()
+                .map(runtime -> runtime.coordination().shareItems(sender, targetName, entries))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult swapItems(
+            CompanionEntity first, String targetName, List<HandoffEntry> give, List<HandoffEntry> want) {
+        return runtime()
+                .map(runtime -> runtime.coordination().swapItems(first, targetName, give, want))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult relayItems(
+            CompanionEntity courier, String donorName, List<HandoffEntry> entries, String destinationName) {
+        return runtime()
+                .map(runtime -> runtime.coordination().relayItems(courier, donorName, entries, destinationName))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult collectLeftovers(CompanionEntity receiver) {
+        return runtime()
+                .map(runtime -> runtime.coordination().collectLeftovers(receiver))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
     public ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
         return runtime()
                 .map(runtime -> runtime.coordination().requestTeamItem(requester, targetName, item, count))
+                .orElseGet(() -> ToolResult.error("the server runtime is not available"));
+    }
+
+    @Override
+    public ToolResult requestTeamItem(CompanionEntity requester, String targetName, List<HandoffEntry> entries) {
+        return runtime()
+                .map(runtime -> runtime.coordination().requestTeamItem(requester, targetName, entries))
                 .orElseGet(() -> ToolResult.error("the server runtime is not available"));
     }
 

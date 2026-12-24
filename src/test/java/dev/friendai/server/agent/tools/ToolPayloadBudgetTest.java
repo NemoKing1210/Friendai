@@ -45,19 +45,19 @@ class ToolPayloadBudgetTest {
      * Tools a player message may send. Every player message starts from the same bounded catalogue: the reading,
      * movement, inventory and crew floor plus the queue controls and the two routing tools.
      */
-    static final int ACTION_TOOLS = 58;
+    static final int ACTION_TOOLS = 62;
     /** Model-facing bytes (name + description + schema) a player message may send. */
-    static final int ACTION_BYTES = 47_000;
+    static final int ACTION_BYTES = 48_000;
     /** News that needs no work: the event floor, nothing more. */
     static final int LIGHT_TURN_TOOLS = 51;
 
-    static final int LIGHT_TURN_BYTES = 36_000;
+    static final int LIGHT_TURN_BYTES = 37_000;
     /** A repair keeps its whole kit, because the cause is unknown until the diagnosis is read. */
-    static final int RECOVERY_TOOLS = 85;
+    static final int RECOVERY_TOOLS = 88;
 
-    static final int RECOVERY_BYTES = 72_000;
+    static final int RECOVERY_BYTES = 77_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
-    static final int ACTION_NOTES = 6_000;
+    static final int ACTION_NOTES = 6_700;
 
     /** One turn's input: the words, whose turn it is, and whether a plan is blocked. */
     private record Script(String text, TurnKind turn, boolean blocked) {}

@@ -5,6 +5,7 @@ import dev.friendai.agent.coordination.HandoffRun;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.coordination.minecraft.HandoffText;
 import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
+import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
@@ -12,6 +13,7 @@ import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.MoveHelper;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,13 +25,14 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The giving half of a physical handoff: walk within throw reach of the receiving companion, face it, re-check stock,
- * room and reach at the action boundary, then place the offered quantity in the world as ordinary {@code ItemEntity}
- * drops toward the receiver.
+ * The giving half of a physical handoff: walk within throw reach of the receiving companion's live position, face it,
+ * re-check every offered line's stock, room and reach at the action boundary, then place the offered bundle in the
+ * world as ordinary {@code ItemEntity} drops toward the receiver.
  *
- * <p>The bag is debited only for the stacks the world actually accepted; if a spawn is refused, the earlier drops of
- * this attempt are discarded and every withdrawn stack goes back, so nothing is lost twice. Once the drops exist the
- * run is committed and this task is done — a later stop, retry or reload leaves them where they lie.
+ * <p>The bag is debited only for the stacks the world actually accepted; if a spawn is refused or any line is short,
+ * the earlier drops of this attempt are discarded and every withdrawn stack goes back, so nothing is lost twice. Once
+ * the drops exist the run is committed and this task is done — a later stop, retry or reload leaves them where they
+ * lie.
  */
 public final class HandoffThrowTask implements Task {
     /** How close to the receiver the giving body must stand before it can place the drops. */
@@ -42,7 +45,7 @@ public final class HandoffThrowTask implements Task {
     private final HandoffRun run;
     private final BiPredicate<ServerLevel, ItemEntity> spawner;
     private final HandoffPace pace = new HandoffPace();
-    private ItemMatcher matcher;
+    private List<ItemMatcher> matchers = List.of();
     private MoveHelper mover;
     private int ticks;
     private String summary = "";
@@ -67,13 +70,21 @@ public final class HandoffThrowTask implements Task {
 
     @Override
     public void start(TaskContext c) {
-        matcher = ItemMatcher.parse(run.item()).orElse(null);
+        List<ItemMatcher> parsed = new ArrayList<>();
+        boolean unknown = false;
+        for (var entry : run.entries()) {
+            ItemMatcher matcher = ItemMatcher.parse(entry.item()).orElse(null);
+            if (matcher == null) unknown = true;
+            parsed.add(matcher);
+        }
+        matchers = unknown ? List.of() : List.copyOf(parsed);
         mover = new MoveHelper(1.0, THROW_REACH, false);
     }
 
     @Override
     public TaskStatus tick(TaskContext c) {
         CompanionEntity source = c.companion();
+        if (!run.thrown() && run.pending()) ticks++;
         if (run.thrown()) {
             // The committed drops belong to the world now; this body has nothing left to do with them.
             summary = run.thrownCount() + " " + run.item() + " placed on the ground";
@@ -90,7 +101,7 @@ public final class HandoffThrowTask implements Task {
             if (pace.observed(source.distanceTo(target), ticks))
                 run.noteProgress(c.level().getGameTime());
             if (pace.stalled(ticks)) {
-                return abandon("the giving companion stopped closing the distance to the meeting point");
+                return abandon("the giving companion stopped closing the distance to the receiver");
             }
         }
         if (!run.sourceId().equals(source.getUUID()) || !run.fromOwner().equals(source.ownerUuid())) {
@@ -99,7 +110,10 @@ public final class HandoffThrowTask implements Task {
         if (target == null || !run.toOwner().equals(target.ownerUuid())) {
             return abandon("the receiving companion is not there any more");
         }
-        if (matcher == null) return abandon("unknown item or tag: " + run.item());
+        if (!run.betweenTeammates() && source.distanceTo(target) > HandoffValidation.MAX_SEPARATION) {
+            return abandon("the receiving companion moved out of range");
+        }
+        if (matchers.isEmpty()) return abandon("unknown item or tag: " + run.item());
         if (source.distanceTo(target) > THROW_REACH) {
             MoveHelper.State state = mover.tick(c, target.position());
             if (state == MoveHelper.State.STUCK) return abandon("the giving companion cannot reach the receiver");
@@ -107,17 +121,27 @@ public final class HandoffThrowTask implements Task {
         }
         if (!source.hasLineOfSight(target)) return abandon("a barrier blocks the throw to the other companion");
         source.facing().lookAt(target, 10);
-        int have = InventoryOps.count(source.inventory(), matcher);
-        if (have < run.count()) {
-            return abandon("the giving companion has only " + have + " " + run.item() + " now");
-        }
-        if (!HandoffValidation.hasRoom(target.inventory(), source.inventory(), matcher, run.count())) {
-            return abandon("the receiving companion has no room for the exact handoff");
-        }
-        return throwDrops(c, source, target, matcher);
+        String refusal = stockAndRoom(source, target);
+        if (refusal != null) return abandon(refusal);
+        return throwDrops(c, source, target);
     }
 
-    private TaskStatus throwDrops(TaskContext c, CompanionEntity source, CompanionEntity target, ItemMatcher matcher) {
+    /** The admission check before a throw; returns a refusal after all lines are checked together. */
+    private String stockAndRoom(CompanionEntity source, CompanionEntity target) {
+        for (int i = 0; i < run.entries().size(); i++) {
+            var entry = run.entries().get(i);
+            int have = InventoryOps.count(source.inventory(), matchers.get(i));
+            if (have < entry.count()) {
+                return "the giving companion has only " + have + " " + entry.item() + " now";
+            }
+        }
+        if (!HandoffValidation.hasRoom(target, source, run.entries())) {
+            return "the receiving companion has no room for the exact handoff";
+        }
+        return null;
+    }
+
+    private TaskStatus throwDrops(TaskContext c, CompanionEntity source, CompanionEntity target) {
         // The receiver may have moved between the walk and the throw; one more look keeps the toss honest.
         if (source.distanceTo(target) > THROW_REACH) return TaskStatus.RUNNING;
         Vec3 velocity = target.position()
@@ -128,35 +152,49 @@ public final class HandoffThrowTask implements Task {
                 .add(0, 0.2, 0);
         List<ItemStack> placed = new ArrayList<>();
         List<ItemEntity> drops = new ArrayList<>();
-        for (ItemStack stack : InventoryOps.remove(source.inventory(), matcher, run.count())) {
-            ItemEntity entity =
-                    new ItemEntity(c.level(), source.getX(), source.getEyeY() - 0.3, source.getZ(), stack.copy());
-            entity.setThrower(source);
-            entity.setPickUpDelay(PICKUP_DELAY_TICKS);
-            entity.setDeltaMovement(velocity);
-            placed.add(stack);
-            if (!spawner.test(c.level(), entity)) {
+        List<HandoffRun.ThrownEntry> lines = new ArrayList<>();
+        for (int i = 0; i < run.entries().size(); i++) {
+            var entry = run.entries().get(i);
+            List<ItemStack> taken = InventoryOps.remove(source.inventory(), matchers.get(i), entry.count());
+            int takenCount = taken.stream().mapToInt(ItemStack::getCount).sum();
+            placed.addAll(taken);
+            if (takenCount < entry.count()) {
+                // The bag changed between the stock check and the withdrawal: put everything back instead of shorting.
                 restore(source, placed, drops);
-                return abandon("the world refused the drop");
+                return abandon("the giving bag changed while the handoff started");
             }
-            drops.add(entity);
+            List<UUID> lineDrops = new ArrayList<>();
+            for (ItemStack stack : taken) {
+                ItemEntity entity =
+                        new ItemEntity(c.level(), source.getX(), source.getEyeY() - 0.3, source.getZ(), stack.copy());
+                entity.setThrower(source);
+                entity.setPickUpDelay(PICKUP_DELAY_TICKS);
+                entity.setDeltaMovement(velocity);
+                if (!spawner.test(c.level(), entity)) {
+                    restore(source, placed, drops);
+                    return abandon("the world refused the drop");
+                }
+                drops.add(entity);
+                lineDrops.add(entity.getUUID());
+            }
+            lines.add(new HandoffRun.ThrownEntry(i, lineDrops, takenCount));
         }
         int count = placed.stream().mapToInt(ItemStack::getCount).sum();
-        if (count < run.count()) {
-            // The bag changed between the stock check and the withdrawal: put everything back instead of shorting.
+        if (count <= 0 || !run.commitBundleThrow(lines, source.getX(), source.getY(), source.getZ())) {
             restore(source, placed, drops);
             return abandon("the giving bag changed while the handoff started");
         }
         List<UUID> ids = drops.stream().map(ItemEntity::getUUID).toList();
-        run.commitThrow(ids, count, source.getX(), source.getY(), source.getZ());
         summary = "threw " + count + " " + run.item() + " toward the other companion";
-        c.decision(
-                dev.friendai.foundation.diagnostics.LogEvents.INVENTORY_DELTA,
-                "handoff_thrown",
-                Map.of("item", run.item(), "thrown", Integer.toString(count), "drops", Integer.toString(ids.size())));
-        if (!run.betweenTeammates()) {
-            HandoffText.notifyOwners(c, run, "friendai.coordination.handoff_thrown", count, run.item());
+        Map<String, String> facts = new LinkedHashMap<>();
+        facts.put("item", run.item());
+        facts.put("thrown", Integer.toString(count));
+        facts.put("drops", Integer.toString(ids.size()));
+        if (run.entries().size() > 1) {
+            facts.put("lines", Integer.toString(run.entries().size()));
         }
+        c.decision(LogEvents.INVENTORY_DELTA, "handoff_thrown", facts);
+        HandoffText.notifyOwners(c, run, "friendai.coordination.handoff_thrown", count, run.item());
         return TaskStatus.SUCCESS;
     }
 

@@ -1209,6 +1209,18 @@ The automated suite pins the text split and the layout arithmetic; the click, th
       and no drop appears on the ground.
 - [ ] Let another player's body take the drops first: the receiving companion gains nothing and no receipt line says
       otherwise.
+- [ ] Ask one companion to share a mixed kit of three different items with a sibling: it walks over once, tosses the
+      whole kit, and the receiver picks up the exact per-item counts without any item appearing before the pickup.
+- [ ] Ask two companions to swap one stack they carry for another: both directions are validated first, both toss
+      and pick up, and a swap where one side lacks the item shows the refusal without changing either bag.
+- [ ] Ask a companion to take a stack from a sibling and bring it to you, and again to another sibling: the courier
+      receives the real drop first, then walks to the destination and delivers only the received amount.
+- [ ] With another owner, offer items without coordinates and accept: the giver walks to the receiver's live
+      position and throws; if the receiver then teleports far away or to another dimension, the handoff ends with no
+      bag change and no drop.
+- [ ] Block the receiver's bag after the throw (or let a drop bounce out of reach), then free space and call the
+      leftover collection order: the reported leftover item, count and position match the ground and the follow-up
+      order picks up exactly those drops without duplicating them.
 
 ## Two companions by voice at once, and one team line
 

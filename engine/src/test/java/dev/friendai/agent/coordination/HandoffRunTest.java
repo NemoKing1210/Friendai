@@ -117,4 +117,61 @@ class HandoffRunTest {
         longRun.abandon("x".repeat(400));
         assertEquals(160, longRun.reason().length());
     }
+
+    @Test
+    void aBundleRunCommitsEveryLineAndRecordsPerItemReceiptsAndLeftovers() {
+        var run = HandoffRun.forTeammates(
+                FROM,
+                List.of(new HandoffEntry("minecraft:oak_log", 3), new HandoffEntry("minecraft:stone", 2)),
+                SOURCE,
+                TARGET);
+        UUID logDrop = UUID.randomUUID();
+        UUID stoneDrop = UUID.randomUUID();
+        assertTrue(run.commitBundleThrow(
+                List.of(
+                        new HandoffRun.ThrownEntry(0, List.of(logDrop), 3),
+                        new HandoffRun.ThrownEntry(1, List.of(stoneDrop), 2)),
+                10,
+                64,
+                20));
+        assertEquals(List.of(logDrop), run.dropsFor(0));
+        assertEquals(List.of(stoneDrop), run.dropsFor(1));
+        assertEquals(5, run.thrownCount());
+        assertFalse(run.fullyReceived(), "nothing is received until the receiver settles");
+
+        var leftover = new HandoffRun.Leftover(stoneDrop, "minecraft:stone", 1, 11.5, 64, 20.5);
+        assertTrue(run.settle(List.of(3, 1), List.of(leftover), 500));
+        assertFalse(run.settle(List.of(3, 2), List.of(), 501), "only the first settlement counts");
+        assertTrue(run.settled());
+        assertEquals(3, run.receivedFor(0));
+        assertEquals(1, run.receivedFor(1));
+        assertEquals(4, run.receivedCount());
+        assertFalse(run.fullyReceived(), "a partial line is not a full receipt");
+        assertEquals(List.of(leftover), run.leftovers());
+        assertEquals("minecraft:stone", run.receipts().get(1).item());
+        assertEquals(2, run.receipts().get(1).thrown());
+        assertEquals(1, run.receipts().get(1).received());
+
+        run.replaceLeftovers(List.of());
+        assertTrue(run.leftovers().isEmpty(), "a follow-up collection clears the recorded leftovers");
+    }
+
+    @Test
+    void aBundleCommitNeedsEveryLineAndALegacyCommitStillCapsTheSingleLine() {
+        var run = HandoffRun.forTeammates(
+                FROM,
+                List.of(new HandoffEntry("minecraft:oak_log", 3), new HandoffEntry("minecraft:stone", 2)),
+                SOURCE,
+                TARGET);
+        assertFalse(
+                run.commitBundleThrow(List.of(new HandoffRun.ThrownEntry(0, List.of(UUID.randomUUID()), 3)), 0, 0, 0));
+        assertTrue(run.pending());
+        assertFalse(run.settle(List.of(0, 0), List.of(), 1), "a pending run cannot settle");
+
+        HandoffRun single = run();
+        assertTrue(single.commitThrow(List.of(UUID.randomUUID()), 64, 0, 0, 0));
+        assertEquals(6, single.thrownCount());
+        assertTrue(single.settle(List.of(6), List.of(), 10));
+        assertTrue(single.fullyReceived());
+    }
 }

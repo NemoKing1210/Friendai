@@ -1,9 +1,11 @@
 package dev.friendai.features.coordination.minecraft.tool;
 
+import dev.friendai.agent.coordination.HandoffEntry;
 import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.ToolResult;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -135,6 +137,32 @@ public interface CoordinationAccess {
     /** Starts a physical handoff of the giver's own carried items to a live sibling. */
     ToolResult shareItems(CompanionEntity sender, String targetName, String item, int count);
 
+    /** Starts a physical handoff of one concrete bundle to a live sibling. */
+    default ToolResult shareItems(CompanionEntity sender, String targetName, List<HandoffEntry> entries) {
+        if (entries != null && entries.size() == 1) {
+            HandoffEntry entry = entries.getFirst();
+            return shareItems(sender, targetName, entry.item(), entry.count());
+        }
+        return ToolResult.error("the server runtime is not available");
+    }
+
+    /** Arranges a same-owner two-way swap as one bounded flow. */
+    default ToolResult swapItems(
+            CompanionEntity first, String targetName, List<HandoffEntry> give, List<HandoffEntry> want) {
+        return ToolResult.error("the server runtime is not available");
+    }
+
+    /** Arranges a relay: receive from a named donor, then deliver to the owner or another teammate. */
+    default ToolResult relayItems(
+            CompanionEntity courier, String donorName, List<HandoffEntry> entries, String destinationName) {
+        return ToolResult.error("the server runtime is not available");
+    }
+
+    /** Collects the exact leftover drops recorded for this receiver's recent handoffs. */
+    default ToolResult collectLeftovers(CompanionEntity receiver) {
+        return ToolResult.error("the server runtime is not available");
+    }
+
     /**
      * The owner's leader commissions one shared objective: independent or prerequisite-linked branches, each handed to a
      * live teammate through that teammate's ordinary queue, with stock reserved up front. One branch entry is
@@ -146,6 +174,15 @@ public interface CoordinationAccess {
 
     /** Asks a named teammate to hand over carried surplus to the speaking companion through the normal handoff path. */
     default ToolResult requestTeamItem(CompanionEntity requester, String targetName, String item, int count) {
+        return ToolResult.error("the server runtime is not available");
+    }
+
+    /** Asks a named teammate to hand over one concrete bundle through the normal handoff path. */
+    default ToolResult requestTeamItem(CompanionEntity requester, String targetName, List<HandoffEntry> entries) {
+        if (entries != null && entries.size() == 1) {
+            HandoffEntry entry = entries.getFirst();
+            return requestTeamItem(requester, targetName, entry.item(), entry.count());
+        }
         return ToolResult.error("the server runtime is not available");
     }
 

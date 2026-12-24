@@ -566,11 +566,14 @@ public class ToolTests {
                 "accept_handoff",
                 "start_shared_objective",
                 "set_leader",
+                "lead_follow",
                 "tell_teammate",
                 "assign_task",
                 "team_status",
                 "share_items",
-                "request_team_item");
+                "request_team_item",
+                "swap_items",
+                "collect_leftovers");
         Set<String> actual = new HashSet<>(names);
         h.assertTrue(
                 actual.equals(expected),

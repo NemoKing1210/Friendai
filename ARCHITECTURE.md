@@ -253,11 +253,20 @@ plan; there is no second scheduler.
   - `turn/StreamSpeechPolicy` keeps an early-speech prefix conservative until the full-response guard completes.
   - `coordination/` derives cross-companion claims from live queue jobs (`CompanionClaim`) and keeps bounded, expiring
     help requests (`HelpRequest`/`HelpRequestBook`) that grant only the named help, and bounded handoff offers
-    (`HandoffRequest`/`HandoffBook`) naming one item, quantity and meeting point; acceptance revalidates both
-    companions, both owners, the dimension, the stock and the receiving room without touching either bag, then
-    consumes the offer and starts one `HandoffRun`: the giving companion walks within throw reach, faces the receiver
-    and places the exact quantity in the world as ordinary drops, and the receiving companion collects exactly those
-    drop ids through the normal pickup path and reports its own receipt.
+    (`HandoffRequest`/`HandoffBook`) naming a concrete bundle (`HandoffEntry`/`HandoffBundle`, at most six exact lines
+    after tags resolve to carried stacks). Cross-owner acceptance revalidates both companions, both owners, the
+    offered dimension, live approach range, stock, reservations and receiving room without touching either bag, then
+    consumes the offer and starts one `HandoffRun`: the giving companion walks to the receiving companion's live
+    position within throw reach, faces it and places the whole bundle as ordinary drops in one approach, and the
+    receiving companion collects exactly those drop ids per line through the normal pickup path, records per-item
+    receipts and exact leftover drops, and never credits unreceived items. Leftovers stay on the bounded in-memory
+    run register for `HandoffCollectTask` (`collect_leftovers`), which retries only the recorded drop ids.
+  - `HandoffSwap` is the pure all-or-nothing policy for a same-owner two-way swap: both directions, stock,
+    reservations, bags and pickup eligibility are validated before either body moves, and the coordinator runs the
+    two verified physical directions in a safe order chosen from live bag room. `HandoffRelay` tracks one relay order
+    (receive a bundle from a donor, then deliver only the verified received amount to the owner via
+    `HandoffGiveOwnerTask` or to another teammate through the same throw/receive pair); the coordinator advances its
+    phases from the settled receipt run without a second queue or store.
   - `CrewReservations` bounds and expires claims on crew stock per owner: a shared objective claims each quantitative
     branch's requested items from real stock at admission, the `CrewStock` snapshot subtracts live claims before it
     advertises anything, and the claim is released when every branch settles or the objective is stopped. Two
@@ -2198,9 +2207,14 @@ owner-only. When `canDeliver()` is false (the owner is away), the brain reports 
 Incoming coordination requests use bounded live books and recipient chat actions. `/friendai coordination`
 lists the recipient's pending help and handoffs with their expiry and conditions. Accept and decline actions
 resolve the recipient and request UUID on the server thread. A handoff never writes two inventories at once:
-acceptance simulates the component-aware addition on a copy of the receiver's bag, then the giving companion debits
-only the stacks it places in the world as drops, and the receiving companion picks those exact drops up through the
-ordinary pickup path. The throw and the receipt are reported separately.
+acceptance simulates the component-aware addition of every bundle line on a copy of the receiver's bag, then the
+giving companion debits only the stacks it places in the world as drops in one approach, and the receiving companion
+picks those exact drops up through the ordinary pickup path, reporting per-item receipts and exact leftover
+locations. Cross-owner handoffs require both owners' consent, the same offered dimension and live approach range,
+then walk to the receiving companion's live position rather than a typed meeting point; leaving range or dimension
+abandons the run before the throw. A follow-up collection can pick up the recorded leftover drops by entity identity.
+Same-owner swaps validate both directions up front and run the two throw/receive pairs; relays wait for the donor
+receipt and deliver only the received amount. The throw and the receipt are reported separately.
 
 Live block work is coordinated without a second store: `Task.workClaims()` names the blocks a running or parked
 activation still intends to work on (a tree's surviving logs, a breaker's candidates, a farm step);
@@ -2629,8 +2643,8 @@ current work or inventory and answer with a statement or one clarification quest
 starts the other body’s turn with the earlier lines quoted as context; the owner’s own line cancels a running crew
 turn and clears the exchange, and another teammate never sees its history. An idle pair can start a casual exchange
 within the existing social cadence. A leader's accepted assignment has an audible in-world exchange, and a request
-from the current owner can use share_items to start the existing physical throw and receive task pair with bounded
-carried stock.
+from the current owner can use share_items or request_team_item (with `deliver_to` for a relay) to start the existing
+physical throw and receive pair for up to six concrete lines, starting with carried stock validated as all-or-nothing.
 
 ### Death and respawn
 

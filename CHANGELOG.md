@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.394.0] - 2026-12-24
+
+### Added
+- Companions can hand over a mixed kit of up to six items in one approach, with item tags resolved to the concrete carried stacks and per-item receipts only after real pickup. Two of your companions can swap items in one trip only when both directions validate, a request can relay what it received to you or another teammate as one order, and handoffs between owners now meet at the receiver's live position instead of typed coordinates while keeping both owners' consent. Leftover drops from a blocked or partial pickup are reported with their exact items and locations and can be collected with a follow-up order.
+
 ## [0.393.13] - 2026-12-24
 
 ### Added

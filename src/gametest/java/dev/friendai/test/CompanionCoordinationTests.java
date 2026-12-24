@@ -1034,6 +1034,136 @@ public class CompanionCoordinationTests {
                 "no refused drop stayed in the world");
     }
 
+    /** Both owners accept; the giver walks to the receiver's live position without typed meeting coordinates. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void aConsentedHandoffApproachesTheReceiversLivePositionWithoutTypedCoordinates(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        GameTestSupport.OnlinePlayer a = GameTestSupport.onlinePlayer(h, "live-from", 2, 2, 2, true);
+        GameTestSupport.OnlinePlayer b = GameTestSupport.onlinePlayer(h, "live-to", 8, 2, 2, true);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity source = manager.summon(a.player());
+        CompanionEntity target = manager.summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 10, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        ItemMatcher logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
+        JsonObject offer = new JsonObject();
+        offer.addProperty("owner", b.player().getName().getString());
+        offer.addProperty("item", "minecraft:oak_log");
+        offer.addProperty("count", 4);
+        ToolResult offered = call(source, a.player(), "offer_handoff", offer);
+        h.assertFalse(offered.error(), offered.content());
+        JsonObject accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        ToolResult accepted = call(target, b.player(), "accept_handoff", accept);
+        h.assertFalse(accepted.error(), accepted.content());
+        h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 10, "no immediate debit");
+        h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 0, "no immediate credit");
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            target.executionCoordinator().tick();
+            h.assertValueEqual(
+                    InventoryOps.count(target.inventory(), logs),
+                    4,
+                    "the receiver picked up the agreed amount at its live position");
+            h.assertValueEqual(
+                    InventoryOps.count(source.inventory(), logs), 6, "the source paid only the agreed amount");
+        });
+    }
+
+    /** A receiver that moves out of approach range abandons the run before any bag changes. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aConsentedHandoffAbandonsWhenTheReceiverLeavesApproachRange(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var a = GameTestSupport.onlinePlayer(h, "range-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "range-to", 6, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 6, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        ItemMatcher logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
+        long now = runtime.coordination().clock();
+        var live = offer(a, b, source, now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(live), "offer is open");
+        JsonObject accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertFalse(call(target, b.player(), "accept_handoff", accept).error(), "the attempt starts");
+        Vec3 away = h.absoluteVec(new Vec3(120.0, 2, 2));
+        target.teleportTo(away.x, away.y, away.z);
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            target.executionCoordinator().tick();
+            h.assertTrue(
+                    !source.executionCoordinator().hasWork()
+                            && !target.executionCoordinator().hasWork(),
+                    "both bodies ended the abandoned handoff");
+            h.assertValueEqual(
+                    InventoryOps.count(source.inventory(), logs), 10, "out-of-range abandons before the throw");
+            h.assertValueEqual(InventoryOps.count(target.inventory(), logs), 0, "no drop was credited");
+            h.assertTrue(
+                    h.getLevel()
+                            .getEntitiesOfClass(
+                                    ItemEntity.class,
+                                    source.getBoundingBox().inflate(16),
+                                    entity -> entity.getItem().is(Items.OAK_LOG))
+                            .isEmpty(),
+                    "no drop was placed in the world");
+        });
+    }
+
+    /** A receiver that changes dimension mid-approach ends the run safely before the throw. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aConsentedHandoffAbandonsWhenTheReceiverChangesDimension(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var runtime = GameTestSupport.runtime(h);
+        var a = GameTestSupport.onlinePlayer(h, "dim-from", 2, 2, 2, true);
+        var b = GameTestSupport.onlinePlayer(h, "dim-to", 6, 2, 2, true);
+        var source = runtime.companions().summon(a.player());
+        var target = runtime.companions().summon(b.player());
+        teleport(h, source, 2, 2, 2);
+        teleport(h, target, 6, 2, 2);
+        source.inventory().setItem(0, new ItemStack(Items.OAK_LOG, 10));
+        ItemMatcher logs = ItemMatcher.parse("minecraft:oak_log").orElseThrow();
+        long now = runtime.coordination().clock();
+        var live = offer(a, b, source, now + 100);
+        h.assertTrue(runtime.coordination().offerHandoff(live), "offer is open");
+        JsonObject accept = new JsonObject();
+        accept.addProperty("owner", a.player().getName().getString());
+        h.assertFalse(call(target, b.player(), "accept_handoff", accept).error(), "the attempt starts");
+        var nether = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        if (nether == null) {
+            // Some GameTest configurations have only the overworld; the offered-dimension refusal covers the check.
+            source.executionCoordinator().stop("the test has no second dimension");
+            h.succeed();
+            return;
+        }
+        target.teleport(new net.minecraft.world.level.portal.TeleportTransition(
+                nether,
+                new Vec3(0.5, 64, 0.5),
+                Vec3.ZERO,
+                0.0F,
+                0.0F,
+                net.minecraft.world.level.portal.TeleportTransition.DO_NOTHING));
+        TaskTrace.of(h, source.executionCoordinator(), source).succeedWhen(() -> {
+            source.executionCoordinator().tick();
+            h.assertTrue(
+                    !source.executionCoordinator().hasWork(),
+                    "the giver ended the handoff after its receiver left the dimension");
+            h.assertValueEqual(InventoryOps.count(source.inventory(), logs), 10, "a dimension change debits nothing");
+            h.assertTrue(
+                    h.getLevel()
+                            .getEntitiesOfClass(
+                                    ItemEntity.class,
+                                    source.getBoundingBox().inflate(16),
+                                    entity -> entity.getItem().is(Items.OAK_LOG))
+                            .isEmpty(),
+                    "no drop was placed for a receiver in another dimension");
+        });
+    }
+
     private static void teleport(GameTestHelper h, CompanionEntity companion, double x, double y, double z) {
         Vec3 spot = h.absoluteVec(new Vec3(x, y, z));
         companion.teleportTo(spot.x, spot.y, spot.z);

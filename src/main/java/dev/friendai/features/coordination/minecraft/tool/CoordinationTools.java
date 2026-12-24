@@ -1,6 +1,7 @@
 package dev.friendai.features.coordination.minecraft.tool;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.coordination.HandoffEntry;
 import dev.friendai.agent.coordination.HandoffRequest;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.tools.Cost;
@@ -15,6 +16,7 @@ import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
@@ -72,27 +74,42 @@ public final class CoordinationTools implements FeatureToolContributor {
         registry.registerTool(
                 tool(
                         "offer_handoff",
-                        "Offer another owner's companion an exact item quantity at a named meeting point. Both owners "
-                                + "must accept; acceptance authorizes only that transfer.",
+                        "Offer another owner's companion an exact item or a small mixed bundle. Both owners must "
+                                + "accept; acceptance authorizes only that transfer and the giving companion then walks "
+                                + "to the receiving companion's live position. Coordinates are optional reference "
+                                + "only.",
                         SchemaBuilder.object()
                                 .string("owner", "The recipient owner's player name")
-                                .string("item", "Item id or #tag")
-                                .integer("count", "Exact quantity", 1, HandoffRequest.MAX_COUNT)
+                                .string("item", "One exact item id; omit when using items")
+                                .integer("count", "Exact quantity for item", 1, HandoffRequest.MAX_COUNT)
+                                .array(
+                                        "items",
+                                        "A mixed bundle of up to 6 exact items or tags",
+                                        itemEntrySchema(),
+                                        1,
+                                        6)
                                 .integer(
-                                        "x", "Meeting x", -HandoffRequest.COORDINATE_MAX, HandoffRequest.COORDINATE_MAX)
-                                .integer("y", "Meeting y", -64, 320)
+                                        "x",
+                                        "Optional reference x",
+                                        -HandoffRequest.COORDINATE_MAX,
+                                        HandoffRequest.COORDINATE_MAX)
+                                .integer("y", "Optional reference y", -64, 320)
                                 .integer(
-                                        "z", "Meeting z", -HandoffRequest.COORDINATE_MAX, HandoffRequest.COORDINATE_MAX)
+                                        "z",
+                                        "Optional reference z",
+                                        -HandoffRequest.COORDINATE_MAX,
+                                        HandoffRequest.COORDINATE_MAX)
                                 .integer("expires_in", "Seconds until the offer expires", MIN_SECONDS, MAX_SECONDS)
-                                .required("owner", "item", "count", "x", "y", "z")
+                                .required("owner")
                                 .build(),
                         this::offerHandoff),
                 metadata("offer_handoff"));
         registry.registerTool(
                 tool(
                         "accept_handoff",
-                        "Accept another owner's handoff offer. Both companions must be at the named meeting point; the "
-                                + "giving companion then walks over and places the exact quantity on the ground for the "
+                        "Accept another owner's handoff offer. Both owners must consent and both companions must be in "
+                                + "the offered dimension within approach range; the giving companion walks to the "
+                                + "receiving companion's live position and places the exact bundle on the ground for the "
                                 + "other to pick up.",
                         SchemaBuilder.object()
                                 .string("owner", "The offering owner's player name")
@@ -193,35 +210,86 @@ public final class CoordinationTools implements FeatureToolContributor {
         registry.registerTool(
                 ownerTool(
                         "share_items",
-                        "Give an exact quantity of carried items to a named teammate of the same owner when the owner "
-                                + "asks. Both companions must be free and in the same dimension. The giver walks up and "
-                                + "tosses the items; the recipient must actually pick them up.",
+                        "Give one exact stack or a small mixed bundle of carried items to a named teammate of the same "
+                                + "owner when the owner asks. Both companions must be free and in the same dimension. "
+                                + "Tags resolve to the concrete carried stacks. The giver walks up once and tosses the "
+                                + "items; the recipient must actually pick them up, with per-item receipts.",
                         SchemaBuilder.object()
                                 .string("name", "Receiving teammate name")
-                                .string("item", "One exact item ID, such as minecraft:oak_log")
+                                .string("item", "One exact item ID, such as minecraft:oak_log; omit when using items")
                                 .integer(
                                         "count",
                                         "Exact quantity carried by the giving companion",
                                         1,
                                         HandoffRequest.MAX_COUNT)
-                                .required("name", "item", "count")
+                                .array(
+                                        "items",
+                                        "A mixed bundle of up to 6 exact items or tags",
+                                        itemEntrySchema(),
+                                        1,
+                                        6)
+                                .required("name")
                                 .build(),
                         this::shareItems),
                 metadata("share_items"));
         registry.registerTool(
                 tool(
                         "request_team_item",
-                        "Ask a named teammate to hand over an exact carried item when both companions are free. "
-                                + "The donor reserves only its own surplus, walks over and tosses the stack; the requester "
-                                + "must actually pick it up before treating the request as fulfilled.",
+                        "Ask a named teammate to hand over an exact item or a small mixed bundle when both companions "
+                                + "are free. The donor reserves only its own surplus, walks over once and tosses the "
+                                + "items; the requester must actually pick them up before treating the request as "
+                                + "fulfilled. Set deliver_to to have this companion relay only the received amount to "
+                                + "the owner or another named teammate as one order.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
-                                .string("item", "One exact item ID, such as minecraft:stone_pickaxe")
+                                .string("item", "One exact item ID; omit when using items")
                                 .integer("count", "Exact quantity requested", 1, HandoffRequest.MAX_COUNT)
-                                .required("name", "item", "count")
+                                .array(
+                                        "items",
+                                        "A mixed bundle of up to 6 exact items or tags",
+                                        itemEntrySchema(),
+                                        1,
+                                        6)
+                                .string(
+                                        "deliver_to",
+                                        "Optional relay destination: owner, or another teammate name; omit for a plain request")
+                                .required("name")
                                 .build(),
                         this::requestTeamItem),
                 metadata("request_team_item"));
+        registry.registerTool(
+                ownerTool(
+                        "swap_items",
+                        "Swap one exact stack or mixed bundle with a named teammate in one trip when the owner asks. "
+                                + "Both directions are validated before either companion moves; any shortage, reserved "
+                                + "stock, full bag or busy body refuses the whole swap without changing either bag. Both "
+                                + "walk together and toss real drops; each must pick up the incoming bundle.",
+                        SchemaBuilder.object()
+                                .string("name", "Teammate name to swap with")
+                                .array(
+                                        "give",
+                                        "What this companion gives (up to 6 exact items or tags)",
+                                        itemEntrySchema(),
+                                        1,
+                                        6)
+                                .array(
+                                        "want",
+                                        "What this companion receives from the teammate (up to 6 exact items or tags)",
+                                        itemEntrySchema(),
+                                        1,
+                                        6)
+                                .required("name", "give", "want")
+                                .build(),
+                        this::swapItems),
+                metadata("swap_items"));
+        registry.registerTool(
+                tool(
+                        "collect_leftovers",
+                        "Pick up exact drops left behind by an earlier handoff to this companion after a partial "
+                                + "pickup or full bag. Uses the recorded drop identities and reports how much remains.",
+                        SchemaBuilder.object().build(),
+                        this::collectLeftovers),
+                metadata("collect_leftovers"));
         registry.registerTool(
                 tool(
                         "team_status",
@@ -359,29 +427,62 @@ public final class CoordinationTools implements FeatureToolContributor {
     }
 
     private ToolResult shareItems(CompanionEntity companion, Caller caller, JsonObject args) {
-        if (caller == null
-                || caller.access() != AccessLevel.OWNER
-                || caller.uuid() == null
-                || !caller.uuid().equals(companion.ownerUuid())) {
+        if (!ownerCaller(companion, caller)) {
             return ToolResult.error("only the owner can direct a handoff between their companions");
         }
         Context context = context(companion);
         if (context.error != null) return ToolResult.error(context.error);
-        return access.shareItems(
-                companion,
-                args.get("name").getAsString(),
-                args.get("item").getAsString(),
-                args.get("count").getAsInt());
+        HandoffEntries.Parsed parsed = HandoffEntries.parse(args);
+        if (!parsed.ok()) return ToolResult.error(parsed.error());
+        return access.shareItems(companion, args.get("name").getAsString(), parsed.entries());
     }
 
     private ToolResult requestTeamItem(CompanionEntity companion, JsonObject args) {
         Context context = context(companion);
         if (context.error != null) return ToolResult.error(context.error);
-        return access.requestTeamItem(
-                companion,
-                args.get("name").getAsString(),
-                args.get("item").getAsString(),
-                args.get("count").getAsInt());
+        HandoffEntries.Parsed parsed = HandoffEntries.parse(args);
+        if (!parsed.ok()) return ToolResult.error(parsed.error());
+        String deliverTo = args.has("deliver_to") && !args.get("deliver_to").isJsonNull()
+                ? args.get("deliver_to").getAsString().strip()
+                : "";
+        if (!deliverTo.isEmpty()) {
+            return access.relayItems(companion, args.get("name").getAsString(), parsed.entries(), deliverTo);
+        }
+        return access.requestTeamItem(companion, args.get("name").getAsString(), parsed.entries());
+    }
+
+    private ToolResult swapItems(CompanionEntity companion, Caller caller, JsonObject args) {
+        if (!ownerCaller(companion, caller)) {
+            return ToolResult.error("only the owner can direct a swap between their companions");
+        }
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        List<HandoffEntry> give = parseArray(args, "give");
+        if (give == null) return ToolResult.error("give must be a list of item and count entries");
+        List<HandoffEntry> want = parseArray(args, "want");
+        if (want == null) return ToolResult.error("want must be a list of item and count entries");
+        return access.swapItems(companion, args.get("name").getAsString(), give, want);
+    }
+
+    private ToolResult collectLeftovers(CompanionEntity companion, JsonObject args) {
+        Context context = context(companion);
+        if (context.error != null) return ToolResult.error(context.error);
+        return access.collectLeftovers(companion);
+    }
+
+    private static boolean ownerCaller(CompanionEntity companion, Caller caller) {
+        return caller != null
+                && caller.access() == AccessLevel.OWNER
+                && caller.uuid() != null
+                && caller.uuid().equals(companion.ownerUuid());
+    }
+
+    private static List<HandoffEntry> parseArray(JsonObject args, String field) {
+        if (args == null || !args.has(field) || args.get(field).isJsonNull()) return null;
+        JsonObject wrapper = new JsonObject();
+        wrapper.add("items", args.get(field));
+        HandoffEntries.Parsed parsed = HandoffEntries.parse(wrapper);
+        return parsed.ok() ? parsed.entries() : null;
     }
 
     private ToolResult teamStatus(CompanionEntity companion, JsonObject args) {
@@ -422,20 +523,39 @@ public final class CoordinationTools implements FeatureToolContributor {
         int seconds = args.has("expires_in") && !args.get("expires_in").isJsonNull()
                 ? args.get("expires_in").getAsInt()
                 : DEFAULT_SECONDS;
+        if (seconds < MIN_SECONDS || seconds > MAX_SECONDS) {
+            return ToolResult.error("expires_in must be between " + MIN_SECONDS + " and " + MAX_SECONDS + " seconds");
+        }
+        HandoffEntries.Parsed parsed = HandoffEntries.parse(args);
+        if (!parsed.ok()) return ToolResult.error(parsed.error());
+        HandoffEntries.Parsed resolved = HandoffEntries.resolveForDonor(companion, parsed.entries());
+        if (!resolved.ok()) return ToolResult.error(resolved.error());
         String dimension = companion.level().dimension().identifier().toString();
-        HandoffRequest request = new HandoffRequest(
+        var pos = companion.blockPosition();
+        int x = args.has("x") && !args.get("x").isJsonNull() ? args.get("x").getAsInt() : pos.getX();
+        int y = args.has("y") && !args.get("y").isJsonNull() ? args.get("y").getAsInt() : pos.getY();
+        int z = args.has("z") && !args.get("z").isJsonNull() ? args.get("z").getAsInt() : pos.getZ();
+        HandoffRequest request = HandoffRequest.bundle(
                 context.owner,
                 target.get().owner(),
-                args.get("item").getAsString(),
-                args.get("count").getAsInt(),
+                resolved.entries(),
                 dimension,
-                args.get("x").getAsInt(),
-                args.get("y").getAsInt(),
-                args.get("z").getAsInt(),
+                x,
+                y,
+                z,
                 context.now + seconds * 20L);
         return access.offerHandoff(request)
-                ? ToolResult.ok("offered " + request.count() + " " + request.item() + " at the meeting point")
+                ? ToolResult.ok("offered " + request.count() + " " + request.item()
+                        + "; the giving companion will walk to the receiving companion after both owners accept")
                 : ToolResult.error("there is already an open handoff with that owner");
+    }
+
+    private static JsonObject itemEntrySchema() {
+        return SchemaBuilder.object()
+                .string("item", "Exact item id such as minecraft:oak_log, or #tag")
+                .integer("count", "Exact quantity", 1, HandoffEntry.MAX_COUNT)
+                .required("item", "count")
+                .build();
     }
 
     private ToolResult acceptHandoff(CompanionEntity companion, JsonObject args) {
@@ -523,7 +643,23 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TRUST,
                         false,
-                        "- Use offer_handoff only when the owner asks to give an exact item quantity to another owner at a named meeting point. Both owners must accept, and the giving companion then places the items in the world.",
+                        "- Use offer_handoff only when the owner asks to give an exact item or small mixed bundle to another owner. Both owners must accept, and the giving companion then walks to the receiving companion's live position and places the bundle in the world.",
+                        java.util.List.of(),
+                        Cost.LOW);
+            case "swap_items" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use swap_items when the owner asks two of their companions to trade carried items. Both directions are validated before either body moves; a refusal changes no bag, and success requires both physical pickups.",
+                        java.util.List.of(),
+                        Cost.MEDIUM);
+            case "collect_leftovers" ->
+                new ToolMeta(
+                        name,
+                        ToolGroup.TEAM,
+                        false,
+                        "- Use collect_leftovers to pick up exact drops left behind by an earlier handoff to this companion after a partial pickup or full bag; report what actually entered the bag.",
                         java.util.List.of(),
                         Cost.LOW);
             case "set_leader" ->
@@ -563,7 +699,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use request_team_item when you need a carried item from a named teammate: reserved stock, full bags or busy bodies refuse honestly; treat success only after the actual pickup.",
+                        "- Use request_team_item when you need an exact item or small mixed bundle from a named teammate: reserved stock, full bags or busy bodies refuse honestly; treat success only after the actual pickup. Set deliver_to=owner or a teammate to relay only the received amount as one order.",
                         java.util.List.of(),
                         Cost.MEDIUM);
             case "start_shared_objective" ->
@@ -579,7 +715,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use share_items when the owner asks this companion to give carried items to a sibling. Confirm receipt only after the actual pickup.",
+                        "- Use share_items when the owner asks this companion to give one exact item or a small mixed bundle to a sibling. Confirm receipt only after the actual pickup, with per-item counts.",
                         java.util.List.of(),
                         Cost.MEDIUM);
             case "team_status" ->
@@ -603,7 +739,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TRUST,
                         false,
-                        "- Use accept_handoff when both companions are at the meeting point and both owners accepted. The giving companion walks over and places the exact quantity for the other to pick up; a receipt is reported after the pickup.",
+                        "- Use accept_handoff when both owners accepted and both companions are in the offered dimension within approach range. The giving companion walks to the receiver's live position and places the exact bundle for the other to pick up; a receipt is reported after the pickup.",
                         java.util.List.of(),
                         Cost.LOW);
             case "decline_help" ->
