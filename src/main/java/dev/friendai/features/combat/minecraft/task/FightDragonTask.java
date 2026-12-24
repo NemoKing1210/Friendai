@@ -216,6 +216,11 @@ public final class FightDragonTask implements Task {
 
     private EndCrystal chooseCrystal(TaskContext c) {
         if (crystal != null && crystal.isAlive() && !crystal.isRemoved()) return crystal;
+        if (crystal != null) {
+            // The crystal this scaffold was built for is destroyed: schedule its ledger-backed cleanup now instead
+            // of discarding the reference before the cleanup branch can run.
+            startCleanup();
+        }
         crystal = null;
         CompanionEntity companion = c.companion();
         for (EndSpikeFeature.EndSpike spike : EndSpikeFeature.getSpikesForLevel(c.level())) {
@@ -461,6 +466,12 @@ public final class FightDragonTask implements Task {
             cleanupBreaker = null;
         }
         cleanup.clear();
+    }
+
+    /** A stopped fight hands the ledger-backed scaffold cleanup to the coordinator instead of dropping it. */
+    @Override
+    public Task cleanupAfterCancel(TaskContext c) {
+        return placements.isEmpty() ? null : new dev.friendai.world.block.ScaffoldCleanupTask(placements.blocks());
     }
 
     @Override

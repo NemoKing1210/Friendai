@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.439.0] - 2026-12-24
+
+### Fixed
+- A dragon fight now removes temporary cage scaffolds when a crystal is destroyed and hands a safe ledger-backed cleanup task to the coordinator when stopped or cancelled, preserving any block externally replaced at a recorded position.
+
 ## [0.438.0] - 2026-12-24
 
 ### Fixed

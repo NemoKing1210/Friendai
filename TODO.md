@@ -841,7 +841,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** StructureTests. Begin with one carried item, put one in the city and more in a neighboring outside container. A request for two must report one acquired and must leave the outside storage untouched.
 
-- [ ] **882. Clean up dragon cage scaffolds after crystal destruction or cancellation.**
+- [x] **882. Clean up dragon cage scaffolds after crystal destruction or cancellation.**
 
   **Priority.** Major. Follow-up audit B15 at `f2e591708`.
 
