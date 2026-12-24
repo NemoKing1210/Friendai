@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.446.0] - 2026-12-24
+
+### Fixed
+- Handoff leftover recovery now records each drop's dimension and keeps drops in another dimension or an unloaded chunk in the recovery record until normal expiry, so an inaccessible collection attempt no longer erases them and the real drop stays collectible when reachable.
+
 ## [0.445.0] - 2026-12-24
 
 ### Fixed

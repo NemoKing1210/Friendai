@@ -221,7 +221,13 @@ public final class HandoffReceiveTask implements Task {
                             .getKey(drop.getItem().getItem())
                             .toString();
                     found.add(new HandoffRun.Leftover(
-                            dropId, item, drop.getItem().getCount(), drop.getX(), drop.getY(), drop.getZ()));
+                            dropId,
+                            item,
+                            drop.getItem().getCount(),
+                            drop.getX(),
+                            drop.getY(),
+                            drop.getZ(),
+                            c.level().dimension().identifier().toString()));
                 }
             }
         }

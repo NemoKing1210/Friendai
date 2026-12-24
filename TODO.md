@@ -613,7 +613,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Use a seeded crew fixture at the same small and large roster sizes before and after. Compare membership rebuilds per tick and movement-stage p95 and maximum milliseconds. Assert slot stability, obstruction checks and leader promotion in `CompanionSiblingTests`.
 
-- [ ] **863. Keep handoff drops recoverable when temporarily unobservable.**
+- [x] **863. Keep handoff drops recoverable when temporarily unobservable.**
 
   **Priority.** Minor. Audit A20 at `f2e591708`.
 

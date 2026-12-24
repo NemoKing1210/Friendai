@@ -48,9 +48,11 @@ public final class HandoffCollectTask implements Task {
     public TaskStatus tick(TaskContext c) {
         ticks++;
         if (collector == null) {
-            List<HandoffRun.Leftover> recorded = recorded();
+            List<HandoffRun.Leftover> recorded = recorded().stream()
+                    .filter(leftover -> observable(c, leftover))
+                    .toList();
             if (recorded.isEmpty()) {
-                summary = "there are no recorded leftovers to collect";
+                summary = "the recorded leftovers are not reachable from this dimension or loaded chunk";
                 return TaskStatus.FAILED;
             }
             Set<UUID> ids = new LinkedHashSet<>();
@@ -79,9 +81,17 @@ public final class HandoffCollectTask implements Task {
     private TaskStatus finish(TaskContext c) {
         int totalLeft = 0;
         int leftDrops = 0;
+        String here = c.level().dimension().identifier().toString();
         for (HandoffRun run : runs) {
             List<HandoffRun.Leftover> remaining = new ArrayList<>();
             for (HandoffRun.Leftover leftover : run.leftovers()) {
+                if (!observable(c, leftover)) {
+                    // Another dimension or an unloaded chunk cannot prove the drop gone: keep it recoverable.
+                    remaining.add(leftover);
+                    totalLeft += leftover.count();
+                    leftDrops++;
+                    continue;
+                }
                 if (c.level().getEntity(leftover.dropId()) instanceof ItemEntity drop
                         && !drop.isRemoved()
                         && !drop.getItem().isEmpty()) {
@@ -89,7 +99,13 @@ public final class HandoffCollectTask implements Task {
                             .getKey(drop.getItem().getItem())
                             .toString();
                     remaining.add(new HandoffRun.Leftover(
-                            leftover.dropId(), item, drop.getItem().getCount(), drop.getX(), drop.getY(), drop.getZ()));
+                            leftover.dropId(),
+                            item,
+                            drop.getItem().getCount(),
+                            drop.getX(),
+                            drop.getY(),
+                            drop.getZ(),
+                            here));
                     totalLeft += drop.getItem().getCount();
                     leftDrops++;
                 }
@@ -106,6 +122,13 @@ public final class HandoffCollectTask implements Task {
         }
         summary = "collected " + collected + " leftover items; " + totalLeft + " remain in " + leftDrops + " drops";
         return collected > 0 && leftDrops == 0 ? TaskStatus.SUCCESS : TaskStatus.FAILED;
+    }
+
+    private static boolean observable(TaskContext c, HandoffRun.Leftover leftover) {
+        if (leftover == null) return false;
+        String here = c.level().dimension().identifier().toString();
+        if (!leftover.dimension().isEmpty() && !leftover.dimension().equals(here)) return false;
+        return c.level().hasChunkAt(net.minecraft.core.BlockPos.containing(leftover.x(), leftover.y(), leftover.z()));
     }
 
     private List<HandoffRun.Leftover> recorded() {

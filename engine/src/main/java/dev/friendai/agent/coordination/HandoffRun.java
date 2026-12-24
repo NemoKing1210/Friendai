@@ -28,8 +28,16 @@ public final class HandoffRun {
     /** The verified receipt of one bundle line. */
     public record Receipt(String item, int requested, int thrown, int received) {}
 
-    /** One recorded drop still on the ground after a collection round, with its exact location. */
-    public record Leftover(UUID dropId, String item, int count, double x, double y, double z) {}
+    /** One recorded drop still on the ground after a collection round, with its exact location and dimension. */
+    public record Leftover(UUID dropId, String item, int count, double x, double y, double z, String dimension) {
+        public Leftover(UUID dropId, String item, int count, double x, double y, double z) {
+            this(dropId, item, count, x, y, z, "");
+        }
+
+        public Leftover {
+            dimension = dimension == null ? "" : dimension.strip();
+        }
+    }
 
     private static final int MAX_REASON = 160;
 
