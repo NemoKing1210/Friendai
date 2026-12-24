@@ -56,6 +56,7 @@ public final class RecoverDropsTask implements Task {
     private static final int MIN_FOOD = 6;
 
     private @Nullable BlockPos target;
+    private @Nullable String destinationDimension;
     private @Nullable UUID owner;
     /** The acting companion's identity: its death record is per identity, not per owner. */
     private @Nullable CompanionId companionId;
@@ -127,6 +128,10 @@ public final class RecoverDropsTask implements Task {
             travel.start(c);
             return;
         }
+        if (hazardAtDestination(c)) {
+            fail("the place I died is on fire or full of lava");
+            return;
+        }
         double away = companion.position().distanceTo(Vec3.atCenterOf(target));
         if (away > MAX_REACH) {
             abandon(c, "where I died is too far to walk from here");
@@ -145,15 +150,22 @@ public final class RecoverDropsTask implements Task {
             String reason = travel.resultSummary();
             travel = null;
             if (status == TaskStatus.FAILED) {
-                abandon(
-                        c,
-                        reason == null || reason.isBlank() ? "I can't reach the dimension my things are in" : reason);
+                // A blocked portal or a temporary route failure preserves the record for a later legitimate retry.
+                fail(reason == null || reason.isBlank() ? "I can't reach the dimension my things are in" : reason);
+                return TaskStatus.FAILED;
+            }
+            if (hazardAtDestination(c)) {
+                fail("the place I died is on fire or full of lava");
                 return TaskStatus.FAILED;
             }
         }
         if (target == null || owner == null) {
             summary = "no drops to recover";
             return TaskStatus.SUCCESS;
+        }
+        if (hazardAtDestination(c)) {
+            fail("the place I died is on fire or full of lava");
+            return TaskStatus.FAILED;
         }
         if (!arrived && journey == null && alreadyThere(c)) {
             // A body that came back within the round's own radius needs no walk, and the site cell itself has no
@@ -164,7 +176,8 @@ public final class RecoverDropsTask implements Task {
             if (journey == null) journey = new Approach(target);
             switch (journey.tick(c)) {
                 case UNREACHABLE -> {
-                    abandon(c, "I can't find a way back to where I died");
+                    // Keep the record: a blocked route or closed entrance is retryable while the drops live.
+                    fail("I can't find a way back to where I died");
                     return TaskStatus.FAILED;
                 }
                 case MOVING -> {
@@ -212,14 +225,42 @@ public final class RecoverDropsTask implements Task {
         if (delayed > 0) {
             summary += ", " + delayed + " still settling";
         }
-        if (stillThere > 0 || delayed > 0) {
-            // The round ended while some of the owner's things are still out there: keep the death record so a later
-            // attempt can finish, instead of clearing it and letting the drops despawn unseen.
+        int liveAttributed = liveAttributedDrops(c);
+        if (stillThere > 0 || delayed > 0 || liveAttributed > 0) {
+            // The round ended while some of the owner's things are still out there (including a live attributed drop
+            // the collector's navigation excluded): keep the death record so a later attempt can finish.
+            if (liveAttributed > 0 && stillThere == 0 && delayed == 0) {
+                summary += ", " + liveAttributed + " attributed drop" + (liveAttributed == 1 ? "" : "s")
+                        + " still out of reach";
+            }
             failed = true;
             return TaskStatus.FAILED;
         }
         finish(c);
         return TaskStatus.SUCCESS;
+    }
+
+    /** Live item entities still on the ground among the exact drops attributed to this death record. */
+    private int liveAttributedDrops(TaskContext c) {
+        int live = 0;
+        for (UUID id : recorded) {
+            var entity = c.level().getEntity(id);
+            if (entity instanceof net.minecraft.world.entity.item.ItemEntity item
+                    && item.isAlive()
+                    && !item.isRemoved()
+                    && !item.getItem().isEmpty()) {
+                live++;
+            }
+        }
+        return live;
+    }
+
+    private boolean hazardAtDestination(TaskContext c) {
+        if (target == null || destinationDimension == null) return false;
+        String here = c.level().dimension().identifier().toString();
+        if (!destinationDimension.equals(here)) return false;
+        if (!c.level().hasChunkAt(target)) return false;
+        return hazard(c, target);
     }
 
     @Override

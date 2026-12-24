@@ -721,7 +721,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** StructureTests. Verify the live companion identity after crossing, require a terminal assertion inside `succeedWhen`, and cover a disabled return portal and reload at the foreign site.
 
-- [ ] **872. Check death recovery hazards in the recorded dimension.**
+- [x] **872. Check death recovery hazards in the recorded dimension.**
 
   **Priority.** Major. Follow-up audit B05 at `f2e591708`.
 
@@ -733,7 +733,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** CompanionDeathTests. Safe drops in the destination, lava at corresponding source coordinates, a blocked portal and an unsafe destination. Verify the record and real drops remain available when appropriate.
 
-- [ ] **873. Keep unreachable live death drops in the recovery record.**
+- [x] **873. Keep unreachable live death drops in the recovery record.**
 
   **Priority.** Major. Follow-up audit B06 at `f2e591708`.
 

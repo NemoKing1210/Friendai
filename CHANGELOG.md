@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.444.0] - 2026-12-24
+
+### Fixed
+- Death recovery now checks hazards in the dimension where the drops actually are (including after portal travel), preserves the record on blocked portal, temporary route failure or unsafe destination, and keeps the record while any attributed drop entity is still alive out of reach.
+
 ## [0.443.0] - 2026-12-24
 
 ### Fixed
