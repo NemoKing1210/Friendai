@@ -71,10 +71,8 @@ public final class WaitForRestockTask implements Task {
             fail("offer reference is no longer known; inspect the trader again");
             return;
         }
-        if (!before.exhausted()) {
-            finish(TaskStatus.SUCCESS, "offer already has stock");
-            return;
-        }
+        // The cached quote is comparison only: even an in-stock cached offer must be verified by a live inspection
+        // of the exact merchant and its current available uses before this task succeeds.
         Entity entity = context.level().getEntity(trader);
         if (entity instanceof Villager villager && hasNoWorkstation(villager)) {
             fail("villager has no observed workstation and cannot restock here");
@@ -119,8 +117,16 @@ public final class WaitForRestockTask implements Task {
                         .filter(value -> value.ref().equals(offerRef))
                         .findFirst()
                         .orElse(null);
-        if (refreshed != null && rested(before, refreshed)) {
-            return finish(TaskStatus.SUCCESS, "vanilla restock observed at tick " + refreshed.observedTick());
+        if (refreshed != null && refreshed.observedTick() > before.observedTick()) {
+            if (!refreshed.exhausted()) {
+                return finish(TaskStatus.SUCCESS, "live offer has stock at tick " + refreshed.observedTick());
+            }
+            if (rested(before, refreshed)) {
+                return finish(TaskStatus.SUCCESS, "vanilla restock observed at tick " + refreshed.observedTick());
+            }
+            // The previous cached quote was in stock but someone took its uses before inspection: wait from the
+            // newly verified exhausted state for a real restock.
+            before = refreshed;
         }
         inspection = null;
         nextInspectionTick = now + POLL_INTERVAL_TICKS;

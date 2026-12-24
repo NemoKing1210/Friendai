@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.434.0] - 2026-12-24
+
+### Fixed
+- Waiting for a restock now requires a live inspection of the exact offer and its available uses before reporting success, even if a cached quote looked in stock; a quote exhausted meanwhile becomes the new wait baseline.
+
 ## [0.433.0] - 2026-12-24
 
 ### Fixed

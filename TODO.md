@@ -781,7 +781,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** TradingTaskTests. Need two fills with one live use remaining. Expect zero payment and use in exact mode and a verified one-fill receipt in partial mode.
 
-- [ ] **877. Verify live stock before reporting a restock.**
+- [x] **877. Verify live stock before reporting a restock.**
 
   **Priority.** Major. Follow-up audit B10 at `f2e591708`.
 
