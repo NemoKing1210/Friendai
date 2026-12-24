@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.13] - 2026-12-24
+
+### Added
+- Owners can mark a livestock pen place: autonomous hunting and food searches leave animals inside it alone, an attack stops if its target runs into the pen, and breeding or collecting milk and other animal products inside remains allowed.
+
 ## [0.393.12] - 2026-12-24
 
 ### Fixed

@@ -47,6 +47,24 @@ public final class PlaceProtection {
         return Optional.empty();
     }
 
+    /**
+     * Whether {@code pos} lies inside a pen the owner marked. Autonomous hunts and food searches skip animals there;
+     * an explicit owner order, breeding and collecting animal products are not refused by this rule.
+     */
+    public static boolean inPen(List<Place> places, String dimension, Pos pos) {
+        if (places == null || pos == null) return false;
+        String here = dimension == null ? "" : dimension;
+        for (Place place : places) {
+            if (place != null
+                    && place.kind() == PlaceKind.PEN
+                    && place.dimension().equals(here)
+                    && place.contains(pos)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** A place this job may work in even though it covers the cell. */
     public static boolean exempt(Place place, String tool) {
         Objects.requireNonNull(place, "place");

@@ -77,6 +77,12 @@ public final class HuntTask implements Task {
     public TaskStatus tick(TaskContext c) {
         CompanionEntity companion = c.companion();
         CombatController controller = companion.combatController();
+        if (target != null && !ownerOrdered && inPen(c, target)) {
+            if (controller.state() == CombatController.State.FIGHTING) controller.stopFight();
+            skipped.add(target.getUUID());
+            target = null;
+            return TaskStatus.RUNNING;
+        }
         if (controller.state() == CombatController.State.FIGHTING) {
             return TaskStatus.RUNNING;
         }
@@ -136,7 +142,7 @@ public final class HuntTask implements Task {
                                     companion))
                             .getType()
                     != HitResult.Type.MISS) continue;
-            if (Threats.isProtected(entity, companion, ownerOrdered)) {
+            if (Threats.isProtected(entity, companion, ownerOrdered) || (!ownerOrdered && inPen(c, entity))) {
                 skipped.add(entity.getUUID());
                 continue;
             }
@@ -150,6 +156,16 @@ public final class HuntTask implements Task {
             }
         }
         return best;
+    }
+
+    /** Whether the body stands inside a pen the owner marked; an explicit owner order ignores this rule. */
+    private static boolean inPen(TaskContext c, LivingEntity entity) {
+        var places = c.placeService().book(c.companion()).all();
+        String dimension = entity.level().dimension().identifier().toString();
+        return dev.friendai.foundation.places.PlaceProtection.inPen(
+                places,
+                dimension,
+                new dev.friendai.foundation.spatial.Pos(entity.getBlockX(), entity.getBlockY(), entity.getBlockZ()));
     }
 
     private String successSummary() {

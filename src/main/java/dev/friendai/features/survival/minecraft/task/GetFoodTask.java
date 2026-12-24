@@ -342,7 +342,7 @@ public final class GetFoodTask implements Task {
             case CHEST -> nearestFoodContainer(c).isPresent();
             case BAKING -> (respectCommitments ? wheatAvailable(c) : wheatCount(companion)) >= WHEAT_PER_BREAD;
             case HARVESTING -> nearestMatureCrop(c).isPresent();
-            case HUNTING -> nearestHuntable(c.level(), companion) != null;
+            case HUNTING -> nearestHuntable(c) != null;
             case FISHING -> hasFishingRod(companion) && hasOpenWater(c.level(), companion.blockPosition());
         };
     }
@@ -386,7 +386,7 @@ public final class GetFoodTask implements Task {
                         .map(center -> foodTasks.farm(center, FARM_RADIUS))
                         .orElse(null);
             case HUNTING -> {
-                LivingEntity target = nearestHuntable(level, companion);
+                LivingEntity target = nearestHuntable(c);
                 if (target == null) {
                     yield null;
                 }
@@ -520,7 +520,11 @@ public final class GetFoodTask implements Task {
                 .min(java.util.Comparator.comparingDouble(c.companion().blockPosition()::distSqr));
     }
 
-    private static LivingEntity nearestHuntable(ServerLevel level, CompanionEntity companion) {
+    private static LivingEntity nearestHuntable(TaskContext c) {
+        ServerLevel level = c.level();
+        CompanionEntity companion = c.companion();
+        var places = c.placeService().book(companion).all();
+        String dimension = level.dimension().identifier().toString();
         List<LivingEntity> nearby = level.getEntitiesOfClass(
                 LivingEntity.class,
                 new AABB(companion.blockPosition()).inflate(HUNT_RADIUS),
@@ -528,7 +532,12 @@ public final class GetFoodTask implements Task {
                         && !entity.isRemoved()
                         && HUNTABLE.contains(entity.getType())
                         && !(entity instanceof Leashable leashable && leashable.isLeashed())
-                        && !Threats.isProtected(entity, companion));
+                        && !Threats.isProtected(entity, companion)
+                        && !dev.friendai.foundation.places.PlaceProtection.inPen(
+                                places,
+                                dimension,
+                                new dev.friendai.foundation.spatial.Pos(
+                                        entity.getBlockX(), entity.getBlockY(), entity.getBlockZ())));
         LivingEntity best = null;
         double bestDistance = Double.MAX_VALUE;
         for (LivingEntity entity : nearby) {

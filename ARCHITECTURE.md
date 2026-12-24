@@ -2490,7 +2490,7 @@ string list, so the owner's client locale resolves them on return.
 
 ### Mood, bond and the outline
 
-`features/social/` is pure and holds the affect model. `InteractionStyle` is the owner's choice of how much the
+`PlaceProtection.inPen` treats animals inside an owner-marked `PlaceKind.PEN` as off-limits to autonomous hunting and food searches while breeding, milking and shearing inside stay allowed; an explicit owner order is not blocked by the pen rule. `features/social/` is pure and holds the affect model. `InteractionStyle` is the owner's choice of how much the
 companion says (CONCISE/BALANCED/EXPRESSIVE, one bounded clause appended to the tone line, never a permission).
 `MoodModel` turns observed facts into one of six faces with
 hysteresis — ten ticks of danger before it turns `WORRIED` and twenty quiet ticks before it lets go — while `pulse`

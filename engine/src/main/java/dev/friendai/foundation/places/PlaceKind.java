@@ -13,7 +13,9 @@ public enum PlaceKind {
     STORAGE,
     PORTAL,
     TRADE,
-    LANDMARK;
+    LANDMARK,
+    /** A marked livestock pen: autonomous hunting leaves its animals alone while breeding and products stay allowed. */
+    PEN;
 
     /**
      * Reads a kind from the enum name or a synonym; case-insensitive. Throws
@@ -37,6 +39,8 @@ public enum PlaceKind {
                     return TRADE;
                 case "landmark":
                     return LANDMARK;
+                case "pen", "pasture", "enclosure", "paddock":
+                    return PEN;
                 default:
                     break;
             }
@@ -67,6 +71,9 @@ public enum PlaceKind {
         }
         if (hasAny(words, "village", "trading")) {
             return TRADE;
+        }
+        if (hasAny(words, "pen", "pasture", "enclosure", "paddock", "livestock")) {
+            return PEN;
         }
         return HOUSE;
     }

@@ -59,6 +59,8 @@ public final class PlaceNamer {
                 return "trading post";
             case LANDMARK:
                 return "landmark";
+            case PEN:
+                return text.isEmpty() ? "pen" : text + " pen";
             default:
                 throw new IllegalArgumentException("There is no automatic name for " + kind + ".");
         }

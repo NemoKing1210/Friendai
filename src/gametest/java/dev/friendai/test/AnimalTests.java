@@ -17,11 +17,13 @@ import dev.friendai.features.animals.minecraft.task.PetOrderTask;
 import dev.friendai.features.animals.minecraft.task.PetStatusTask;
 import dev.friendai.features.animals.minecraft.task.ShearTask;
 import dev.friendai.features.animals.minecraft.task.TameTask;
+import dev.friendai.features.combat.minecraft.task.HuntTask;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskStatus;
 import java.util.List;
+import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -99,6 +101,97 @@ public class AnimalTests {
         }
         h.assertValueEqual(left, 0, "items left in the fake player's inventory");
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void autonomousHuntLeavesAPennedHerdAloneAndMilkInsideStillWorks(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var online = GameTestSupport.onlinePlayer(h, "pen-herd-owner", 2, 2, 2, true);
+        ServerPlayer owner = online.player();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity c = runtime.companions().summon(owner);
+        runtime.placeService()
+                .remember(
+                        c,
+                        new dev.friendai.execution.tool.Caller(
+                                owner.getUUID(),
+                                owner.getName().getString(),
+                                dev.friendai.execution.tool.AccessLevel.OWNER),
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "herd pen",
+                                dev.friendai.foundation.places.PlaceKind.PEN,
+                                "",
+                                h.getLevel().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(4, 2, 4),
+                                3,
+                                Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        Cow first = h.spawn(EntityTypes.COW, 4, 2, 4);
+        Cow second = h.spawn(EntityTypes.COW, 5, 2, 4);
+        Cow wild = h.spawn(EntityTypes.COW, 12, 2, 12);
+
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new HuntTask(type -> type == EntityTypes.COW, "cow", 1, 16), "hunt");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "wild cow hunt: " + result.status + " " + result.summary);
+            h.assertTrue(!wild.isAlive(), "the wild cow outside the pen is the hunted source");
+            h.assertTrue(first.isAlive() && second.isAlive(), "both penned cows stay untouched");
+
+            c.inventory().addItem(new ItemStack(Items.BUCKET, 1));
+            Result milk = runOne(c, new MilkTask(1, EntityTypes.COW), "milk");
+            h.assertTrue(
+                    milk.status == TaskStatus.SUCCESS,
+                    "product collection inside the pen stays authorized: " + milk.status + " " + milk.summary);
+            h.assertValueEqual(c.inventory().countItem(Items.MILK_BUCKET), 1, "milk was collected from the pen");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void autonomousHuntStopsWhenItsPreyEntersAPen(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var online = GameTestSupport.onlinePlayer(h, "pen-enter-owner", 2, 2, 2, true);
+        ServerPlayer owner = online.player();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity c = runtime.companions().summon(owner);
+        runtime.placeService()
+                .remember(
+                        c,
+                        new dev.friendai.execution.tool.Caller(
+                                owner.getUUID(),
+                                owner.getName().getString(),
+                                dev.friendai.execution.tool.AccessLevel.OWNER),
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "herd pen",
+                                dev.friendai.foundation.places.PlaceKind.PEN,
+                                "",
+                                h.getLevel().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(4, 2, 4),
+                                3,
+                                Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        Cow prey = h.spawn(EntityTypes.COW, 10, 2, 2);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new HuntTask(type -> type == EntityTypes.COW, "cow", 1, 16), "hunt");
+        runner.tick();
+        Vec3 inside = h.absoluteVec(new Vec3(4.5, 2, 4.5));
+        prey.snapTo(inside.x, inside.y, inside.z, 0, 0);
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(prey.isAlive(), "the prey that entered the pen must not be killed");
+            h.assertTrue(result.status == TaskStatus.FAILED, "no wild source remains: " + result.status);
+            h.assertTrue(result.summary.startsWith("killed 0"), "the summary claims no kill: " + result.summary);
+        });
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)

@@ -317,7 +317,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** FreeTimeTests compares the same ready-to-craft and ready-to-smelt scenarios before and after the change. Measure provider requests per verified milestone and milliseconds from an eligible shift to its first task. Both fixtures complete the expected work without a provider request after the change. Missing inputs, an invalid station, ambiguous choices and explicit wishes take their existing safe paths.
 
-- [ ] **837. Protect livestock in marked pens from autonomous hunting.**
+- [x] **837. Protect livestock in marked pens from autonomous hunting.**
 
   **Problem and observable result.** Companions can breed livestock and hunt for food. An unnamed farm animal can be selected as prey even inside a designated pen, because the target checks do not protect the pen itself. Let the owner mark a pen as off-limits to autonomous hunting. Breeding and collecting animal products inside remain available, and eligible wild animals outside can still be hunted.
 

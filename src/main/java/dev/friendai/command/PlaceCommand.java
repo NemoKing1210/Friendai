@@ -319,6 +319,7 @@ public final class PlaceCommand {
                     case PORTAL -> "friendai.command.place.kind.portal";
                     case TRADE -> "friendai.command.place.kind.trade";
                     case LANDMARK -> "friendai.command.place.kind.landmark";
+                    case PEN -> "friendai.command.place.kind.pen";
                 });
     }
 

@@ -59,6 +59,7 @@ public final class PlaceViewBuilder {
             case PORTAL -> "friendai.menu.place.kind.portal";
             case TRADE -> "friendai.menu.place.kind.trade";
             case LANDMARK -> "friendai.menu.place.kind.landmark";
+            case PEN -> "friendai.menu.place.kind.pen";
         };
     }
 
