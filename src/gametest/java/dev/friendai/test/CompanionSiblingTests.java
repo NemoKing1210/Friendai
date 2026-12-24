@@ -1424,6 +1424,20 @@ public class CompanionSiblingTests {
             h.assertTrue(voices.firstHeard().said.contains("I hear you."), "the first companion heard the greeting");
             h.assertTrue(
                     voices.secondHeard().said.contains("I hear you."), "the aimed-at companion heard the question");
+            List<String> selected = selectionLog(h, pair.owner().getUUID());
+            h.assertValueEqual(selected.size(), 2, "one selection decision per accepted line: " + selected);
+            h.assertTrue(
+                    selected.stream()
+                            .anyMatch(text -> text.contains("channel=chat")
+                                    && text.contains("selection=name")
+                                    && text.contains("recipient=" + pair.firstId())),
+                    "the deliberate named switch is recorded: " + selected);
+            h.assertTrue(
+                    selected.stream()
+                            .anyMatch(text -> text.contains("channel=chat")
+                                    && text.contains("selection=crosshair")
+                                    && text.contains("recipient=" + pair.secondId())),
+                    "the crosshair selection is recorded: " + selected);
         });
     }
 
@@ -1449,6 +1463,21 @@ public class CompanionSiblingTests {
             h.assertTrue(voices.firstHeard().said.contains("I hear you."), "the first companion heard the greeting");
             h.assertTrue(
                     voices.secondHeard().said.contains("I hear you."), "the nearby companion heard the new question");
+            List<String> selected = selectionLog(h, pair.owner().getUUID());
+            h.assertValueEqual(selected.size(), 2, "one selection decision per accepted voice line: " + selected);
+            h.assertTrue(
+                    selected.stream()
+                            .anyMatch(text -> text.contains("channel=voice")
+                                    && text.contains("selection=name")
+                                    && text.contains("recipient=" + pair.firstId())),
+                    "the deliberate voice name selection is recorded: " + selected);
+            h.assertTrue(
+                    selected.stream()
+                            .anyMatch(text -> text.contains("channel=voice")
+                                    && text.contains("focus=recipient-gone")
+                                    && text.contains("recipient=" + pair.secondId())
+                                    && (text.contains("selection=crosshair") || text.contains("selection=proximity"))),
+                    "the out-of-earshot fallback records its focus loss and new recipient: " + selected);
         });
     }
 
@@ -1531,6 +1560,15 @@ public class CompanionSiblingTests {
             h.assertTrue(
                     drainContains(crew.owner(), "friendai.companion.focus_lost"),
                     "the owner is asked who should answer after the recipient left");
+            List<String> selected = selectionLog(h, pair.owner().getUUID());
+            h.assertValueEqual(selected.size(), 2, "one refusal decision per protected confirmation: " + selected);
+            h.assertTrue(
+                    selected.stream()
+                            .allMatch(text -> text.contains("channel=chat")
+                                    && text.contains("outcome=clarify_focus")
+                                    && text.contains("refusal=focus-lost")
+                                    && text.contains("focus=recipient-gone")),
+                    "the protected confirmation refusal names the lost focus: " + selected);
         });
     }
 
@@ -1987,6 +2025,13 @@ public class CompanionSiblingTests {
         var runtime = runtime(h);
         runtime.protocolConnections().voiceLimiter().forget(speaker.getUUID());
         VoiceTranscriptHandler.handle(new AuthenticatedRequestContext(speaker, UUID.randomUUID(), 1, runtime), text);
+    }
+
+    private static List<String> selectionLog(GameTestHelper h, UUID owner) {
+        return runtime(h).sessions().debug().logOf(owner).after(0, 300).stream()
+                .map(entry -> entry.text())
+                .filter(text -> text.contains("companion select"))
+                .toList();
     }
 
     private static boolean drainContains(GameTestSupport.OnlinePlayer owner, String key) {

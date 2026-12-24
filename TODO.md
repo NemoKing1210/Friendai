@@ -237,7 +237,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** TickStageTimerTest and a log pipeline test preserve both substage identities under the payload bound. Compare max and p95 in ms and windows above 50 ms over the same three-companion world activity, log detail and 400-tick windows.
 
-- [ ] **829. Record how chat and voice select a companion.**
+- [x] **829. Record how chat and voice select a companion.**
 
   **Problem and observable result.** The records identify which brain handled an accepted voice line but do not expose the recipient selection rationale or focus transition.
 

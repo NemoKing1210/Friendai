@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.10] - 2026-12-24
+
+### Fixed
+- The logs now record one companion-selection decision for each accepted or refused chat or voice line, naming the channel, the selection kind (name, focus, pending question, crosshair, proximity, crew), the logical recipient or refusal reason and the focus state, without storing the spoken text or positions.
+
 ## [0.393.9] - 2026-12-24
 
 ### Fixed

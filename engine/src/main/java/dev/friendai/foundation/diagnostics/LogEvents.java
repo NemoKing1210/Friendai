@@ -26,6 +26,7 @@ public final class LogEvents {
     public static final String LLM_RETRY = "llm.retry";
     public static final String LLM_DISCARDED = "llm.discarded";
     public static final String ROUTE_DECISION = "route.decision";
+    public static final String COMPANION_SELECT = "companion.select";
     public static final String PLAN_REQUEST = "plan.request";
     public static final String PLAN_DELIVERED = "plan.delivered";
     public static final String PLAN_FAILED = "plan.failed";
@@ -108,6 +109,7 @@ public final class LogEvents {
             LLM_RETRY,
             LLM_DISCARDED,
             ROUTE_DECISION,
+            COMPANION_SELECT,
             PLAN_REQUEST,
             PLAN_DELIVERED,
             PLAN_FAILED,
