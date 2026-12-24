@@ -986,3 +986,143 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend the existing mechanism flow with a bounded sorter layout. Validate the selected item, material stock, footprint and permissions before building. Use ordinary block placement, component configuration and inventory transfers. Test the circuit with both matching and nonmatching items and verify their destinations before reporting success.
 
   **Done when.** `ToolTests` issues a sorter request and observes real items reach the correct two chests. Missing materials and a protected or occupied footprint refuse without modifying the site. A failed sorting check cannot report a working sorter.
+
+- [ ] **895. Preserve owner stops and autonomy limits in shared objectives.**
+  **Priority.** P0.
+  **Problem and observable result.** A free-time objective dispatches team jobs as owner orders. A stopped sibling can start working again, and a dependent branch can ignore updated travel or building limits.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:3623,3988,4017,4077` and `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1162,1203,1549,2262`.
+  **Mini-plan.** Carry autonomous origin through shared-objective admission, execution and restoration. Reuse the free-time eligibility and live policy checks, including explicit stop and approved places.
+  **Done when.** `TeamDelegationTests` starts a milestone with a stopped sibling, rejects a route outside the approved radius, and disables building while a prerequisite runs. The sibling stays stopped, the route stays inside its limits, and the dependent build makes no world changes. An eligible owner-directed job still follows its normal path.
+
+- [ ] **896. Respect protected food stock during routine free-time acquisition.**
+  **Priority.** P0. Follow-up to 833.
+  **Problem and observable result.** Ordinary `get_food` can remove the last protected food from a known chest. Stock-up should take only permitted surplus and try another eligible source when necessary.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/GetFoodTask.java:296,452,472` and `src/main/java/dev/friendai/task/interact/ContainerTakeRun.java:189`.
+  **Mini-plan.** Apply the shared surplus rule when choosing a source and immediately before the withdrawal. Keep the existing rules for explicit orders and emergency self-care.
+  **Done when.** `FreeTimeTests` runs routine food acquisition with a chest at its floor and a second chest with surplus. Remove the surplus during approach in a second case. Both floors remain intact, another eligible source is tried, and verified receipts match the actual withdrawal.
+
+- [ ] **897. Bound autonomous crafting preflight and honor repeat stop conditions.**
+  **Priority.** P0. Follow-up to 858.
+  **Problem and observable result.** Nested repeats can multiply synchronous admission work because the simulator increments its remaining budget. Simulating every iteration also demands imaginary ingredients when the repeat's stop condition is satisfied earlier.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:407,482,508` and `engine/src/main/java/dev/friendai/execution/queue/PlanInterpreter.java:149,197`.
+  **Mini-plan.** Share a decreasing work allowance across all branches and visits. Evaluate guards that can be proven from simulated state before entry and after each iteration. Treat unresolved guards and exhausted budgets as uncertainty under the existing admission policy.
+  **Done when.** `FreeTimePlanGateFallbackTest` verifies an exact work ceiling for nested repeats, zero iterations when the guard already holds, acceptance when one craft satisfies the guard, and refusal when a proven path requires unavailable ingredients.
+
+- [ ] **898. Settle shared-objective receipts while another crew order runs.**
+  **Priority.** P1.
+  **Problem and observable result.** A regular team order can prevent a shared objective from receiving a completed branch's receipt. Dependent work should start as soon as its actual prerequisite is verified.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2928,2937,3649` and `src/main/java/dev/friendai/server/agent/CompanionSessions.java:2438`.
+  **Mini-plan.** Route results by the existing worker and job identity. Let only the run owning the job settle its receipt.
+  **Done when.** `TeamDelegationTests` overlaps a regular crew order with a shared objective for one owner. Both runs credit their own receipts exactly once, including a duplicate callback case, and the objective releases its dependent branch.
+
+- [ ] **899. Retry only outstanding shared-objective work and release stranded reservations.**
+  **Priority.** P1. Depends on 898 for overlapping runs.
+  **Problem and observable result.** Partial settlement can remove the job mapping while leaving the branch admitted. Dependent work then waits and material reservations continue renewing.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:3889,3943,4091,4115` and `engine/src/main/java/dev/friendai/agent/coordination/TeamObjective.java:81,152,185`.
+  **Mini-plan.** Keep measured progress, return eligible remaining work to dispatch under a bounded retry policy, and settle unrecoverable branches with a visible blocker and reservation release.
+  **Done when.** `TeamDelegationTests` credits 2 of 5 items, dispatches exactly 3 more, then releases the dependency once. A separate terminal refusal or cancellation releases reservations and settles dependent branches without blocking independent eligible work.
+
+- [ ] **900. Verify real supplies and placement for shared development milestones.**
+  **Priority.** P1. Depends on 895, 899 and 901. Follow-up to 834.
+  **Problem and observable result.** Generated development work requests a material quantity but supplies only a block ID to the placement branch. The chosen builder can lack the item and can place it beside itself. Admission can suppress later attempts even if the facility is missing.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:1384-1417`, `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:4036`, and `src/main/java/dev/friendai/features/construction/minecraft/task/PlaceBlockTask.java:99,204`.
+  **Mini-plan.** Bind the objective to an approved site, quantity and physical completion rule. Assign the carrier or depend on a verified normal handover. Record progress from the resulting facility and retry the remaining deficit under a bound.
+  **Done when.** `TeamDelegationTests` uses real materials with distinct supplier and builder, observes throw and pickup before placement, verifies every required block at the approved site, and repeats with a recoverable first-attempt failure. Admission or the wrong placement cannot close the milestone.
+
+- [ ] **901. Derive development milestones from live base facilities.**
+  **Priority.** P1.
+  **Problem and observable result.** Both bed halves count separately, and remembered shelter and storage can satisfy development after removal. The milestone should reflect the loaded world and recognize uncertainty at unloaded sites.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/DevelopmentFactsBuilder.java:49,73,114`, `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:4252`, and `engine/src/main/java/dev/friendai/agent/autonomy/DevelopmentPlan.java:304`.
+  **Mini-plan.** Share facility observations for solo and team decisions. Count each bed once, verify usable shelter, measure eligible storage capacity, and retain an explicit unknown result for unloaded sites.
+  **Done when.** `FreeTimeTests` verifies that two siblings still need one bed after finding a single two-block bed. Removing the known chest or shelter exposes the deficit. An unloaded site stays unknown without loading its chunk or triggering duplicate construction.
+
+- [ ] **902. Credit free-time shifts from verified effects after plan completion.**
+  **Priority.** P1.
+  **Problem and observable result.** A structured plan can finish after skipping its only productive action. The autonomous shift and teaching record can still report success without a verified gain.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueDriver.java:477,515,574` and `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:731,759,777,813`.
+  **Mini-plan.** Carry verified task effects into shift settlement and evaluate the shift objective separately from the plan cursor. Preserve archives and omission reasons.
+  **Done when.** `ConditionalPlansTests` preserves success when an optional step fails but the required effect holds. `FreeTimeTests` skips the only productive action and verifies that the shift and teaching record report no successful gain. Measured partial work is retained.
+
+- [ ] **903. Rearm emergency food searches when usable stock disappears.**
+  **Priority.** P1.
+  **Problem and observable result.** Briefly receiving food can cancel emergency acquisition until hunger changes stage. Eating and the hunger watcher also disagree about food reserved by quantity.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/HungerWatcher.java:88-133` and `src/main/java/dev/friendai/features/survival/minecraft/selfcare/AutoMealReflex.java:118-127`.
+  **Mini-plan.** Use quantity-aware edible surplus in both consumers. Rearm on entry into the combined starving and out-of-usable-food state, using the existing delay, cooldown and stop checks.
+  **Done when.** `HungerTests` gives and removes food before it is eaten at unchanged critical hunger, then sees exactly one delayed search. With one reserved loaf and multiple carried loaves, the companion eats a surplus loaf and preserves the reservation.
+
+- [ ] **904. Retry transient task blockers from typed causes.**
+  **Priority.** P1.
+  **Problem and observable result.** The retry policy derives its cause from display text. A temporarily occupied build cell can be treated as permanently unreachable even when the obstacle moves.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueDriver.java:68`, `engine/src/main/java/dev/friendai/agent/recover/RecoveryAdvisor.java:47,78`, and `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:58`.
+  **Mini-plan.** Carry a typed cause through task completion and queue recovery, starting with temporary occupancy, unavailable chunks and policy refusals. Keep the existing text-based fallback for outcomes without a typed cause.
+  **Done when.** `ConditionalPlansTests` shows a temporary obstruction clearing and the same step succeeding within its retry budget. A protected target skips retries. A unit case verifies that changing summary wording leaves the typed decision intact.
+
+- [ ] **905. Advance scheduled routines after a missed game-time window.**
+  **Priority.** P1. Follow-up to 841.
+  **Problem and observable result.** A phase routine returns early when its window is closed and never reaches the missed check. One missed phase can strand all later occurrences.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/RoutineDriver.java:263,425` and `engine/src/main/java/dev/friendai/agent/routine/RoutineSchedule.java:73,81`.
+  **Mini-plan.** Settle missed phase windows before checking whether the routine can start. Advance to the next eligible occurrence and record the actual reason when available.
+  **Done when.** `RoutineTests` covers an occupied worker and a time jump across dusk. The missed run settles once and the next eligible phase dispatches exactly once. Existing interval routines still pass.
+
+- [ ] **906. Validate a teammate's request before interrupting the donor.**
+  **Priority.** P1. Follow-up to 811.
+  **Problem and observable result.** An impossible item request can cancel the donor's current free-time shift before the stock, receiver capacity or permissions are checked.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:319,341,963`.
+  **Mini-plan.** Perform read-only validation before interrupting work, classify conflicts that the interruption can actually resolve, and recheck mutable stock and capacity before admission.
+  **Done when.** `TeamDelegationTests` verifies that malformed input, insufficient stock and a full receiver leave the donor's plan and progress intact. A valid request still preempts eligible free time and completes a physical handover.
+
+- [ ] **907. Enforce shared material reservations at allocation and transfer.**
+  **Priority.** P1. Depends on 899 for terminal release.
+  **Problem and observable result.** Objective reservations are summarized for the model. Separate transfer checks can allocate the same stock twice, and branches sharing a source and item can overwrite each other's quantities.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:3538,3563,3863,3893`, `engine/src/main/java/dev/friendai/agent/coordination/CrewReservations.java:55`, and `src/main/java/dev/friendai/features/coordination/minecraft/tool/HandoffValidation.java:161`.
+  **Mini-plan.** Connect the existing reservations to admission and transfer checks. Attribute claims to the owning work and observed source, then consume, move or release them along with measured progress.
+  **Done when.** `CrewReservationsTest` verifies additive claims of 3 and 4 for one item and allocations across multiple carriers. `TeamDelegationTests` verifies that competing work can use only surplus, a branch can spend its own claim, and cancellation frees exactly the remainder.
+
+- [ ] **908. Restore shared-objective dependencies and progress after restart.**
+  **Priority.** P1. Depends on 898, 899 and 907.
+  **Problem and observable result.** Local queues save team-tagged jobs, while the shared objective's dependency state is held in memory. A restart can leave the next branch, reservation and reason for waiting unavailable.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:1089,3335,3702,3816` and `src/main/java/dev/friendai/server/execution/persistence/SavedExecution.java:9`.
+  **Mini-plan.** Persist bounded objective state through the existing persistence mechanism and reconcile it with restored work and verified receipts. Render that same state in Team Plan, including active branches and blockers.
+  **Done when.** A `TeamDelegationTests` save-and-restore fixture restarts between verified collection and placement. The remaining branch resumes once with its stock and worker attribution intact, with no duplicate transfer or placement. The Team Plan view shows the restored dependency and reason for waiting.
+
+- [ ] **909. Add a repeatable, provider-free autonomy and teamwork scenario.**
+  **Priority.** P1. Establish the baseline early. Use 900 and 908 for the completed build and restart assertions.
+  **Problem and observable result.** The current autonomous assignment fixture uses wait jobs, so it can confirm ordering without noticing missing materials or misplaced construction.
+  **Evidence and entry points.** `src/gametest/java/dev/friendai/test/TeamDelegationTests.java:2812`, `src/gametest/java/dev/friendai/test/TeamBenchmarkTests.java:115`, and `ARCHITECTURE.md:3124,3169`.
+  **Mini-plan.** Extend the existing GameTest and measurement paths with a fixed base, two companions, a physical build, an interruption and a next milestone. Track verified work, repeated attempts without new evidence, owner interventions and session-stage tick cost.
+  **Done when.** The scenario runs without a provider and produces comparable counters under fixed inputs. It fails on missing material, a wrong build site or duplicate work, and proves physical completion, restart recovery and progression to the next eligible milestone.
+
+- [ ] **910. Select an eligible background goal while the primary goal waits.**
+  **Priority.** P2.
+  **Problem and observable result.** The board stores background goals but the idle driver advances only the primary one. Eligible work can stay idle while the primary goal is blocked.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:223` and `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:128,174`.
+  **Mini-plan.** Add a bounded selection policy on the existing board that considers owner priority, deadline, prerequisite evidence and risk. Respect explicit orders and the body that owns any active plan.
+  **Done when.** `GoalTickTests` covers a blocked or completed primary goal and one eligible background goal. Exactly one body starts it, an ineligible goal stays parked, and a new explicit owner order takes precedence.
+
+- [ ] **911. Park blocked milestones and reconsider them when prerequisites change.**
+  **Priority.** P2. Depends on 901 and 904 for live facility evidence and typed failure inputs.
+  **Problem and observable result.** The development policy can accept unavailable prerequisites, but the live caller always passes an empty set. Broad cooldowns leave the board unable to explain one blocked milestone or choose another reliably.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:784,1356` and `engine/src/main/java/dev/friendai/agent/autonomy/DevelopmentPlan.java:105`.
+  **Mini-plan.** Feed verified blockers into the existing resolution, park only the affected milestone, and reconsider it when relevant stock, route or site evidence changes.
+  **Done when.** `DevelopmentPlanTest` covers blocker-specific fallback and wakeup. `FreeTimeTests` supplies a blocked workshop and an eligible alternative, verifies that the alternative finishes without repeated workshop attempts, then provides the missing prerequisite and verifies one resumed attempt.
+
+- [ ] **912. Extend observed base maintenance to farms, storage and furnace fuel.**
+  **Priority.** P2. Depends on 901. Follow-up to 835.
+  **Problem and observable result.** Maintenance recognizes dark spots, but a full harvest chest, missing seeds or low station fuel can leave an established base idle.
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/MaintenanceFacts.java:11` and `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:292-348`.
+  **Mini-plan.** Observe bounded needs at approved, loaded sites and use existing task templates to restore access, seeds or fuel from verified eligible sources. Respect storage floors and site ownership.
+  **Done when.** `FreeTimeTests` covers a full harvest chest with a permitted alternative, a known crop with a seed deficit and a working furnace low on fuel. Each need settles from world evidence, healthy sites cause no duplicate jobs, and inaccessible or foreign sites remain untouched.
+
+- [ ] **913. Prepare autonomous expedition kits before leaving base.**
+  **Priority.** P2.
+  **Problem and observable result.** A resource-search activation can be the first point that reports missing light, tool durability or other supplies. The plan should secure feasible prerequisites and preserve return stock before departure.
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:249` and `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:221`.
+  **Mini-plan.** Reuse the expedition kit policy during plan preparation and before departure. Include only feasible supply actions in the existing plan and keep required return supplies available.
+  **Done when.** `FreeTimeTests` scripts a dusk departure with missing torches or insufficient tool durability. The companion replenishes eligible supplies before leaving or reports the blocker and stays put. An already-equipped companion departs without a redundant supply job and preserves the return allocation.
+
+- [ ] **914. Measure and bound repeated base observations across siblings.**
+  **Priority.** P2. Use 909's comparison setup.
+  **Problem and observable result.** Body-local caches can make siblings repeat the same facility scans around one home. The current tick impact is unmeasured.
+  **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:65,225,369` and `src/main/java/dev/friendai/world/block/BlockSearch.java:97`.
+  **Mini-plan.** Measure matching baseline scenarios with one, four and eight siblings. If duplicate scans are material, share loaded-site observations and bound the combined inspection budget while keeping inventories and conditions body-specific.
+  **Done when.** `TeamBenchmarkTests` or its measurement fixture records block visits and session-stage p95/p99 using the same world, settings and sample counts before and after. If changed, scans scale with distinct sites under the chosen budget, and a world mutation invalidates shared observations without mixing body facts. Record measured evidence if the baseline already meets the goal.
