@@ -369,13 +369,13 @@ public final class RideVehicleTask implements Task {
         if (owner == null) {
             return fail("I don't see the owner to ride with");
         }
+        if (owner.level() != c.level()) {
+            return fail("the owner is in another dimension");
+        }
         Entity ownerVehicle = owner.getVehicle();
         if (!(ownerVehicle instanceof AbstractBoat boat)) {
             if (riding && boardedOnce) {
-                leavePassengerSafely(c, companion, boatOrNull());
-                summary = "the owner's boat stopped";
-                terminal = TaskStatus.SUCCESS;
-                return terminal;
+                return fail("the owner left the boat before the destination");
             }
             return fail("the owner is not in a boat to ride with");
         }
@@ -419,21 +419,19 @@ public final class RideVehicleTask implements Task {
         }
         if (companion.getVehicle() != boat) {
             if (boardedOnce) {
-                summary = "the owner's boat stopped";
-                terminal = TaskStatus.SUCCESS;
-                return terminal;
+                return fail("I was thrown from the owner's boat before the destination");
             }
             return TaskStatus.RUNNING;
         }
         if (owner.getVehicle() != boat) {
-            leavePassengerSafely(c, companion, boat);
-            summary = "the owner's boat stopped";
-            terminal = TaskStatus.SUCCESS;
-            return terminal;
+            return fail("the owner left the boat before the destination");
         }
         if (horizontalTo(boat.position(), destination) <= ARRIVE_DISTANCE
                 && boat.getDeltaMovement().horizontalDistanceSqr() < 0.0004) {
             leavePassengerSafely(c, companion, boat);
+            if (companion.getVehicle() == boat) {
+                return fail("there is no safe place to get off the owner's boat");
+            }
             summary = "arrived with the owner by boat";
             terminal = TaskStatus.SUCCESS;
             return terminal;

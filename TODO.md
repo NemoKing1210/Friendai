@@ -865,7 +865,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnimalTests. Try forget across dimensions or via another owned sibling, then retry after loading. Verify one ownership transition and accurate bond state.
 
-- [ ] **884. Require a safe landing before completing a passenger boat trip.**
+- [x] **884. Require a safe landing before completing a passenger boat trip.**
 
   **Priority.** Major. Follow-up audit B20 at `f2e591708`.
 

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.429.0] - 2026-12-24
+
+### Fixed
+- A passenger boat trip now reports interrupted travel when the owner leaves or switches boats halfway, requires the owner in the same dimension to board, and completes only after a verified safe landing instead of leaving the companion seated.
+
 ## [0.428.0] - 2026-12-24
 
 ### Fixed
