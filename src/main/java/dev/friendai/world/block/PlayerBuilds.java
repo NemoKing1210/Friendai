@@ -28,7 +28,9 @@ final class PlayerBuilds {
     /** Why {@code pos} is a build block, or null when it may be gathered as a natural source. */
     static @Nullable String protectedBuild(TaskContext context, BlockPos pos) {
         if (context.companionPlaced(pos)) return "a block placed by a companion";
-        if (PlaceGuard.insideAnyPlace(context, pos)) return "inside a named place";
+        if (PlaceGuard.insideAnyPlace(context, pos) && !PlaceGuard.workplaceAllows(context, pos)) {
+            return "inside a named place";
+        }
         var level = context.level();
         if (!level.hasChunkAt(pos)) return null;
         BlockState state = level.getBlockState(pos);

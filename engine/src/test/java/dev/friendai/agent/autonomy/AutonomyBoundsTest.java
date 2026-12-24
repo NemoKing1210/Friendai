@@ -86,6 +86,8 @@ class AutonomyBoundsTest {
         assertEquals("mining", AutonomyBounds.workKind("mine_blocks").label());
         assertEquals("gathering", AutonomyBounds.workKind("fell_tree").label());
         assertEquals("construction", AutonomyBounds.workKind("build_structure").label());
+        assertEquals("mining", AutonomyBounds.workKind("obtain_item").label());
+        assertEquals("mining", AutonomyBounds.workKind("obtain_items").label());
         assertEquals(AutonomyBounds.WorkKind.NONE, AutonomyBounds.workKind("get_food"));
     }
 

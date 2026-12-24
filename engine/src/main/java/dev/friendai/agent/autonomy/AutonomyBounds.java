@@ -106,7 +106,11 @@ public final class AutonomyBounds {
         if (name.startsWith("mine")
                 || name.startsWith("excavate")
                 || name.startsWith("dig")
-                || name.startsWith("quarry")) {
+                || name.startsWith("quarry")
+                || name.equals("obtain_item")
+                || name.equals("obtain_items")) {
+            // A targetless acquisition chooses its own mine/fell candidates at run time; its block inspected by
+            // PlaceGuard decides whether the gathering or mining approved-place list applies.
             return WorkKind.MINING;
         }
         return WorkKind.NONE;

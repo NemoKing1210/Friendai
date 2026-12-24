@@ -2188,6 +2188,77 @@ public class FreeTimeTests {
         });
     }
 
+    /**
+     * An approved named quarry is a work area rather than a build, with the legacy place toggle off; an unapproved
+     * target inside the travel limit is refused with a typed bounds failure and its block stays intact.
+     */
+    @GameTest(
+            environment = "friendai-gametest:free_time_mining_bounds",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 900)
+    public void autonomousMiningObeysApprovedQuarryWithoutLegacyPlaceToggle(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        rememberPlace(h, c, "base", PlaceKind.HOUSE, 2, 2, 2, 4);
+        rememberPlace(h, c, "quarry", PlaceKind.MINE, 8, 2, 8, 2);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.protectPlaces = false;
+        config.autonomy.approvedMinePlaces = List.of("quarry");
+        config.autonomy.freeTimeTravelLimitBlocks = 100;
+        runtime.applyConfig(config);
+        h.setBlock(8, 2, 8, Blocks.DIRT);
+        h.setBlock(6, 2, 6, Blocks.DIRT);
+        var freeTime = driver(h);
+        var approvedArgs = new com.google.gson.JsonObject();
+        approvedArgs.addProperty("x", h.absolutePos(new BlockPos(8, 2, 8)).getX());
+        approvedArgs.addProperty("y", h.absolutePos(new BlockPos(8, 2, 8)).getY());
+        approvedArgs.addProperty("z", h.absolutePos(new BlockPos(8, 2, 8)).getZ());
+        var approvedStep = new com.google.gson.JsonObject();
+        approvedStep.addProperty("tool", "mine_block_at");
+        approvedStep.add("args", approvedArgs);
+        var approvedSteps = new com.google.gson.JsonArray();
+        approvedSteps.add(approvedStep);
+        long approvedPlan = shiftPlan(h, c, approvedSteps.toString());
+        int[] phase = {0};
+        long[] expected = {0};
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            if (phase[0] == 0) {
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.AIR),
+                        "the approved quarry block is mined with the legacy place toggle off");
+                {
+                    freeTime.stop(owner, "approved done");
+                    var args = new com.google.gson.JsonObject();
+                    args.addProperty("x", h.absolutePos(new BlockPos(6, 2, 6)).getX());
+                    args.addProperty("y", h.absolutePos(new BlockPos(6, 2, 6)).getY());
+                    args.addProperty("z", h.absolutePos(new BlockPos(6, 2, 6)).getZ());
+                    var step = new com.google.gson.JsonObject();
+                    step.addProperty("tool", "mine_block_at");
+                    step.add("args", args);
+                    var steps = new com.google.gson.JsonArray();
+                    steps.add(step);
+                    expected[0] = shiftPlan(h, c, steps.toString());
+                    phase[0] = 1;
+                }
+                return;
+            }
+            c.executionCoordinator().tick();
+            var archived = c.executionCoordinator().queue().archives().stream()
+                    .filter(record -> record.id() == expected[0])
+                    .findFirst()
+                    .orElse(null);
+            h.assertTrue(archived != null, "the unapproved autonomous plan settles");
+            h.assertTrue(!archived.success(), "mining outside the approved quarry is refused: " + archived);
+            h.assertTrue(archived.summary().contains("approved"), archived.summary());
+            h.assertTrue(
+                    h.getBlockState(new BlockPos(6, 2, 6)).is(Blocks.DIRT), "the unapproved target block stays intact");
+            freeTime.stop(owner, "test over");
+        });
+    }
+
     private static void rememberPlace(
             GameTestHelper h, CompanionEntity c, String name, PlaceKind kind, int x, int y, int z, int radius) {
         BlockPos anchor = h.absolutePos(new BlockPos(x, y, z));

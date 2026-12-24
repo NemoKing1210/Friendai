@@ -1430,5 +1430,6 @@
   "friendai.menu.memory.pending": "На перевірці",
   "friendai.menu.memory.pending_approve": "Схвалити",
   "friendai.menu.memory.pending_reject": "Відхилити",
-  "friendai.menu.memory.pending_source": "із розмови"
+  "friendai.menu.memory.pending_source": "із розмови",
+  "friendai.mining.outside_bounds": "Видобуток відхилено: поза схваленими місцями автономної роботи."
 }

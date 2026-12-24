@@ -1430,5 +1430,6 @@
   "friendai.menu.memory.pending": "На проверке",
   "friendai.menu.memory.pending_approve": "Одобрить",
   "friendai.menu.memory.pending_reject": "Отклонить",
-  "friendai.menu.memory.pending_source": "из разговора"
+  "friendai.menu.memory.pending_source": "из разговора",
+  "friendai.mining.outside_bounds": "Добыча отклонена: вне одобренных мест автономной работы."
 }

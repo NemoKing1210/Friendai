@@ -1430,5 +1430,6 @@
   "friendai.menu.memory.pending": "Pending review",
   "friendai.menu.memory.pending_approve": "Approve",
   "friendai.menu.memory.pending_reject": "Reject",
-  "friendai.menu.memory.pending_source": "from conversation"
+  "friendai.menu.memory.pending_source": "from conversation",
+  "friendai.mining.outside_bounds": "Mining refused: outside the approved autonomous work places."
 }

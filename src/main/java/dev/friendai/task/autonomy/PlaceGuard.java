@@ -7,6 +7,8 @@ import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.task.TaskContext;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Keeps free time's hands off the places the owner cares about: an autonomous job never breaks a block inside a
@@ -27,19 +29,19 @@ public final class PlaceGuard {
      * an empty string when the point is allowed. Only autonomous work is checked; owner orders keep their access.
      */
     public static String boundsRefusal(TaskContext c, BlockPos pos) {
-        if (!c.autonomous() || !enabled(c) || pos == null) return "";
+        if (!c.autonomous() || pos == null) return "";
         var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
         if (!policy.restricted()) return "";
         var companion = c.companion();
         if (companion.ownerUuid() == null) return "";
         List<Place> all = c.placeService().book(companion).all();
-        String refusal = AutonomyBounds.refusal(policy, all, dimension(c), toPos(pos), tool(c));
+        String refusal = AutonomyBounds.refusal(policy, all, dimension(c), toPos(pos), effectiveTool(c, pos));
         return refusal == null ? "" : refusal;
     }
 
     /** As {@link #boundsRefusal}, checking every corner and the centre of a blueprint or box footprint. */
     public static String boundsRefusalBox(TaskContext c, BlockPos min, BlockPos max) {
-        if (!c.autonomous() || !enabled(c)) return "";
+        if (!c.autonomous()) return "";
         var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
         if (!policy.restricted()) return "";
         int midX = (min.getX() + max.getX()) / 2;
@@ -64,22 +66,41 @@ public final class PlaceGuard {
         if (!c.autonomous() || !enabled(c)) {
             return null;
         }
-        Place blocked = PlaceProtection.blocker(placesHere(c), dimension(c), toPos(pos), tool(c), true)
+        String effective = effectiveTool(c, pos);
+        Place blocked = PlaceProtection.blocker(placesHere(c), dimension(c), toPos(pos), effective, true)
                 .orElse(null);
-        if (blocked != null && c.autonomous() && constructionApproved(c, blocked)) return null;
+        if (blocked != null && c.autonomous() && approvedWorkplace(c, blocked, effective)) return null;
         return blocked;
     }
 
-    /** The owner explicitly approved this place for autonomous construction, so it is a work area there. */
-    private static boolean constructionApproved(TaskContext c, Place place) {
+    /**
+     * Whether this named place is explicitly approved for the concrete autonomous work kind at this position: an
+     * approved quarry, grove or build site is a work area rather than a protected build.
+     */
+    public static boolean workplaceAllows(TaskContext c, BlockPos pos) {
+        if (!c.autonomous() || pos == null) return false;
+        String effective = effectiveTool(c, pos);
+        List<Place> here = placesHere(c);
+        for (Place place : here) {
+            if (place.contains(toPos(pos)) && PlaceProtection.exempt(place, effective)) return true;
+        }
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        AutonomyBounds.WorkKind kind = AutonomyBounds.workKind(effective);
+        if (kind == AutonomyBounds.WorkKind.NONE || policy.placesFor(kind).isEmpty()) return false;
+        return AutonomyBounds.placeRefusal(policy, here, dimension(c), toPos(pos), effective) == null;
+    }
+
+    /** The owner explicitly approved this named place for the concrete autonomous work kind. */
+    private static boolean approvedWorkplace(TaskContext c, Place place, String effectiveTool) {
         if (place == null) return false;
         var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
-        if (policy.buildPlaces().isEmpty()) return false;
-        if (AutonomyBounds.workKind(tool(c)) != AutonomyBounds.WorkKind.CONSTRUCTION) return false;
+        AutonomyBounds.WorkKind kind = AutonomyBounds.workKind(effectiveTool);
+        List<String> approved = policy.placesFor(kind);
+        if (approved.isEmpty()) return false;
         String name = place.name().strip().toLowerCase(java.util.Locale.ROOT);
-        if (policy.buildPlaces().contains(name)) return true;
+        if (approved.contains(name)) return true;
         for (String alias : place.aliases()) {
-            if (alias != null && policy.buildPlaces().contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) {
+            if (alias != null && approved.contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) {
                 return true;
             }
         }
@@ -119,6 +140,21 @@ public final class PlaceGuard {
 
     private static String tool(TaskContext context) {
         return context.execution() == null ? "" : context.execution().currentToolName();
+    }
+
+    /**
+     * The concrete work kind for this position. A nested {@code obtain_item} step inherits its outer tool name in the
+     * execution coordinator, so the target block itself decides whether it is tree gathering or mining.
+     */
+    private static String effectiveTool(TaskContext context, BlockPos pos) {
+        String tool = tool(context);
+        if (!tool.equals("obtain_item") && !tool.equals("obtain_items")) return tool;
+        if (pos != null && context.level().hasChunkAt(pos)) {
+            BlockState state = context.level().getBlockState(pos);
+            if (state.is(BlockTags.LOGS)) return "fell_tree";
+            if (state.is(BlockTags.LEAVES)) return "gather_wood";
+        }
+        return "mine_blocks";
     }
 
     private static String dimension(TaskContext context) {

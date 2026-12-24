@@ -1430,5 +1430,6 @@
   "friendai.menu.memory.pending": "待审核",
   "friendai.menu.memory.pending_approve": "批准",
   "friendai.menu.memory.pending_reject": "拒绝",
-  "friendai.menu.memory.pending_source": "来自对话"
+  "friendai.menu.memory.pending_source": "来自对话",
+  "friendai.mining.outside_bounds": "采矿被拒绝：不在批准的自主工作地点范围内。"
 }

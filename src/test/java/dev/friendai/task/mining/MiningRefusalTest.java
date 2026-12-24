@@ -85,4 +85,12 @@ class MiningRefusalTest {
         assertEquals("lava beside or above the block", refusal.cause());
         assertFalse(refusal.remedy().isBlank());
     }
+
+    @Test
+    void outsideBoundsNamesTheApprovedPlaceRuleAndItsRemedy() {
+        MiningRefusal refusal = new MiningRefusal.OutsideBounds(POS, "outside every approved mining place (quarry)");
+        assertTrue(refusal.describe().contains("approved autonomous work places"), refusal.describe());
+        assertTrue(refusal.describe().contains("quarry"), refusal.describe());
+        assertFalse(refusal.remedy().isBlank());
+    }
 }

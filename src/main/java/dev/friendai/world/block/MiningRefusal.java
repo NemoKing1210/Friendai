@@ -46,6 +46,7 @@ public sealed interface MiningRefusal {
             case DropUnprotected p -> "no landing for the drop";
             case WrongTool p -> "no tool that harvests it";
             case BuildProtected p -> p.detail();
+            case OutsideBounds p -> "outside approved work places";
         };
     }
 
@@ -94,6 +95,10 @@ public sealed interface MiningRefusal {
                 && c.valuableBlocks().matches(blockId, LevelCellView.tagsOf(state))
                 && MiningToolView.currentToolFor(companion, state).isEmpty()) {
             return new WrongTool(pos, blockId);
+        }
+        if (c.autonomous()) {
+            String bounds = PlaceGuard.boundsRefusal(c, pos);
+            if (!bounds.isEmpty()) return new OutsideBounds(pos, bounds);
         }
         Place place = PlaceGuard.protecting(c, pos);
         if (place != null) {
@@ -226,6 +231,19 @@ public sealed interface MiningRefusal {
         @Override
         public String remedy() {
             return "choose another block";
+        }
+    }
+
+    /** Autonomous work is outside the owner's approved work places or travel limit. */
+    record OutsideBounds(BlockPos pos, String reason) implements MiningRefusal {
+        @Override
+        public String describe() {
+            return coords(pos) + " is outside the approved autonomous work places: " + reason;
+        }
+
+        @Override
+        public String remedy() {
+            return "work inside an approved place and the free-time travel limit, or widen them in the settings";
         }
     }
 

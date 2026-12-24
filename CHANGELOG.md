@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.407.0] - 2026-12-24
+
+### Fixed
+- Autonomous mining and tree gathering now enforce the owner's approved work places and travel limit even when the older place-protection toggle is off: an approved quarry or grove is treated as a work area instead of a build to protect, nested `obtain_item` mine/fell steps apply the concrete block's work kind both when choosing candidates and when breaking, and an unapproved block inside the travel limit is refused with a clear reason while explicit owner orders keep normal access.
+
 ## [0.406.0] - 2026-12-24
 
 ### Added

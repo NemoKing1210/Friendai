@@ -1306,6 +1306,7 @@ public final class MiningSession {
             case MiningRefusal.DropUnprotected p -> UserMessage.of("friendai.mining.drop_unprotected", coords(p.pos()));
             case MiningRefusal.WrongTool p -> UserMessage.of("friendai.mining.no_tool");
             case MiningRefusal.BuildProtected p -> UserMessage.of("friendai.mining.build_protected");
+            case MiningRefusal.OutsideBounds p -> UserMessage.of("friendai.mining.outside_bounds", coords(p.pos()));
         };
     }
 

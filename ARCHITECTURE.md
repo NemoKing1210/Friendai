@@ -445,7 +445,11 @@ plan; there is no second scheduler.
     `ControlRequest.QueueJobEdit` (operation 32, gated by `friendai:control.job_holds`) names the shown companion, job id,
     tool and visible row state; the handler rechecks the selected companion, identity, live state and terminal status
     before applying the existing `QueueHold` pause/defer or release operation on that job, so a stale click or a tab
-    switch cannot touch a different job or sibling. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
+    switch cannot touch a different job or sibling. Autonomous approved-place bounds apply on mining and gathering candidates and at the final interaction through the
+    same concrete work-kind check: an approved quarry/grove/build site is a work area rather than a protected build,
+    nested `obtain_item` steps derive their kind from the target block (log gathering vs mining), the bounds apply
+    independently of the legacy `autonomy.protectPlaces` toggle, and an unapproved target inside the travel limit is
+    refused with a typed outside-bounds cause. Owner orders keep normal access. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
     both the current named-list payload and a legacy single routine as one entry, `RoutineDriver` evaluates each due
     routine in stable order while the normal queue and owner work keep precedence, and `set_routine`/`cancel_routine`
     replace or remove one name without touching the others. `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an

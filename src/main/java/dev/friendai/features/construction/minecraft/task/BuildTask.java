@@ -591,7 +591,7 @@ public final class BuildTask implements Task {
 
     /** Free time never builds over a place the owner already has; the footprint is boxed for any rotation. */
     private String boundsProblem(TaskContext c) {
-        if (!c.autonomous() || !PlaceGuard.enabled(c)) return "";
+        if (!c.autonomous()) return "";
         int side = Math.max(blueprint.width(), blueprint.depth());
         return PlaceGuard.boundsRefusalBox(
                 c, origin.offset(-side, 0, -side), origin.offset(side, blueprint.height(), side));

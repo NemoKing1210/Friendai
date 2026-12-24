@@ -297,7 +297,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** TeamDelegationTests verifies two companions on distinct branches of one milestone and confirms that the dependent action waits for verified readiness. An unavailable worker leaves independent work runnable. Retrying, stopping or switching a worker creates no duplicate branch, material claim or facility.
 
-- [ ] **835. Maintain an established base from observed deterioration and shortages.**
+- [x] **835. Maintain an established base from observed deterioration and shortages.**
 
   **Problem and observable result.** Free time already checks food, tends farms and collects completed furnace batches. Add bounded recurring maintenance for an established base. A companion should replenish a real measured food shortage, collect a finished batch, or restore a known damaged or unlit spot within an approved estate. It should finish that action and move on once the condition is resolved.
 
@@ -307,7 +307,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A FreeTimeTests fixture covers low food, a finished furnace and a known missing light or permitted damaged block. Each starts at most one bounded maintenance action and stops after the actual effect is verified. Full stock, an intact facility, a player's deliberate changes and unapproved work areas do not cause repeated rebuilding.
 
-- [ ] **836. Start routine free-time work from verified templates before asking the model.**
+- [x] **836. Start routine free-time work from verified templates before asking the model.**
 
   **Problem and observable result.** Some reflexes and budget fallbacks already have deterministic templates. When the next development or maintenance step has an unambiguous recipe, target and stock, let the companion start it immediately. With all ingredients in hand it can craft the missing item, and with an approved furnace, ore and sufficient eligible fuel it can start a bounded smelting batch. A blocked or ambiguous case still uses the established planning path when appropriate.
 
@@ -377,7 +377,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A focused menu and queue fixture with the provider disabled defers only a pending smelt job, lets a separate eligible job run, and resumes the deferred job at the requested time or by explicit action. Clicking a stale row cannot affect a different job or another companion.
 
-- [ ] **843. Use a carried boat for a water leg within one ordinary travel order.**
+- [x] **843. Use a carried boat for a water leg within one ordinary travel order.**
 
   **Problem and observable result.** A companion can already follow an explicit boat trip. An ordinary order to a destination across a wide river should also work as one route that walks to shore, launches a carried boat, rows, docks, recovers the boat and continues on foot. Completion means reaching the destination on land.
 
@@ -397,7 +397,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `ConversationExtractionCoordinatorTest` proves that unreviewed and rejected proposals never enter retrieval, approval admits only the chosen proposal, and direct facts still write immediately. `MemoryMenuTests` covers owner-only review, stale actions and a source cleared or no longer visible.
 
-- [ ] **845. Enforce approved places for autonomous mining and gathering.**
+- [x] **845. Enforce approved places for autonomous mining and gathering.**
 
   **Priority.** Blocker. Audit A02 at `f2e591708`.
 

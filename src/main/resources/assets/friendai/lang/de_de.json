@@ -1430,5 +1430,6 @@
   "friendai.menu.memory.pending": "Ausstehende Prüfung",
   "friendai.menu.memory.pending_approve": "Genehmigen",
   "friendai.menu.memory.pending_reject": "Ablehnen",
-  "friendai.menu.memory.pending_source": "aus Gespräch"
+  "friendai.menu.memory.pending_source": "aus Gespräch",
+  "friendai.mining.outside_bounds": "Bergbau abgelehnt: außerhalb der freigegebenen autonomen Arbeitsorte."
 }
