@@ -237,7 +237,15 @@ public final class FishTask implements Task {
         // The catch counts only once the drop is in the inventory: a checkpoint saved while collecting must not
         // credit a catch it may never pick up.
         caughtCount++;
-        if (rodBroke || caughtCount >= count) {
+        if (caughtCount >= count) {
+            return finish();
+        }
+        if (rodBroke) {
+            if (findRodSlot(c.companion()) >= 0) {
+                rodBroke = false;
+                castRod = ItemStack.EMPTY;
+                return TaskStatus.RUNNING;
+            }
             return finish();
         }
         return TaskStatus.RUNNING;
@@ -336,13 +344,19 @@ public final class FishTask implements Task {
                 first = false;
             }
         }
-        if (rodBroke) {
-            text.append("; my fishing rod broke after ").append(caughtCount).append(" catches");
-            if (caughtCount == 0) {
-                summary = text.toString();
-                failed = true;
-                return TaskStatus.FAILED;
+        if (caughtCount < count) {
+            text.append(" of ").append(count);
+            if (rodBroke) {
+                text.append("; my fishing rod broke before the requested count");
+            } else {
+                text.append("; the fishing order stopped short");
             }
+            summary = text.toString();
+            failed = true;
+            return TaskStatus.FAILED;
+        }
+        if (rodBroke) {
+            text.append("; my fishing rod broke on the final catch");
         }
         summary = text.toString();
         return TaskStatus.SUCCESS;

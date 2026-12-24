@@ -877,7 +877,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** BoatTests. Owner exits halfway or switches boats. A destination without safe landing stays pending or settles as blocked, and an eligible landing completes.
 
-- [ ] **885. Report a fishing shortfall when a rod breaks before the requested count.**
+- [x] **885. Report a fishing shortfall when a rod breaks before the requested count.**
 
   **Priority.** Minor. Follow-up audit B17 at `f2e591708`.
 

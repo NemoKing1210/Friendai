@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.425.0] - 2026-12-24
+
+### Fixed
+- A multi-catch fishing order now switches to an eligible spare rod when one breaks, and without a spare reports a typed shortfall with the confirmed catches out of the requested count instead of claiming success.
+
 ## [0.424.0] - 2026-12-24
 
 ### Fixed
