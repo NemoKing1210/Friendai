@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.445.0] - 2026-12-24
+
+### Fixed
+- A cross-dimension acquisition now carries its original dimension and return progress through a checkpoint and requires a verified arrival home: if the return portal or route fails, it reports a typed failure while keeping the collected items instead of claiming success stranded in the foreign dimension.
+
 ## [0.444.0] - 2026-12-24
 
 ### Fixed

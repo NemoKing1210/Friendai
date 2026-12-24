@@ -40,7 +40,7 @@ public final class ObtainCheckpoints {
             return Optional.empty();
         }
         ObtainTask.Saved boundary = saved.get();
-        return Optional.of(new ObtainTask(
+        ObtainTask restored = new ObtainTask(
                 boundary.item(),
                 boundary.count(),
                 boundary.useContainers(),
@@ -53,7 +53,9 @@ public final class ObtainCheckpoints {
                 boundary.searchScope(),
                 caller.get(),
                 trading(context, caller.get(), trading),
-                factory));
+                factory);
+        restored.restoreMission(boundary.originDimension(), boundary.returnTried());
+        return Optional.of(restored);
     }
 
     /** The same boundary for a batch: its targets and effective options rebuild the order from the live bag. */

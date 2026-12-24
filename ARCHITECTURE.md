@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; RecoverDropsTask checks hazards only in the recorded destination dimension (including after portal travel),
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; ObtainTask carries its mission origin dimension and return-attempt state through the checkpoint, requires a
+    verified arrival in the origin dimension for cross-dimension acquisition, and returns a typed failure retaining the
+    collected items instead of claiming success stranded in a foreign dimension. RecoverDropsTask checks hazards only in the recorded destination dimension (including after portal travel),
     preserves the small death record on temporary portal/route refusal or an unsafe destination, and completes only
     when no attributed drop entity remains alive, treating navigation-excluded live drops as a one-attempt blocker.
     Death drops share the dismissal's checked world-insertion path: only stacks accepted by the level leave the body

@@ -709,7 +709,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** CompanionDeathTests. Inject one refused equipment drop and one accepted bag drop. Check exact components, one copy, and a truthful death record across respawn.
 
-- [ ] **871. Require a verified return for cross-dimension acquisition.**
+- [x] **871. Require a verified return for cross-dimension acquisition.**
 
   **Priority.** Major. Follow-up audit B04 at `f2e591708`.
 

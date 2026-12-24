@@ -154,6 +154,10 @@ public final class ObtainTask implements Task {
     private int stepsRun;
     /** The dimension the owner's order started in; a trip out returns here once the item is in the bag. */
     private String originDimension;
+    /** A restored mission origin carried through the checkpoint instead of redefining home at the current body. */
+    private String restoredOrigin;
+
+    private boolean restoredReturnTried;
     /** The destination dimension and source block of a planned trip, kept to seed the planner on arrival. */
     private String destinationDimension;
 
@@ -390,10 +394,14 @@ public final class ObtainTask implements Task {
         summary = "";
         ticks = 0;
         stepsRun = 0;
-        originDimension = c.level().dimension().identifier().toString();
+        originDimension = restoredOrigin == null || restoredOrigin.isBlank()
+                ? c.level().dimension().identifier().toString()
+                : restoredOrigin;
+        restoredOrigin = null;
         destinationDimension = null;
         destinationSourceBlock = null;
-        returnTried = false;
+        returnTried = restoredReturnTried;
+        restoredReturnTried = false;
         failedSteps = 0;
         lastNoticeTick = -NOTICE_INTERVAL;
         verifiedProgress = 0L;
@@ -564,11 +572,16 @@ public final class ObtainTask implements Task {
                 settledStep = null;
             }
             String here = c.level().dimension().identifier().toString();
-            if (explore && !returnTried && originDimension != null && !originDimension.equals(here)) {
+            if (originDimension != null && !originDimension.equals(here)) {
                 // The order was given in another dimension: bring the companion and the item back through a portal
-                // instead of leaving it stranded where the material was found.
-                returnTried = true;
-                return startReturn(c);
+                // instead of leaving it stranded where the material was found. Once a return was attempted and
+                // failed, never claim success from the foreign dimension: fail explicitly and keep the collected items.
+                if (!returnTried) {
+                    returnTried = true;
+                    return startReturn(c);
+                }
+                return fail(
+                        "got " + have + " " + item + " but could not return from " + here + " to " + originDimension);
             }
             return succeed();
         }
@@ -1616,8 +1629,16 @@ public final class ObtainTask implements Task {
                         exploreBlocks,
                         exploreTicks,
                         searchScope,
-                        principal)
+                        principal,
+                        originDimension == null ? "" : originDimension,
+                        returnTried)
                 .encode();
+    }
+
+    /** Carries the mission origin and return progress from a checkpoint before the task starts. */
+    void restoreMission(String origin, boolean returnTried) {
+        this.restoredOrigin = origin;
+        this.restoredReturnTried = returnTried;
     }
 
     /** The phase of this acquisition now, so a batch that nests it can record the same boundary. */
@@ -1662,7 +1683,42 @@ public final class ObtainTask implements Task {
             int exploreBlocks,
             int exploreTicks,
             String searchScope,
-            UUID principal) {
+            UUID principal,
+            String originDimension,
+            boolean returnTried) {
+        /** Historical boundary without the mission origin/return progress. */
+        public Saved(
+                int version,
+                Phase phase,
+                String item,
+                int count,
+                boolean useContainers,
+                boolean explore,
+                int maxSteps,
+                int maxTicks,
+                int exploreRadius,
+                int exploreBlocks,
+                int exploreTicks,
+                String searchScope,
+                UUID principal) {
+            this(
+                    version,
+                    phase,
+                    item,
+                    count,
+                    useContainers,
+                    explore,
+                    maxSteps,
+                    maxTicks,
+                    exploreRadius,
+                    exploreBlocks,
+                    exploreTicks,
+                    searchScope,
+                    principal,
+                    "",
+                    false);
+        }
+
         public static final int CURRENT_VERSION = 1;
         /** The largest descriptor this codec reads or writes; a bigger payload is not an acquisition boundary. */
         public static final int MAX_CHARS = 2048;
@@ -1673,6 +1729,7 @@ public final class ObtainTask implements Task {
         public Saved {
             item = item == null ? "" : item.strip();
             searchScope = searchScope == null || searchScope.isBlank() ? "local" : searchScope.strip();
+            originDimension = originDimension == null ? "" : originDimension.strip();
         }
 
         public String encode() {
@@ -1690,6 +1747,8 @@ public final class ObtainTask implements Task {
             root.addProperty("searchTicks", exploreTicks);
             root.addProperty("scope", searchScope);
             if (principal != null) root.addProperty("principal", principal.toString());
+            if (!originDimension.isBlank()) root.addProperty("origin", originDimension);
+            if (returnTried) root.addProperty("returnTried", true);
             String text = root.toString();
             if (text.length() > MAX_CHARS) {
                 throw new IllegalStateException("acquisition checkpoint exceeds size limit");
@@ -1723,7 +1782,13 @@ public final class ObtainTask implements Task {
                         root.get("scope").getAsString(),
                         root.has("principal")
                                 ? UUID.fromString(root.get("principal").getAsString())
-                                : null);
+                                : null,
+                        root.has("origin") && root.get("origin").isJsonPrimitive()
+                                ? root.get("origin").getAsString()
+                                : "",
+                        root.has("returnTried")
+                                && root.get("returnTried").isJsonPrimitive()
+                                && root.get("returnTried").getAsBoolean());
                 return saved.valid() ? Optional.of(saved) : Optional.empty();
             } catch (RuntimeException malformed) {
                 return Optional.empty();
