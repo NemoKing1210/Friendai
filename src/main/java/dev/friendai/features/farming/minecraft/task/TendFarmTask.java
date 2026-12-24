@@ -40,6 +40,10 @@ public final class TendFarmTask implements Task {
     private boolean storePending;
     private BlockPos storeChest;
     private Approach storeApproach;
+    /** Bounded reachable storage candidates for the current harvest; the first that refuses falls through to the next. */
+    private java.util.List<BlockPos> storeCandidates = java.util.List.of();
+
+    private int storeIndex;
     private int storeTicks;
     private int waitTicks;
     private FarmReport lastReport;
@@ -164,6 +168,8 @@ public final class TendFarmTask implements Task {
         storeTicks = 0;
         storeChest = null;
         storeApproach = null;
+        storeCandidates = java.util.List.of();
+        storeIndex = 0;
     }
 
     private void stopStore(TaskContext c) {
@@ -237,14 +243,12 @@ public final class TendFarmTask implements Task {
             return;
         }
         if (!companion.hands().mayReadStorage(selectedChest)) {
-            storeChest = null;
-            storePending = false;
+            advanceStoreCandidate(c);
             return;
         }
         Optional<Container> chest = ContainerAccess.at(c.level(), selectedChest);
         if (chest.isEmpty()) {
-            storeChest = null;
-            storePending = false;
+            advanceStoreCandidate(c);
             return;
         }
         totals = farmOutputs(companion);
@@ -288,15 +292,43 @@ public final class TendFarmTask implements Task {
         chest.get().setChanged();
         ContainerAccess.recordContents(c, selectedChest, chest.get());
         chest.get().stopOpen(companion.hands().player());
-        if (attempted > 0 && moved == 0) {
-            notice(c, fullNotified, "the chests near the farm at " + coords() + " are full");
-            fullNotified = true;
-        } else if (moved > 0) {
+        if (hasStoreable(companion)) {
+            // This chest could not take the whole harvest: keep the surplus in the bag and try the next candidate.
+            advanceStoreCandidate(c);
+            return;
+        }
+        if (moved > 0) {
             fullNotified = false;
             summary = "harvested " + moved + " items and stored them near the farm at " + coords();
         }
         stopStore(c);
         storePending = false;
+    }
+
+    /** Moves to the next bounded storage candidate, or settles with the remaining harvest in the bag. */
+    private void advanceStoreCandidate(TaskContext c) {
+        stopStore(c);
+        storeIndex++;
+        if (storeIndex >= storeCandidates.size()) {
+            finishStoreAttempts(c);
+        }
+    }
+
+    private void finishStoreAttempts(TaskContext c) {
+        if (hasStoreable(c.companion())) {
+            notice(c, fullNotified, "the chests near the farm at " + coords() + " could not take the harvest");
+            fullNotified = true;
+        }
+        stopStore(c);
+        storePending = false;
+    }
+
+    private static boolean hasStoreable(CompanionEntity companion) {
+        for (Map.Entry<Item, Integer> entry : farmOutputs(companion).entrySet()) {
+            int keep = Crops.isPlantableSeed(entry.getKey()) ? new ItemStack(entry.getKey()).getMaxStackSize() : 0;
+            if (entry.getValue() > keep) return true;
+        }
+        return false;
     }
 
     private static Map<Item, Integer> farmOutputs(CompanionEntity companion) {

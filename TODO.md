@@ -817,7 +817,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** FarmingTests. Use a plot with another crop and no viable wheat cell, then a plot with a valid wheat cell. Verify the real crop state and outcome.
 
-- [ ] **880. Try other reachable farm chests when the first cannot accept harvest.**
+- [x] **880. Try other reachable farm chests when the first cannot accept harvest.**
 
   **Priority.** Major. Follow-up audit B13 at `f2e591708`.
 

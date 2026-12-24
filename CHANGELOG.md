@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.437.0] - 2026-12-24
+
+### Fixed
+- A tended farm now tries other reachable chests when the nearest is full, blocked or refuses the surplus, storing the harvest in the next usable chest while keeping the seed reserve and any unaccepted surplus in the bag.
+
 ## [0.436.0] - 2026-12-24
 
 ### Fixed
