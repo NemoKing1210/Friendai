@@ -337,12 +337,16 @@ public sealed interface BrainEvent {
      * reply before the planner returned. The note is an internal instruction the model answers from in its own
      * words; the follow-up turn never quotes it.
      */
-    record PlanFollowUp(String note, Audience audience, String playerName) implements BrainEvent {
+    record PlanFollowUp(String note, Audience audience, String playerName, boolean readOnly) implements BrainEvent {
         static final int MAX_NOTE = 65_536;
         static final int MAX_NAME = 64;
 
         public PlanFollowUp(String note) {
-            this(note, Audience.NEARBY, "");
+            this(note, Audience.NEARBY, "", false);
+        }
+
+        public PlanFollowUp(String note, Audience audience, String playerName) {
+            this(note, audience, playerName, false);
         }
 
         public PlanFollowUp {

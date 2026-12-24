@@ -1558,7 +1558,8 @@ public final class CompanionBrain {
                 : new RouteDecision(
                         TurnMode.EVENT, EnumSet.of(ToolGroup.TEAM), PlanningDecision.none("crew-talk"), "crew-talk");
         observe(o -> o.onRouteDecision(decision));
-        proposalTurn = false;
+        proposalTurn = batch.stream()
+                .anyMatch(event -> event instanceof BrainEvent.PlanFollowUp followUp && followUp.readOnly());
         // Trading tools stay behind request_tools until the model unlocks them; the spending scope itself comes only
         // from a typed owner action through the trading menu, never from words a model read in chat or voice.
         turnCaller = tradingTurnPort.begin(candidateCaller, false);
@@ -2032,7 +2033,7 @@ public final class CompanionBrain {
             return;
         }
         String note = applyPlanOutcome(ack.caller, subject, proposeOnly, troubledPlan, durationMs, proposal, error);
-        post(new BrainEvent.PlanFollowUp(note, ack.audience, ack.playerName));
+        post(new BrainEvent.PlanFollowUp(note, ack.audience, ack.playerName, proposeOnly));
     }
 
     /**
@@ -2922,7 +2923,8 @@ public final class CompanionBrain {
         boolean crewRejected = false;
         boolean assignmentIssued = false;
         String queueReceipt = "";
-        // A show_only plan request is the whole response: nothing else may start while the proposal is pending.
+        // A show_only plan request is the whole response: nothing else may start while the proposal is pending, and
+        // a normal request_plan in the same mixed batch cannot slip past the preview flag.
         boolean showOnlyRequest = calls.stream().anyMatch(call -> REQUEST_PLAN.equals(call.name()) && showsOnly(call));
         // A spoken response or an announcing call holds visible queued activation until its line is delivered below.
         if (crewTurn == null
@@ -2939,7 +2941,7 @@ public final class CompanionBrain {
                 // this call's, so it runs nothing and keeps its ordered place as an error result.
                 result = ToolResult.error("this tool call had no id, so it was not run");
                 LOGGER.debug("Refused an {} call with no id", call.name());
-            } else if (showOnlyRequest && !REQUEST_PLAN.equals(call.name())) {
+            } else if (showOnlyRequest && (!REQUEST_PLAN.equals(call.name()) || !showsOnly(call))) {
                 result = ToolResult.error(
                         "Only request_plan with show_only runs in this response; nothing else was done.");
             } else if (crewTurn != null && (!mayUseCrewTool(call.name()) || crewLineSent)) {

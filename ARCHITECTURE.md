@@ -427,7 +427,10 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; A validated show-only plan lives on its companion's `CompanionBrain` (`PendingPlanView`, bounded steps from
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; A show-only preview is read-only across the whole response and its asynchronous isolated follow-up: a mixed batch
+    may contain only show-only `request_plan` calls (a normal `request_plan` or any other tool is refused in place),
+    and `PlanFollowUp` carries the read-only flag so the follow-up turn keeps proposal tool gating and cannot start work
+    before approval. A validated show-only plan lives on its companion's `CompanionBrain` (`PendingPlanView`, bounded steps from
     `PlanPreview.lines`) and is projected into the selected companion's control snapshot for the menu card. The owner
     approves or rejects that exact identity through `ControlRequest.PlanDecision` (gated by the
     `friendai:control.proposal` capability) or the existing `/friendai plan approve` command; both reuse the same

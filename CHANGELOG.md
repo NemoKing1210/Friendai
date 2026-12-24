@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.411.0] - 2026-12-24
+
+### Fixed
+- A plan preview requested with `show_only` can no longer be bypassed by mixing a normal `request_plan` or an executable tool into the same response (in either order), and the asynchronous follow-up that describes the draft keeps the read-only preview status so no work starts before the owner approves the plan.
+
 ## [0.410.0] - 2026-12-24
 
 ### Fixed

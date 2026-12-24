@@ -445,7 +445,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `ToolTests` with an animal and a boat behind a solid wall. Verify no item is spent and no mount starts before a valid approach. A canceled Fabric interaction preserves the held item and animal state.
 
-- [ ] **849. Keep plan previews read-only until approval.**
+- [x] **849. Keep plan previews read-only until approval.**
 
   **Priority.** Major. Audit A03 at `f2e591708`.
 
