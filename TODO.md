@@ -805,7 +805,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnvilSkillTests. Use a damaged pickaxe, one repair material and a name over the vanilla limit. Verify original name, damage, XP and material remain intact.
 
-- [ ] **879. Verify the requested crop before reporting a farm established.**
+- [x] **879. Verify the requested crop before reporting a farm established.**
 
   **Priority.** Major. Follow-up audit B12 at `f2e591708`.
 

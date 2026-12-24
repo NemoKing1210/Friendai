@@ -427,7 +427,8 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; AnvilItemTask verifies the actual anvil preview name matches the requested rename before taking the output; a
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; EstablishFarmTask verifies a live block of the requested crop in the worked plot after the planting pass before
+    reporting a farm established; harvesting an unrelated crop or tilling alone fails. AnvilItemTask verifies the actual anvil preview name matches the requested rename before taking the output; a
     filtered/overlong name fails before XP or materials are spent, while an already-correct name with a valid repair
     still succeeds. WaitForRestockTask treats any cached offer quote only as a comparison baseline and requires a fresh live
     inspection proving the exact offer has available uses (or a real use drop) before reporting success; a quote

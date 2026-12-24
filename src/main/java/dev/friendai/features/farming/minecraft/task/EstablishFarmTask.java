@@ -6,6 +6,7 @@ import dev.friendai.task.TaskStatus;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Creates a new food plot from unprepared ground: obtains the requested crop's seeds and a hoe when they are missing,
@@ -125,9 +126,35 @@ public final class EstablishFarmTask implements Task {
             summary = current.resultSummary();
             current = null;
             if (status == TaskStatus.FAILED) return TaskStatus.FAILED;
-            if (phase == Phase.PLANT) return TaskStatus.SUCCESS;
+            if (phase == Phase.PLANT) {
+                if (!cropEstablished(context)) {
+                    summary = "no " + seedId(seed) + " crop was established in the worked plot";
+                    return TaskStatus.FAILED;
+                }
+                return TaskStatus.SUCCESS;
+            }
             advance(context);
         }
+    }
+
+    /** Verifies the requested crop actually stands in the worked plot, not merely an unrelated harvest or tilling. */
+    private boolean cropEstablished(TaskContext context) {
+        var level = context.level();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -2; dy <= 3; dy++) {
+                    BlockPos pos = center.offset(dx, dy, dz);
+                    if (!level.hasChunkAt(pos)) continue;
+                    BlockState state = level.getBlockState(pos);
+                    if (dev.friendai.features.farming.minecraft.Crops.seedFor(state)
+                            .filter(seed::equals)
+                            .isPresent()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private void advance(TaskContext context) {
