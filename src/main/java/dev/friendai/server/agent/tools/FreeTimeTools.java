@@ -3,6 +3,7 @@ package dev.friendai.server.agent.tools;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.autonomy.FreeTime;
+import dev.friendai.agent.autonomy.FreeTimePriority;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
@@ -48,6 +49,12 @@ public final class FreeTimeTools implements FeatureToolContributor {
                                 + "as wish.",
                         SchemaBuilder.object()
                                 .string("wish", "The owner's hint, like 'focus on food'; optional")
+                                .enumeration(
+                                        "priority",
+                                        "Lasting owner preference: none, food_and_farming or base_and_workshop; omit to keep it",
+                                        "none",
+                                        "food_and_farming",
+                                        "base_and_workshop")
                                 .build(),
                         (companion, caller, args) -> {
                             FreeTimeDriver driver = freeTimeDriver.apply(companion);
@@ -57,8 +64,22 @@ public final class FreeTimeTools implements FeatureToolContributor {
                             String wish = args.has("wish") && !args.get("wish").isJsonNull()
                                     ? args.get("wish").getAsString()
                                     : "";
+                            FreeTimePriority priority = null;
+                            if (args.has("priority") && !args.get("priority").isJsonNull()) {
+                                String text = args.get("priority").getAsString();
+                                var parsed = FreeTimePriority.parse(text);
+                                if (parsed.isEmpty()) {
+                                    return ToolResult.error("unknown free-time priority: " + text
+                                            + " (use none, food_and_farming or base_and_workshop)");
+                                }
+                                priority = parsed.get();
+                            }
                             driver.start(companion, FreeTime.Origin.COMMAND, wish);
-                            return ToolResult.ok("free time on; you will pick your own work in a moment");
+                            if (priority != null) driver.setPriority(companion.ownerUuid(), priority);
+                            return ToolResult.ok(
+                                    priority == null
+                                            ? "free time on; you will pick your own work in a moment"
+                                            : "free time on with preference " + priority.label());
                         }),
                 metadata(START_FREE_TIME));
         registry.registerTool(
@@ -158,7 +179,7 @@ public final class FreeTimeTools implements FeatureToolContributor {
                         name,
                         ToolGroup.AUTONOMY,
                         false,
-                        "- When the owner releases you (\"do your own thing\", \"do whatever you want\"), call start_free_time with their hint as wish; call end_free_time when they call you back.",
+                        "- When the owner releases you (\"do your own thing\", \"do whatever you want\"), call start_free_time with their hint as wish and an optional lasting priority; call end_free_time when they call you back.",
                         List.of(),
                         Cost.LOW);
             case END_FREE_TIME, CHOOSE_ACTIVITY ->

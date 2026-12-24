@@ -124,6 +124,17 @@ public final class FriendaiCommands {
                                 .then(Commands.argument("wish", StringArgumentType.greedyString())
                                         .executes(ctx -> freeTimeOn(ctx, StringArgumentType.getString(ctx, "wish")))))
                         .then(Commands.literal("off").executes(FriendaiCommands::freeTimeOff))
+                        .then(Commands.literal("priority")
+                                .then(Commands.argument("value", StringArgumentType.word())
+                                        .suggests((ctx, builder) -> {
+                                            for (String value :
+                                                    List.of("none", "food_and_farming", "base_and_workshop")) {
+                                                builder.suggest(value);
+                                            }
+                                            return builder.buildFuture();
+                                        })
+                                        .executes(ctx ->
+                                                freeTimePriority(ctx, StringArgumentType.getString(ctx, "value")))))
                         .then(Commands.literal("status").executes(FriendaiCommands::freeTimeStatus)))
                 .then(Commands.literal("diagnose")
                         .executes(ctx -> diagnose(ctx, false))
@@ -492,6 +503,24 @@ public final class FriendaiCommands {
         return 1;
     }
 
+    private static int freeTimePriority(CommandContext<CommandSourceStack> ctx, String value)
+            throws CommandSyntaxException {
+        ServerPlayer player = ctx.getSource().getPlayerOrException();
+        var parsed = dev.friendai.agent.autonomy.FreeTimePriority.parse(value);
+        if (parsed.isEmpty()) {
+            ctx.getSource().sendFailure(Component.translatable("friendai.command.freetime.priority.unknown", value));
+            return 0;
+        }
+        var driver = ServerRuntimeRegistry.getOrCreate(ctx.getSource().getServer())
+                .sessions()
+                .freeTime();
+        driver.setPriority(player.getUUID(), parsed.get());
+        Component label = Component.translatable(parsed.get().translationKey());
+        ctx.getSource()
+                .sendSuccess(() -> Component.translatable("friendai.command.freetime.priority.set", label), false);
+        return 1;
+    }
+
     private static int freeTimeOff(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
         ServerRuntimeRegistry.getOrCreate(ctx.getSource().getServer())
@@ -591,6 +620,16 @@ public final class FriendaiCommands {
                         status.last().isBlank() ? "-" : status.last(),
                         status.plannerModel().isBlank() ? "-" : status.plannerModel());
         ctx.getSource().sendSuccess(() -> answer, false);
+        if (status.on() && !status.preference().isBlank()) {
+            Component label = dev.friendai.agent.autonomy.FreeTimePriority.parse(status.preference())
+                    .map(priority -> (Component) Component.translatable(priority.translationKey()))
+                    .orElseGet(() -> Component.literal(status.preference()));
+            String note = status.preferenceNote().isBlank() ? "" : "; " + status.preferenceNote();
+            ctx.getSource()
+                    .sendSuccess(
+                            () -> Component.translatable("friendai.command.freetime.status.preference", label, note),
+                            false);
+        }
         if (status.on() && (!status.milestone().isBlank() || !status.blocker().isBlank())) {
             ctx.getSource()
                     .sendSuccess(

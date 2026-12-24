@@ -755,7 +755,7 @@ public final class ToolCatalog {
         hint(
                 metas,
                 "start_free_time",
-                "- When the owner releases you (\"do your own thing\", \"do whatever you want\"), call start_free_time with their hint as wish; call end_free_time when they call you back.");
+                "- When the owner releases you (\"do your own thing\", \"do whatever you want\"), call start_free_time with their hint as wish and an optional lasting priority; call end_free_time when they call you back.");
         hint(
                 metas,
                 "choose_activity",

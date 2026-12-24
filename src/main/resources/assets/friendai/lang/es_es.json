@@ -1404,5 +1404,11 @@
   "friendai.menu.recovery.delete": "Olvidar",
   "friendai.menu.recovery.delete_confirm": "¿Seguro?",
   "friendai.queue.note.running_hold": "%s",
-  "friendai.skin.error.cancelled": "No se eligió ningún aspecto."
+  "friendai.skin.error.cancelled": "No se eligió ningún aspecto.",
+  "friendai.freetime.priority.none": "sin preferencia",
+  "friendai.freetime.priority.food_and_farming": "comida y agricultura",
+  "friendai.freetime.priority.base_and_workshop": "base y taller",
+  "friendai.command.freetime.priority.set": "Preferencia de tiempo libre guardada: %s.",
+  "friendai.command.freetime.priority.unknown": "Preferencia de tiempo libre desconocida: %s (usa none, food_and_farming o base_and_workshop).",
+  "friendai.command.freetime.status.preference": "Preferencia de tiempo libre: %s%s"
 }

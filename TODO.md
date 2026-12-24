@@ -257,7 +257,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add pure autonomy tests for a bare base, an already equipped companion, partial verified progress, and a blocked or already reserved prerequisite. Add a scripted `FreeTimeTests` scenario spanning multiple shifts where one step supplies a real deficit, the next crafts or places the needed facility, and a later shift advances only after checking the world result. Interrupt with an owner order and reload between shifts. The same unfinished milestone resumes without recreating completed work. Two siblings do not claim the same shared facility. Disabled construction selects permissible work or waits with a concrete reason. Existing `BaseAgendaTest`, `ProgressionLadderTest`, `ShiftPolicyTest` and `ShiftOutcomeTest` stay green. Record a manual survival session for the pace and usefulness of the choices.
 
-- [ ] **831. Let the owner set a lasting free-time priority.**
+- [x] **831. Let the owner set a lasting free-time priority.**
 
   **Problem and observable result.** The owner can release a companion with a free-time wish, such as focusing on food. The wish is fed to the director as text. Let the owner explicitly set, inspect, change or clear a preference that continues across shifts and reloads. For example, a food-and-farming preference should favor eligible food work while a base and workshop preference should favor eligible facility work.
 

@@ -11,7 +11,9 @@ public record FreeTimeStatus(
         String plannerModel,
         String milestone,
         String developmentNext,
-        String blocker) {
+        String blocker,
+        String preference,
+        String preferenceNote) {
 
     public static final int MAX_ACTIVITY = 200;
     public static final int MAX_TEXT = 160;
@@ -27,23 +29,25 @@ public record FreeTimeStatus(
         milestone = cut(milestone, MAX_TEXT);
         developmentNext = cut(developmentNext, MAX_TEXT);
         blocker = cut(blocker, MAX_TEXT);
+        preference = cut(preference, MAX_TEXT);
+        preferenceNote = cut(preferenceNote, MAX_ACTIVITY);
     }
 
     public FreeTimeStatus(
             boolean on, String activity, String why, String next, String budget, String last, String plannerModel) {
-        this(on, activity, why, next, budget, last, plannerModel, "", "", "");
+        this(on, activity, why, next, budget, last, plannerModel, "", "", "", "", "");
     }
 
     public FreeTimeStatus(boolean on, String activity, String why, String next, String budget, String last) {
-        this(on, activity, why, next, budget, last, "", "", "", "");
+        this(on, activity, why, next, budget, last, "", "", "", "", "", "");
     }
 
     public static FreeTimeStatus off() {
-        return new FreeTimeStatus(false, "", "", "", "", "", "", "", "", "");
+        return new FreeTimeStatus(false, "", "", "", "", "", "", "", "", "", "", "");
     }
 
     public static FreeTimeStatus off(String plannerModel) {
-        return new FreeTimeStatus(false, "", "", "", "", "", plannerModel, "", "", "");
+        return new FreeTimeStatus(false, "", "", "", "", "", plannerModel, "", "", "", "", "");
     }
 
     /**
@@ -70,8 +74,32 @@ public record FreeTimeStatus(
         String milestone = development == null ? "" : DevelopmentPlan.goal(development.milestoneId());
         String developmentNext = development == null ? "" : development.nextStep();
         String blocker = development == null ? "" : development.blocker();
+        String preference = state.priority().active() ? state.priority().label() : "";
+        String preferenceNote = preferenceNote(state, shift, blocker);
         return new FreeTimeStatus(
-                state.on(), activity, why, next, budget, last, plannerModel, milestone, developmentNext, blocker);
+                state.on(),
+                activity,
+                why,
+                next,
+                budget,
+                last,
+                plannerModel,
+                milestone,
+                developmentNext,
+                blocker,
+                preference,
+                preferenceNote);
+    }
+
+    private static String preferenceNote(FreeTime state, Shift shift, String blocker) {
+        if (!state.priority().active()) return "";
+        if (shift != null && !state.priority().favors(shift.need())) {
+            return ShiftPolicy.cancelsRunningShift(shift.need())
+                    ? "urgent need first: " + shift.need()
+                    : "active shift first: " + shift.need();
+        }
+        if (!blocker.isBlank()) return blocker;
+        return "";
     }
 
     private static String lastLine(ShiftRecord record) {

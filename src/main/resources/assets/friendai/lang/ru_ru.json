@@ -1404,5 +1404,11 @@
   "friendai.menu.recovery.delete": "Забыть",
   "friendai.menu.recovery.delete_confirm": "Точно?",
   "friendai.queue.note.running_hold": "%s",
-  "friendai.skin.error.cancelled": "Скин не выбран."
+  "friendai.skin.error.cancelled": "Скин не выбран.",
+  "friendai.freetime.priority.none": "без предпочтения",
+  "friendai.freetime.priority.food_and_farming": "еда и фермерство",
+  "friendai.freetime.priority.base_and_workshop": "база и мастерская",
+  "friendai.command.freetime.priority.set": "Предпочтение свободного времени сохранено: %s.",
+  "friendai.command.freetime.priority.unknown": "Неизвестное предпочтение свободного времени: %s (используйте none, food_and_farming или base_and_workshop).",
+  "friendai.command.freetime.status.preference": "Предпочтение свободного времени: %s%s"
 }

@@ -31,10 +31,33 @@ public final class DevelopmentPlan {
             boolean allowBuilding,
             boolean hasCraftingTable,
             boolean hasFurnace,
-            long nowMillis) {
+            long nowMillis,
+            FreeTimePriority priority) {
         public Facts {
             gearStage = gearStage == null ? "" : gearStage;
             missingGear = missingGear == null ? List.of() : List.copyOf(missingGear);
+            priority = priority == null ? FreeTimePriority.NONE : priority;
+        }
+
+        public Facts(
+                BaseAgenda.Facilities facilities,
+                int crewSize,
+                String gearStage,
+                List<String> missingGear,
+                boolean allowBuilding,
+                boolean hasCraftingTable,
+                boolean hasFurnace,
+                long nowMillis) {
+            this(
+                    facilities,
+                    crewSize,
+                    gearStage,
+                    missingGear,
+                    allowBuilding,
+                    hasCraftingTable,
+                    hasFurnace,
+                    nowMillis,
+                    FreeTimePriority.NONE);
         }
     }
 
@@ -98,6 +121,13 @@ public final class DevelopmentPlan {
             } else if (active.sharedFacility() && claimed.contains(active.id())) {
                 // A duplicate claim cannot survive: release it and choose another permitted milestone.
             } else {
+                if (facts.priority().active() && !facts.priority().favorsMilestone(active.id())) {
+                    Milestone favored = favoredCandidate(facts, claimed, blocked);
+                    if (favored != null) {
+                        State state = new State(favored.id(), facts.nowMillis(), favored.nextStep(), "");
+                        return new Resolution(state, favored, favored.nextStep(), "", false);
+                    }
+                }
                 State state = new State(active.id(), stored.startedMillis(), active.nextStep(), "");
                 return new Resolution(state, active, active.nextStep(), "", false);
             }
@@ -105,7 +135,7 @@ public final class DevelopmentPlan {
         boolean sawBuilding = false;
         boolean sawClaimed = false;
         boolean sawUnavailable = false;
-        for (Milestone candidate : candidates(facts)) {
+        for (Milestone candidate : FreeTimePriority.orderMilestones(candidates(facts), facts.priority())) {
             if (isComplete(candidate.id(), facts)) continue;
             if (candidate.sharedFacility() && claimed.contains(candidate.id())) {
                 sawClaimed = true;
@@ -133,6 +163,18 @@ public final class DevelopmentPlan {
             reason = "base and gear development complete";
         }
         return new Resolution(null, null, "", reason, completed);
+    }
+
+    private static Milestone favoredCandidate(Facts facts, Set<String> claimed, Set<String> blocked) {
+        for (Milestone candidate : candidates(facts)) {
+            if (!facts.priority().favorsMilestone(candidate.id())) continue;
+            if (isComplete(candidate.id(), facts)) continue;
+            if (candidate.sharedFacility() && claimed.contains(candidate.id())) continue;
+            if (blocked.contains(candidate.id())) continue;
+            if (candidate.building() && !facts.allowBuilding()) continue;
+            return candidate;
+        }
+        return null;
     }
 
     /** Every milestone that may be needed from these facts, in the early-survival order. */

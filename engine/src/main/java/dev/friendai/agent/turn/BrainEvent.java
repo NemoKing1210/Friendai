@@ -430,7 +430,8 @@ public sealed interface BrainEvent {
             java.util.List<String> recent,
             java.util.List<String> lessons,
             String wish,
-            String development)
+            String development,
+            String preference)
             implements BrainEvent {
         public FreeTimeShift {
             agenda = java.util.List.copyOf(agenda);
@@ -439,6 +440,17 @@ public sealed interface BrainEvent {
             ladder = ladder == null ? "" : ladder;
             wish = wish == null ? "" : wish;
             development = development == null ? "" : development;
+            preference = preference == null ? "" : preference;
+        }
+
+        public FreeTimeShift(
+                java.util.List<String> agenda,
+                String ladder,
+                java.util.List<String> recent,
+                java.util.List<String> lessons,
+                String wish,
+                String development) {
+            this(agenda, ladder, recent, lessons, wish, development, "");
         }
 
         public FreeTimeShift(
@@ -447,7 +459,7 @@ public sealed interface BrainEvent {
                 java.util.List<String> recent,
                 java.util.List<String> lessons,
                 String wish) {
-            this(agenda, ladder, recent, lessons, wish, "");
+            this(agenda, ladder, recent, lessons, wish, "", "");
         }
 
         @Override
@@ -470,6 +482,12 @@ public sealed interface BrainEvent {
             }
             if (!development.isBlank()) {
                 sb.append("\nDevelopment milestone: ").append(development);
+            }
+            if (!preference.isBlank()) {
+                sb.append("\nOwner free-time preference: ")
+                        .append(preference)
+                        .append(
+                                "; favor eligible work for it while keeping safety, owner orders and existing wishes first.");
             }
             section(sb, "Recent shifts:", recent);
             section(sb, "Lessons:", lessons);

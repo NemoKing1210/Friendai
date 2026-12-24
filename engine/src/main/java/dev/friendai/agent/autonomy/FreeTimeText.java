@@ -248,6 +248,11 @@ public final class FreeTimeText {
         if (!status.next().isBlank()) {
             sb.append("; next: ").append(status.next());
         }
+        if (!status.preference().isBlank()) {
+            sb.append("; preference: ").append(status.preference());
+            if (!status.preferenceNote().isBlank())
+                sb.append(" (").append(status.preferenceNote()).append(')');
+        }
         if (!status.milestone().isBlank()) {
             sb.append("; improving: ").append(status.milestone());
             if (!status.developmentNext().isBlank()) sb.append("; next step: ").append(status.developmentNext());

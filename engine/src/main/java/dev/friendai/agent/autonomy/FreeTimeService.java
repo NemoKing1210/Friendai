@@ -475,7 +475,8 @@ public final class FreeTimeService {
                     s.companionShifts(),
                     s.awaitingCompanions(),
                     byBody,
-                    s.development());
+                    s.development(),
+                    s.priority());
         });
     }
 
@@ -498,7 +499,8 @@ public final class FreeTimeService {
                     s.companionShifts(),
                     s.awaitingCompanions(),
                     s.companionCooldowns(),
-                    s.development());
+                    s.development(),
+                    s.priority());
         });
     }
 
@@ -528,6 +530,32 @@ public final class FreeTimeService {
                     s.companionShifts(),
                     s.awaitingCompanions(),
                     s.companionCooldowns(),
+                    next,
+                    s.priority());
+        });
+    }
+
+    /** Stores the lasting owner free-time preference; {@link FreeTimePriority#NONE} clears it. */
+    public FreeTime setPriority(UUID owner, FreeTimePriority priority) {
+        FreeTimePriority next = priority == null ? FreeTimePriority.NONE : priority;
+        return update(owner, s -> {
+            if (s.priority() == next) return s;
+            return new FreeTime(
+                    s.on(),
+                    s.origin(),
+                    s.wish(),
+                    s.sinceMillis(),
+                    s.shift(),
+                    s.awaitingChoice(),
+                    s.nextShiftId(),
+                    s.history(),
+                    s.lessons(),
+                    s.cooldownUntil(),
+                    s.away(),
+                    s.companionShifts(),
+                    s.awaitingCompanions(),
+                    s.companionCooldowns(),
+                    s.development(),
                     next);
         });
     }
@@ -593,6 +621,7 @@ public final class FreeTimeService {
                 shifts,
                 awaitingCompanions,
                 s.companionCooldowns(),
-                s.development());
+                s.development(),
+                s.priority());
     }
 }

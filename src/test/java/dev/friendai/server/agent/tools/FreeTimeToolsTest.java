@@ -69,7 +69,10 @@ class FreeTimeToolsTest {
                 spec(tools, "choose_activity").description());
         assertEquals(
                 JsonParser.parseString("{\"type\":\"object\",\"properties\":{\"wish\":{\"type\":\"string\","
-                        + "\"description\":\"The owner's hint, like 'focus on food'; optional\"}}}"),
+                        + "\"description\":\"The owner's hint, like 'focus on food'; optional\"},"
+                        + "\"priority\":{\"type\":\"string\","
+                        + "\"description\":\"Lasting owner preference: none, food_and_farming or base_and_workshop; omit to keep it\","
+                        + "\"enum\":[\"none\",\"food_and_farming\",\"base_and_workshop\"]}}}"),
                 spec(tools, "start_free_time").parametersSchema());
         assertEquals(
                 JsonParser.parseString("{\"type\":\"object\",\"properties\":{}}"),

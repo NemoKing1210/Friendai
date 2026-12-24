@@ -76,6 +76,9 @@ public final class FreeTimeSave {
             development.add(companion.toString(), row);
         });
         if (!development.isEmpty()) root.add("development", development);
+        if (state.priority() != FreeTimePriority.NONE) {
+            root.addProperty("priority", state.priority().name());
+        }
         root.add("away", strings(state.away()));
         return root.toString();
     }
@@ -176,6 +179,11 @@ public final class FreeTimeSave {
                     }
                 }
             }
+            FreeTimePriority priority = FreeTimePriority.NONE;
+            if (root.has("priority") && root.get("priority").isJsonPrimitive()) {
+                priority = FreeTimePriority.parse(root.get("priority").getAsString())
+                        .orElse(FreeTimePriority.NONE);
+            }
             return Optional.of(new FreeTime(
                     root.get("on").getAsBoolean(),
                     FreeTime.Origin.valueOf(root.get("origin").getAsString()),
@@ -191,7 +199,8 @@ public final class FreeTimeSave {
                     shifts,
                     awaitingCompanions,
                     companionCooldowns,
-                    development));
+                    development,
+                    priority));
         } catch (RuntimeException e) {
             return Optional.empty();
         }

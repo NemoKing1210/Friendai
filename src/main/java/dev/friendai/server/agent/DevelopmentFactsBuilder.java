@@ -35,7 +35,8 @@ final class DevelopmentFactsBuilder {
             PlaceService placeService,
             CompanionEntity companion,
             AutonomyFacts f,
-            AutonomySettings settings) {
+            AutonomySettings settings,
+            dev.friendai.agent.autonomy.FreeTimePriority priority) {
         UUID owner = companion.ownerUuid();
         List<CompanionEntity> crew = owner == null
                 ? List.of(companion)
@@ -120,6 +121,7 @@ final class DevelopmentFactsBuilder {
                 settings.allowBuilding(),
                 tableSeen || f.craftingTable(),
                 furnaceSeen || f.furnace(),
-                f.nowMillis());
+                f.nowMillis(),
+                priority);
     }
 }

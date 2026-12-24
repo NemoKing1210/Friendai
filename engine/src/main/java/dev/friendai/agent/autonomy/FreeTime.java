@@ -36,7 +36,8 @@ public record FreeTime(
         Map<CompanionId, Shift> companionShifts,
         Set<CompanionId> awaitingCompanions,
         Map<CompanionId, Map<NeedKind, Long>> companionCooldowns,
-        Map<CompanionId, DevelopmentPlan.State> development) {
+        Map<CompanionId, DevelopmentPlan.State> development,
+        FreeTimePriority priority) {
 
     public static final int MAX_HISTORY = 5;
     public static final int MAX_LESSONS = 5;
@@ -75,7 +76,8 @@ public record FreeTime(
                 Map.of(),
                 Set.of(),
                 Map.of(),
-                Map.of());
+                Map.of(),
+                FreeTimePriority.NONE);
     }
 
     /** The roster shape without per-companion cooldowns. */
@@ -108,7 +110,8 @@ public record FreeTime(
                 companionShifts,
                 awaitingCompanions,
                 Map.of(),
-                Map.of());
+                Map.of(),
+                FreeTimePriority.NONE);
     }
 
     /** The roster shape with per-companion cooldowns but no stored development milestones yet. */
@@ -142,7 +145,44 @@ public record FreeTime(
                 companionShifts,
                 awaitingCompanions,
                 companionCooldowns,
-                Map.of());
+                Map.of(),
+                FreeTimePriority.NONE);
+    }
+
+    /** The stored development map without an explicit owner preference yet. */
+    public FreeTime(
+            boolean on,
+            Origin origin,
+            String wish,
+            long sinceMillis,
+            Shift shift,
+            boolean awaitingChoice,
+            long nextShiftId,
+            List<ShiftRecord> history,
+            List<String> lessons,
+            Map<NeedKind, Long> cooldownUntil,
+            List<String> away,
+            Map<CompanionId, Shift> companionShifts,
+            Set<CompanionId> awaitingCompanions,
+            Map<CompanionId, Map<NeedKind, Long>> companionCooldowns,
+            Map<CompanionId, DevelopmentPlan.State> development) {
+        this(
+                on,
+                origin,
+                wish,
+                sinceMillis,
+                shift,
+                awaitingChoice,
+                nextShiftId,
+                history,
+                lessons,
+                cooldownUntil,
+                away,
+                companionShifts,
+                awaitingCompanions,
+                companionCooldowns,
+                development,
+                FreeTimePriority.NONE);
     }
 
     /** Why free time began. */
@@ -203,6 +243,7 @@ public record FreeTime(
             });
         }
         development = Collections.unmodifiableMap(milestones);
+        priority = priority == null ? FreeTimePriority.NONE : priority;
     }
 
     /** The durable development milestone for one companion, or null when none is active. */
@@ -269,7 +310,8 @@ public record FreeTime(
                 companionShifts,
                 awaitingCompanions,
                 companionCooldowns,
-                development);
+                development,
+                priority);
     }
 
     /** Every active shift, in insertion order, for owner-wide stop and reporting. */

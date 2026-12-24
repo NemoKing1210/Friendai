@@ -1404,5 +1404,11 @@
   "friendai.menu.recovery.delete": "忘记",
   "friendai.menu.recovery.delete_confirm": "确定吗？",
   "friendai.queue.note.running_hold": "%s",
-  "friendai.skin.error.cancelled": "没有选择皮肤。"
+  "friendai.skin.error.cancelled": "没有选择皮肤。",
+  "friendai.freetime.priority.none": "无偏好",
+  "friendai.freetime.priority.food_and_farming": "食物与农业",
+  "friendai.freetime.priority.base_and_workshop": "基地与工坊",
+  "friendai.command.freetime.priority.set": "空闲时间偏好已保存：%s。",
+  "friendai.command.freetime.priority.unknown": "未知的空闲时间偏好：%s（请使用 none、food_and_farming 或 base_and_workshop）。",
+  "friendai.command.freetime.status.preference": "空闲时间偏好：%s%s"
 }

@@ -144,7 +144,7 @@ public final class ShiftPolicy {
         if (directorAllowed(budget, f.nowMillis(), perHour)) {
             return new Director();
         }
-        for (NeedKind kind : FALLBACK_ORDER) {
+        for (NeedKind kind : FreeTimePriority.fallbackOrder(state.priority(), FALLBACK_ORDER)) {
             for (Need need : needs) {
                 if (need.kind() == kind) {
                     return new Fallback(need);

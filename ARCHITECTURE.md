@@ -416,9 +416,12 @@ plan; there is no second scheduler.
     `AwaySummary`, `DevelopmentPlan` (one durable milestone per companion from `BaseAgenda` facilities and
     `ProgressionLadder` gear, with measurable completion, bounded material target and next step; sibling claims skip
     shared facilities, construction permissions filter building steps, and unavailable prerequisites keep a concrete
-    blocker; `FreeTimeSave` stores the small optional `development` map with backward loading), `FreeTimeStatus`/`FreeTimeText`
-    (owner and model lines, including the milestone, next step and blocker); at most two model requests per shift, and
-    a failed shift is not replanned).
+    blocker; `FreeTimePriority` is the owner's lasting free-time preference (none, food and farming, or base and
+    workshop) that only ranks eligible non-urgent needs and milestones, while safety reflexes, owner orders, wishes
+    and permissions stay first; `FreeTimeSave` stores the optional `development` map and `priority` with backward
+    loading), `FreeTimeStatus`/`FreeTimeText` (owner and model lines, including the milestone, next step, blocker,
+    preference and any reason for temporary other work); at most two model requests per shift, and a failed shift is
+    not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
     `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread; resolves and persists the
     companion's development milestone each tick from live facilities and sibling claims, emits `shift.development` on a

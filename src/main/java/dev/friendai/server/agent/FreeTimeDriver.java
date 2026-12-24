@@ -11,6 +11,7 @@ import dev.friendai.agent.autonomy.DevelopmentPlan;
 import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
+import dev.friendai.agent.autonomy.FreeTimePriority;
 import dev.friendai.agent.autonomy.FreeTimeService;
 import dev.friendai.agent.autonomy.FreeTimeStatus;
 import dev.friendai.agent.autonomy.FreeTimeText;
@@ -408,6 +409,11 @@ public final class FreeTimeDriver {
 
     public FreeTime state(UUID owner) {
         return service().state(owner);
+    }
+
+    /** Stores or clears the lasting owner preference for free time; it survives shifts and reloads. */
+    public void setPriority(UUID owner, FreeTimePriority priority) {
+        service().setPriority(owner, priority);
     }
 
     /** What free time is doing, why, what it will decide next and what the budget allows. */
@@ -1279,7 +1285,8 @@ public final class FreeTimeDriver {
             AutonomyFacts f,
             AutonomySettings s,
             long nowMillis) {
-        DevelopmentPlan.Facts devFacts = DevelopmentFactsBuilder.build(server, placeService, companion, f, s);
+        DevelopmentPlan.Facts devFacts =
+                DevelopmentFactsBuilder.build(server, placeService, companion, f, s, state.priority());
         Set<String> claimed = new java.util.LinkedHashSet<>();
         for (CompanionEntity other : CompanionManager.get(server).loadedForOwner(owner)) {
             if (other == companion) continue;
@@ -1296,7 +1303,7 @@ public final class FreeTimeDriver {
         CompanionId companionId = companion.companionId().orElseThrow();
         FreeTime state = service().state(owner).forCompanion(companionId);
         AutonomySettings s = config.get().autonomy.toSettings();
-        List<String> agenda = NeedsAssessor.assess(f, state, s).stream()
+        List<String> agenda = FreeTimePriority.orderNeeds(NeedsAssessor.assess(f, state, s), state.priority()).stream()
                 .map(need -> "- " + need.kind().name() + ": " + need.text() + " (urgency " + need.urgency() + ")")
                 .toList();
         service().awaitChoice(owner, companionId);
@@ -1312,7 +1319,8 @@ public final class FreeTimeDriver {
                         FreeTimeText.recent(state),
                         state.lessons(),
                         state.wish(),
-                        DevelopmentPlan.promptLine(development)));
+                        DevelopmentPlan.promptLine(development),
+                        state.priority().active() ? state.priority().label() : ""));
     }
 
     /**

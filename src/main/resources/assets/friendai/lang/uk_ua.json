@@ -1404,5 +1404,11 @@
   "friendai.menu.recovery.delete": "Забути",
   "friendai.menu.recovery.delete_confirm": "Точно?",
   "friendai.queue.note.running_hold": "%s",
-  "friendai.skin.error.cancelled": "Скін не вибрано."
+  "friendai.skin.error.cancelled": "Скін не вибрано.",
+  "friendai.freetime.priority.none": "без пріоритету",
+  "friendai.freetime.priority.food_and_farming": "їжа та фермерство",
+  "friendai.freetime.priority.base_and_workshop": "база та майстерня",
+  "friendai.command.freetime.priority.set": "Пріоритет вільного часу збережено: %s.",
+  "friendai.command.freetime.priority.unknown": "Невідомий пріоритет вільного часу: %s (використовуйте none, food_and_farming або base_and_workshop).",
+  "friendai.command.freetime.status.preference": "Пріоритет вільного часу: %s%s"
 }

@@ -1939,6 +1939,129 @@ public class FreeTimeTests {
         });
     }
 
+    /** A lasting owner priority survives reloads and orders, while urgent needs and permissions stay ahead. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aLastingFreeTimePrioritySurvivesReloadAndYieldsToUrgentNeedsAndOwnerOrders(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        var driver = driver(h);
+        var brains = runtime.sessions();
+        brains.setPlannerOverride(owner, input -> CompletableFuture.completedFuture(jumpPlan()));
+        dev.friendai.foundation.companion.CompanionId body = c.companionId().orElseThrow();
+        driver.setPriority(owner, dev.friendai.agent.autonomy.FreeTimePriority.FOOD_AND_FARMING);
+        h.assertValueEqual(
+                driver.state(owner).priority(),
+                dev.friendai.agent.autonomy.FreeTimePriority.FOOD_AND_FARMING,
+                "the owner preference is stored");
+        var reloaded = dev.friendai.agent.autonomy.FreeTimeSave.decode(
+                        dev.friendai.agent.autonomy.FreeTimeSave.encode(driver.state(owner)))
+                .orElseThrow();
+        h.assertValueEqual(
+                reloaded.priority(),
+                dev.friendai.agent.autonomy.FreeTimePriority.FOOD_AND_FARMING,
+                "the preference survives a save and reload");
+        runtime.freeTime().update(owner, ignored -> reloaded);
+
+        long now = System.currentTimeMillis() + 120_000L;
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        FreeTimeTickTestAccess.tick(driver, c, now);
+        var state = driver.state(owner);
+        h.assertTrue(state.awaitingChoice(), "the director is asked to choose");
+        h.assertValueEqual(
+                state.developmentFor(body).milestoneId(),
+                "FOOD",
+                "food preference ranks the eligible food milestone first");
+        var status = driver.status(owner);
+        h.assertTrue(status.preference().contains("food"), "status shows the effective preference: " + status);
+        h.assertTrue(
+                dev.friendai.agent.autonomy.FreeTimeText.statusLine(status).contains("preference: food and farming"),
+                dev.friendai.agent.autonomy.FreeTimeText.statusLine(status));
+
+        var chosen = driver.choose(c, "practise jumping", List.of(), "", 5, "GEAR");
+        h.assertFalse(chosen.error(), chosen.content());
+        var otherWork = driver.status(owner);
+        h.assertTrue(
+                otherWork.preferenceNote().contains("active shift first: GEAR"),
+                "status explains temporary other work: " + otherWork);
+
+        driver.stop(owner, "owner order");
+        var stopped = driver.state(owner);
+        h.assertFalse(stopped.on(), "owner order ended free time");
+        h.assertValueEqual(
+                stopped.priority(),
+                dev.friendai.agent.autonomy.FreeTimePriority.FOOD_AND_FARMING,
+                "the owner order leaves the preference intact");
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        FreeTimeTickTestAccess.tick(driver, c, now + 240_000L);
+        var resumed = driver.state(owner);
+        h.assertTrue(resumed.awaitingChoice(), "the director is asked again after the order");
+        h.assertTrue(
+                "FOOD".equals(resumed.developmentFor(body).milestoneId()),
+                "the preferred milestone resumes after the owner order");
+        driver.stop(owner, "test over");
+
+        // A hungry companion still gets the urgent reflex ahead of the preference.
+        var bread = new ItemStack(Items.BREAD, 2);
+        c.inventory().addItem(bread);
+        drainHunger(h, c, 0);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        FreeTimeTickTestAccess.tick(driver, c, now + 300_000L);
+        var hungry = driver.state(owner);
+        h.assertTrue(
+                hungry.shift() != null && hungry.shift().need() == NeedKind.HUNGER,
+                "the urgent hunger reflex ignores the preference: " + hungry);
+        driver.stop(owner, "test over");
+        c.hunger().eat(20, 1.0f);
+
+        // A prohibited building milestone waits with a concrete reason instead of being selected or run.
+        var off = runtime.config();
+        boolean previousBuilding = off.autonomy.allowBuilding;
+        try {
+            off.autonomy.allowBuilding = false;
+            runtime.applyConfig(off);
+            runtime.freeTime()
+                    .setDevelopment(
+                            owner,
+                            body,
+                            new dev.friendai.agent.autonomy.DevelopmentPlan.State(
+                                    "SHELTER", 500L, "build a house", ""));
+            driver.setPriority(owner, dev.friendai.agent.autonomy.FreeTimePriority.BASE_AND_WORKSHOP);
+            driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+            FreeTimeTickTestAccess.tick(driver, c, now + 360_000L);
+            var blocked = driver.state(owner);
+            var milestone = blocked.developmentFor(body);
+            h.assertTrue(
+                    milestone != null && "SHELTER".equals(milestone.milestoneId()),
+                    "the milestone waits: " + milestone);
+            h.assertValueEqual(milestone.blocker(), "construction is disabled", "the reason is concrete");
+            var blockedStatus = driver.status(owner);
+            h.assertTrue(
+                    blockedStatus.preferenceNote().contains("construction is disabled"),
+                    blockedStatus.preferenceNote());
+            driver.stop(owner, "test over");
+        } finally {
+            off.autonomy.allowBuilding = previousBuilding;
+            runtime.applyConfig(off);
+        }
+
+        // Clearing the preference returns the default behavior and is saved too.
+        driver.setPriority(owner, dev.friendai.agent.autonomy.FreeTimePriority.NONE);
+        h.assertValueEqual(
+                driver.state(owner).priority(),
+                dev.friendai.agent.autonomy.FreeTimePriority.NONE,
+                "clearing restores the default");
+        h.assertValueEqual(
+                dev.friendai.agent.autonomy.FreeTimeSave.decode(
+                                dev.friendai.agent.autonomy.FreeTimeSave.encode(driver.state(owner)))
+                        .orElseThrow()
+                        .priority(),
+                dev.friendai.agent.autonomy.FreeTimePriority.NONE,
+                "the cleared preference stays cleared after reload");
+        h.succeed();
+    }
+
     /** An owner who is online, whose brain never reaches a real model. */
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();

@@ -166,6 +166,7 @@ public final class AwaySummary {
                 s.companionShifts(),
                 s.awaitingCompanions(),
                 s.companionCooldowns(),
-                s.development());
+                s.development(),
+                s.priority());
     }
 }

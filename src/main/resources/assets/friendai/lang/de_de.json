@@ -1404,5 +1404,11 @@
   "friendai.menu.recovery.delete": "Vergessen",
   "friendai.menu.recovery.delete_confirm": "Sicher?",
   "friendai.queue.note.running_hold": "%s",
-  "friendai.skin.error.cancelled": "Es wurde kein Skin ausgewählt."
+  "friendai.skin.error.cancelled": "Es wurde kein Skin ausgewählt.",
+  "friendai.freetime.priority.none": "keine Vorliebe",
+  "friendai.freetime.priority.food_and_farming": "Essen und Landwirtschaft",
+  "friendai.freetime.priority.base_and_workshop": "Basis und Werkstatt",
+  "friendai.command.freetime.priority.set": "Freizeit-Vorliebe gespeichert: %s.",
+  "friendai.command.freetime.priority.unknown": "Unbekannte Freizeit-Vorliebe: %s (nutze none, food_and_farming oder base_and_workshop).",
+  "friendai.command.freetime.status.preference": "Freizeit-Vorliebe: %s%s"
 }

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.396.0] - 2026-12-24
+
+### Added
+- Owners can set, inspect, change or clear a lasting free-time preference for food and farming or for the base and workshop with `start_free_time` or `/friendai freetime priority`, and see it in the free-time status with the reason when other work temporarily runs first. The preference persists across shifts and reloads, ranks eligible non-urgent needs and development milestones without overriding urgent self-care, owner orders, wishes or disabled construction, and old saves keep their current behavior.
+
 ## [0.395.0] - 2026-12-24
 
 ### Added
