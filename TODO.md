@@ -217,7 +217,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A scripted free-time test feeds a known failed planner outcome. Shift.end records the specific cause while no task is reported as started.
 
-- [ ] **827. Keep a started spoken reply together within bounded playback.**
+- [x] **827. Keep a started spoken reply together within bounded playback.**
 
   **Problem and observable result.** Two chunks became too old before playback in a busy exchange. The timer measures arrival age independently of whether a reply has started playing.
 

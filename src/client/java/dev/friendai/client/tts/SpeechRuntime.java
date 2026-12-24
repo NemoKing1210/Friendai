@@ -18,6 +18,7 @@ import dev.friendai.features.speech.VoicePreset;
 import dev.friendai.features.speech.VoiceReadiness;
 import dev.friendai.features.speech.tts.OsVoice;
 import dev.friendai.features.speech.tts.PlaybackGate;
+import dev.friendai.features.speech.tts.SpeechContinuity;
 import dev.friendai.features.speech.tts.SpeechEngine;
 import dev.friendai.features.speech.tts.SpeechGate;
 import dev.friendai.features.speech.tts.SpeechLookahead;
@@ -74,8 +75,10 @@ import org.slf4j.LoggerFactory;
 public final class SpeechRuntime {
     private static final Logger LOGGER = LoggerFactory.getLogger("friendai/tts");
     private static final long ERROR_TOAST_INTERVAL_MS = 10_000;
-    /** A queued line older than this is stale: it is dropped and logged instead of being spoken long after its turn. */
-    private static final long MAX_QUEUE_AGE_NANOS = TimeUnit.SECONDS.toNanos(10);
+    /** One policy for stale text and kept-together continuations of a started reply. */
+    private static final SpeechContinuity CONTINUITY = new SpeechContinuity();
+    /** Reply groups for local replies that did not come from a stream; negative so they never collide with stream ids. */
+    private static final AtomicLong NEXT_LOCAL_REPLY_GROUP = new AtomicLong(0L);
 
     private static final String NO_SYSTEM_VOICE = "friendai.voice.tts.error.no_system_voice";
 
@@ -268,6 +271,7 @@ public final class SpeechRuntime {
             logDroppedChunk(chunk, "queue_cleared", "queued");
         }
         SpeakingIndicator.clear();
+        CONTINUITY.clear();
         reportIncompleteStream();
         // Stop cuts the reply that is playing; it must not close the buffer, or every later reply of this session
         // would be refused as stale. A disconnect invalidates the buffer instead.
@@ -325,6 +329,7 @@ public final class SpeechRuntime {
             logDroppedChunk(chunk, "session_changed", "queued");
         }
         SpeakingIndicator.clear();
+        CONTINUITY.clear();
         STREAM.activate();
         deferredReplies.clear();
         cancelPendingSynthesis();
@@ -339,6 +344,7 @@ public final class SpeechRuntime {
         reportIncompleteStream();
         STREAM.invalidate();
         deferredReplies.clear();
+        CONTINUITY.clear();
         invalidate();
     }
 
@@ -613,18 +619,19 @@ public final class SpeechRuntime {
         boolean startWorker = false;
         synchronized (LOCK) {
             if (closed || expectedSession == null || !expectedSession.equals(sessionId)) return;
+            // Every reply has one bounded group id, so a started multi-chunk line keeps its remaining chunks together.
+            long group = replyGroup != 0L ? replyGroup : NEXT_LOCAL_REPLY_GROUP.decrementAndGet();
             UUID companionId = plan.companionId();
             if (companionId != null) {
                 // A newer reply from the same companion supersedes its older waiting chunks, except the earlier
                 // sentences of the same streamed reply, which belong to the line being spoken now.
                 superseded = QUEUE.removeIf(
                         existing -> companionId.equals(existing.plan().companionId())
-                                && !(replyGroup != 0L && existing.replyGroup() == replyGroup));
+                                && !(group != 0L && existing.replyGroup() == group));
             }
             long queuedAt = System.nanoTime();
             for (String chunk : chunks) {
-                Chunk dropped =
-                        QUEUE.offer(new Chunk(chunk, plan, expectedSession, queuedAt, replyGroup), ownerDirected);
+                Chunk dropped = QUEUE.offer(new Chunk(chunk, plan, expectedSession, queuedAt, group), ownerDirected);
                 if (dropped != null) {
                     evicted.add(dropped);
                 }
@@ -635,6 +642,7 @@ public final class SpeechRuntime {
             }
         }
         for (Chunk chunk : superseded) {
+            CONTINUITY.forget(chunk.replyGroup());
             logDroppedChunk(chunk, "superseded", "queued");
         }
         for (Chunk chunk : evicted) {
@@ -715,7 +723,7 @@ public final class SpeechRuntime {
                 if (closed || !chunk.sessionId().equals(sessionId)) {
                     continue;
                 }
-                if (System.nanoTime() - chunk.queuedNanos() > MAX_QUEUE_AGE_NANOS) {
+                if (!CONTINUITY.mayPlay(chunk.replyGroup(), chunk.queuedNanos(), System.nanoTime())) {
                     logDroppedChunk(chunk, "stale", "queued");
                     continue;
                 }
@@ -835,6 +843,7 @@ public final class SpeechRuntime {
                         LogEvents.SPEECH_DROP,
                         "synthesis cancelled",
                         plan,
+                        chunk.replyGroup(),
                         queueWaitNanos,
                         engineNanos,
                         Math.max(0L, (done >= 0 ? done : System.nanoTime()) - synthesisStart),
@@ -870,6 +879,7 @@ public final class SpeechRuntime {
                             LogEvents.SPEECH_DROP,
                             "playback cancelled before output",
                             plan,
+                            chunk.replyGroup(),
                             queueWaitNanos,
                             engineNanos,
                             synthesisNanos,
@@ -885,6 +895,7 @@ public final class SpeechRuntime {
             try {
                 TtsClip varied = VoiceVariation.apply(clip, VoiceVariation.forSlot(plan.voiceSlot()));
                 long playbackStart = System.nanoTime();
+                CONTINUITY.playbackStarted(chunk.replyGroup(), playbackStart);
                 try {
                     SpeechBackend.Outcome outcome = OUTPUT.play(
                             varied,
@@ -902,6 +913,7 @@ public final class SpeechRuntime {
                             LogEvents.SPEECH_PLAY,
                             completed ? "playback completed" : "playback cancelled",
                             plan,
+                            chunk.replyGroup(),
                             queueWaitNanos,
                             engineNanos,
                             synthesisNanos,
@@ -914,6 +926,7 @@ public final class SpeechRuntime {
                             LogEvents.SPEECH_ERROR,
                             "playback failed",
                             plan,
+                            chunk.replyGroup(),
                             queueWaitNanos,
                             engineNanos,
                             synthesisNanos,
@@ -939,6 +952,7 @@ public final class SpeechRuntime {
             String event,
             String message,
             Plan plan,
+            long replyGroup,
             long queueNanos,
             long engineNanos,
             long synthesisNanos,
@@ -946,7 +960,7 @@ public final class SpeechRuntime {
             String outcome,
             String phase) {
         Map<String, String> data =
-                timingFacts(plan, queueNanos, engineNanos, synthesisNanos, playbackNanos, outcome, phase);
+                timingFacts(plan, replyGroup, queueNanos, engineNanos, synthesisNanos, playbackNanos, outcome, phase);
         logSpeech(level, event, message, plan == null ? null : plan.companionId(), data);
         long queueMs = Math.max(0L, queueNanos) / 1_000_000L;
         long engineMs = Math.max(0L, engineNanos) / 1_000_000L;
@@ -976,6 +990,7 @@ public final class SpeechRuntime {
                 LogEvents.SPEECH_DROP,
                 "queued speech dropped: " + outcome,
                 chunk.plan(),
+                chunk.replyGroup(),
                 queueNanos,
                 0L,
                 0L,
@@ -986,6 +1001,7 @@ public final class SpeechRuntime {
 
     private static Map<String, String> timingFacts(
             Plan plan,
+            long replyGroup,
             long queueNanos,
             long engineNanos,
             long synthesisNanos,
@@ -995,6 +1011,7 @@ public final class SpeechRuntime {
         Map<String, String> data = new java.util.LinkedHashMap<>();
         data.put("phase", phase);
         data.put("outcome", outcome);
+        data.put("replyGroup", Long.toString(replyGroup));
         data.put("backend", plan == null ? "" : String.valueOf(plan.backend()));
         data.put("local", Boolean.toString(plan != null && plan.settings().local()));
         data.put("queueMs", Long.toString(Math.max(0L, queueNanos) / 1_000_000L));

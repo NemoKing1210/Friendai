@@ -142,6 +142,59 @@ class SpeechLookaheadTest {
         assertEquals(0, secondSyntheses.get());
     }
 
+    @Test
+    void aQueuedSpeakerAndMultiPartReplyKeepPlayingInOrderWithinTheBudget() {
+        // Same queue and clip timings as the runtime model: one 9 s speaker clip before a two-part reply.
+        SpeechLookahead.Job<String> speaker =
+                new FakeJob(() -> CompletableFuture.completedFuture("speaker"), clip -> {});
+        SpeechLookahead.Job<String> firstPart =
+                new FakeJob(() -> CompletableFuture.completedFuture("part one"), clip -> {});
+        SpeechLookahead.Job<String> secondPart =
+                new FakeJob(() -> CompletableFuture.completedFuture("part two"), clip -> {});
+        List<String> played = Collections.synchronizedList(new ArrayList<>());
+        Iterator<SpeechLookahead.Job<String>> jobs =
+                List.of(speaker, firstPart, secondPart).iterator();
+        SpeechContinuity continuity = new SpeechContinuity();
+        long[] now = {0L};
+        long[] firstReplyPlay = {-1L};
+        Supplier<SpeechLookahead.Job<String>> source = () -> {
+            if (!jobs.hasNext()) return null;
+            SpeechLookahead.Job<String> next = jobs.next();
+            return new SpeechLookahead.Job<>() {
+                @Override
+                public CompletableFuture<String> synthesize() {
+                    return next.synthesize();
+                }
+
+                @Override
+                public String await(CompletableFuture<String> synthesis) {
+                    return next.await(synthesis);
+                }
+
+                @Override
+                public void play(String clip) {
+                    long at = now[0];
+                    long group = "speaker".equals(clip) ? -1L : 7L;
+                    if (!continuity.mayPlay(group, 0L, at)) return;
+                    if (group == 7L) {
+                        if (firstReplyPlay[0] < 0) firstReplyPlay[0] = at;
+                        continuity.playbackStarted(group, at);
+                        now[0] += 4_000_000_000L;
+                    } else {
+                        now[0] += 9_000_000_000L;
+                    }
+                    played.add(clip);
+                }
+            };
+        };
+
+        SpeechLookahead.play(source);
+
+        assertEquals(List.of("speaker", "part one", "part two"), played);
+        assertEquals(9_000L, firstReplyPlay[0] / 1_000_000L, "first reply play waits behind the speaker clip");
+        assertEquals(1, continuity.activeGroups(), "one started multi-part reply group is tracked once");
+    }
+
     private static void await(CountDownLatch latch) {
         try {
             if (!latch.await(2, TimeUnit.SECONDS)) {

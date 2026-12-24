@@ -111,7 +111,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/social` | Mood, bond, topics, cadence, casual owner conversation policy and social memory | `MoodModel`, `BondLedger`, `BondRules`, `ConversationCadence`, `OwnerConversation`, `OwnerSmallTalk`, `TopicCandidates`, `SocialMemoryRepository`, `JokeBank` |
 | `features/speech` | Shared audio/PCM codecs, voice presets, readiness and submission outbox | `VoicePreset`, `VoiceReadiness`, `VoiceOutbox`, `PcmConverter`, `PcmResampler`, `WavCodec`, `PreparedRequest` |
 | `features/speech/stt` | Recognition protocols, presets and the local model catalogue | `SttProtocol`, `OpenAiSttProtocol`, `YandexSttProtocol`, `GoogleSttProtocol`, `SttPresets`, `LocalSttCatalog` |
-| `features/speech/tts` | TTS protocols, queue/gates, voice catalog and voice-chat pacing | `SpeechQueue`, `SpeechGate`, `SpeechText`, `TtsProtocol`, `TtsPresets`, `VoiceModels`, `VoiceFrames`, `FramePacer` |
+| `features/speech/tts` | TTS protocols, queue/gates, voice catalog and voice-chat pacing | `SpeechQueue`, `SpeechContinuity`, `SpeechGate`, `SpeechText`, `TtsProtocol`, `TtsPresets`, `VoiceModels`, `VoiceFrames`, `FramePacer` |
 | `features/speech/wake` | Wake-word state machine, capture session and model catalogue | `WakeWordPolicy`, `WakeCaptureSession`, `WakeModelCatalog` |
 | `features/survival/selfcare` | Self-care decisions, stock, effects and item marks | `SelfCarePlanner`, `SelfCareFacts`, `SelfCareStock`, `SelfCareEffect`, `SelfCareItem`, `AutoMealPolicy` |
 | `features/storage` | Storage query index, targets, keys and text | `StorageIndex`, `StorageTargets`, `StorageKey`, `ContainerRecord`, `StorageText`, `ChestSortGroups` |

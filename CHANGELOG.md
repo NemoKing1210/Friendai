@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.8] - 2026-12-24
+
+### Fixed
+- A spoken reply that has already started playing keeps its remaining sentences together during a busy exchange within a bounded playback budget, while replies that never started still expire and a stopped, replaced or disconnected reply loses its continuation.
+
 ## [0.393.7] - 2026-12-24
 
 ### Fixed
