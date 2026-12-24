@@ -18,6 +18,46 @@ public final class RoutineSave {
 
     private RoutineSave() {}
 
+    public static String encodeAll(List<Routine> routines) {
+        if (routines == null || routines.isEmpty()) return "{\"routines\":[]}";
+        if (routines.size() == 1) return encode(routines.getFirst());
+        if (routines.size() > Routine.MAX_ROUTINES) {
+            throw new IllegalArgumentException("at most " + Routine.MAX_ROUTINES + " routines are kept");
+        }
+        JsonArray array = new JsonArray();
+        for (Routine routine : routines) {
+            array.add(JsonParser.parseString(encode(routine)).getAsJsonObject());
+        }
+        JsonObject root = new JsonObject();
+        root.add("routines", array);
+        return root.toString();
+    }
+
+    /** Loads either the current multi-routine payload or a legacy single-routine payload as one bounded list. */
+    public static Optional<List<Routine>> decodeAll(String saved) {
+        if (saved == null || saved.isBlank() || saved.length() > MAX_INPUT) return Optional.empty();
+        try {
+            JsonObject root = JsonParser.parseString(saved).getAsJsonObject();
+            if (root.has("routines") && root.get("routines").isJsonArray()) {
+                JsonArray array = root.getAsJsonArray("routines");
+                if (array.size() > Routine.MAX_ROUTINES) return Optional.empty();
+                List<Routine> routines = new ArrayList<>();
+                java.util.Set<String> names = new java.util.HashSet<>();
+                for (JsonElement element : array) {
+                    if (element == null || !element.isJsonObject()) return Optional.empty();
+                    Optional<Routine> routine = decode(element.getAsJsonObject().toString());
+                    if (routine.isEmpty()) return Optional.empty();
+                    if (!names.add(routine.get().name().toLowerCase(java.util.Locale.ROOT))) return Optional.empty();
+                    routines.add(routine.get());
+                }
+                return Optional.of(List.copyOf(routines));
+            }
+        } catch (RuntimeException broken) {
+            return Optional.empty();
+        }
+        return decode(saved).map(List::of);
+    }
+
     public static String encode(Routine routine) {
         Routine.validate(routine);
         JsonObject root = new JsonObject();

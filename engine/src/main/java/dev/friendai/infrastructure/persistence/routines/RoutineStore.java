@@ -11,7 +11,7 @@ import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import dev.friendai.infrastructure.persistence.OwnerFileStore;
 import dev.friendai.infrastructure.persistence.OwnerStoreWriter;
 import java.nio.file.Path;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 /** Independently versioned owner routine. An absent or unreadable payload means the owner has no routine. */
@@ -30,20 +30,26 @@ public final class RoutineStore implements RoutineRepository, AutoCloseable {
     }
 
     @Override
-    public Optional<Routine> state(UUID owner) {
+    public List<Routine> all(UUID owner) {
         try {
-            return RoutineSave.decode(store.book(owner).payload);
+            return RoutineSave.decodeAll(store.book(owner).payload).orElse(List.of());
         } catch (UnsupportedStoreVersionException unsupported) {
             // A newer file is protected read-only by the owner store; the companion simply has no routine here.
-            return Optional.empty();
+            return List.of();
         }
     }
 
     @Override
-    public void save(UUID owner, Routine value) {
+    public void saveAll(UUID owner, List<Routine> values) {
         State state = store.book(owner);
-        state.payload = RoutineSave.encode(value);
+        List<Routine> copy = values == null ? List.of() : List.copyOf(values);
+        state.payload = copy.isEmpty() ? null : RoutineSave.encodeAll(copy);
         state.revision++;
+    }
+
+    @Override
+    public void save(UUID owner, Routine value) {
+        RoutineRepository.super.save(owner, value);
     }
 
     @Override
@@ -89,7 +95,7 @@ public final class RoutineStore implements RoutineRepository, AutoCloseable {
             File file = GSON.fromJson(json, File.class);
             if (file == null) throw new IllegalArgumentException("Empty routine file.");
             if (file.formatVersion() != FORMAT_VERSION) throw new UnsupportedStoreVersionException();
-            if (file.payload() != null && RoutineSave.decode(file.payload()).isEmpty())
+            if (file.payload() != null && RoutineSave.decodeAll(file.payload()).isEmpty())
                 throw new IllegalArgumentException("Invalid routine payload.");
             state.revision = Math.max(0, file.revision());
             state.payload = file.payload();

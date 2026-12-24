@@ -5,7 +5,7 @@
 ![Minecraft 26.3](https://img.shields.io/badge/Minecraft-26.3-62B47A)
 ![Fabric](https://img.shields.io/badge/Fabric-Loader-DBB69C)
 ![Java 25](https://img.shields.io/badge/Java-25-ED8B00)
-![Version](https://img.shields.io/badge/version-0.402.0-blue)
+![Version](https://img.shields.io/badge/version-0.403.0-blue)
 ![MIT](https://img.shields.io/badge/License-MIT-blue)
 
 <img src="src/main/resources/assets/friendai/icon.png" alt="Friendai icon" width="128" align="right">
@@ -53,7 +53,7 @@ When a shared facility milestone needs a real item and its placement, free sibli
 
 Tell the crew or one companion to follow another companion or the leader ("everyone follow the leader", "follow Ada"), and the leader can order nearby teammates to follow it; "follow me" returns everyone to following you. Keep teammates within speaking distance to hear them coordinate. They can ask each other about current work or carried supplies and occasionally chat during a lull. Ask one to share a specific item or a small mixed kit with a named teammate and watch the giver drop the whole bundle once for the receiver to pick up; two companions of yours can swap items in one trip, a request can relay what it receives to you or another teammate, and a blocked or partial pickup records the exact leftovers for a follow-up collection order.
 
-When a companion shows a plan for your approval, the Overview tab shows a pending plan card with the actual validated steps, expiry and Approve/Reject buttons; the card acts on that exact proposal, disappears when it expires or is replaced, and the `/friendai plan approve <id>` command keeps working.
+You can keep up to eight named recurring routines per owner, such as morning feeding and evening torch replenishment; each has its own due time, replacing or cancelling one leaves the others untouched, and a saved single routine loads as the first of the collection. When a companion shows a plan for your approval, the Overview tab shows a pending plan card with the actual validated steps, expiry and Approve/Reject buttons; the card acts on that exact proposal, disappears when it expires or is replaced, and the `/friendai plan approve <id>` command keeps working.
 
 ## Requirements
 

@@ -47,7 +47,7 @@ class ToolPayloadBudgetTest {
      */
     static final int ACTION_TOOLS = 62;
     /** Model-facing bytes (name + description + schema) a player message may send. */
-    static final int ACTION_BYTES = 49_000;
+    static final int ACTION_BYTES = 50_000;
     /** News that needs no work: the event floor, nothing more. */
     static final int LIGHT_TURN_TOOLS = 51;
 

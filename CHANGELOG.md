@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.403.0] - 2026-12-24
+
+### Added
+- Owners can keep up to eight named recurring routines at once, such as morning feeding and evening torch replenishment, each with its own schedule. Setting a name replaces only that routine, cancelling one leaves the rest untouched, simultaneous due routines wait for a busy companion in stable order without duplicate plans, reload preserves every due time, and an older single-routine save loads as one entry.
+
 ## [0.402.0] - 2026-12-24
 
 ### Added

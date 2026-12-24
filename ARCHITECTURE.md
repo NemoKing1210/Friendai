@@ -436,7 +436,10 @@ plan; there is no second scheduler.
     verified facts through the existing template admission: crafting the active development milestone's missing item
     when every ingredient is carried (craft plan verified with floors/reservations and the plan gate), or smelting a
     bounded carried raw-ore batch at a nearby furnace with usable fuel; missing inputs, invalid stations, ambiguous
-    choices or an explicit owner wish still take the normal director/planner path. `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an
+    choices or an explicit owner wish still take the normal director/planner path. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
+    both the current named-list payload and a legacy single routine as one entry, `RoutineDriver` evaluates each due
+    routine in stable order while the normal queue and owner work keep precedence, and `set_routine`/`cancel_routine`
+    replace or remove one name without touching the others. `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an
     approved, loaded home; unknown or unapproved areas produce none); `NeedsAssessor` adds one bounded light
     maintenance need, `ReflexPlans` places a carried torch at the exact site, and a completed maintenance shift cools
     the light need so the companion moves on after the effect is verified; `SpendingFloors` holds the owner's optional

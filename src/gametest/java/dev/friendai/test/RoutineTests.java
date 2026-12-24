@@ -621,6 +621,100 @@ public final class RoutineTests {
         });
     }
 
+    /** Two named routines keep independent due times, cancelling one leaves the other, and reload keeps both. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void twoNamedRoutinesKeepIndependentSchedulesAndCancelIndependently(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MinecraftServer server = h.getLevel().getServer();
+        ServerRuntime runtime = GameTestSupport.runtime(server);
+        var owner = GameTestSupport.onlinePlayer(h, "routine-many", 3, 2, 3, true);
+        CompanionEntity c = companion(h, owner.id());
+        var driver = runtime.sessions().routines();
+        Caller caller = caller(owner.id());
+        String wait = "{\"tool\":\"wait\",\"args\":\"{\\\"seconds\\\":1}\"}";
+        ToolResult morning = driver.set(c, caller, routine("feed", "morning", wait));
+        ToolResult evening = driver.set(c, caller, routine("torches", "evening", wait));
+        h.assertFalse(morning.error(), morning.content());
+        h.assertFalse(evening.error(), evening.content());
+        List<Routine> both = driver.states(owner.id());
+        h.assertValueEqual(both.size(), 2, "both named routines are kept");
+        Routine feed =
+                both.stream().filter(r -> r.name().equals("feed")).findFirst().orElseThrow();
+        Routine torches = both.stream()
+                .filter(r -> r.name().equals("torches"))
+                .findFirst()
+                .orElseThrow();
+        h.assertTrue(
+                feed.nextDueTick() != torches.nextDueTick() || feed.nextDueDay() != torches.nextDueDay(),
+                "morning and evening have independent due moments");
+        long feedDue = feed.nextDueTick();
+        long feedDay = feed.nextDueDay();
+
+        ToolResult cancelled = driver.cancel(c, caller, nameArgs("torches"));
+        h.assertFalse(cancelled.error(), cancelled.content());
+        List<Routine> left = driver.states(owner.id());
+        h.assertValueEqual(left.size(), 1, "one cancelled routine leaves the other");
+        h.assertValueEqual(left.getFirst().name(), "feed", "the other routine stays");
+        h.assertValueEqual(left.getFirst().nextDueTick(), feedDue, "the remaining due tick is untouched");
+        h.assertValueEqual(left.getFirst().nextDueDay(), feedDay, "the remaining due day is untouched");
+        runtime.routines().flushAll();
+        Path dir = server.getWorldPath(LevelResource.ROOT).resolve("friendai").resolve("routines");
+        h.succeedWhen(() -> {
+            if (runtime.routines().status(owner.id()).dirty()) return;
+            try (var writer = new OwnerStoreWriter();
+                    var reopened = new RoutineStore(dir, writer)) {
+                List<Routine> loaded = reopened.all(owner.id());
+                h.assertValueEqual(loaded.size(), 1, "reload keeps the remaining routine only");
+                h.assertValueEqual(loaded.getFirst().name(), "feed", "the surviving routine reloads");
+                h.assertValueEqual(loaded.getFirst().nextDueTick(), feedDue, "the due tick survives reload");
+                h.assertValueEqual(loaded.getFirst().nextDueDay(), feedDay, "the due day survives reload");
+            }
+            driver.cancel(c, caller, nameArgs("feed"));
+        });
+    }
+
+    /** Simultaneous due routines wait for a busy companion in stable order and never duplicate a plan. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void simultaneousDueRoutinesWaitForTheBusyCompanionWithoutDuplicates(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MinecraftServer server = h.getLevel().getServer();
+        ServerRuntime runtime = GameTestSupport.runtime(server);
+        var owner = GameTestSupport.onlinePlayer(h, "routine-compete", 3, 2, 3, true);
+        CompanionEntity c = companion(h, owner.id());
+        var driver = runtime.sessions().routines();
+        Caller caller = caller(owner.id());
+        String wait = "{\"tool\":\"wait\",\"args\":\"{\\\"seconds\\\":1}\"}";
+        h.assertFalse(
+                driver.set(c, caller, routine("first", "interval_min", wait)).error(), "first set");
+        h.assertFalse(
+                driver.set(c, caller, routine("second", "interval_min", wait)).error(), "second set");
+        List<Routine> both = driver.states(owner.id());
+        long tick = both.stream().mapToLong(Routine::nextDueTick).max().orElseThrow();
+        withClockAt(server, tick, () -> driver.tick(owner.id()));
+        List<String> goals = c.executionCoordinator().queue().plans().stream()
+                .map(plan -> plan.goal())
+                .filter(goal -> goal.startsWith("routine:"))
+                .toList();
+        h.assertValueEqual(goals.size(), 1, "only the first due routine starts on the busy companion: " + goals);
+        h.assertTrue(goals.getFirst().startsWith("routine:first#"), goals.toString());
+        // A repeated tick while that occurrence runs does not duplicate it or start the blocked sibling.
+        withClockAt(server, tick, () -> driver.tick(owner.id()));
+        h.assertValueEqual(
+                c.executionCoordinator().queue().plans().stream()
+                        .filter(plan -> plan.goal().startsWith("routine:"))
+                        .count(),
+                1L,
+                "no duplicate routine plan");
+        driver.cancel(c, caller, nameArgs("first"));
+        withClockAt(server, tick, () -> driver.tick(owner.id()));
+        h.assertTrue(
+                c.executionCoordinator().queue().plans().stream()
+                        .anyMatch(plan -> plan.goal().startsWith("routine:second#")),
+                "the second due routine runs once the companion is free");
+        driver.cancel(c, caller, nameArgs("second"));
+        h.succeed();
+    }
+
     private static String mineAt(BlockPos pos) {
         return "{\"tool\":\"mine_block_at\",\"args\":\"{\\\"x\\\":" + pos.getX()
                 + ",\\\"y\\\":" + pos.getY() + ",\\\"z\\\":" + pos.getZ()

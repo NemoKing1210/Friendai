@@ -91,17 +91,49 @@ public final class RoutineDriver {
                 || AgentSettings.Autonomy.parse(cfg.agent.autonomy) == AgentSettings.Autonomy.PASSIVE;
     }
 
+    /** The first stored routine, kept for legacy single-routine readers. */
     public Optional<Routine> state(UUID owner) {
         return routines.state(owner);
     }
 
-    /** The menu/tool line for the owner's routine, or empty when there is none. */
+    /** Every routine this owner keeps, in stable insertion order. */
+    public List<Routine> states(UUID owner) {
+        return routines.all(owner);
+    }
+
+    /** The menu/tool line for the owner's routines, or empty when there are none. */
     public String status(UUID owner) {
-        Routine routine = routines.state(owner).orElse(null);
-        if (routine == null) {
+        List<Routine> all = routines.all(owner);
+        if (all.isEmpty()) {
             return "";
         }
-        return RoutineText.describe(routine, gameTime());
+        StringBuilder text = new StringBuilder();
+        for (Routine routine : all) {
+            if (!text.isEmpty()) text.append('\n');
+            text.append(RoutineText.describe(routine, gameTime()));
+        }
+        return text.toString();
+    }
+
+    private Optional<Routine> routine(UUID owner, String name) {
+        return routines.all(owner).stream()
+                .filter(routine -> routine.name().equalsIgnoreCase(name))
+                .findFirst();
+    }
+
+    /** Replaces one routine by its stable name, keeping every other routine in its original order. */
+    private void saveRoutine(UUID owner, Routine updated) {
+        List<Routine> all = new ArrayList<>(routines.all(owner));
+        boolean replaced = false;
+        for (int i = 0; i < all.size(); i++) {
+            if (all.get(i).name().equalsIgnoreCase(updated.name())) {
+                all.set(i, updated);
+                replaced = true;
+                break;
+            }
+        }
+        if (!replaced) all.add(updated);
+        routines.saveAll(owner, all);
     }
 
     /** The one-second driver pass, before free time so a routine's jobs are visible to the free-time policy. */
@@ -128,19 +160,21 @@ public final class RoutineDriver {
 
     private void tick(UUID owner, long now, long dayTime) {
         applyPendingCancels(owner);
-        Routine routine = routines.state(owner).orElse(null);
-        if (routine == null) {
+        List<Routine> stored = routines.all(owner);
+        if (stored.isEmpty()) {
             pausedSaid.remove(owner);
             return;
         }
-        CompanionEntity companion = evaluationBody(owner, routine);
-        if (companion == null) {
-            return;
-        }
-        try {
-            evaluate(owner, companion, now, dayTime);
-        } catch (RuntimeException failure) {
-            FriendaiMod.LOGGER.warn("Routine failed for {}", owner, failure);
+        for (Routine routine : stored) {
+            CompanionEntity companion = evaluationBody(owner, routine);
+            if (companion == null) {
+                continue;
+            }
+            try {
+                evaluate(owner, companion, routine, now, dayTime);
+            } catch (RuntimeException failure) {
+                FriendaiMod.LOGGER.warn("Routine failed for {}", owner, failure);
+            }
         }
     }
 
@@ -181,23 +215,21 @@ public final class RoutineDriver {
         return false;
     }
 
-    private void evaluate(UUID owner, CompanionEntity companion, long now, long dayTime) {
-        Routine routine = routines.state(owner).orElse(null);
+    private void evaluate(UUID owner, CompanionEntity companion, Routine selected, long now, long dayTime) {
+        Routine routine = routine(owner, selected.name()).orElse(null);
         if (routine == null) {
-            pausedSaid.remove(owner);
             return;
         }
         if (routine.lastOutcome() == Outcome.RUNNING) {
             finishIfTerminal(owner, companion, routine);
             return;
         }
-        routine = routines.state(owner).orElse(null);
+        routine = routine(owner, selected.name()).orElse(null);
         if (routine == null || !routine.enabled()) {
             return;
         }
         if (routine.exhausted()) {
-            routines.save(
-                    owner, routine.withEnabled(false).withOutcome(Outcome.EXHAUSTED, "finished the planned runs"));
+            saveRoutine(owner, routine.withEnabled(false).withOutcome(Outcome.EXHAUSTED, "finished the planned runs"));
             report(
                     owner,
                     companion,
@@ -232,7 +264,7 @@ public final class RoutineDriver {
             return;
         }
         if (missed(routine, now, dayTime)) {
-            routines.save(
+            saveRoutine(
                     owner, routine.skipped(next(routine, now, dayTime), "missed its window while the server was off"));
             return;
         }
@@ -274,7 +306,7 @@ public final class RoutineDriver {
             PlanStatus status = companion.executionCoordinator().queue().planStatus(plan.id());
             CompanionId worker = companion.companionId().orElse(null);
             if (status == PlanStatus.ACTIVE || status == PlanStatus.NEEDS_DECISION) {
-                routines.save(
+                saveRoutine(
                         owner,
                         alreadyRunning
                                 ? routine.withPlan(plan.id())
@@ -436,7 +468,7 @@ public final class RoutineDriver {
                 .withEnabled(!capped);
         if (success) {
             // A success resolves whatever the last failure was, so the next failure is news again.
-            routines.save(owner, finished.withBlocker(""));
+            saveRoutine(owner, finished.withBlocker(""));
             if (capped) {
                 report(
                         owner,
@@ -458,7 +490,7 @@ public final class RoutineDriver {
             return;
         }
         boolean news = isNewBlocker(routine, summary);
-        routines.save(owner, news ? finished.withBlocker(Routine.blockerKey(summary)) : finished);
+        saveRoutine(owner, news ? finished.withBlocker(Routine.blockerKey(summary)) : finished);
         if (news) {
             String reason = Routine.cut(summary, Routine.MAX_SUMMARY);
             report(
@@ -485,7 +517,7 @@ public final class RoutineDriver {
         Routine finished = routine.finished(
                 Outcome.INTERRUPTED, Routine.cut(reason, Routine.MAX_SUMMARY), forward(routine, gameTime(), dayTime()));
         boolean news = isNewBlocker(routine, reason);
-        routines.save(owner, news ? finished.withBlocker(Routine.blockerKey(reason)) : finished);
+        saveRoutine(owner, news ? finished.withBlocker(Routine.blockerKey(reason)) : finished);
         if (news) {
             report(
                     owner,
@@ -501,7 +533,7 @@ public final class RoutineDriver {
         RoutineSchedule.Next next = next(routine, now, dayTime());
         Routine running = routine.started(now, next, 0, companion.companionId().orElse(null));
         // Save the intent first: a crash after this line becomes INTERRUPTED, never a replay.
-        routines.save(owner, running);
+        saveRoutine(owner, running);
         ToolResult result = QueueTools.addPlan(
                 brains,
                 companion,
@@ -520,7 +552,7 @@ public final class RoutineDriver {
             String reason = Routine.cut(result.content(), Routine.MAX_SUMMARY);
             Routine failed = running.finished(Outcome.FAILED, reason, next);
             boolean news = isNewBlocker(running, result.content());
-            routines.save(owner, news ? failed.withBlocker(Routine.blockerKey(result.content())) : failed);
+            saveRoutine(owner, news ? failed.withBlocker(Routine.blockerKey(result.content())) : failed);
             if (news) {
                 report(
                         owner,
@@ -532,7 +564,7 @@ public final class RoutineDriver {
             }
             return;
         }
-        routines.save(owner, running.withPlan(Long.parseLong(matcher.group(1))));
+        saveRoutine(owner, running.withPlan(Long.parseLong(matcher.group(1))));
     }
 
     private static JsonObject planArgs(Routine routine) {
@@ -594,11 +626,17 @@ public final class RoutineDriver {
         if (owner == null) {
             return ToolResult.error("this companion has no owner");
         }
-        Optional<Routine> existing = routines.state(owner);
-        if (existing.isPresent() && existing.get().lastOutcome() == Outcome.RUNNING) {
+        String name = string(args, "name");
+        List<Routine> existing = routines.all(owner);
+        Optional<Routine> sameName = existing.stream()
+                .filter(routine -> routine.name().equalsIgnoreCase(name.strip()))
+                .findFirst();
+        if (sameName.isPresent() && sameName.get().lastOutcome() == Outcome.RUNNING) {
             return ToolResult.error("a routine is running; cancel it first");
         }
-        String name = string(args, "name");
+        if (sameName.isEmpty() && existing.size() >= Routine.MAX_ROUTINES) {
+            return ToolResult.error("at most " + Routine.MAX_ROUTINES + " routines are kept; cancel one first");
+        }
         boolean hasPhase = args.has("phase") && !args.get("phase").isJsonNull();
         boolean hasInterval =
                 args.has("interval_min") && !args.get("interval_min").isJsonNull();
@@ -659,8 +697,19 @@ public final class RoutineDriver {
         } catch (IllegalArgumentException invalid) {
             return ToolResult.error("Invalid routine: " + invalid.getMessage());
         }
+        List<Routine> next = new ArrayList<>();
+        boolean replaced = false;
+        for (Routine old : existing) {
+            if (old.name().equalsIgnoreCase(routine.name())) {
+                next.add(routine);
+                replaced = true;
+            } else {
+                next.add(old);
+            }
+        }
+        if (!replaced) next.add(routine);
         try {
-            routines.save(owner, routine);
+            routines.saveAll(owner, next);
         } catch (dev.friendai.foundation.persistence.UnsupportedStoreVersionException unreadable) {
             return ToolResult.error("the routine file is from a newer version and stays read-only");
         }
@@ -672,11 +721,16 @@ public final class RoutineDriver {
         if (owner == null) {
             return ToolResult.error("this companion has no owner");
         }
-        Routine routine = routines.state(owner).orElse(null);
-        if (routine == null) {
+        List<Routine> all = routines.all(owner);
+        if (all.isEmpty()) {
             return ToolResult.ok("no routine");
         }
-        return ToolResult.ok(RoutineText.describe(routine, gameTime()));
+        StringBuilder text = new StringBuilder();
+        for (Routine routine : all) {
+            if (!text.isEmpty()) text.append('\n');
+            text.append(RoutineText.describe(routine, gameTime()));
+        }
+        return ToolResult.ok(text.toString());
     }
 
     /**
@@ -711,13 +765,28 @@ public final class RoutineDriver {
         if (owner == null) {
             return ToolResult.error("this companion has no owner");
         }
-        Routine routine = routines.state(owner).orElse(null);
-        if (routine == null) {
+        List<Routine> all = routines.all(owner);
+        if (all.isEmpty()) {
             return ToolResult.ok("no routine to cancel");
         }
         String name = string(args, "name");
-        if (!name.isBlank() && !name.equalsIgnoreCase(routine.name())) {
-            return ToolResult.error("the routine is named " + routine.name());
+        Routine routine;
+        if (name.isBlank()) {
+            if (all.size() > 1) {
+                return ToolResult.error("name the routine to cancel");
+            }
+            routine = all.getFirst();
+        } else {
+            routine = all.stream()
+                    .filter(candidate -> candidate.name().equalsIgnoreCase(name))
+                    .findFirst()
+                    .orElse(null);
+            if (routine == null) {
+                return ToolResult.error(
+                        all.size() == 1
+                                ? "the routine is named " + all.getFirst().name()
+                                : "no routine is named " + name);
+            }
         }
         if (routine.lastPlanId() > 0) {
             CompanionEntity worker = cancelWorker(owner, companion, routine);
@@ -745,12 +814,15 @@ public final class RoutineDriver {
                 pendingCancels.put(planId, owner);
             }
         }
+        List<Routine> remaining = new ArrayList<>(all);
+        remaining.removeIf(candidate -> candidate.name().equalsIgnoreCase(routine.name()));
         try {
-            routines.clear(owner);
+            if (remaining.isEmpty()) routines.clear(owner);
+            else routines.saveAll(owner, remaining);
         } catch (dev.friendai.foundation.persistence.UnsupportedStoreVersionException unreadable) {
             return ToolResult.error("the routine file is from a newer version and stays read-only");
         }
-        pausedSaid.remove(owner);
+        if (remaining.isEmpty()) pausedSaid.remove(owner);
         return ToolResult.ok("routine " + routine.name() + " cancelled");
     }
 

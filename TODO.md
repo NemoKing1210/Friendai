@@ -357,7 +357,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `CompanionBrainProposalTest` and the relevant menu fixture to show the actual structured steps, approve a proposal once, reject the exact displayed entry, and safely handle an expired or replaced card. An unauthorized player or a card belonging to another companion cannot act on the proposal.
 
-- [ ] **841. Keep several independent named routines per owner.**
+- [x] **841. Keep several independent named routines per owner.**
 
   **Problem and observable result.** The owner can schedule a recurring set of steps, but only one routine fits in the owner's record. Morning feeding and evening torch replenishment should coexist. The owner should be able to list and cancel each routine independently.
 

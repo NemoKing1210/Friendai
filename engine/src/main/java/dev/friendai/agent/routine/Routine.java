@@ -36,6 +36,7 @@ public record Routine(
         String occurrenceGoal) {
 
     public static final int MAX_NAME = 40;
+    public static final int MAX_ROUTINES = 8;
     public static final int MAX_STEPS = 8;
     public static final int MAX_ARGS_CHARS = 2_000;
     public static final int MAX_STEPS_JSON_CHARS = 8_000;

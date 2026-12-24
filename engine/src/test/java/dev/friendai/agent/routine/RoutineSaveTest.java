@@ -113,4 +113,27 @@ class RoutineSaveTest {
                 Routine.blockerKey(""),
                 "a missing reason must not collide with a real one through a stray separator");
     }
+
+    @Test
+    void aBoundedCollectionRoundTripsAndLegacySinglePayloadLoadsAsOne() {
+        Routine morning = routine(true);
+        Routine evening = Routine.create(
+                "torches",
+                new Routine.PhaseTrigger(Routine.Phase.EVENING),
+                List.of(new Step("place_block", new com.google.gson.JsonObject())),
+                0,
+                1_000,
+                1_000);
+        String encoded = RoutineSave.encodeAll(List.of(morning, evening));
+        assertEquals(List.of(morning, evening), RoutineSave.decodeAll(encoded).orElseThrow());
+        assertEquals(
+                List.of(morning),
+                RoutineSave.decodeAll(RoutineSave.encode(morning)).orElseThrow(),
+                "a legacy single-routine payload still loads as the one entry");
+        assertTrue(RoutineSave.decodeAll(RoutineSave.encodeAll(List.of(morning)).replace("morning", "torches"))
+                .isPresent());
+        String duplicate = "{\"routines\":[" + RoutineSave.encode(morning) + ","
+                + RoutineSave.encode(morning).replace("\"morning\"", "\"MORNING\"") + "]}";
+        assertTrue(RoutineSave.decodeAll(duplicate).isEmpty(), "duplicate names are refused");
+    }
 }

@@ -34,11 +34,12 @@ public final class RoutineTools implements FeatureToolContributor {
         registry.registerTool(
                 callerTool(
                         SET,
-                        "Set the owner's one recurring routine: a short list of existing tools that runs at a game-time "
-                                + "phase or every N game minutes. It enters the normal queue, waits for work that can "
-                                + "run now, and survives a restart. A success is silent unless the owner asked to be "
-                                + "told, while a new failure is reported once with its reason. Replacing a running "
-                                + "routine is refused; cancel it first.",
+                        "Set or replace one of the owner's named recurring routines (up to 8): a short list of existing "
+                                + "tools that runs at a game-time phase or every N game minutes. Each name keeps its own "
+                                + "schedule; a same name replaces only that routine, and replacing a running routine is "
+                                + "refused, so cancel it first. It enters the normal queue, waits for work that can run "
+                                + "now, and survives a restart. A success is silent unless the owner asked to be told, "
+                                + "while a new failure is reported once with its reason.",
                         SchemaBuilder.object()
                                 .string("name", "Short name, 1 to 40 characters")
                                 .enumeration(
@@ -73,7 +74,7 @@ public final class RoutineTools implements FeatureToolContributor {
         registry.registerTool(
                 callerTool(
                         LIST,
-                        "Show the owner's routine, its next due game ticks and the last outcome.",
+                        "Show every named routine of the owner, its next due game ticks and the last outcome.",
                         SchemaBuilder.object().build(),
                         (companion, caller, args) -> {
                             RoutineDriver driver = driver(companion);
@@ -85,9 +86,10 @@ public final class RoutineTools implements FeatureToolContributor {
         registry.registerTool(
                 callerTool(
                         CANCEL,
-                        "Cancel the owner's routine and stop its running plan at the queue's safe boundary.",
+                        "Cancel one named routine of the owner and stop its running plan at the queue's safe boundary, "
+                                + "leaving the other routines untouched. Name it when more than one exists.",
                         SchemaBuilder.object()
-                                .string("name", "The routine's name")
+                                .string("name", "The routine's name; required when several exist")
                                 .build(),
                         (companion, caller, args) -> {
                             RoutineDriver driver = driver(companion);
@@ -118,7 +120,7 @@ public final class RoutineTools implements FeatureToolContributor {
                         name,
                         ToolGroup.AUTONOMY,
                         false,
-                        "- When the owner asks for a recurring timetable (\"every morning feed the animals and mine ten logs\"), call set_routine with their exact order as steps and one phase or interval.",
+                        "- When the owner asks for a recurring timetable (\"every morning feed the animals and mine ten logs\"), call set_routine with a distinct name, their exact order as steps and one phase or interval; several named routines can coexist.",
                         List.of(),
                         Cost.LOW);
             case LIST ->
@@ -134,7 +136,7 @@ public final class RoutineTools implements FeatureToolContributor {
                         name,
                         ToolGroup.AUTONOMY,
                         false,
-                        "- Use cancel_routine when the owner no longer wants the timetable.",
+                        "- Use cancel_routine with the routine's name when the owner no longer wants that timetable; other routines remain.",
                         List.of(),
                         Cost.LOW);
             default -> throw new IllegalArgumentException("No metadata declared for routine tool: " + name);
