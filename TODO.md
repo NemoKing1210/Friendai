@@ -589,7 +589,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `SpeechLookaheadTest` and the client speech fixture with two different reply groups. When synthesis or playback fails for the first group, the second is still played or receives its own documented disposition.
 
-- [ ] **861. Bound model response ingestion and assembly.**
+- [x] **861. Bound model response ingestion and assembly.**
 
   **Priority.** Major. Audit A22 at `f2e591708`.
 

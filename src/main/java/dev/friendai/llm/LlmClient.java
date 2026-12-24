@@ -244,12 +244,20 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     // A stop wins over every late frame, including the one that refills the assembled response.
                     if (result.isCancelled()) return;
                     Throwable failure = error instanceof CompletionException wrapped ? wrapped.getCause() : error;
-                    if (failure instanceof LlmException llm && llm.kind() == LlmErrorKind.TIMEOUT) {
+                    if (failure instanceof LlmException llm
+                            && (llm.kind() == LlmErrorKind.TIMEOUT
+                                    || (llm.getMessage() != null
+                                            && llm.getMessage().contains("size limit")))) {
                         result.completeExceptionally(llm);
                         return;
                     }
-                    for (SseFrames.Frame frame : frames.finish()) {
-                        protocol.onFrame(frame, assembly);
+                    try {
+                        for (SseFrames.Frame frame : frames.finish()) {
+                            protocol.onFrame(frame, assembly);
+                        }
+                    } catch (LlmException tooLarge) {
+                        result.completeExceptionally(tooLarge);
+                        return;
                     }
                     if (assembly.started() && assembly.terminal()) {
                         // The assembled response is authoritative; deltas only told the turn what to say early.

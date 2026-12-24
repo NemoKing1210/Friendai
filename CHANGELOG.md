@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.450.0] - 2026-12-24
+
+### Fixed
+- Model response ingestion now has hard bounds on streamed bytes, ordinary response bodies, partial SSE events and assembled text/tool arguments, so an oversized reply is cancelled and reported once with a clear failure instead of consuming memory or CPU without limit.
+
 ## [0.449.0] - 2026-12-24
 
 ### Changed

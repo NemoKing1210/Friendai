@@ -1,5 +1,7 @@
 package dev.friendai.agent.llm.stream;
 
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,11 +22,25 @@ public final class SseFrames {
         }
     }
 
+    /** Hard bounds on one partial line and on one assembled event's data. */
+    public static final int MAX_BUFFER_BYTES = 1_048_576;
+
+    public static final int MAX_EVENT_CHARS = 1_048_576;
+    private final int maxBufferBytes;
     private byte[] buffer = new byte[1024];
     private int length;
     private String event;
     private final StringBuilder data = new StringBuilder();
     private boolean hasData;
+
+    public SseFrames() {
+        this(MAX_BUFFER_BYTES);
+    }
+
+    public SseFrames(int maxBufferBytes) {
+        if (maxBufferBytes < 1) throw new IllegalArgumentException("maxBufferBytes must be positive");
+        this.maxBufferBytes = maxBufferBytes;
+    }
 
     /** Adds a chunk of bytes and returns the frames it completed. */
     public List<Frame> feed(byte[] bytes) {
@@ -91,7 +107,12 @@ public final class SseFrames {
             case "event" -> event = value;
             case "data" -> {
                 if (hasData) {
+                    if ((long) data.length() + 1 + value.length() > MAX_EVENT_CHARS) {
+                        throw new LlmException(LlmErrorKind.PARSE, "SSE event exceeded size limit");
+                    }
                     data.append('\n');
+                } else if (value.length() > MAX_EVENT_CHARS) {
+                    throw new LlmException(LlmErrorKind.PARSE, "SSE event exceeded size limit");
                 }
                 data.append(value);
                 hasData = true;
@@ -113,6 +134,9 @@ public final class SseFrames {
     }
 
     private void append(byte[] bytes) {
+        if ((long) length + bytes.length > maxBufferBytes) {
+            throw new LlmException(LlmErrorKind.PARSE, "SSE event exceeded size limit");
+        }
         if (length + bytes.length > buffer.length) {
             buffer = Arrays.copyOf(buffer, Math.max(buffer.length * 2, length + bytes.length));
         }

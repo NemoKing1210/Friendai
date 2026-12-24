@@ -1,5 +1,7 @@
 package dev.friendai.agent.llm.stream;
 
+import dev.friendai.agent.llm.model.LlmErrorKind;
+import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.StopReason;
 import dev.friendai.agent.llm.model.ToolCall;
@@ -24,6 +26,10 @@ public final class StreamAssembly {
         final StringBuilder arguments = new StringBuilder();
     }
 
+    /** Bound on accumulated text plus tool arguments, so one reply cannot grow without limit. */
+    public static final int MAX_ASSEMBLED_CHARS = 2_097_152;
+
+    private int assembledChars;
     private final Consumer<StreamDelta> sink;
     private final StringBuilder text = new StringBuilder();
     private final Map<Integer, Call> calls = new TreeMap<>();
@@ -46,6 +52,10 @@ public final class StreamAssembly {
         if (delta == null || delta.isEmpty()) {
             return;
         }
+        if ((long) assembledChars + delta.length() > MAX_ASSEMBLED_CHARS) {
+            throw new LlmException(LlmErrorKind.PARSE, "Streamed reply exceeded size limit");
+        }
+        assembledChars += delta.length();
         started = true;
         text.append(delta);
         emit(new StreamDelta.Text(delta));
@@ -71,6 +81,10 @@ public final class StreamAssembly {
             started = true;
         }
         if (arguments != null && !arguments.isEmpty()) {
+            if ((long) assembledChars + arguments.length() > MAX_ASSEMBLED_CHARS) {
+                throw new LlmException(LlmErrorKind.PARSE, "Streamed reply exceeded size limit");
+            }
+            assembledChars += arguments.length();
             call.arguments.append(arguments);
             started = true;
         }

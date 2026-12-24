@@ -30,6 +30,8 @@ import java.util.function.Consumer;
 public final class HttpStreamingTransport implements StreamingHttpTransport {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(60);
+    /** Hard bound on the whole streamed response body before cancellation. */
+    public static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
     private final HttpClient client;
     private final Duration timeout;
@@ -95,6 +97,7 @@ public final class HttpStreamingTransport implements StreamingHttpTransport {
         CompletableFuture<Void> result = new CompletableFuture<>();
         AtomicReference<Flow.Subscription> subscription = new AtomicReference<>();
         AtomicInteger status = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicLong receivedBytes = new java.util.concurrent.atomic.AtomicLong();
         result.whenComplete((ignored, error) -> {
             if (result.isCancelled()) done.cancel(true);
         });
@@ -149,6 +152,16 @@ public final class HttpStreamingTransport implements StreamingHttpTransport {
                 @Override
                 public void onNext(List<ByteBuffer> buffers) {
                     if (done.isDone()) return;
+                    long size = 0;
+                    for (ByteBuffer buffer : buffers) size += buffer.remaining();
+                    long total = receivedBytes.addAndGet(size);
+                    if (total > MAX_RESPONSE_BYTES) {
+                        Flow.Subscription active = subscription.get();
+                        if (active != null) active.cancel();
+                        done.completeExceptionally(
+                                new LlmException(LlmErrorKind.PARSE, "Stream response exceeded size limit"));
+                        return;
+                    }
                     try {
                         onChunk.accept(bytes(buffers));
                     } catch (RuntimeException failed) {

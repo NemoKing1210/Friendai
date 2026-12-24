@@ -10,6 +10,7 @@ import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.foundation.concurrent.CancelLink;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -113,8 +114,8 @@ public final class HttpTransport implements JsonHttpTransport {
         // budget, never a fresh one per attempt.
         long remainingMs = Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - started));
         HttpRequest request = builder.timeout(Duration.ofMillis(remainingMs)).build();
-        CompletableFuture<HttpResponse<String>> exchange =
-                client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        CompletableFuture<HttpResponse<InputStream>> exchange =
+                client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
         // Cancellation waits for a racing retry handoff to attach the new exchange before it returns.
         Object retryHandoff = new Object();
         outcome.whenComplete((ignored, error) -> {
@@ -125,18 +126,35 @@ public final class HttpTransport implements JsonHttpTransport {
             }
         });
         exchange.whenComplete((response, error) -> {
-            if (outcome.isDone()) return;
+            if (outcome.isDone()) {
+                if (response != null) closeQuietly(response.body());
+                return;
+            }
             long elapsedMs = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
+            String body = null;
+            LlmException bodyFailure = null;
+            if (response != null) {
+                try (InputStream stream = response.body()) {
+                    body = readBoundedBody(stream);
+                } catch (BodyTooLarge tooLarge) {
+                    bodyFailure = new LlmException(LlmErrorKind.PARSE, "Response body exceeded size limit");
+                } catch (IOException readError) {
+                    bodyFailure = mapTransportError(readError);
+                }
+            }
             LlmException failure;
             int status = 0;
             if (error != null) {
                 failure = mapTransportError(unwrap(error));
+            } else if (bodyFailure != null) {
+                failure = bodyFailure;
+                status = response == null ? 0 : response.statusCode();
             } else if (response.statusCode() / 100 != 2) {
                 status = response.statusCode();
-                failure = mapStatus(response.statusCode(), response.body(), secrets);
+                failure = mapStatus(response.statusCode(), body == null ? "" : body, secrets);
             } else {
                 try {
-                    JsonElement parsed = JsonParser.parseString(response.body());
+                    JsonElement parsed = JsonParser.parseString(body);
                     if (!parsed.isJsonObject()) throw new IllegalStateException("not an object");
                     observation.accept(new RequestAttempt(
                             attempt + 1,
@@ -284,6 +302,34 @@ public final class HttpTransport implements JsonHttpTransport {
             t = t.getCause();
         }
         return t;
+    }
+
+    /** Bounds the ordinary response body before decoding it whole. */
+    private static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+
+    private static final class BodyTooLarge extends Exception {
+        private BodyTooLarge() {
+            super(null, null, false, false);
+        }
+    }
+
+    private static String readBoundedBody(InputStream stream) throws IOException, BodyTooLarge {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[8192];
+        int read;
+        while ((read = stream.read(chunk)) != -1) {
+            if (out.size() + read > MAX_RESPONSE_BYTES) throw new BodyTooLarge();
+            out.write(chunk, 0, read);
+        }
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        if (stream == null) return;
+        try {
+            stream.close();
+        } catch (IOException ignored) {
+        }
     }
 
     private static LlmException mapTransportError(Throwable t) {
