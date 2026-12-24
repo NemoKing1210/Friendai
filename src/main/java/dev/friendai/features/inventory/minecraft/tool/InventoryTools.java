@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.inventory.HeldItemOrder;
+import dev.friendai.features.inventory.minecraft.task.BookTask;
 import dev.friendai.features.inventory.minecraft.task.BringHeldItemTask;
 import dev.friendai.features.inventory.minecraft.task.DropItemsTask;
 import dev.friendai.features.inventory.minecraft.task.EquipTask;
@@ -143,6 +144,44 @@ public final class InventoryTools implements FeatureToolContributor {
                                 a.has("placed")
                                         && !a.get("placed").isJsonNull()
                                         && a.get("placed").getAsBoolean()))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(task(
+                        "write_book",
+                        "Replace the pages of the carried writable book with bounded text pages; the book stays editable until a separate sign_book order.",
+                        SchemaBuilder.object()
+                                .array(
+                                        "pages",
+                                        "Book pages, each up to 1024 characters",
+                                        SchemaBuilder.object()
+                                                .string("text", "Page text", 1024)
+                                                .build(),
+                                        1,
+                                        100)
+                                .required("pages")
+                                .build(),
+                        (c, a) -> {
+                            java.util.List<String> pages = new java.util.ArrayList<>();
+                            for (var element : a.getAsJsonArray("pages")) {
+                                if (element.isJsonPrimitive()) {
+                                    pages.add(element.getAsString());
+                                } else if (element.isJsonObject()
+                                        && element.getAsJsonObject().has("text")) {
+                                    pages.add(element.getAsJsonObject()
+                                            .get("text")
+                                            .getAsString());
+                                }
+                            }
+                            return BookTask.edit(pages);
+                        })
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
+        registry.registerTask(task(
+                        "sign_book",
+                        "Sign the carried written draft book with an explicit title, turning it into a finished written book with the same pages.",
+                        SchemaBuilder.object()
+                                .string("title", "Book title", 32)
+                                .required("title")
+                                .build(),
+                        (c, a) -> BookTask.sign(a.get("title").getAsString()))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         registry.registerTask(task(
                         "equip_item",
@@ -303,7 +342,8 @@ public final class InventoryTools implements FeatureToolContributor {
                                 + " store_items for a container and drop_items to drop at your feet.",
                         List.of(),
                         Cost.LOW);
-            case "drop_items", "equip_item" -> new ToolMeta(name, ToolGroup.INVENTORY, false, "", List.of(), Cost.LOW);
+            case "drop_items", "equip_item", "write_book", "sign_book" ->
+                new ToolMeta(name, ToolGroup.INVENTORY, false, "", List.of(), Cost.LOW);
             case "bring_like_held" ->
                 new ToolMeta(
                         name,

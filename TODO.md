@@ -967,7 +967,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `ToolTests` submits an edit through the registry and checks the chosen side and preserved opposite side. Waxed, unreachable and protected signs reject the edit and retain their original text.
 
-- [ ] **893. Write and sign books at the owner's request.**
+- [x] **893. Write and sign books at the owner's request.**
 
   **Problem and observable result.** The owner should be able to give the companion text to put in a carried book and separately ask it to sign the draft with a title. The resulting book should be a readable vanilla item the companion can return using the existing handover action.
 

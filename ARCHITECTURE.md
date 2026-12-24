@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; Model response ingestion is bounded end to end: HttpStreamingTransport cancels and fails a stream over 8 MiB,
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; BookTask powers write_book and sign_book: bounded page edits on a carried writable book stay editable until a
+    separate explicit signing order produces a verified written book with vanilla page/title limits and author.
+    Model response ingestion is bounded end to end: HttpStreamingTransport cancels and fails a stream over 8 MiB,
     HttpTransport reads an ordinary body through the same limit, SseFrames caps partial lines and event data at 1 MiB,
     and StreamAssembly caps accumulated text and tool arguments at 2 MiB; oversized replies settle once as a typed PARSE
     failure without fallback. OwnerFileStore shares a per-tick automatic snapshot allowance (64 captures / 2 MiB total, fair per-call slices)
