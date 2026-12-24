@@ -47,6 +47,9 @@ final class ConstructionToolSupport {
                 // Building places and clears cells: a repeat re-reads every affected cell, so it is safe to start
                 // over from the request rather than guessing what an interrupted attempt already placed.
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE);
+        if ("build_structure".equals(name)) {
+            definition = definition.withNormalizer(dev.friendai.features.construction.GeneratorArg::normalize);
+        }
         registry.registerTask(restorer == null ? definition : definition.withCheckpoint(checkpointType, restorer));
     }
 
@@ -57,6 +60,17 @@ final class ConstructionToolSupport {
             String description,
             JsonObject schema,
             Action action) {
+        registerTool(registry, group, name, description, schema, action, args -> args);
+    }
+
+    static void registerTool(
+            FeatureToolRegistry registry,
+            ToolGroup group,
+            String name,
+            String description,
+            JsonObject schema,
+            Action action,
+            java.util.function.UnaryOperator<JsonObject> normalizer) {
         registry.registerTool(
                 new Tool<>() {
                     @Override
@@ -72,6 +86,11 @@ final class ConstructionToolSupport {
                     @Override
                     public JsonObject schema() {
                         return schema;
+                    }
+
+                    @Override
+                    public JsonObject normalizeArguments(JsonObject args) {
+                        return normalizer.apply(args);
                     }
 
                     @Override

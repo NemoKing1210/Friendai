@@ -1468,7 +1468,9 @@ site preparation, `prepare_foundation`, blueprint and special-structure skills.
   legacy spot in front of the owner is tried first, and when its preflight refuses it (or a sibling's live
   `workClaims` overlap it) the candidate offsets from the pure `SiteSearch` policy are tried with a base height that
   keeps the foundation within the cap. `NaturalBlocks` is the one natural-ground classification shared by the build
-  site scan and `ClearScan`; `Site.Staged` also scans unlisted cells inside the blueprint box when clearing, so
+  site scan and `ClearScan`; `GeneratorArg` validates the optional generator payload (object or JSON object string) in
+  the tool and plan normalizer shared by `build_structure` and `preview_structure`, so a malformed shape is a
+  repairable argument refusal before queueing while a raw object normalizes to the supported string form; `Site.Staged` also scans unlisted cells inside the blueprint box when clearing, so
   interior terrain is removed. `LocalPalette` reads biome, nearby loaded-chunk logs and carried stock to resolve
   `ConstructionPalette` defaults for generators and preview advice. The in-progress record carries the companion id
   and matches a companion's own record first; preview intents persist under the blueprint store, and an unfinished

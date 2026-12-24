@@ -120,7 +120,8 @@ final class BuildTools {
                 "Check a structure before building it: size, materials, site problems, and an outline for the owner."
                         + " Takes the same clear_site, gather and parts options as build_structure.",
                 previewSchema(),
-                (companion, args) -> preview(placedService, companion, args));
+                (companion, args) -> preview(placedService, companion, args),
+                dev.friendai.features.construction.GeneratorArg::normalize);
         ConstructionToolSupport.registerTask(
                 registry,
                 ToolGroup.BLUEPRINT,

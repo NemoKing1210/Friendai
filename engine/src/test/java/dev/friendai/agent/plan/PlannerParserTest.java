@@ -119,6 +119,77 @@ class PlannerParserTest {
     }
 
     @Test
+    void aBuildGeneratorPayloadIsCheckedBeforeThePlanIsAccepted() {
+        JsonObject buildSchema = JsonParser.parseString(
+                        "{\"type\":\"object\",\"properties\":{\"generator\":{\"type\":\"string\"}}}")
+                .getAsJsonObject();
+        Map<String, JsonObject> schemas = Map.of("build_structure", buildSchema);
+        Map<String, UnaryOperator<JsonObject>> normalizers =
+                Map.of("build_structure", dev.friendai.features.construction.GeneratorArg::normalize);
+        Set<String> allowed = Set.of("build_structure");
+
+        PlannerParser.Parsed malformed = PlannerParser.parse(
+                "{\"steps\":[{\"tool\":\"build_structure\",\"args\":{\"generator\":\"{bad?\"}}]}",
+                schemas,
+                normalizers,
+                allowed,
+                4,
+                8192,
+                49152);
+        assertFalse(malformed.ok(), "malformed generator JSON must not enter a plan");
+        assertTrue(
+                malformed.errors().toString().contains("generator must be a JSON object"),
+                malformed.errors().toString());
+
+        PlannerParser.Parsed scalar = PlannerParser.parse(
+                "{\"steps\":[{\"tool\":\"build_structure\",\"args\":{\"generator\":\"5\"}}]}",
+                schemas,
+                normalizers,
+                allowed,
+                4,
+                8192,
+                49152);
+        assertFalse(scalar.ok(), "a JSON scalar is not a generator object");
+        assertTrue(
+                scalar.errors().toString().contains("generator must be a JSON object"),
+                scalar.errors().toString());
+
+        PlannerParser.Parsed valid = PlannerParser.parse(
+                "{\"steps\":[{\"tool\":\"build_structure\",\"args\":{\"generator\":\"{\\\"type\\\":\\\"platform\\\",\\\"width\\\":3}\"}}]}",
+                schemas,
+                normalizers,
+                allowed,
+                4,
+                8192,
+                49152);
+        assertTrue(valid.ok(), valid.errors().toString());
+        String stored = valid.proposal()
+                .orElseThrow()
+                .stepsJson()
+                .get(0)
+                .getAsJsonObject()
+                .get("args")
+                .getAsString();
+        JsonObject storedArgs = JsonParser.parseString(stored).getAsJsonObject();
+        assertTrue(
+                storedArgs.get("generator").getAsJsonPrimitive().isString(),
+                "the supported JSON string form is preserved in the proposal");
+        JsonObject generator = dev.friendai.features.construction.GeneratorArg.parseObject(
+                storedArgs.get("generator").getAsString());
+        assertTrue(generator != null && "platform".equals(generator.get("type").getAsString()), stored);
+    }
+
+    @Test
+    void aGeneratorObjectPassedAsAJsonObjectIsNormalizedToTheStringForm() {
+        JsonObject args = new JsonObject();
+        args.add("generator", JsonParser.parseString("{\"type\":\"platform\"}"));
+        JsonObject normalized = dev.friendai.features.construction.GeneratorArg.normalize(args);
+        assertTrue(normalized.get("generator").getAsJsonPrimitive().isString());
+        assertTrue(normalized.get("generator").getAsString().contains("platform"));
+        assertTrue(args.get("generator").isJsonObject(), "the input object is not mutated");
+    }
+
+    @Test
     void aStageWithoutALiveFactIsRefused() {
         PlannerParser.Parsed nonFact = parse("{\"stage\":{\"objective\":\"queued\",\"done_when\":"
                 + "{\"type\":\"plan_done\",\"plan\":4}},\"steps\":[{\"tool\":\"jump\"}]}");

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.393.1] - 2026-12-24
+
+### Fixed
+- A build plan with a malformed or non-object generator is now refused when the plan is proposed or queued, with a clear repair message, instead of stopping later as a blocked build job.
+
 ## [0.393.0] - 2026-12-24
 
 ### Added

@@ -1,10 +1,12 @@
 package dev.friendai.test;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.llm.model.ToolCall;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
 import dev.friendai.entity.CompanionPlacement;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.construction.PlacementPace;
 import dev.friendai.features.construction.blueprint.BlockSpec;
@@ -3695,6 +3697,55 @@ public class BuildTests {
         check(claims.size() <= 1024, "claims stay bounded: " + claims.size());
         check(claims.contains(origin), "the unbuilt origin is claimed: " + claims);
         h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void invalidGeneratorIsRefusedBeforeQueueingAndAValidObjectStringBuilds(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "build-generator-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 16));
+        dev.friendai.execution.tool.Caller caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), owner.getName().getString(), dev.friendai.execution.tool.AccessLevel.OWNER);
+
+        com.google.gson.JsonObject badArgs = new com.google.gson.JsonObject();
+        badArgs.addProperty("goal", "build a platform");
+        com.google.gson.JsonArray badSteps = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject badStep = new com.google.gson.JsonObject();
+        badStep.addProperty("tool", "build_structure");
+        badStep.addProperty("args", "{\"generator\":\"{bad\",\"x\":5,\"y\":2,\"z\":5}");
+        badSteps.add(badStep);
+        badArgs.add("steps", badSteps);
+        var registry = GameTestToolRegistry.create(companion, () -> 16).bind(companion);
+        ToolResult refused =
+                registry.execute(new ToolCall("test", "queue_add", badArgs, badArgs.toString(), null), caller);
+        h.assertTrue(refused.error(), "malformed generator must be refused: " + refused.content());
+        h.assertTrue(
+                refused.content().contains("generator must be a JSON object"),
+                "the refusal names the repairable generator shape: " + refused.content());
+        h.assertTrue(
+                companion.executionCoordinator().queue().jobs().isEmpty(),
+                "no blocked job is queued for an invalid generator");
+        h.assertTrue(
+                companion.executionCoordinator().queue().plans().isEmpty(),
+                "no plan is queued for an invalid generator");
+
+        BlockPos origin = h.absolutePos(new BlockPos(6, 2, 6));
+        com.google.gson.JsonObject good = new com.google.gson.JsonObject();
+        good.addProperty(
+                "generator", "{\"type\":\"platform\",\"width\":3,\"depth\":3,\"block\":\"minecraft:cobblestone\"}");
+        good.addProperty("x", origin.getX());
+        good.addProperty("y", origin.getY());
+        good.addProperty("z", origin.getZ());
+        ToolResult built =
+                registry.execute(new ToolCall("test", "build_structure", good, good.toString(), null), caller);
+        h.assertFalse(built.error(), "a valid generator object encoded as a string is accepted: " + built.content());
+        h.succeedWhen(() -> h.assertValueEqual(
+                Blocks.COBBLESTONE.defaultBlockState(),
+                h.getLevel().getBlockState(origin),
+                "the valid generator really builds"));
     }
 
     private static Site.SiteReport site(

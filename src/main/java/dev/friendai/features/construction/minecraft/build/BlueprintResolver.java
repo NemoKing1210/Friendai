@@ -2,7 +2,6 @@ package dev.friendai.features.construction.minecraft.build;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.construction.blueprint.BlueprintParser;
 import dev.friendai.features.construction.blueprint.Generators;
@@ -46,18 +45,18 @@ public final class BlueprintResolver {
             return BlueprintParser.parse(args.get("blueprint").getAsString(), knownState());
         }
         if (generator) {
-            JsonElement spec;
-            try {
-                spec = JsonParser.parseString(args.get("generator").getAsString());
-            } catch (RuntimeException e) {
-                return ParseResult.failed(List.of("generator must be a JSON object"));
+            JsonElement value = args.get("generator");
+            JsonObject generatorSpec;
+            if (value.isJsonObject()) {
+                generatorSpec = value.getAsJsonObject();
+            } else {
+                generatorSpec = dev.friendai.features.construction.GeneratorArg.parseObject(value.getAsString());
             }
-            if (!spec.isJsonObject()) {
-                return ParseResult.failed(List.of("generator must be a JSON object"));
+            if (generatorSpec == null) {
+                return ParseResult.failed(List.of(dev.friendai.features.construction.GeneratorArg.ERROR));
             }
             // A generator left on its auto palette takes the wood, floor and windows from the biome and the loaded
             // ground around the site, instead of resolving to oak wherever it is built.
-            JsonObject generatorSpec = spec.getAsJsonObject();
             if (companion != null && anchor != null) {
                 LocalPalette.Prepared prepared = LocalPalette.prepare(generatorSpec, level, companion, anchor);
                 ParseResult generated = Generators.generate(prepared.spec(), knownState());
