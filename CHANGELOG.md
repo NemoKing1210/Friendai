@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.410.0] - 2026-12-24
+
+### Fixed
+- Interacting with or mounting an animal, boat or other entity now requires an unobstructed line of contact from the companion's eyes to the target, rechecked when the action runs, so a target behind a solid wall cannot be used or mounted; entity use routes through Fabric's `UseEntityCallback` and a cancelled callback leaves the held item and target state untouched.
+
 ## [0.409.0] - 2026-12-24
 
 ### Fixed

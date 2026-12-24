@@ -107,6 +107,9 @@ public final class MountedFollowTask implements Task {
                 case TARGET_GONE -> abort(c, "my horse is gone");
                 case UNREACHABLE -> abort(c, "I cannot reach my horse");
                 case REACHED -> {
+                    if (!EntityApproach.hasContact(c, horse)) {
+                        yield abort(c, "I cannot reach my horse");
+                    }
                     if (!companion.startRiding(horse)) {
                         yield abort(c, "I could not get on my horse");
                     }

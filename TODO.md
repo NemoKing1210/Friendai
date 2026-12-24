@@ -433,7 +433,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `AnimalTests` through the real queued free-time `attack` factory. Verify a protected animal stays unharmed, including after it crosses into the pen, an eligible wild animal can be hunted, and an explicit owner hunt keeps its intended permission checks.
 
-- [ ] **848. Require physical contact for entity use and mounting.**
+- [x] **848. Require physical contact for entity use and mounting.**
 
   **Priority.** Blocker. Audit A04 at `f2e591708`.
 

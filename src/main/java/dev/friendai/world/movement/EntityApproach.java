@@ -3,6 +3,9 @@ package dev.friendai.world.movement;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.task.TaskContext;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 /** Shared movement operation for reaching a moving entity. Tasks keep their own arrival action and reporting. */
 public final class EntityApproach {
@@ -34,7 +37,7 @@ public final class EntityApproach {
             mover.stop(context);
             return State.TARGET_GONE;
         }
-        if (context.companion().distanceTo(target) <= reach) {
+        if (context.companion().distanceTo(target) <= reach && hasContact(context, target)) {
             aligning = false;
             mover.stop(context);
             return State.REACHED;
@@ -71,9 +74,29 @@ public final class EntityApproach {
         }
         aligning = false;
         mover.stop(context);
-        return lastStep == MoveHelper.State.ARRIVED && companion.distanceTo(target) <= reach
+        return lastStep == MoveHelper.State.ARRIVED
+                        && companion.distanceTo(target) <= reach
+                        && hasContact(context, target)
                 ? State.REACHED
                 : State.UNREACHABLE;
+    }
+
+    /**
+     * Whether an unobstructed line of contact reaches the entity's body from the companion's eyes: a solid wall
+     * between them refuses an interaction or mount even when the target is already within numeric reach.
+     */
+    public static boolean hasContact(TaskContext context, Entity target) {
+        if (context == null || target == null) return false;
+        return hasContact(context.companion(), target);
+    }
+
+    public static boolean hasContact(CompanionEntity companion, Entity target) {
+        if (companion == null || target == null || companion.level() != target.level()) return false;
+        var level = companion.level();
+        Vec3 from = companion.getEyePosition();
+        Vec3 to = target.getBoundingBox().getCenter();
+        var hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, companion));
+        return hit.getType() == HitResult.Type.MISS;
     }
 
     public void stop(TaskContext context) {

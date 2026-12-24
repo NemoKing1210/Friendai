@@ -267,6 +267,12 @@ public final class CompanionHands {
      */
     public InteractionResult interact(Entity target, ItemStack stack) {
         FakePlayer hands = handsPlayer();
+        if (target == null
+                || target.level() != companion.level()
+                || !target.isAlive()
+                || !dev.friendai.world.movement.EntityApproach.hasContact(companion, target)) {
+            return InteractionResult.FAIL;
+        }
         ItemStack held = stack.copy();
         boolean handedOver = false;
         try {
@@ -274,6 +280,17 @@ public final class CompanionHands {
             hands.setItemInHand(InteractionHand.MAIN_HAND, held);
             handedOver = true;
             Vec3 hitPoint = target.position().add(0.0, target.getBbHeight() * 0.5, 0.0);
+            InteractionResult event = UseEntityCallback.EVENT
+                    .invoker()
+                    .interact(
+                            hands,
+                            level(),
+                            InteractionHand.MAIN_HAND,
+                            target,
+                            new net.minecraft.world.phys.EntityHitResult(target, hitPoint));
+            if (event != InteractionResult.PASS) {
+                return event;
+            }
             return hands.interactOn(target, InteractionHand.MAIN_HAND, hitPoint);
         } finally {
             if (handedOver) {

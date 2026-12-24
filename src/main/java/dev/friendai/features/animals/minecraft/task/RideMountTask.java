@@ -110,6 +110,9 @@ public final class RideMountTask implements Task {
                     }
                     case REACHED -> {
                         approach = null;
+                        if (!dev.friendai.world.movement.EntityApproach.hasContact(c, mount)) {
+                            return abort(c, "I can't reach the " + label(mount));
+                        }
                         if (!companion.startRiding(mount)) return abort(c, "I can't get on the " + label(mount));
                         riding = true;
                         lastHealth = mount.getHealth();

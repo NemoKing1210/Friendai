@@ -209,7 +209,8 @@ public final class RideVehicleTask implements Task {
                 if (!vehicle.getPassengers().isEmpty()) {
                     return fail("the " + label(vehicle) + " is occupied");
                 }
-                if (companion.distanceTo(vehicle) > 2.5) {
+                if (companion.distanceTo(vehicle) > 2.5
+                        || !dev.friendai.world.movement.EntityApproach.hasContact(c, vehicle)) {
                     return switch (boardMover.tick(c, vehicle.position())) {
                         case ARRIVED, STUCK -> fail("I can't reach the " + label(vehicle));
                         default -> TaskStatus.RUNNING;

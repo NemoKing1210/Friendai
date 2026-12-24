@@ -3,6 +3,7 @@ package dev.friendai.features.interaction.minecraft.task;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.world.movement.EntityApproach;
 import dev.friendai.world.movement.EntityTargets;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -29,6 +30,10 @@ public final class MountTask extends ReachEntityTask {
         if (companion.getVehicle() == target) {
             summary = "riding the " + EntityTargets.label(target);
             return TaskStatus.SUCCESS;
+        }
+        if (!EntityApproach.hasContact(c, target)) {
+            summary = "I can't reach the " + EntityTargets.label(target);
+            return TaskStatus.FAILED;
         }
         if (!companion.startRiding(target)) {
             summary = "I can't ride the " + EntityTargets.label(target);
