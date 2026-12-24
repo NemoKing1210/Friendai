@@ -133,7 +133,7 @@ public final class FollowTask implements Task {
         }
         ServerPlayer owner = c.owner().orElse(null);
         Entity followed;
-        if (targetCompanion == null) {
+        if (targetCompanion == null && !leaderRole) {
             if (owner == null || owner.level() != c.level()) {
                 mover.stop(c);
                 moving = false;

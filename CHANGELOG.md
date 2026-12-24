@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.412.0] - 2026-12-24
+
+### Fixed
+- A saved "follow the leader" order now restores as a leader-role follower instead of falling back to the owner: it walks toward the current leader, shares formation with other role followers and retargets after a leader promotion.
+
 ## [0.411.0] - 2026-12-24
 
 ### Fixed

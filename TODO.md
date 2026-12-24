@@ -457,7 +457,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `CompanionBrainProposalTest` with mixed preview and executable calls in both orders, and with an asynchronous preview followed by a mutating tool call. Assert no work is admitted until approval, then check one admission and ordered tool results.
 
-- [ ] **850. Restore the leader as the target of saved follow orders.**
+- [x] **850. Restore the leader as the target of saved follow orders.**
 
   **Priority.** Major. Audit A01 at `f2e591708`.
 
