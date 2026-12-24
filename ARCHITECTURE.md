@@ -423,7 +423,11 @@ plan; there is no second scheduler.
     preference and any reason for temporary other work); `AutonomyBounds` holds the owner's optional approved
     construction, gathering and mining places plus the travel limit from the remembered base, checked at plan
     admission (`FreeTimePlanGate`) and at every autonomous interaction/current position (`PlaceGuard`,
-    `ExecutionCoordinator`), while owner orders keep their normal access; `SpendingFloors` holds the owner's optional
+    `ExecutionCoordinator`), while owner orders keep their normal access; autonomous free time may also commission a
+    bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
+    supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
+    picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; `SpendingFloors` holds the owner's optional
     minimum carried stock per item (`autonomy.spendFloors`), exposed as usable surplus in autonomy inventory facts and
     enforced for autonomous craft, smelt input and fuel, container withdrawals and deposits, while owner orders,
     handovers and urgent self-care stay on their existing paths; at most two model requests per shift, and a failed

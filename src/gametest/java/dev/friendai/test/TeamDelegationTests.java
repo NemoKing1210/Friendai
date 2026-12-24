@@ -2809,6 +2809,159 @@ public class TeamDelegationTests {
         });
     }
 
+    /** Two free siblings take distinct complementary branches of one milestone, the builder waiting for verification. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void autonomousObjectiveGivesSiblingsComplementaryBranchesAndWaitsForVerifiedPrerequisite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "objective-branches", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        JsonObject supply = waitArgs(30);
+        JsonObject build = waitArgs(30);
+        List<dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch> branches = List.of(
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                        "gather the station material",
+                        second.getName().getString(),
+                        "wait",
+                        supply,
+                        -1,
+                        0,
+                        List.of()),
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                        "place the station once supplied",
+                        leader.getName().getString(),
+                        "wait",
+                        build,
+                        0,
+                        0,
+                        List.of()));
+        ToolResult started = runtime.coordination()
+                .startAutonomousObjective(owner.getUUID(), "development milestone: workshop", branches);
+        h.assertFalse(started.error(), started.content());
+        var afterStart = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertValueEqual(afterStart.size(), 2, "one objective has its two branches");
+        h.assertTrue(teamJobCount(second) >= 1, "the supplier has the independent branch");
+        h.assertValueEqual(teamJobCount(leader), 0L, "the dependent builder has not started yet");
+        h.assertTrue(
+                afterStart.stream()
+                        .anyMatch(branch -> branch.state()
+                                        == dev.friendai.agent.coordination.TeamObjective.State.PENDING
+                                || branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED),
+                "the dependent branch waits for its prerequisite: " + afterStart);
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            var now = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+            if (!runtime.coordination().sharedObjectiveComplete(owner.getUUID())) {
+                // Before the supply branch verifies, the dependent builder still has no job.
+                boolean supplyDone = now.stream()
+                        .filter(branch -> branch.description().contains("gather"))
+                        .allMatch(branch ->
+                                branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED);
+                if (!supplyDone) h.assertValueEqual(teamJobCount(leader), 0L, "the builder waits for verified supply");
+                h.assertTrue(teamJobCount(second) + teamJobCount(leader) >= 1, "a complementary branch is running");
+                h.assertValueEqual(now.size(), 2, "retries and ticks never duplicate a branch");
+                h.assertTrue(false, "waiting for the two branches to verify");
+            }
+            h.assertValueEqual(teamJobCount(second) + teamJobCount(leader), 0L, "no duplicate job stays active");
+        });
+    }
+
+    /** An unavailable sibling defers an unstarted branch; freeing the sibling admits it once without duplicate claims. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 800)
+    public void autonomousObjectiveDefersUnavailableWorkerAndRetriesWithoutDuplicates(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "objective-retry", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        long busy = busyPlan(h, runtime, second, owner.getUUID(), false);
+        List<dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch> branches = List.of(
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                        "fetch cobblestone for the station",
+                        "",
+                        "wait",
+                        waitStockArgs(30, "minecraft:cobblestone", 2),
+                        -1,
+                        2,
+                        List.of()),
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                        "prepare the workshop site",
+                        "",
+                        "wait",
+                        waitArgs(30),
+                        -1,
+                        0,
+                        List.of()));
+        ToolResult started = runtime.coordination()
+                .startAutonomousObjective(owner.getUUID(), "development milestone: workshop", branches);
+        h.assertFalse(started.error(), started.content());
+        h.assertValueEqual(teamJobCount(first), 1L, "the available sibling takes one independent branch");
+        h.assertValueEqual(teamJobCount(second), 0L, "the busy sibling gets no branch yet");
+        var deferred = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertTrue(
+                deferred.stream()
+                        .anyMatch(
+                                branch -> branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                                        && branch.blocker().contains("no eligible worker")),
+                "the second branch is deferred with its concrete blocker: " + deferred);
+        second.executionCoordinator().cancelPlan(busy, "test frees the sibling");
+        h.succeedWhen(() -> {
+            first.executionCoordinator().tick();
+            second.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            var now = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+            if (now.size() != 2) return;
+            if (now.stream()
+                    .anyMatch(branch -> branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                            && branch.blocker().contains("no eligible worker"))) {
+                h.assertTrue(false, "waiting for the freed sibling to be retried");
+            }
+            h.assertValueEqual(now.size(), 2, "no duplicate branch was created on retry");
+            h.assertTrue(teamJobCount(first) + teamJobCount(second) == 2L, "exactly one job per branch");
+            runtime.coordination().tickTeams();
+            h.assertValueEqual(
+                    teamJobCount(first) + teamJobCount(second), 2L, "a repeated retry creates no duplicate job");
+            h.assertTrue(
+                    runtime.coordination().stopAutonomousObjective(owner.getUUID()), "the autonomous objective stops");
+            h.assertTrue(
+                    runtime.coordination()
+                            .sharedObjectiveBranches(owner.getUUID())
+                            .isEmpty(),
+                    "the board is gone");
+            h.assertValueEqual(teamJobCount(first) + teamJobCount(second), 0L, "stopping cancels its jobs once");
+        });
+    }
+
+    private static JsonObject waitArgs(int seconds) {
+        JsonObject args = new JsonObject();
+        args.addProperty("seconds", seconds);
+        return args;
+    }
+
+    private static JsonObject waitStockArgs(int seconds, String item, int count) {
+        JsonObject args = waitArgs(seconds);
+        args.addProperty("item", item);
+        args.addProperty("count", count);
+        return args;
+    }
+
+    private static long teamJobCount(CompanionEntity body) {
+        return body.executionCoordinator().queue().jobs().stream()
+                .filter(job -> !job.team().isBlank() && !JobQueue.terminal(job))
+                .count();
+    }
+
     private static ToolResult run(
             ServerRuntime runtime, CompanionEntity body, String tool, JsonObject args, ServerPlayer owner) {
         ToolCall call = new ToolCall("test-" + java.util.UUID.randomUUID(), tool, args, args.toString(), null);

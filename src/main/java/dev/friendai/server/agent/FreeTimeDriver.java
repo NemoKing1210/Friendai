@@ -157,6 +157,8 @@ public final class FreeTimeDriver {
     private final Set<UUID> seenOnline = new java.util.HashSet<>();
     /** The last decision per owner, for the status line; in memory only, it is not work state. */
     private final Map<UUID, String> lastDecision = new HashMap<>();
+    /** The last development milestone an autonomous shared objective was started for, keyed by owner. */
+    private final Map<UUID, String> developmentObjectives = new HashMap<>();
     /** Per-body waiting intervals for diagnostics: reason, opening wall time, last bounded sample time. */
     private record WaitState(String reason, long sinceMillis, long lastSampleMillis) {}
 
@@ -446,6 +448,7 @@ public final class FreeTimeDriver {
     public FreeTime start(CompanionEntity companion, FreeTime.Origin origin, String wish) {
         UUID owner = companion.ownerUuid();
         if (lookahead != null) lookahead.invalidate(owner);
+        developmentObjectives.remove(owner);
         long now = now();
         String hint = wish == null ? "" : wish.strip();
         if (origin == FreeTime.Origin.COMMAND) {
@@ -574,6 +577,9 @@ public final class FreeTimeDriver {
     public void stop(UUID owner, String reason, ShiftStopWhen stopWhen) {
         if (lookahead != null) lookahead.invalidate(owner);
         invalidatePlanning(owner);
+        developmentObjectives.remove(owner);
+        ServerRuntimeRegistry.find(server)
+                .ifPresent(runtime -> runtime.coordination().stopAutonomousObjective(owner));
         // The owner's own stop is not news to them: the command, the menu or the dismissal is the answer, so no
         // end report is said here. A shift that ends on its own is reported in endShift and onPlanEnded.
         FreeTime state = service().state(owner);
@@ -1011,6 +1017,7 @@ public final class FreeTimeDriver {
                     development.blocker(),
                     development.completed()));
         }
+        coordinateDevelopmentObjective(owner, state.developmentFor(bodyId), development);
         BodyKey bodyKey = new BodyKey(owner, bodyId);
         Long hungerBlock = hungerBlockedWithoutFood.get(bodyKey);
         if (hungerBlock != null && (hungerBlock <= nowMillis || f.foodPoints() > 0)) {
@@ -1296,6 +1303,67 @@ public final class FreeTimeDriver {
             if (otherState != null && otherState.active()) claimed.add(otherState.milestoneId());
         }
         return DevelopmentPlan.resolve(devFacts, state.developmentFor(bodyId), claimed, Set.of());
+    }
+
+    /**
+     * Lets two free siblings advance one shared development milestone as complementary queues: one obtains the real
+     * material target and the other places it once that receipt is verified. Only available companions are picked by
+     * the objective dispatch, permissions and owner work stay ahead, and a milestone is started once per state.
+     */
+    private void coordinateDevelopmentObjective(
+            UUID owner, DevelopmentPlan.State state, DevelopmentPlan.Resolution development) {
+        if (state == null
+                || !state.active()
+                || development == null
+                || development.milestone() == null
+                || !development.milestone().sharedFacility()
+                || !development.milestone().building()
+                || development.milestone().targetItem().isBlank()
+                || development.milestone().targetCount() <= 0) {
+            return;
+        }
+        String milestoneId = development.milestone().id();
+        if (!milestoneId.equals("LIGHTING") && !milestoneId.equals("WORKSHOP") && !milestoneId.equals("STORAGE")) {
+            return;
+        }
+        var runtime = ServerRuntimeRegistry.find(server).orElse(null);
+        if (runtime == null) return;
+        if (runtime.companions().loadedForOwner(owner).size() < 2) return;
+        if (runtime.coordination().hasRunningSharedObjective(owner)) return;
+        String key = milestoneId + ":" + development.milestone().targetItem() + ":"
+                + development.milestone().targetCount();
+        if (key.equals(developmentObjectives.get(owner))) return;
+        var craftArgs = new JsonObject();
+        craftArgs.addProperty("item", development.milestone().targetItem());
+        craftArgs.addProperty("count", development.milestone().targetCount());
+        var placeArgs = new JsonObject();
+        placeArgs.addProperty("block", development.milestone().targetItem());
+        var branches = List.of(
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                        "obtain " + development.milestone().targetCount() + " "
+                                + development.milestone().targetItem() + " for " + milestoneId,
+                        "",
+                        "obtain_item",
+                        craftArgs,
+                        -1,
+                        development.milestone().targetCount(),
+                        List.of()),
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                        "place " + development.milestone().targetItem() + " for " + milestoneId,
+                        "",
+                        "place_block",
+                        placeArgs,
+                        0,
+                        0,
+                        List.of()));
+        ToolResult started = runtime.coordination()
+                .startAutonomousObjective(
+                        owner,
+                        "development milestone: " + development.milestone().goal(),
+                        branches);
+        if (!started.error()) developmentObjectives.put(owner, key);
     }
 
     /** Asks the director, through one brain event, to choose the next activity. */

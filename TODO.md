@@ -287,7 +287,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A focused autonomy or reservation test computes usable surplus with and without a queued claim. A scripted world test makes two companions attempt the same surplus and confirms that an autonomous craft or smelt cannot consume below the floor, including after an inventory change or restart. Normal authorized owner access and urgent self-care remain covered.
 
-- [ ] **834. Give siblings complementary work on the same development milestone.**
+- [x] **834. Give siblings complementary work on the same development milestone.**
 
   **Problem and observable result.** Team coordination already supports shared objectives, per-worker branches and stock reservations. Use that mechanism during authorized free time so siblings can advance different prerequisites of one development milestone. For example, one companion obtains the actual shortfall while another prepares the approved site, then the builder places the station once the supplies arrive.
 
@@ -660,3 +660,279 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Use one shared per-tick capture allowance across the existing rotations. Keep writer ownership and per-store fairness.
 
   **Done when.** Benchmark identical loaded-owner counts and due, dirty store populations before and after. Compare per-tick capture counts, captured bytes and persistence-stage p95 and maximum milliseconds, and check that all healthy stores eventually save.
+
+- [ ] **867. Keep fishing rod wear bound to the rod actually cast.**
+
+  **Priority.** Blocker. Follow-up audit B01 at `f2e591708`.
+
+  **Problem and observable result.** Removing a rod during the cast can leave a second rod after the reel. Replacing it with another rod can erase the replacement.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/FishTask.java:237`. Casting copies the bag rod at line 149. Reeling wears the fake player's copy, then replaces any rod found at the old slot or another slot, or inserts the copy if none is left. `CompanionInventoryMenu.java:52` exposes that bag.
+
+  **Mini-plan.** Check the exact original rod before the irreversible reel, apply wear to that stack, and abort safely on slot change.
+
+  **Done when.** AnimalTests. Remove the original rod or replace it with a differently enchanted rod during a deterministic cast. Neither an extra item nor a replacement is created. Cancellation and normal wear remain covered.
+
+- [ ] **868. Keep furnace recovery bound to the station that was loaded.**
+
+  **Priority.** Blocker. Follow-up audit B02 at `f2e591708`.
+
+  **Problem and observable result.** A stale furnace job can take fuel from a replacement and dismantle a furnace the companion never placed.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/cooking/minecraft/task/CollectSmeltedTask.java:302`. `FurnaceJob` records dimension, position and kind. The station check accepts a same-kind replacement with empty or matching output. Collection subsequently takes fuel and can break a replacement under the old portable flag.
+
+  **Mini-plan.** Bind the live job to the station instance and verify permissions before mutating contents or recovering the block. Resolve stale or unverifiable claims without touching the replacement.
+
+  **Done when.** CookingTests. Replace a tracked portable station with an identical block holding unrelated fuel, plus a case with matching products. Preserve that station and its slots.
+
+- [ ] **869. Recover only the boat and drop created by the companion.**
+
+  **Priority.** Blocker. Follow-up audit B19 at `f2e591708`.
+
+  **Problem and observable result.** A different boat entering the launch area can be treated as the companion's and broken later. An unrelated new drop can count as the companion's recovered boat.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/RideVehicleTask.java:567`. The launch ignores the item-use result and later claims the nearest empty boat. At lines 266–304 the final recovery can attack that boat and collect any compatible drop newer than its baseline. Item 843 covers choosing a boat leg. This item covers ownership evidence during the existing launch and recovery.
+
+  **Mini-plan.** Bind the actual launched entity and recovery item to confirmed world actions. Refuse an unverified launch or recovery.
+
+  **Done when.** BoatTests. Introduce another boat between failed launch and lookup and introduce an unrelated matching drop during recovery. Neither may be claimed or broken by the task.
+
+- [ ] **870. Preserve death drops the world refuses to spawn.**
+
+  **Priority.** Blocker. Follow-up audit B03 at `f2e591708`.
+
+  **Problem and observable result.** If the world refuses a death drop, the exact stack leaves the body and its record can name an entity that never joined the world.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/entity/CompanionEntity.java:2122`. Death clears bag and equipment slots before spawning their drops. In the local Minecraft 26.3 source, `Entity.spawnAtLocation` calls `ServerLevel.addFreshEntity` and returns the constructed entity without checking acceptance. Friendai's dismissal boundary at line 2196 already returns the actual acceptance.
+
+  **Mini-plan.** Share a checked drop-commit path with dismissal. Preserve uncommitted stacks in the existing death carry and prevent committed stacks from being restored.
+
+  **Done when.** CompanionDeathTests. Inject one refused equipment drop and one accepted bag drop. Check exact components, one copy, and a truthful death record across respawn.
+
+- [ ] **871. Require a verified return for cross-dimension acquisition.**
+
+  **Priority.** Major. Follow-up audit B04 at `f2e591708`.
+
+  **Problem and observable result.** A Nether acquisition can report completion while the companion remains stranded. Restart in the destination dimension can silently redefine home.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/ObtainTask.java:567`. The return-attempt flag is set before running the portal child. Its failure goes through general retry. The full bag then satisfies `succeed()` on the next tick without another return attempt. The checkpoint omits the original dimension, which `start` derives from the current body.
+
+  **Mini-plan.** Carry the mission origin through the existing checkpoint and require verified home arrival or a typed failure that retains the collected items. Harden the existing success test.
+
+  **Done when.** StructureTests. Verify the live companion identity after crossing, require a terminal assertion inside `succeedWhen`, and cover a disabled return portal and reload at the foreign site.
+
+- [ ] **872. Check death recovery hazards in the recorded dimension.**
+
+  **Priority.** Major. Follow-up audit B05 at `f2e591708`.
+
+  **Problem and observable result.** An unrelated lava block in the respawn world can erase recovery of intact items in another dimension. A blocked portal or unsafe destination can prevent a later legitimate retry.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/RecoverDropsTask.java:115`. Recovery checks lava or fire at death coordinates in the current level before reading the destination level. `abandon` clears the record. After portal arrival the hazardous target is not rechecked. Temporary route failures can also clear the record. Pair the destination checks with the live-leftover coverage in item 873.
+
+  **Mini-plan.** Check the recorded dimension before sampling blocks. Recheck the loaded destination after travel and preserve recovery on temporary refusal.
+
+  **Done when.** CompanionDeathTests. Safe drops in the destination, lava at corresponding source coordinates, a blocked portal and an unsafe destination. Verify the record and real drops remain available when appropriate.
+
+- [ ] **873. Keep unreachable live death drops in the recovery record.**
+
+  **Priority.** Major. Follow-up audit B06 at `f2e591708`.
+
+  **Problem and observable result.** Unreachable living drop entities can still be on the ground when recovery clears their record. This is a remaining edge of the earlier recovery fix.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/task/RecoverDropsTask.java:205`. Recovery considers an empty leftover list resolved. `DropCollector.java:446` excludes navigation-blacklisted live items from that list. A generic collector can ignore them for the current route, but the recovery record inherits that omission. Historical item 756 fixed ordinary leftovers. This follow-up covers blacklisted live drops and complements item 872.
+
+  **Mini-plan.** Keep recovery completion tied to actually resolved attributed drop IDs. Treat navigation exclusions as blockers for one attempt only.
+
+  **Done when.** CompanionDeathTests. Force a live drop to become unreachable during a retrieval round, then open a path and collect on retry.
+
+- [ ] **874. Skip settled furnaces while waiting for other batches.**
+
+  **Priority.** Major. Follow-up audit B07 at `f2e591708`.
+
+  **Problem and observable result.** While the companion waits for another furnace, it can walk back to a finished station and collect a new player batch outside the original order.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/cooking/minecraft/task/CollectSmeltedTask.java:514`. Every periodic wait sweep resets to the first target. At line 237 an already-settled target becomes an untracked station, so line 254 can take any new output. Item 868 tracks replacement station ownership. This item covers a new batch at a station the current order already settled.
+
+  **Mini-plan.** Skip settled targets before the approach. Distinguish an explicit untracked station from a settled tracked job.
+
+  **Done when.** CookingTests. Finish station A, leave B cooking and add a new output to A. The collector fetches B and leaves the new output in A.
+
+- [ ] **875. Keep villager leveling valid across its own completed trades.**
+
+  **Priority.** Major. Follow-up audit B08 at `f2e591708`.
+
+  **Problem and observable result.** A leveling order requiring multiple fills stops after the first child, even when the remaining authorized offer and budget are valid.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/trading/minecraft/tool/TradingTools.java:624`. All child orders use the same initial trader revision. The first filled order refreshes the trader book through `MerchantSession.java:291`. The next child has a separate order ID and is refused as stale by `MerchantAdapter.java:90`.
+
+  **Mini-plan.** Carry the revision verified by the preceding fill into the next authorized child. Preserve checks for external revision, offer, price and available budget.
+
+  **Done when.** TradingTaskTests. Require two different allowed offers to reach the next tier. Verify both fills and the shared cap, plus refusal after an external offer change.
+
+- [ ] **876. Preflight remaining merchant stock before exact trades.**
+
+  **Priority.** Major. Follow-up audit B09 at `f2e591708`.
+
+  **Problem and observable result.** An exact order can spend items on one fill even when live stock already shows the whole request cannot be met.
+
+  **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/trading/TradePolicy.java:44`. For exact orders, the policy computes all required fills and their total budget. It rejects exhausted offers but never compares required fills to currently remaining uses. A later short result preserves the earlier irreversible payment.
+
+  **Mini-plan.** Reject known stock insufficiency before the first payment when partial delivery is disabled. Preserve actual receipts if stock changes after admission.
+
+  **Done when.** TradingTaskTests. Need two fills with one live use remaining. Expect zero payment and use in exact mode and a verified one-fill receipt in partial mode.
+
+- [ ] **877. Verify live stock before reporting a restock.**
+
+  **Priority.** Major. Follow-up audit B10 at `f2e591708`.
+
+  **Problem and observable result.** The companion reports available stock even after the last live use was taken.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/trading/minecraft/task/WaitForRestockTask.java:74`. A cached quote with stock returns success before live inspection, prior to dimension or merchant validation. The tool and Traders menu enter the same task.
+
+  **Mini-plan.** Require a current inspection of the exact offer and its available uses before success. Keep the cached quote for comparison only.
+
+  **Done when.** TradingTaskTests. Cache an in-stock quote, exhaust it in the world, and issue restock via the real task factory. Success waits for verified available stock.
+
+- [ ] **878. Validate anvil rename results before spending items and experience.**
+
+  **Priority.** Major. Follow-up audit B11 at `f2e591708`.
+
+  **Problem and observable result.** The companion can spend XP and ingredients on a repair and report success for a repair-and-rename order whose rename was rejected.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/enchanting/minecraft/task/AnvilItemTask.java:81`. The task ignores the result of `AnvilMenu.setItemName`. Vanilla rejects an overlong filtered name. A simultaneous requested repair can still create an output that quick-move charges for at line 99.
+
+  **Mini-plan.** Validate the name and verify the actual preview before taking output. Recognize an already-correct name without discarding a valid repair.
+
+  **Done when.** AnvilSkillTests. Use a damaged pickaxe, one repair material and a name over the vanilla limit. Verify original name, damage, XP and material remain intact.
+
+- [ ] **879. Verify the requested crop before reporting a farm established.**
+
+  **Priority.** Major. Follow-up audit B12 at `f2e591708`.
+
+  **Problem and observable result.** Harvesting carrots can be reported as successful establishment of a wheat farm even when no wheat was planted or present in the worked plot.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/farming/minecraft/task/EstablishFarmTask.java:123`. Establishing a farm returns the generic FarmTask result. A generic farm pass treats unrelated harvesting or tilling as success, while the named crop limits sowing only.
+
+  **Mini-plan.** Require a live verification of the requested crop within the actual worked plot before reporting establishment.
+
+  **Done when.** FarmingTests. Use a plot with another crop and no viable wheat cell, then a plot with a valid wheat cell. Verify the real crop state and outcome.
+
+- [ ] **880. Try other reachable farm chests when the first cannot accept harvest.**
+
+  **Priority.** Major. Follow-up audit B13 at `f2e591708`.
+
+  **Problem and observable result.** A full or blocked near chest prevents unloading to an empty reachable one and can lead to repeated bag saturation.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/farming/minecraft/task/TendFarmTask.java:185`. The farm chooses the first accessible storage candidate. It ends the storage phase when that chest is unreachable or cannot accept items, without trying the next candidate.
+
+  **Mini-plan.** Use a bounded list of candidates, actual approaches, and transfer receipts. Keep surplus when all candidates refuse it.
+
+  **Done when.** FarmingTests. Put a full or unreachable chest nearer than an empty accessible chest. Verify harvest reaches the usable chest and seed reserve remains intact.
+
+- [ ] **881. Credit End city loot from verified on-site withdrawals.**
+
+  **Priority.** Major. Follow-up audit B14 at `f2e591708`.
+
+  **Problem and observable result.** Existing stock can be credited as fresh loot. Nearby unrelated storage can be treated as the source of the expedition result.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/ExploreEndCityTask.java:144`. The container run permits partial withdrawal and searches near the body. The parent credits total carried item count rather than the actual withdrawal and does not limit container selection to the verified city site.
+
+  **Mini-plan.** Restrict source candidates to the verified structure site and use measured, attributed withdrawal receipts for progress and reporting.
+
+  **Done when.** StructureTests. Begin with one carried item, put one in the city and more in a neighboring outside container. A request for two must report one acquired and must leave the outside storage untouched.
+
+- [ ] **882. Clean up dragon cage scaffolds after crystal destruction or cancellation.**
+
+  **Priority.** Major. Follow-up audit B15 at `f2e591708`.
+
+  **Problem and observable result.** Temporary blocks can remain after a cage crystal is destroyed or the fight is stopped.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/combat/minecraft/task/FightDragonTask.java:217`. The target chooser discards a destroyed crystal before the later method can enter its only cleanup-start branch. Stop clears the cleanup queue without offering a cancellation cleanup task.
+
+  **Mini-plan.** Schedule ledger-backed cleanup when transitioning off the old crystal and give the existing coordinator a safe cancel-cleanup task.
+
+  **Done when.** Dragon combat GameTest. Create a cage requiring scaffold, destroy its crystal and verify cleanup. Stop a second run mid-cage and preserve an externally replaced block.
+
+- [ ] **883. Keep a pet bond until release of ownership is verified.**
+
+  **Priority.** Major. Follow-up audit B16 at `f2e591708`.
+
+  **Problem and observable result.** An absent pet or a pet attached to another sibling can remain owned by a companion while its management record is gone.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/PetOrderTask.java:61`. Forget removes the owner bond before checking whether the actual animal was reassigned. The lookup sees only the acting body's level and the transfer checks only that body, while `PetBondService.java:87` can resolve the recorded dimension.
+
+  **Mini-plan.** Resolve the actual bonded pet and verify its ownership transition before removing the bond. Leave an unavailable pet retryable.
+
+  **Done when.** AnimalTests. Try forget across dimensions or via another owned sibling, then retry after loading. Verify one ownership transition and accurate bond state.
+
+- [ ] **884. Require a safe landing before completing a passenger boat trip.**
+
+  **Priority.** Major. Follow-up audit B20 at `f2e591708`.
+
+  **Problem and observable result.** A passenger trip can advance the queue without a safe arrival, including when the owner steps out halfway.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/navigation/minecraft/task/RideVehicleTask.java:358`. Owner exit before the goal returns success. The destination branch also reports success even when `leavePassengerSafely` leaves the companion seated. Boarding lacks a same-level guard for the server-wide owner lookup. The ownership and drop-attribution issue is item 869.
+
+  **Mini-plan.** Require same-level boarding, report interrupted travel, and verify safe exit as part of arrival.
+
+  **Done when.** BoatTests. Owner exits halfway or switches boats. A destination without safe landing stays pending or settles as blocked, and an eligible landing completes.
+
+- [ ] **885. Report a fishing shortfall when a rod breaks before the requested count.**
+
+  **Priority.** Minor. Follow-up audit B17 at `f2e591708`.
+
+  **Problem and observable result.** A multi-catch fishing order can be marked complete after one catch, with another rod available or with a real shortfall.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/FishTask.java:230`. A broken rod ends the order after one verified catch. `finish` returns success if any catch exists, even when the requested number has not been reached. Item 867 covers the integrity of the individual rod. This item covers the requested total after an actual break.
+
+  **Mini-plan.** Use an eligible spare rod or return a typed partial result with the confirmed catches.
+
+  **Done when.** AnimalTests. Request two catches with a nearly broken rod. Cover a spare rod and no-spare case, and check the measured result.
+
+- [ ] **886. Continue mixed storage transfers when later stacks still fit.**
+
+  **Priority.** Minor. Follow-up audit B18 at `f2e591708`.
+
+  **Problem and observable result.** An order can stop at an incompatible first item even though other requested items still fit.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/task/interact/ContainerTransfer.java:47`. The take loop stops after the first stack that leaves a remainder. A wildcard take request can still fit later items into matching partial stacks. `MoveItemsTask.java:326` applies the same first-refusal strategy when depositing mixed receipts.
+
+  **Mini-plan.** Continue bounded per-slot checks for heterogeneous items. Preserve exact receipts and return unaccepted items to their source slots.
+
+  **Done when.** StorageTests. Use a full bag with room only in a compatible stack after a non-fitting source slot. Verify eligible items move and every remainder stays accounted for.
+
+- [ ] **887. Detect stationary mounts within the stall deadline.**
+
+  **Priority.** Minor. Follow-up audit B21 at `f2e591708`.
+
+  **Problem and observable result.** A fully immobilized mount can wait for the full trip timeout instead of the short stall response and safe dismount.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/RideMountTask.java:146`. Stall counting requires `moving()` to be true. That helper returns false when position is unchanged. The counter resets each tick for a stationary mount.
+
+  **Mini-plan.** Count bounded lack of progress while a real movement intent is active and reset on verified progress.
+
+  **Done when.** AnimalTests. Use a stationary mount under movement demand and a normal moving mount. Verify the short stall limit and successful control.
+
+- [ ] **888. Verify the owner's floor before ending mounted follow.**
+
+  **Priority.** Minor. Follow-up audit B22 at `f2e591708`.
+
+  **Problem and observable result.** A rider can dismount and report arrival directly underneath the owner on a separate platform.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/features/animals/minecraft/task/MountedFollowTask.java:139`. The arrival check measures X/Z only and immediately dismounts when that distance is small. Item 853 concerns on-foot long-distance arrival. This item covers horse following.
+
+  **Mini-plan.** Check valid vertical proximity and hand off to a safe ordinary approach when the horse cannot reach the correct floor.
+
+  **Done when.** AnimalTests. Place the owner above the horse at the same X/Z with and without a reachable connection. A lower-floor dismount cannot report arrival.
+
+- [ ] **889. Walk to ordinary menu stations without digging.**
+
+  **Priority.** Minor. Follow-up audit B23 at `f2e591708`.
+
+  **Problem and observable result.** A sealed station can cost route blocks before the companion learns it lacks items or XP.
+
+  **Evidence and entry points.** `src/main/java/dev/friendai/task/interact/MenuBlockTask.java:56`. Anvil, enchanting and grindstone tasks use the default Approach, which can include terrain breaking before opening the menu or validating its inputs. Ordinary trader approach already has a no-actions option. Item 846 covers construction protection during incidental mining. This item covers ordinary interactions with menu stations.
+
+  **Mini-plan.** Use the existing walk-without-digging approach for ordinary menu interactions. Keep deliberate terrain work on its explicit task.
+
+  **Done when.** AnvilSkillTests. Behind a closed wall the route leaves every block untouched. An accessible route through an appropriate entrance still opens the station.

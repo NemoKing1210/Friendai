@@ -1069,14 +1069,22 @@ public final class ServerCoordination {
         private final Map<Integer, UUID> branchIds = new LinkedHashMap<>();
         private final Map<JobKey, Integer> jobs = new LinkedHashMap<>();
         private final String team;
+        private final boolean autonomous;
 
         private ObjectiveRun(
-                dev.friendai.agent.coordination.TeamObjective board, List<ObjectiveBranch> branches, String team) {
+                dev.friendai.agent.coordination.TeamObjective board,
+                List<ObjectiveBranch> branches,
+                String team,
+                boolean autonomous) {
             this.board = board;
             this.branches = branches;
             this.team = team;
+            this.autonomous = autonomous;
         }
     }
+
+    private static final String OBJECTIVE_WORKER_UNAVAILABLE = "no eligible worker available";
+    private long autonomousObjectiveRetryBucket = Long.MIN_VALUE;
 
     private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
     /** Owners whose most recent shared objective finished completely, so a later one is admitted and a query is true. */
@@ -2349,6 +2357,18 @@ public final class ServerCoordination {
                 .orElse(false);
     }
 
+    /** Gives blocked autonomous branches a bounded chance to pick up a sibling that became available. */
+    private void retryAutonomousObjectives(long tick) {
+        if (sharedObjectives.isEmpty()) return;
+        long bucket = tick / 20L;
+        if (bucket == autonomousObjectiveRetryBucket) return;
+        autonomousObjectiveRetryBucket = bucket;
+        for (UUID owner : new ArrayList<>(sharedObjectives.keySet())) {
+            ObjectiveRun run = sharedObjectives.get(owner);
+            if (run != null && run.autonomous) dispatchObjective(owner);
+        }
+    }
+
     /** Drives the second direction of each accepted two-way swap after the first receipt is verified. */
     private void tickSwaps(long tick) {
         if (swaps.isEmpty()) return;
@@ -2624,6 +2644,7 @@ public final class ServerCoordination {
         pruneRecentHandoffs(tick);
         tickSwaps(tick);
         tickRelays(tick);
+        retryAutonomousObjectives(tick);
         if (teamRuns.isEmpty()) {
             return;
         }
@@ -3495,10 +3516,41 @@ public final class ServerCoordination {
      */
     private String startSharedObjectiveError(ServerPlayer sender, String objective, List<ObjectiveBranch> branches) {
         if (sender == null) return "the owner is not available";
+        return startSharedObjectiveCore(sender.getUUID(), sender.getName().getString(), objective, branches, false);
+    }
+
+    /** Starts an objective for authorized autonomous free time; only available companions are given branches. */
+    public ToolResult startAutonomousObjective(UUID owner, String objective, List<ObjectiveBranch> branches) {
+        if (owner == null) return ToolResult.error("the owner is not available");
+        var config = runtime.config();
+        if (!config.autonomy.enabled) return ToolResult.error("free time is disabled");
+        if (!config.autonomy.allowBuilding
+                && branches != null
+                && branches.stream().anyMatch(branch -> branch != null && isBuildTool(branch.tool()))) {
+            return ToolResult.error("autonomous building is switched off");
+        }
+        if (runtime.companions().loadedForOwner(owner).stream()
+                .noneMatch(ServerCoordination::eligibleObjectiveWorker)) {
+            return ToolResult.error("no available companion for an autonomous objective");
+        }
+        String refusal = startSharedObjectiveCore(owner, playerName(owner), objective, branches, true);
+        if (!refusal.isEmpty()) return ToolResult.error(refusal);
+        return ToolResult.ok("commissioned a shared objective with " + branches.size() + " branch(es): " + objective);
+    }
+
+    private static boolean isBuildTool(String tool) {
+        if (tool == null) return false;
+        return switch (tool) {
+            case "place_block", "clear_area", "light_area" -> true;
+            default -> tool.startsWith("build");
+        };
+    }
+
+    private String startSharedObjectiveCore(
+            UUID owner, String callerName, String objective, List<ObjectiveBranch> branches, boolean autonomous) {
         if (branches == null || branches.isEmpty() || branches.size() > 8) {
             return "a shared objective needs 1 to 8 branches";
         }
-        UUID owner = sender.getUUID();
         if (sharedObjectives.containsKey(owner)) {
             return "a shared objective is already running for this owner; stop it before starting another";
         }
@@ -3521,7 +3573,7 @@ public final class ServerCoordination {
             }
         }
         var board = new dev.friendai.agent.coordination.TeamObjective(owner, objective);
-        var run = new ObjectiveRun(board, List.copyOf(branches), teamToken());
+        var run = new ObjectiveRun(board, List.copyOf(branches), teamToken(), autonomous);
         for (int i = 0; i < branches.size(); i++) {
             ObjectiveBranch spec = branches.get(i);
             UUID prerequisite = null;
@@ -3550,7 +3602,7 @@ public final class ServerCoordination {
         sharedObjectives.put(owner, run);
         completedObjectives.remove(owner);
         // Every quantity a branch asks for is claimed from real stock up front, so a second order sees the remainder.
-        reserveObjective(owner, run, sender);
+        reserveObjective(owner, run, null);
         emitTeam(TeamLogEvents.objective(
                 owner, null, sessionOf(owner), run.team, "shared", objective, branches.size(), 0));
         dispatchObjective(owner);
@@ -3671,6 +3723,18 @@ public final class ServerCoordination {
         return run != null ? run.board.complete() : owner != null && completedObjectives.contains(owner);
     }
 
+    /** Whether any owner-ordered or autonomous shared objective is still running. */
+    public boolean hasRunningSharedObjective(UUID owner) {
+        return owner != null && sharedObjectives.containsKey(owner);
+    }
+
+    /** Stops only an autonomous shared objective, leaving an owner-commissioned one untouched. */
+    public boolean stopAutonomousObjective(UUID owner) {
+        ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
+        if (run == null || !run.autonomous) return false;
+        return stopSharedObjective(owner);
+    }
+
     /** Cancels every shared-objective branch and its jobs; owner stop remains terminal. */
     public boolean stopSharedObjective(UUID owner) {
         ObjectiveRun run = owner == null ? null : sharedObjectives.remove(owner);
@@ -3773,8 +3837,14 @@ public final class ServerCoordination {
         ObjectiveRun run = sharedObjectives.get(owner);
         if (run == null) return;
         ServerPlayer sender = runtime.server().getPlayerList().getPlayer(owner);
-        if (sender == null) return;
+        if (sender == null && !run.autonomous) return;
+        String callerName = sender == null ? "" : sender.getName().getString();
         for (var branch : run.board.ready()) {
+            if (run.autonomous
+                    && branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                    && !OBJECTIVE_WORKER_UNAVAILABLE.equals(branch.blocker())) {
+                continue;
+            }
             int index = -1;
             for (var entry : run.branchIds.entrySet()) {
                 if (entry.getValue().equals(branch.id())) {
@@ -3784,22 +3854,28 @@ public final class ServerCoordination {
             }
             if (index < 0 || index >= run.branches.size()) continue;
             ObjectiveBranch spec = run.branches.get(index);
-            CompanionEntity worker = objectiveWorker(owner, spec.workerName());
+            CompanionEntity worker = run.autonomous
+                    ? autonomousObjectiveWorker(owner, spec.workerName(), run)
+                    : objectiveWorker(owner, spec.workerName());
             if (worker == null) {
-                run.board.block(branch.id(), "no eligible worker available");
-                emitTeam(TeamLogEvents.assignment(
-                        owner,
-                        null,
-                        sessionOf(owner),
-                        run.team,
-                        "refused",
-                        branch.id(),
-                        null,
-                        0L,
-                        spec.description(),
-                        "no_eligible_worker",
-                        spec.requested(),
-                        0));
+                boolean alreadyBlocked = branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                        && OBJECTIVE_WORKER_UNAVAILABLE.equals(branch.blocker());
+                run.board.block(branch.id(), OBJECTIVE_WORKER_UNAVAILABLE);
+                if (!alreadyBlocked) {
+                    emitTeam(TeamLogEvents.assignment(
+                            owner,
+                            null,
+                            sessionOf(owner),
+                            run.team,
+                            "refused",
+                            branch.id(),
+                            null,
+                            0L,
+                            spec.description(),
+                            "no_eligible_worker",
+                            spec.requested(),
+                            0));
+                }
                 continue;
             }
             CompanionId workerId = worker.companionId().orElseThrow();
@@ -3809,8 +3885,8 @@ public final class ServerCoordination {
                     spec.args().deepCopy(),
                     spec.args().toString(),
                     null);
-            ToolResult started = runtime.sessions()
-                    .runTool(worker, call, new Caller(owner, sender.getName().getString(), AccessLevel.OWNER));
+            ToolResult started =
+                    runtime.sessions().runTool(worker, call, new Caller(owner, callerName, AccessLevel.OWNER));
             if (started.error()) {
                 run.board.block(branch.id(), started.content());
                 emitTeam(TeamLogEvents.assignment(
@@ -3855,6 +3931,33 @@ public final class ServerCoordination {
                     spec.requested(),
                     0));
         }
+    }
+
+    private CompanionEntity autonomousObjectiveWorker(UUID owner, String workerName, ObjectiveRun run) {
+        Set<CompanionId> busy = new HashSet<>();
+        for (var branch : run.board.branches()) {
+            if (branch.state() == dev.friendai.agent.coordination.TeamObjective.State.ADMITTED
+                    && branch.worker() != null) {
+                busy.add(branch.worker());
+            }
+        }
+        if (workerName != null && !workerName.isBlank()) {
+            var entry = runtime.companions()
+                    .roster()
+                    .roster()
+                    .findByName(owner, workerName)
+                    .orElse(null);
+            if (entry != null && !busy.contains(entry.id())) {
+                CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
+                if (eligibleObjectiveWorker(body)) return body;
+            }
+        }
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null || busy.contains(id)) continue;
+            if (eligibleObjectiveWorker(body)) return body;
+        }
+        return null;
     }
 
     private CompanionEntity objectiveWorker(UUID owner, String workerName) {

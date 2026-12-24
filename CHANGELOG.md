@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.399.0] - 2026-12-24
+
+### Added
+- Free time can give two siblings complementary branches of one development milestone: one obtains the real item shortfall and the other places it only after that receipt is verified. Unavailable siblings defer their branch with a concrete blocker while independent branches still run and are retried once free; retries, stopping or freeing a worker create no duplicate branch, job or stock claim, and stopping free time cancels the autonomous objective through the existing stop path.
+
 ## [0.398.0] - 2026-12-24
 
 ### Added
