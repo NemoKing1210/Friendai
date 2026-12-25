@@ -1043,7 +1043,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Carry verified task effects into shift settlement and evaluate the shift objective separately from the plan cursor. Preserve archives and omission reasons.
   **Done when.** `ConditionalPlansTests` preserves success when an optional step fails but the required effect holds. `FreeTimeTests` skips the only productive action and verifies that the shift and teaching record report no successful gain. Measured partial work is retained.
 
-- [ ] **903. Rearm emergency food searches when usable stock disappears.**
+- [x] **903. Rearm emergency food searches when usable stock disappears.**
   **Priority.** P1.
   **Problem and observable result.** Briefly receiving food can cancel emergency acquisition until hunger changes stage. Eating and the hunger watcher also disagree about food reserved by quantity.
   **Evidence and entry points.** `src/main/java/dev/friendai/features/survival/minecraft/HungerWatcher.java:88-133` and `src/main/java/dev/friendai/features/survival/minecraft/selfcare/AutoMealReflex.java:118-127`.

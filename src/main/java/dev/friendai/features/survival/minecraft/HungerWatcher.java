@@ -4,6 +4,8 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.task.TaskExecutionPort;
 import dev.friendai.world.food.Food;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -42,6 +44,8 @@ public final class HungerWatcher {
     private int waitStartTick;
     private int readyAtTick;
     private boolean questRunning;
+    /** Whether the combined starving-and-no-usable-food state held on the previous look. */
+    private boolean starvingWithoutFood;
 
     public HungerWatcher(CompanionEntity companion, int autoDelayTicks, int coolDownTicks) {
         this.companion = companion;
@@ -64,6 +68,7 @@ public final class HungerWatcher {
             lastStage = stage;
             pending = stage >= STAGE_THREE;
             questRunning = false;
+            starvingWithoutFood = false;
             waitStartTick = companion.tickCount;
             readyAtTick = waitStartTick + autoDelayTicks;
             return;
@@ -88,6 +93,7 @@ public final class HungerWatcher {
         if (stage < lastStage) {
             lastStage = stage;
         }
+        boolean starving = stage >= STAGE_THREE && !hasFood;
         if (stage > lastStage) {
             lastStage = stage;
             if (!hasFood) {
@@ -97,9 +103,16 @@ public final class HungerWatcher {
                 runner.notice(hungerNotice(food));
             }
         }
+        // Receiving food briefly stops the emergency search; losing usable food while still starving must rearm it
+        // with the same delay, cooldown and stop checks, not wait for a hunger stage change.
+        if (starving && !starvingWithoutFood) {
+            waitStartTick = now;
+            pending = true;
+        }
+        starvingWithoutFood = starving;
 
         if (hasFood || stage < STAGE_THREE) {
-            // Fed, or no longer starving: anything queued waits for the next stage-3 entry.
+            // Fed, or no longer starving: anything queued waits for the next starvation entry.
             pending = false;
         }
         if (!pending) {
@@ -123,14 +136,29 @@ public final class HungerWatcher {
         }
     }
 
+    /** Safe carried food above what planned work reserved, measured by quantity, not whole stacks. */
     private boolean hasSafeFood() {
+        Map<String, Integer> totals = new LinkedHashMap<>();
         for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
             ItemStack stack = companion.inventory().getItem(slot);
             if (Food.isSafe(companion, stack, false)) {
-                return true;
+                totals.merge(idOf(stack), stack.getCount(), Integer::sum);
             }
         }
-        return Food.isSafe(companion, companion.getMainHandItem(), false);
+        ItemStack hand = companion.getMainHandItem();
+        if (Food.isSafe(companion, hand, false)) {
+            totals.merge(idOf(hand), hand.getCount(), Integer::sum);
+        }
+        for (Map.Entry<String, Integer> entry : totals.entrySet()) {
+            if (entry.getValue() > companion.materialReserve().reserved(entry.getKey())) return true;
+        }
+        return false;
+    }
+
+    private static String idOf(ItemStack stack) {
+        return net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(stack.getItem())
+                .toString();
     }
 
     private boolean peaceful() {

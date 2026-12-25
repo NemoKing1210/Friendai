@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; RoutineDriver settles a missed phase window before checking due(), so a day jump advances the stored occurrence
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; HungerWatcher and AutoMealReflex share quantity-aware edible-surplus accounting: reserved food is protected by
+    count rather than whole stacks, and losing usable food while still starving rearms the delayed emergency search
+    with existing cooldown and stop checks. RoutineDriver settles a missed phase window before checking due(), so a day jump advances the stored occurrence
     exactly once instead of stranding every later phase. MapOperationTask powers map_operation: it takes a selected carried filled map to a reachable permitted
     cartography table, performs the vanilla copy, expand or lock operation through CartographyTableMenu, checks the
     resulting map identity, scale or locked data, and returns inputs unchanged when the operation is refused.

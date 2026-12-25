@@ -69,13 +69,13 @@ public final class AutoMealReflex {
         // delivery must not block eating the beef it also carries.
         int safeSlot = chooseUnreserved();
         String safeId = safeSlot < 0 ? "" : idOf(companion.inventory().getItem(safeSlot));
-        boolean safeReserved = false;
+        boolean safeReserved = safeSlot < 0 && hasSafeFood();
         // The golden apple is a separate choice. Deciding it only when no safe food exists would hide the emergency
         // branch whenever any bread is in the bag, which is exactly when a player would still use it.
         int goldenSlot = goldenSlot();
         if (goldenSlot == safeSlot) goldenSlot = -1;
         String goldenId = goldenSlot < 0 ? "" : idOf(companion.inventory().getItem(goldenSlot));
-        boolean goldenReserved = goldenSlot >= 0 && companion.materialReserve().reserved(goldenId) > 0;
+        boolean goldenReserved = goldenSlot < 0 && hasGoldenCarried();
         boolean reserved = safeSlot >= 0 ? safeReserved : goldenReserved;
         boolean criticalEmergency = healthFraction <= 0.30F;
         AutoMealPolicy.Facts facts = new AutoMealPolicy.Facts(
@@ -115,15 +115,17 @@ public final class AutoMealReflex {
         }
     }
 
-    /** The best carried safe food whose whole stack is not reserved for planned work; -1 when there is none. */
+    /** The best carried safe food with quantity above planned work's reservation; -1 when there is none. */
     private int chooseUnreserved() {
         int best = -1;
         int room = HungerModel.MAX_FOOD - companion.hunger().food();
         int bestScore = Integer.MIN_VALUE;
+        java.util.Map<String, Integer> totals = safeFoodTotals();
         for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
             ItemStack stack = companion.inventory().getItem(slot);
             if (!Food.isSafe(companion, stack, false)) continue;
-            if (companion.materialReserve().reserved(idOf(stack)) > 0) continue;
+            String id = idOf(stack);
+            if (totals.getOrDefault(id, 0) <= companion.materialReserve().reserved(id)) continue;
             var food = stack.get(net.minecraft.core.component.DataComponents.FOOD);
             if (food == null) continue;
             // Prefer a food that fits the empty hunger bar, then the one that restores the most.
@@ -136,12 +138,48 @@ public final class AutoMealReflex {
         return best;
     }
 
+    private java.util.Map<String, Integer> safeFoodTotals() {
+        java.util.Map<String, Integer> totals = new java.util.LinkedHashMap<>();
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (Food.isSafe(companion, stack, false)) {
+                totals.merge(idOf(stack), stack.getCount(), Integer::sum);
+            }
+        }
+        return totals;
+    }
+
+    private boolean hasSafeFood() {
+        for (int count : safeFoodTotals().values()) {
+            if (count > 0) return true;
+        }
+        return false;
+    }
+
+    private boolean hasGoldenCarried() {
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if ((stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE))
+                    && Food.isSafe(companion, stack, true)) return true;
+        }
+        return false;
+    }
+
     private int goldenSlot() {
+        java.util.Map<String, Integer> totals = new java.util.LinkedHashMap<>();
         for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
             ItemStack stack = companion.inventory().getItem(slot);
             if ((stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE))
                     && Food.isSafe(companion, stack, true)) {
-                return slot;
+                totals.merge(idOf(stack), stack.getCount(), Integer::sum);
+            }
+        }
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if ((stack.is(Items.GOLDEN_APPLE) || stack.is(Items.ENCHANTED_GOLDEN_APPLE))
+                    && Food.isSafe(companion, stack, true)) {
+                String id = idOf(stack);
+                if (totals.getOrDefault(id, 0) > companion.materialReserve().reserved(id)) return slot;
             }
         }
         return -1;
