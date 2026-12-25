@@ -227,12 +227,37 @@ final class ShiftPlanRequester {
         FreeTime beforePlan = service.state(owner);
         Shift currentShift = beforePlan == null ? null : beforePlan.shiftFor(body);
         Optional<String> preQueued = refusal.queued(companion);
+        Optional<List<ReflexStep>> deterministic = Optional.empty();
         if (preQueued.isEmpty() && currentShift != null) {
             AutonomyFacts f = facts.build(companion, owner, FreeTimeDriver.now(), placeService);
-            Optional<List<ReflexStep>> template =
-                    ownerWish ? fallbacks.forWish(currentShift, f) : fallbacks.forNeed(currentShift, f);
-            if (template.isPresent()) {
-                preQueued = refusal.check(companion, false, template.get());
+            deterministic = ownerWish ? fallbacks.forWish(currentShift, f) : fallbacks.forNeed(currentShift, f);
+            if (deterministic.isPresent()) {
+                preQueued = refusal.check(companion, false, deterministic.get());
+                if (preQueued.isEmpty()) {
+                    // Stable local policy rules out this shift's work before a provider consultation is spent: the
+                    // same admission gate that would refuse the template decides here, without a remote send.
+                    var preGate = planGate.review(companion, currentShift, stepsJson(deterministic.get()));
+                    if (!preGate.allowed()) {
+                        long now = FreeTimeDriver.now();
+                        brains.plannerDebug(owner, "planner disposition=refused before send: " + preGate.reason());
+                        logPlanner(owner, companion, subject, "skipped", preGate.code(), 0L, 0L);
+                        end.finish(
+                                owner,
+                                companion,
+                                currentShift,
+                                false,
+                                "no plan: " + preGate.reason(),
+                                ShiftStopWhen.WORK_CONFLICTS,
+                                now,
+                                true,
+                                preGate.code());
+                        budgets.apply(owner, body).failed();
+                        if (cooldown != null) {
+                            cooldown.apply(owner, companion, currentShift.need(), now);
+                        }
+                        return;
+                    }
+                }
             }
         }
         if (preQueued.isPresent()) {
@@ -614,5 +639,17 @@ final class ShiftPlanRequester {
             out.add(new ReflexStep(step.tool(), step.args()));
         }
         return out;
+    }
+
+    private static JsonArray stepsJson(List<ReflexStep> steps) {
+        JsonArray nodes = new JsonArray();
+        for (ReflexStep step : steps) {
+            if (step == null) continue;
+            var node = new com.google.gson.JsonObject();
+            node.addProperty("tool", step.tool());
+            node.add("args", step.args());
+            nodes.add(node);
+        }
+        return nodes;
     }
 }

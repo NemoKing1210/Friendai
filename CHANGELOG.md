@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.478.0] - 2026-12-24
+
+### Changed
+- Free-time planning now runs the existing admission rules over the deterministic shift template before sending a provider request: a shift whose work is ruled out by stable local policy (night without shelter, impossible hunt, bounds or craft stock) ends the shift or falls back without an avoidable model consultation, while live admission still rechecks every answer on return.
+
 ## [0.477.0] - 2026-12-24
 
 ### Fixed

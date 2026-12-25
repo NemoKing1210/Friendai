@@ -1417,7 +1417,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PlannerPromptTest` checks that an ACTIONS repair contains no instructions to use forbidden tree nodes. `PlannerParserTest` parses representative guard examples and preserves rejection coverage. Replay the two audited failure forms and compare first-attempt acceptance and repair count on the same profile.
 
-- [ ] **947. Filter impossible free-time choices before starting a planner call.**
+- [x] **947. Filter impossible free-time choices before starting a planner call.**
 
   **Problem and observable result.** A model can return a structurally valid shift that the server immediately refuses because a pre-existing permission or world condition rules out the work. Use those known constraints before the provider call and choose an eligible existing local option or wait when no useful path remains.
 
