@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.39] - 2026-12-25
+
+### Changed
+- Concurrent acquisition tasks now share the server tick's planning target and defer to the next tick instead of each taking a full solve or failing an order when the target is already spent.
+
 ## [0.488.38] - 2026-12-25
 
 ### Fixed
