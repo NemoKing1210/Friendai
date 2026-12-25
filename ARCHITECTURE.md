@@ -427,7 +427,10 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; LoomPatternTask powers apply_banner_pattern: it approaches a reachable permitted loom through MenuBlockTask,
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; MapOperationTask powers map_operation: it takes a selected carried filled map to a reachable permitted
+    cartography table, performs the vanilla copy, expand or lock operation through CartographyTableMenu, checks the
+    resulting map identity, scale or locked data, and returns inputs unchanged when the operation is refused.
+    LoomPatternTask powers apply_banner_pattern: it approaches a reachable permitted loom through MenuBlockTask,
     resolves the carried banner, dye colour, requested pattern and required pattern item, applies the vanilla
     LoomMenu operation, verifies existing layers plus the new ordered layer and ingredient costs, and returns inputs
     unchanged on any refusal. EditSignTask powers edit_sign: it approaches a reachable sign without digging, refuses waxed or protected signs,

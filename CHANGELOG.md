@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.456.0] - 2026-12-24
+
+### Added
+- The companion can copy, expand or lock a selected carried filled map at a cartography table with `map_operation`, verified against the resulting map data while invalid operations preserve the inputs.
+
 ## [0.455.0] - 2026-12-24
 
 ### Added

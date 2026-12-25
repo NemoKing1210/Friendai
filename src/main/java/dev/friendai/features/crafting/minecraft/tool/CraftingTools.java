@@ -18,6 +18,7 @@ import dev.friendai.features.crafting.minecraft.RecipeIndex;
 import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.crafting.minecraft.task.CraftTask;
 import dev.friendai.features.crafting.minecraft.task.LoomPatternTask;
+import dev.friendai.features.crafting.minecraft.task.MapOperationTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -126,6 +127,45 @@ public final class CraftingTools implements FeatureToolContributor {
                         true,
                         TaskToolDefinition.QueueTraits.DEFAULT,
                         metadata("apply_banner_pattern"))
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+        registry.registerTask(new TaskToolDefinition(
+                        "map_operation",
+                        "Take a selected carried filled map to a reachable cartography table and copy it (needs an empty map), expand its coverage (needs paper; refuses locked or maximum-scale maps), or lock it against further updates (needs a glass pane). The operation is verified from the resulting map data and invalid operations preserve the inputs.",
+                        SchemaBuilder.object()
+                                .enumeration("operation", "Map operation to perform", "copy", "expand", "lock")
+                                .string("map", "Optional carried map item id or tag to select")
+                                .integer("map_id", "Optional numeric map id to select among carried maps")
+                                .integer("x", "Cartography table X coordinate; omit to find a nearby table")
+                                .integer("y", "Cartography table Y coordinate")
+                                .integer("z", "Cartography table Z coordinate")
+                                .required("operation")
+                                .build(),
+                        (c, a) -> {
+                            String op = a.get("operation").getAsString();
+                            dev.friendai.task.inventory.ItemMatcher map =
+                                    a.has("map") && !a.get("map").isJsonNull()
+                                            ? dev.friendai.task.inventory.ItemMatcher.parse(
+                                                            a.get("map").getAsString())
+                                                    .orElseThrow(() -> new IllegalArgumentException("unknown map item: "
+                                                            + a.get("map").getAsString()))
+                                            : null;
+                            Integer mapId = a.has("map_id") && !a.get("map_id").isJsonNull()
+                                    ? a.get("map_id").getAsInt()
+                                    : null;
+                            net.minecraft.core.BlockPos pos = a.has("x")
+                                            && a.has("y")
+                                            && a.has("z")
+                                            && !a.get("x").isJsonNull()
+                                    ? new net.minecraft.core.BlockPos(
+                                            a.get("x").getAsInt(),
+                                            a.get("y").getAsInt(),
+                                            a.get("z").getAsInt())
+                                    : null;
+                            return new MapOperationTask(op, map, mapId, pos);
+                        },
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata("map_operation"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTool(
                 new Tool<>() {

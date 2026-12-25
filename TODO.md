@@ -947,7 +947,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CraftingTests` sends the registered action to a companion with an already patterned banner, verifies the ordered layers and vanilla ingredient costs, and checks that a missing pattern item or inaccessible loom leaves the banner and dye intact.
 
-- [ ] **891. Copy, expand or lock a filled map at a cartography table.**
+- [x] **891. Copy, expand or lock a filled map at a cartography table.**
 
   **Problem and observable result.** A companion can read a carried filled map. Give it three explicit operations on a selected map so it can return a copy, expand its coverage or lock it against further updates.
 
