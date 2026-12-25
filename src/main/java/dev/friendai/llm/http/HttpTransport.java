@@ -118,11 +118,15 @@ public final class HttpTransport implements JsonHttpTransport {
                 client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
         // Cancellation waits for a racing retry handoff to attach the new exchange before it returns.
         Object retryHandoff = new Object();
+        java.util.concurrent.atomic.AtomicReference<InputStream> activeBody =
+                new java.util.concurrent.atomic.AtomicReference<>();
         outcome.whenComplete((ignored, error) -> {
             if (outcome.isCancelled()) {
                 synchronized (retryHandoff) {
                     exchange.cancel(true);
                 }
+                InputStream stream = activeBody.getAndSet(null);
+                if (stream != null) closeQuietly(stream);
             }
         });
         exchange.whenComplete((response, error) -> {
@@ -134,12 +138,16 @@ public final class HttpTransport implements JsonHttpTransport {
             String body = null;
             LlmException bodyFailure = null;
             if (response != null) {
-                try (InputStream stream = response.body()) {
+                InputStream active = response.body();
+                activeBody.set(active);
+                try (InputStream stream = active) {
                     body = readBoundedBody(stream);
                 } catch (BodyTooLarge tooLarge) {
                     bodyFailure = new LlmException(LlmErrorKind.PARSE, "Response body exceeded size limit");
                 } catch (IOException readError) {
                     bodyFailure = mapTransportError(readError);
+                } finally {
+                    activeBody.compareAndSet(active, null);
                 }
             }
             LlmException failure;

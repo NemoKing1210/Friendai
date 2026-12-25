@@ -141,7 +141,18 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             int maxOutputTokens,
             RequestTelemetry telemetry) {
         int room = multipliedMaxTokens(profile.maxTokens(), outputMultiplier);
-        if (maxOutputTokens > 0) room = Math.min(room, maxOutputTokens);
+        if (maxOutputTokens > 0) {
+            room = Math.min(room, maxOutputTokens);
+            return complete(
+                    dev.friendai.agent.llm.model.SystemPrompt.of(system),
+                    messages,
+                    List.of(),
+                    true,
+                    room,
+                    telemetry,
+                    0L,
+                    true);
+        }
         return complete(system, messages, List.of(), true, room, telemetry);
     }
 
@@ -355,7 +366,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 plan.attempt(),
                 plan.effort(),
                 plan.includeReasoning() && includeReasoning,
-                protocolKey);
+                protocolKey,
+                false);
         active.set(retryFuture);
         if (result.isCancelled()) {
             retryFuture.cancel(true);
@@ -437,6 +449,18 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             int maxTokens,
             RequestTelemetry telemetry,
             long deadlineNanos) {
+        return complete(system, messages, tools, jsonObject, maxTokens, telemetry, deadlineNanos, false);
+    }
+
+    private CompletableFuture<LlmResponse> complete(
+            dev.friendai.agent.llm.model.SystemPrompt system,
+            List<Message> messages,
+            List<ToolSpec> tools,
+            boolean jsonObject,
+            int maxTokens,
+            RequestTelemetry telemetry,
+            long deadlineNanos,
+            boolean strictCeiling) {
         try {
             Route route = registry.resolve(profile);
             ReasoningPolicy.Effort effort = profile.reasoningEffort();
@@ -452,7 +476,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     1,
                     effort,
                     effort != ReasoningPolicy.Effort.OFF,
-                    reasoningProtocol(route.protocol().id()));
+                    reasoningProtocol(route.protocol().id()),
+                    strictCeiling);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
@@ -475,7 +500,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             int attempt,
             ReasoningPolicy.Effort effort,
             boolean includeReasoning,
-            String protocolKey) {
+            String protocolKey,
+            boolean strictCeiling) {
         CompletableFuture<LlmResponse> outcome = new CompletableFuture<>();
         AtomicReference<CompletableFuture<LlmResponse>> active = new AtomicReference<>();
         outcome.whenComplete((response, error) -> {
@@ -498,7 +524,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 includeReasoning,
                 protocolKey,
                 outcome,
-                active);
+                active,
+                strictCeiling);
         return outcome;
     }
 
@@ -516,7 +543,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             boolean includeReasoning,
             String protocolKey,
             CompletableFuture<LlmResponse> outcome,
-            AtomicReference<CompletableFuture<LlmResponse>> active) {
+            AtomicReference<CompletableFuture<LlmResponse>> active,
+            boolean strictCeiling) {
         if (outcome.isDone()) return;
         LlmRequest request = new LlmRequest(
                 profile.model(),
@@ -572,7 +600,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                                 false,
                                 protocolKey,
                                 outcome,
-                                active);
+                                active,
+                                strictCeiling);
                         return;
                     }
                 }
@@ -585,8 +614,10 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             }
             boolean empty = response.text().isBlank() && response.toolCalls().isEmpty();
             boolean truncated = response.stopReason() == StopReason.MAX_TOKENS;
-            Optional<ReasoningPolicy.Plan> retry = ReasoningPolicy.retryAfterEmpty(
-                    effort, maxTokens, attempt, empty, truncated, outcome.isCancelled());
+            Optional<ReasoningPolicy.Plan> retry = strictCeiling
+                    ? Optional.empty()
+                    : ReasoningPolicy.retryAfterEmpty(
+                            effort, maxTokens, attempt, empty, truncated, outcome.isCancelled());
             if (retry.isPresent() && deadlineAvailable(deadlineNanos)) {
                 ReasoningPolicy.Plan plan = retry.get();
                 FriendaiMod.LOGGER.debug("Retrying an empty or truncated reply once with {} tokens", plan.maxTokens());
@@ -604,7 +635,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                         plan.includeReasoning() && includeReasoning,
                         protocolKey,
                         outcome,
-                        active);
+                        active,
+                        strictCeiling);
                 return;
             }
             outcome.complete(response);

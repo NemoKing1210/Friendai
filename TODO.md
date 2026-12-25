@@ -1387,7 +1387,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `RouteMetricsTest` distinguishes a ladder route, a repeated square, and a short walk. A `NavigatorStateTests` trace shows which is moving productively and explains a slow final approach, with comparable active ticks before and after item 937. No diagnostics appear in chat.
 
-- [ ] **944. Preserve the planner output ceiling through transport retries.**
+- [x] **944. Preserve the planner output ceiling through transport retries.**
 
   **Problem and observable result.** A planner consultation asks for at most 3200 output tokens, but the generic empty or truncated response path can double that limit and resend the same prompt. The planner still rejects the resulting oversized reply. Keep the planner cap and deadline through every physical send, then choose a genuinely smaller stage or fail once with a usable reason.
 
