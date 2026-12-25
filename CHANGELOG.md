@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.471.0] - 2026-12-24
+
+### Fixed
+- Ordinary routes no longer choose jump or drop landings on farmland or planted crops, preferring a firm landing and a walking approach or waiting when none exists, and a live landing is rechecked before takeoff so a changed plot is never trampled.
+
 ## [0.470.0] - 2026-12-24
 
 ### Fixed

@@ -1307,7 +1307,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `HungerTests` provides two eligible foods larger than the missing hunger and verifies that the automatic meal consumes the smaller one. With two meals that fit, it takes the more filling one. A reserved snack and a named-food order retain their respective behavior.
 
-- [ ] **936. Find a firm landing instead of jumping onto planted rows.**
+- [x] **936. Find a firm landing instead of jumping onto planted rows.**
 
   **Problem and observable result.** Normal pathing already prefers to walk around farmland. Jump landings still share the same finite farm cost as ordinary footfalls, and that cost is waived on a goal cell. A companion following through a farm or approaching a target on a row should choose a safe landing off tilled soil and approach on foot, or wait when every landing would risk trampling the plot.
 

@@ -607,6 +607,10 @@ public final class PathExecutor {
                 companion.body().sneaking(),
                 companion.body().sitting(),
                 companion.canSprint());
+        if (step.move() == Move.JUMP_GAP && sensitiveLanding(c, step)) {
+            // The world changed since the route was planned: never land on a sensitive farm cell.
+            return fail(c);
+        }
         if (step.move() == Move.JUMP_GAP && needsSprint(step) && !mayRunUp) {
             // A wide crossing is cleared by a running jump; a body that cannot sprint, is walking or is crouching
             // gives the step up before takeoff so the route is replanned around the gap.
@@ -942,6 +946,16 @@ public final class PathExecutor {
         leapVz *= LeapPhysics.AIR_DRAG;
         leapTicks++;
         companion.setDeltaMovement(leapVx, companion.getDeltaMovement().y, leapVz);
+    }
+
+    private static boolean sensitiveLanding(TaskContext c, PathStep step) {
+        BlockPos foot = new BlockPos(step.to().x(), step.to().y(), step.to().z());
+        BlockState support = c.level().getBlockState(foot.below());
+        BlockState feet = c.level().getBlockState(foot);
+        BlockState head = c.level().getBlockState(foot.above());
+        return LevelCellView.isFarmSurface(support)
+                || LevelCellView.isFarmSurface(feet)
+                || LevelCellView.isFarmSurface(head);
     }
 
     /**

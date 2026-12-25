@@ -431,7 +431,8 @@ plan; there is no second scheduler.
     crouching never plans or performs a sprint-only jump. PlannerPrompt renders one internally consistent grammar per PlanShape (flat action-only for started-plan repairs)
     and derives guard fields from Guard metadata with JSON types and required flags. LlmClient treats the planner's completeJson token ceiling as strict: generic empty/truncation retries never
     raise a planner send above it, while LlmPlanner owns at most one explicit compact-stage repair for truncation
-    inside the shared deadline. PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
+    inside the shared deadline. MoveGenerator skips sensitive farmland/crop jump landings for ordinary routes and PathExecutor rechecks the live
+    landing before a jump, keeping gentle walking access to plots. PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
     across a sensitive plot the route detoured around, while farming goals opt out. PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
     down only inside its final stopping distance. FollowTask disables route placement for quiet default following (MoveHelper mayPlace=false), preserving carried
     materials while explicit follow orders and emergency reflexes keep their placement policy.

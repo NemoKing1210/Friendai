@@ -259,6 +259,11 @@ public final class MoveGenerator {
                         || !canRise(fromFeet, landing)) {
                     continue;
                 }
+                if (goal.avoidsFarmland() && sensitiveLanding(view, landing)) {
+                    // An ordinary route never lands a jump or drop on tilled soil or a planted crop: it uses a firm
+                    // landing and walks onto the plot gently, or waits when no safe landing exists.
+                    continue;
+                }
                 emit(from, landing, Move.JUMP_GAP, jumpCost(width, dy), 0, out);
             }
         }
@@ -849,6 +854,12 @@ public final class MoveGenerator {
      * a hard wall, keeps an enclosed plot traversable when no other route exists, while a short detour wins. A goal
      * that does not avoid farmland (a farming task, or a target on the plot) pays nothing extra.
      */
+    private static boolean sensitiveLanding(CellView view, Node landing) {
+        return view.at(landing.support()).sensitive()
+                || view.at(landing.pos()).sensitive()
+                || view.at(landing.head()).sensitive();
+    }
+
     private double farmCost(Node to) {
         if (!goal.avoidsFarmland()) return 0.0;
         if (goal.isGoal(to, view)) return 0.0;
