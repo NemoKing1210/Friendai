@@ -1985,6 +1985,12 @@ public final class CompanionBrain {
             }
             String note = applyPlanOutcome(caller, subject, proposeOnly, troubledPlan, durationMs, proposal, error);
             if (ack != null) ack.withhold.run();
+            if (automaticRepairSilent && planIdIn(note) > 0) {
+                // A silent background repair already admitted its replacement plan: no further model calls are needed.
+                observe(o -> o.onReplySuppressed("silent_recovery"));
+                endTurn();
+                return;
+            }
             plannerNote = note;
             requestStep(gen);
         }));
@@ -2038,6 +2044,10 @@ public final class CompanionBrain {
             return;
         }
         String note = applyPlanOutcome(ack.caller, subject, proposeOnly, troubledPlan, durationMs, proposal, error);
+        if (automaticRepairSilent && planIdIn(note) > 0) {
+            observe(o -> o.onReplySuppressed("silent_recovery"));
+            return;
+        }
         post(new BrainEvent.PlanFollowUp(note, ack.audience, ack.playerName, proposeOnly));
     }
 

@@ -1437,7 +1437,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PlannerScopeTest`, `PlannerPromptTest` and planner goldens prove that compact subjects retain required tools, constraints and referents, and uncertain cases retain a usable wider path. Replay the same subjects and profile and compare input tokens, first valid decisions, cost and wall time.
 
-- [ ] **949. Shorten silent recovery turns after a replacement plan is admitted.**
+- [x] **949. Shorten silent recovery turns after a replacement plan is admitted.**
 
   **Problem and observable result.** A background recovery can continue making broad conversational calls after the repair is admitted, even when it ultimately has no owner-facing line. Necessary follow-up checks must remain available, but a completed silent recovery should free the companion's turn promptly.
 

@@ -213,7 +213,7 @@ class CompanionBrainPlannerTest {
         assertTrue(port.appliedFor.isEmpty(), "no plan is delivered while the planner is held");
 
         reply.complete(text("Let me work that out."));
-        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "the acknowledgement ends the turn");
+        assertEquals(TurnPhase.PLANNING, brain.turnPhase(), "the detached planner is still pending after the ack");
         assertEquals(List.of("Let me work that out."), speaker.said);
         assertTrue(port.appliedFor.isEmpty(), "the held planner still has no plan");
 
@@ -291,7 +291,8 @@ class CompanionBrainPlannerTest {
         brain.post(said("do something complex"));
 
         assertEquals(List.of("Let me work that out."), speaker.said, "the acknowledgement is the first reply");
-        assertEquals(TurnPhase.IDLE, brain.turnPhase(), "the turn does not wait in the planning phase");
+        assertEquals(TurnPhase.PLANNING, brain.turnPhase(), "the detached planner is still pending");
+
         assertFalse(brain.isThinking());
         assertTrue(port.appliedFor.isEmpty(), "the plan is not delivered while the planner is held");
         assertEquals(List.of("reply:Let me work that out."), events);
@@ -673,9 +674,8 @@ class CompanionBrainPlannerTest {
                 "diagnosis: MISSING_ITEM missing 3 minecraft:iron_ingot"));
         assertEquals(1, port.failures.size());
         assertTrue(port.failures.get(0).contains("missing materials"), port.failures.get(0));
-        assertEquals(1, gateway.requests.size());
-        assertTrue(gateway.requests.get(0).system().contains("Internal instruction"));
-        assertTrue(gateway.requests.get(0).system().contains("Steps are ready to run"));
+        assertEquals(0, gateway.requests.size(), "an already applied silent repair ends locally");
+        assertTrue(speaker.said.isEmpty(), "a silent repair does not speak");
     }
 
     @Test
@@ -692,9 +692,8 @@ class CompanionBrainPlannerTest {
 
         brain.post(new BrainEvent.PlanBlocked(5, "house", 7, "obtain_item", "no coal ore nearby", 3));
 
-        assertEquals(1, gateway.requests.size());
+        assertEquals(0, gateway.requests.size(), "an already applied silent repair ends locally");
         assertTrue(speaker.said.isEmpty(), "an automatic repair does not speak: " + speaker.said);
-        assertTrue(gateway.requests.get(0).system().contains("Internal instruction"));
         assertTrue(
                 attempts.stream().anyMatch(attempt -> "delivered".equals(attempt.disposition())),
                 "every planner attempt stays in the logs: " + attempts);
