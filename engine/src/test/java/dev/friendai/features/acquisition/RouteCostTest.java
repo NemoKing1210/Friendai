@@ -1,5 +1,6 @@
 package dev.friendai.features.acquisition;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.foundation.item.Tier;
@@ -75,5 +76,14 @@ class RouteCostTest {
         long hard = RouteCost.SOURCE_START_TICKS + 6 * RouteCost.breakTicks(pickaxe(Tier.WOOD));
         long soft = RouteCost.SOURCE_START_TICKS + 6 * RouteCost.breakTicks(pickaxe(Tier.NETHERITE));
         assertTrue(soft < hard, "the faster break wins at the same trip: soft=" + soft + " hard=" + hard);
+    }
+
+    @Test
+    void nightExposureAddsRiskOnlyForExposedSurfaceTravel() {
+        assertTrue(RouteCost.exposure(20, true, true) > 0, "exposed night travel adds risk");
+        assertEquals(0L, RouteCost.exposure(20, false, true), "daylight has no night risk");
+        assertEquals(0L, RouteCost.exposure(20, true, false), "sheltered travel has no night risk");
+        assertTrue(RouteCost.exposureFromTicks(120, true, true) > 0);
+        assertEquals(0L, RouteCost.exposureFromTicks(120, false, true));
     }
 }

@@ -470,8 +470,13 @@ public final class ObtainPlanner {
         }
 
         private static boolean cheaper(Candidate candidate, Candidate best) {
-            if (candidate.attempt().conditional != best.attempt().conditional) return !candidate.attempt().conditional;
-            if (candidate.attempt().conditional) {
+            boolean candidateConditional = candidate.attempt().conditional;
+            boolean bestConditional = best.attempt().conditional;
+            if (candidateConditional != bestConditional) {
+                if (candidate.cost() != best.cost()) return candidate.cost() < best.cost();
+                return !candidateConditional;
+            }
+            if (candidateConditional) {
                 ObtainStep.VisitResource a = firstVisit(candidate.attempt());
                 ObtainStep.VisitResource b = firstVisit(best.attempt());
                 if (candidate.resource() != null && best.resource() != null) {
@@ -494,8 +499,8 @@ public final class ObtainPlanner {
                 }
                 return false;
             }
-            long candidateUnit = (long) candidate.cost() * 1000 / candidate.supplied();
-            long bestUnit = (long) best.cost() * 1000 / best.supplied();
+            long candidateUnit = unitCost(candidate);
+            long bestUnit = unitCost(best);
             if (candidateUnit != bestUnit) {
                 return candidateUnit < bestUnit;
             }
@@ -506,6 +511,12 @@ public final class ObtainPlanner {
                 return candidate.attempt().steps.size() < best.attempt().steps.size();
             }
             return false;
+        }
+
+        /** Cost per supplied item; a conditional trip reports the whole trip, so its estimate supply anchors it. */
+        private static long unitCost(Candidate candidate) {
+            long supplied = candidate.supplied() > 0 ? candidate.supplied() : Math.max(1, candidate.estimatedSupply());
+            return (long) candidate.cost() * 1000 / Math.max(1, supplied);
         }
 
         private static ObtainStep.VisitResource firstVisit(Attempt attempt) {
@@ -743,12 +754,15 @@ public final class ObtainPlanner {
         }
 
         private int localRouteCost(Sim sim, Source.Mine source, int blocks, ToolNeed tool) {
-            // Distance is a ranking term, not the whole cost: a source a few blocks away must not lose to a slightly
-            // nearer one by a walk-sized margin that swamps break time and supply. It is capped so it separates near
-            // from far within a local scan without overturning a source that is clearly available.
             double distance = world.nearestBlockDistance().getOrDefault(source.block(), 0.0);
-            long route = RouteCost.travelled(new RouteCost.Leg(0, blocks, tool, false), source.perBlock())
-                    + Math.min(8L, (long) Math.ceil(distance));
+            long route = RouteCost.travelled(new RouteCost.Leg(distance, blocks, tool, true), source.perBlock())
+                    + RouteCost.exposure(distance, world.dark(), source.surface());
+            long wear = toolWearCost(sim, tool, blocks);
+            return (int) Math.min(Integer.MAX_VALUE, route + wear);
+        }
+
+        /** Durability cost of a tool across this many blocks: missing or worn tools add a detour or spare penalty. */
+        private long toolWearCost(Sim sim, ToolNeed tool, int blocks) {
             int remaining = 0;
             boolean spare = false;
             boolean measured = false;
@@ -759,10 +773,9 @@ public final class ObtainPlanner {
                 remaining = Math.max(remaining, entry.getValue());
                 measured = true;
             }
-            long wear = measured
+            return measured
                     ? RouteCost.toolWear(blocks, RouteCost.breakTicks(tool), remaining, spare)
                     : RouteCost.toolWear(blocks, RouteCost.breakTicks(tool), -1, false);
-            return (int) Math.min(Integer.MAX_VALUE, route + wear);
         }
 
         /**
@@ -1101,7 +1114,10 @@ public final class ObtainPlanner {
         }
 
         private static boolean betterIngredient(Attempt candidate, Attempt best) {
-            if (candidate.conditional != best.conditional) return !candidate.conditional;
+            if (candidate.conditional != best.conditional) {
+                if (candidate.cost != best.cost) return candidate.cost < best.cost;
+                return !candidate.conditional;
+            }
             if (candidate.cost != best.cost) return candidate.cost < best.cost;
             if (candidate.steps.size() != best.steps.size()) return candidate.steps.size() < best.steps.size();
             return false;
@@ -1441,6 +1457,8 @@ public final class ObtainPlanner {
                     // distance to find one, so it pays the conservative route estimate instead of a flat action cost.
                     attempt.cost += (int) RouteCost.travelled(
                             new RouteCost.Leg(RouteCost.SEARCH_DISTANCE_BLOCKS, blocks, tool, true), source.perBlock());
+                    attempt.cost +=
+                            (int) RouteCost.exposure(RouteCost.SEARCH_DISTANCE_BLOCKS, world.dark(), source.surface());
                 } else if (!hinted) {
                     int available = sim.mineBudget.getOrDefault(source.block(), 0);
                     if (available < blocks) {
@@ -1460,6 +1478,15 @@ public final class ObtainPlanner {
                 attempt.cost += failures * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);
             }
+        }
+
+        private static int readinessPenalty(ResourceCandidate.ToolReadiness readiness) {
+            if (readiness == null) return RouteCost.SOURCE_START_TICKS;
+            return switch (readiness) {
+                case READY -> 0;
+                case UNKNOWN -> RouteCost.SOURCE_START_TICKS;
+                case MISSING -> RouteCost.SOURCE_START_TICKS * 8;
+            };
         }
 
         private final class VisitProvider implements Provider {
@@ -1501,7 +1528,11 @@ public final class ObtainPlanner {
                 // far site with a harder block loses to a nearer soft one, and a worn tool is not free.
                 attempt.cost += (int) Math.ceil(resource.estimatedTripCost())
                         + RouteCost.SOURCE_START_TICKS
-                        + Math.max(1, resource.lastObservedBlocks()) * RouteCost.breakTicks(source.tool());
+                        + Math.max(1, blocks) * RouteCost.breakTicks(source.tool())
+                        + (int) RouteCost.exposureFromTicks(
+                                (long) Math.ceil(resource.estimatedTripCost()), world.dark(), true)
+                        + readinessPenalty(resource.toolReadiness())
+                        + (int) toolWearCost(sim, source.tool(), blocks);
                 int estimatedSupply = (int) Math.floor(blocks * source.perBlock());
                 return new Candidate(this, attempt, sim, 0, resource, estimatedSupply);
             }
@@ -1532,6 +1563,7 @@ public final class ObtainPlanner {
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.Hunt(source.mob(), kills));
                 attempt.cost += 6 * kills;
+                attempt.cost += (int) RouteCost.exposureFromTicks(6L * kills, world.dark(), true);
                 attempt.cost += world.attemptedSources().getOrDefault(source.mob(), 0)
                         * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);
@@ -1561,7 +1593,10 @@ public final class ObtainPlanner {
                 Attempt attempt = new Attempt();
                 attempt.add(new ObtainStep.Harvest(blocks, source.crop()));
                 // A crop is cut faster than stone: use the hand rate for the plant.
-                attempt.cost += (int) RouteCost.travelled(new RouteCost.Leg(0, blocks, null, false), source.perBlock());
+                double distance = world.nearestBlockDistance().getOrDefault(source.crop(), 0.0);
+                attempt.cost +=
+                        (int) RouteCost.travelled(new RouteCost.Leg(distance, blocks, null, true), source.perBlock());
+                attempt.cost += (int) RouteCost.exposure(distance, world.dark(), true);
                 attempt.cost += world.attemptedSources().getOrDefault(source.crop(), 0)
                         * AcquisitionAttempts.PENALTY_PER_FAILURE;
                 return new Candidate(this, attempt, sim, want);

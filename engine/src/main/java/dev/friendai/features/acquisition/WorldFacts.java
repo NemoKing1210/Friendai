@@ -25,7 +25,8 @@ public record WorldFacts(
         Map<String, Integer> shearableNearby,
         Map<String, Integer> groundItems,
         Map<String, Double> nearestBlockDistance,
-        Set<String> hintedSources) {
+        Set<String> hintedSources,
+        boolean dark) {
     public WorldFacts(
             Map<String, Integer> blocksNearby,
             Map<String, Integer> mobsNearby,
@@ -55,7 +56,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Set.of());
+                Set.of(),
+                false);
     }
 
     public WorldFacts(
@@ -83,7 +85,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Set.of());
+                Set.of(),
+                false);
     }
 
     public WorldFacts(
@@ -112,7 +115,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Set.of());
+                Set.of(),
+                false);
     }
 
     public WorldFacts(
@@ -143,7 +147,8 @@ public record WorldFacts(
                 Map.of(),
                 Map.of(),
                 Map.of(),
-                Set.of());
+                Set.of(),
+                false);
     }
 
     public WorldFacts {
@@ -194,6 +199,7 @@ public record WorldFacts(
                 && groundItems.equals(other.groundItems)
                 && nearestBlockDistance.equals(other.nearestBlockDistance)
                 && hintedSources.equals(other.hintedSources)
+                && dark == other.dark
                 && sameCandidates(resourceCandidates, other.resourceCandidates);
     }
 
@@ -244,7 +250,8 @@ public record WorldFacts(
                 shearableNearby,
                 groundItems,
                 nearestBlockDistance,
-                hintedSources);
+                hintedSources,
+                dark);
     }
 
     /**
@@ -269,7 +276,8 @@ public record WorldFacts(
                 shearableNearby,
                 groundItems,
                 nearestBlockDistance,
-                hintedSources);
+                hintedSources,
+                dark);
     }
 
     /**
@@ -294,7 +302,8 @@ public record WorldFacts(
                 shearableNearby,
                 groundItems,
                 nearestBlockDistance,
-                hintedSources);
+                hintedSources,
+                dark);
     }
 
     /** The same scan facts with the shearable animals seen, keyed by {@code entity type|variant}. */
@@ -316,7 +325,8 @@ public record WorldFacts(
                 sheep,
                 groundItems,
                 nearestBlockDistance,
-                hintedSources);
+                hintedSources,
+                dark);
     }
 
     /**
@@ -341,7 +351,8 @@ public record WorldFacts(
                 shearableNearby,
                 groundItems,
                 distances,
-                hintedSources);
+                hintedSources,
+                dark);
     }
 
     /** The same scan facts with the items seen lying on the ground nearby, keyed by item id. */
@@ -363,7 +374,8 @@ public record WorldFacts(
                 shearableNearby,
                 items,
                 nearestBlockDistance,
-                hintedSources);
+                hintedSources,
+                dark);
     }
 
     /**
@@ -388,7 +400,31 @@ public record WorldFacts(
                 shearableNearby,
                 groundItems,
                 nearestBlockDistance,
-                sources);
+                sources,
+                dark);
+    }
+
+    /** The same scan facts with whether the companion is exposed to darkness on the surface. */
+    public WorldFacts withDark(boolean exposedDark) {
+        return new WorldFacts(
+                blocksNearby,
+                mobsNearby,
+                containerItems,
+                matureCrops,
+                stationsNearby,
+                exploreAllowed,
+                dimensionHasOre,
+                resourceCandidates,
+                verifiedSiteIds,
+                excludedSiteIds,
+                attemptedSources,
+                toolBlocks,
+                fuelBurnTicks,
+                shearableNearby,
+                groundItems,
+                nearestBlockDistance,
+                hintedSources,
+                exposedDark);
     }
 
     private static Map<String, Double> distances(Map<String, Double> source) {

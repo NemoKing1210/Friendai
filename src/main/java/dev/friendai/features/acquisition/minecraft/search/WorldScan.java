@@ -136,7 +136,8 @@ public final class WorldScan {
                 .withNearestBlockDistance(nearest)
                 .withShearableNearby(countShearable(level, companion, MOB_RADIUS))
                 .withToolBlocks(carriedToolBlocks(companion))
-                .withFuelBurnTicks(FuelTimings.burnTable(level, companion.blockPosition()));
+                .withFuelBurnTicks(FuelTimings.burnTable(level, companion.blockPosition()))
+                .withDark(level.isDarkOutside() && level.canSeeSky(companion.blockPosition()));
     }
 
     public static WorldFacts scan(

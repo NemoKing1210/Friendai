@@ -7,6 +7,7 @@ import dev.friendai.features.crafting.FakeRecipeBook;
 import dev.friendai.features.crafting.Ingredient;
 import dev.friendai.features.crafting.Recipe;
 import dev.friendai.features.crafting.Station;
+import dev.friendai.foundation.spatial.Pos;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -106,5 +107,117 @@ class ObtainPlannerLocalComparisonTest {
         assertFalse(
                 explores(plan), "a station that needs a trip must not make the ingredient look local: " + plan.steps());
         assertTrue(mines(plan, GRAVEL), "the verified local source wins: " + plan.steps());
+    }
+
+    private static final String TORCH = "minecraft:torch";
+    private static final String COAL = "minecraft:coal";
+    private static final String CHARCOAL = "minecraft:charcoal";
+    private static final String STICK = "minecraft:stick";
+    private static final String OAK_LOG = "minecraft:oak_log";
+    private static final String OAK_PLANKS = "minecraft:oak_planks";
+    private static final String WOODEN_PICKAXE = "minecraft:wooden_pickaxe";
+
+    /** A torch order that can be served by carried coal, local charcoal or a remembered coal vein. */
+    private static FakeRecipeBook torchBook() {
+        return FakeRecipeBook.vanillaLike()
+                .add(new Recipe(
+                        "test:torch_coal",
+                        TORCH,
+                        4,
+                        List.of(Ingredient.of(STICK), Ingredient.of(COAL), Ingredient.of(COAL)),
+                        Station.INVENTORY))
+                .add(new Recipe(
+                        "test:torch_charcoal",
+                        TORCH,
+                        4,
+                        List.of(Ingredient.of(STICK), Ingredient.of(CHARCOAL)),
+                        Station.INVENTORY))
+                .add(new Recipe("test:charcoal", CHARCOAL, 2, List.of(Ingredient.of(OAK_LOG)), Station.FURNACE, 200));
+    }
+
+    private static WorldFacts torchWorld(boolean dark, boolean remembered) {
+        List<ResourceCandidate> candidates = remembered
+                ? List.of(new ResourceCandidate(
+                        41,
+                        "minecraft:coal_ore",
+                        "minecraft:overworld",
+                        new Pos(70, 48, 0),
+                        new Pos(69, 48, 0),
+                        4,
+                        120,
+                        false,
+                        false,
+                        90.0,
+                        ResourceCandidate.ToolReadiness.READY,
+                        ResourceCandidate.ApproachEvidence.VERIFIED,
+                        60.0))
+                : List.of();
+        return new WorldFacts(
+                        Map.of(),
+                        Map.of(),
+                        Map.of(OAK_PLANKS, 1),
+                        Map.of(),
+                        Set.of(Station.FURNACE.noun()),
+                        true,
+                        true,
+                        candidates)
+                .withDark(dark);
+    }
+
+    private static boolean visits(ObtainPlan plan) {
+        return plan.steps().stream().anyMatch(ObtainStep.VisitResource.class::isInstance);
+    }
+
+    private static boolean smelts(ObtainPlan plan) {
+        return plan.steps().stream().anyMatch(ObtainStep.Smelt.class::isInstance);
+    }
+
+    @Test
+    void carriedCoalServesATorchOrderWithoutASupplyTrip() {
+        ObtainPlan plan = ObtainPlanner.plan(
+                TORCH,
+                8,
+                Map.of(COAL, 4, STICK, 2, OAK_LOG, 1, WOODEN_PICKAXE, 1),
+                torchBook(),
+                sources(),
+                torchWorld(false, true));
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertFalse(visits(plan), "carried coal needs no remembered-vein trip: " + plan.steps());
+        assertFalse(smelts(plan), "carried coal needs no charcoal smelt: " + plan.steps());
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Craft craft
+                                && craft.item().equals(TORCH)),
+                plan.steps().toString());
+    }
+
+    @Test
+    void duskPushesATorchOrderFromTheRememberedVeinToLocalCharcoal() {
+        Map<String, Integer> inventory = Map.of(STICK, 2, OAK_LOG, 1, WOODEN_PICKAXE, 1);
+        ObtainPlan day = ObtainPlanner.plan(TORCH, 8, inventory, torchBook(), sources(), torchWorld(false, true));
+        ObtainPlan dusk = ObtainPlanner.plan(TORCH, 8, inventory, torchBook(), sources(), torchWorld(true, true));
+
+        assertTrue(day.actionable(), day.missing().toString());
+        assertTrue(visits(day), "in daylight the nearer remembered vein is the cheaper supply: " + day.steps());
+        assertTrue(dusk.ok(), "dusk steps=" + dusk.steps() + " missing=" + dusk.missing());
+        assertFalse(visits(dusk), "night travel risk makes the local charcoal route win: " + dusk.steps());
+        assertTrue(smelts(dusk), "the dusk plan smelts carried logs into charcoal: " + dusk.steps());
+    }
+
+    @Test
+    void wornPickaxePushesATorchOrderFromTheVeinToLocalCharcoal() {
+        WorldFacts fresh = torchWorld(false, true).withToolBlocks(Map.of(WOODEN_PICKAXE, 100));
+        WorldFacts worn = torchWorld(false, true).withToolBlocks(Map.of(WOODEN_PICKAXE, 1));
+        Map<String, Integer> inventory = Map.of(STICK, 2, OAK_LOG, 1, WOODEN_PICKAXE, 1);
+
+        ObtainPlan freshPlan = ObtainPlanner.plan(TORCH, 8, inventory, torchBook(), sources(), fresh);
+        ObtainPlan wornPlan = ObtainPlanner.plan(TORCH, 8, inventory, torchBook(), sources(), worn);
+
+        assertTrue(freshPlan.actionable(), freshPlan.missing().toString());
+        assertTrue(visits(freshPlan), "a ready pickaxe makes the remembered vein usable: " + freshPlan.steps());
+        assertTrue(wornPlan.ok(), "worn steps=" + wornPlan.steps() + " missing=" + wornPlan.missing());
+        assertFalse(visits(wornPlan), "a pickaxe without durability makes the local smelt win: " + wornPlan.steps());
+        assertTrue(smelts(wornPlan), wornPlan.steps().toString());
     }
 }

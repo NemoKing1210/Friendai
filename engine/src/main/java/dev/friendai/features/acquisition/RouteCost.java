@@ -97,6 +97,21 @@ public final class RouteCost {
         return Math.round(SOURCE_START_TICKS * 4L * shortage);
     }
 
+    /** Extra caution and light needed per block travelled on an exposed surface at night. */
+    public static final int NIGHT_RISK_TICKS_PER_BLOCK = 2;
+
+    /** The night-travel risk for a known one-way distance on an exposed surface, in ticks. */
+    public static long exposure(double oneWayDistanceBlocks, boolean exposedDark, boolean surface) {
+        if (!exposedDark || !surface || oneWayDistanceBlocks <= 0) return 0L;
+        return (long) Math.ceil(oneWayDistanceBlocks * NIGHT_RISK_TICKS_PER_BLOCK);
+    }
+
+    /** The night-travel risk of a remembered or searched trip known only by its estimated round-trip ticks. */
+    public static long exposureFromTicks(long tripTicks, boolean exposedDark, boolean surface) {
+        if (!exposedDark || !surface || tripTicks <= 0) return 0L;
+        return Math.max(1L, Math.round(tripTicks * 0.75));
+    }
+
     /** A stable short name for one estimate, for the decision log; never user-facing text. */
     public static String describe(long ticks) {
         return "est=" + Math.max(0L, ticks) + "t";

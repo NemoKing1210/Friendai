@@ -3579,4 +3579,59 @@ public class ObtainTests {
             h.assertValueEqual(c.inventory().countItem(Items.MILK_BUCKET), 0, "no milk left over");
         });
     }
+
+    /**
+     * The same arena and task inputs with carried coal versus local charcoal: both produce real torches, while the
+     * carried stock needs fewer active ticks and no longer trip.
+     */
+    @GameTest(maxTicks = 2400, structure = GameTestArenas.ARENA_16)
+    public void carriedCoalTorchOrderFinishesFasterThanLocalCharcoal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity coal = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        CompanionEntity charcoal = h.spawn(FriendaiEntities.COMPANION, 2, 2, 10);
+        coal.setOwner(java.util.UUID.randomUUID());
+        charcoal.setOwner(java.util.UUID.randomUUID());
+        h.setBlock(new BlockPos(3, 2, 2), Blocks.FURNACE);
+        h.setBlock(new BlockPos(3, 2, 10), Blocks.FURNACE);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, coal, h.absolutePos(new BlockPos(3, 2, 2))),
+                "coal user should see its furnace");
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, charcoal, h.absolutePos(new BlockPos(3, 2, 10))),
+                "charcoal user should see its furnace");
+        coal.inventory().addItem(new ItemStack(Items.COAL, 1));
+        coal.inventory().addItem(new ItemStack(Items.STICK, 1));
+        charcoal.inventory().addItem(new ItemStack(Items.OAK_LOG, 1));
+        charcoal.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 2));
+        charcoal.inventory().addItem(new ItemStack(Items.STICK, 1));
+        Result coalResult = new Result();
+        Result charcoalResult = new Result();
+        ExecutionCoordinator coalRunner =
+                obtain(coal, coalResult, obtainTask("minecraft:torch", 4, false, false, 20, 1200, 16, 128, 400));
+        ExecutionCoordinator charcoalRunner = obtain(
+                charcoal, charcoalResult, obtainTask("minecraft:torch", 4, false, false, 20, 1200, 16, 128, 400));
+        Vec3 coalStart = coal.position();
+        Vec3 charcoalStart = charcoal.position();
+        int[] coalTicks = {0};
+        int[] charcoalTicks = {0};
+        h.succeedWhen(() -> {
+            coalRunner.tick();
+            charcoalRunner.tick();
+            if (coalResult.status == null) coalTicks[0]++;
+            if (charcoalResult.status == null) charcoalTicks[0]++;
+            h.assertTrue(coalResult.status != null, "carried coal order should finish");
+            h.assertTrue(charcoalResult.status != null, "charcoal order should finish");
+            h.assertValueEqual(coalResult.status, TaskStatus.SUCCESS, "coal summary: " + coalResult.summary);
+            h.assertValueEqual(
+                    charcoalResult.status, TaskStatus.SUCCESS, "charcoal summary: " + charcoalResult.summary);
+            h.assertTrue(carried(coal, "minecraft:torch") >= 4, "coal torches: " + coalResult.summary);
+            h.assertTrue(carried(charcoal, "minecraft:torch") >= 4, "charcoal torches: " + charcoalResult.summary);
+            h.assertTrue(
+                    coalTicks[0] <= charcoalTicks[0], "coal ticks=" + coalTicks[0] + " charcoal=" + charcoalTicks[0]);
+            h.assertTrue(
+                    coal.position().distanceTo(coalStart) <= charcoal.position().distanceTo(charcoalStart) + 0.01,
+                    "coal travel=" + coal.position().distanceTo(coalStart) + " charcoal="
+                            + charcoal.position().distanceTo(charcoalStart));
+        });
+    }
 }

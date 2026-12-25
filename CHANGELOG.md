@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.20] - 2026-12-25
+
+### Changed
+- Acquisition now prices complete outbound-and-return trips, worn or missing tools, expected yield and exposed night travel, so a torch order can prefer carried coal, local charcoal or a remembered coal vein according to stock, dusk and pickaxe condition; ties still keep the stable local order.
+
 ## [0.488.19] - 2026-12-25
 
 ### Changed

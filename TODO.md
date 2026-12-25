@@ -1141,7 +1141,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Distinguish current observation, memory and unknown state in existing planner inputs. Reuse an authorized, bounded inspection before committing to a method when the answer can change the plan. Ask one focused question when the owner alone can resolve it.
   **Done when.** `PerceptionTests` and a scripted planner scenario use the same remembered chest with coal present, removed and inaccessible. With access, the plan uses the observed stock or changes source after finding the chest empty. Inaccessible stock remains unknown and cannot authorize withdrawal. Record inspections and questions, and require no extra probe when the stock was already verified.
 
-- [ ] **917. Compare acquisition methods by trip time, readiness and risk.**
+- [x] **917. Compare acquisition methods by trip time, readiness and risk.**
   **Priority.** P1. Use 916's evidence distinction for remembered sources.
   **Problem and observable result.** Acquisition already ranks candidates by cost. A useful comparison must account for the complete trip, actual tool durability, expected yield and exposure before choosing between available alternatives.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/acquisition/ObtainPlanner.java:321,482,742,1370,1430` and `engine/src/main/java/dev/friendai/features/acquisition/WorldFacts.java`.
