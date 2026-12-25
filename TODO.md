@@ -1467,7 +1467,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A chat and voice fixture admits a clear counted resource order without a provider call, routes vague, quoted, conditional and negative requests normally, and verifies that the complete result still depends on real acquisition and handover. Compare provider calls and milliseconds to first accepted task on the same exact order. For an independent crew branch fixture, check elapsed time to first useful work and distinct verified receipts while the dependent step waits.
 
-- [ ] **952. Start owner-ordered work within five to ten seconds or return an actionable response.**
+- [x] **952. Start owner-ordered work within five to ten seconds or return an actionable response.**
 
   **Problem and observable result.** The owner wants the companion to act in about five seconds with at most ten seconds of silent foreground waiting. Measure from the server receiving the addressed chat line or recognized utterance to actual task activation or a useful reply. For a clear, feasible order and an eligible idle body, target real work within five seconds and require it within ten in the covering cases. For complex, ambiguous, queued or blocked work, by ten seconds give one truthful acknowledgement, ask the missing question, or name the concrete blocker. If a valid first step can start independently of the rest, start it. The complete plan may take longer in the background.
 

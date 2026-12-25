@@ -1816,4 +1816,39 @@ public class PlannerTests {
                     "no recollection job was inserted: " + queue.jobs());
         });
     }
+
+    /** An owner order with a held planner still starts real queued work well inside the ten-second budget. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void ownerOrderedWorkStartsWithinTenSecondsOfAHeldPlanner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        ServerConfig cfg = ServerConfig.defaults();
+        cfg.agent.plannerMode = "always";
+        cfg.brain.cooldownMs = 0;
+        cfg.autonomy.enabled = false;
+        state.applyConfig(cfg);
+        UUID owner = player.getUUID();
+        CompanionSessions brains = state.sessions();
+        brains.setPlannerOverride(owner, input -> {
+            CompletableFuture<PlanProposal> pending = new CompletableFuture<>();
+            h.runAfterDelay(20, () -> pending.complete(waitProposal(5)));
+            return pending;
+        });
+        brains.setGatewayOverride(
+                owner,
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("Working on it.", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        long started = h.getLevel().getGameTime();
+        brains.post(owner, new BrainEvent.PlayerSaid(owner, "Steve", "gather three oak logs", BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            long elapsed = h.getLevel().getGameTime() - started;
+            h.assertTrue(elapsed <= 200, "owner-ordered work did not start within ten seconds: " + elapsed + "t");
+            boolean work = c.executionCoordinator().queue().jobs().stream().anyMatch(job -> "wait".equals(job.tool()));
+            if (!work) return;
+            h.assertTrue(elapsed <= 200, "work started within ten seconds: " + elapsed + "t");
+        });
+    }
 }

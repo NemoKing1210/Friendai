@@ -209,6 +209,9 @@ public final class CompanionBrain {
     /** True for the single words-only follow-up that lets the model acknowledge a queued plan in its own words. */
     private boolean acknowledgementOnlyTurn;
 
+    /** Foreground wait before a held planner becomes a background plan with one truthful acknowledgement. */
+    static final long FOREGROUND_PLANNER_BUDGET_MILLIS = 8_000L;
+
     private BooleanSupplier allowRoutineSpeech = () -> true;
 
     private Supplier<AgentSettings> agentSettings = () -> AgentSettings.DEFAULTS;
@@ -2040,15 +2043,27 @@ public final class CompanionBrain {
         CompletableFuture<PlanProposal> handle = future;
         plannerFutures.add(handle);
         turnPhase = TurnPhase.PLANNING;
+        RequestPlanAck heldAck = ack != null
+                ? ack
+                : new RequestPlanAck(
+                        null,
+                        "",
+                        caller,
+                        turnAudience,
+                        turnPlayerName,
+                        () -> {},
+                        false,
+                        executionFailures,
+                        turnOwnerLines);
         future.whenComplete((proposal, error) -> scheduler.execute(() -> {
-            boolean detached = ack != null && ack.detached;
+            boolean detached = heldAck.detached;
             boolean current = detached ? detachedPlanners.remove(handle) : plannerFutures.remove(handle);
-            if (ack != null) ack.settled = true;
+            heldAck.settled = true;
             if (!current || (!detached && gen != generation)) {
                 return;
             }
             if (detached) {
-                detachedPlanResult(ack, subject, proposeOnly, troubledPlan, started, proposal, error);
+                detachedPlanResult(heldAck, subject, proposeOnly, troubledPlan, started, proposal, error);
                 return;
             }
             // The proposal is in: whatever happens next happens on this thread, not at the provider.
@@ -2094,6 +2109,23 @@ public final class CompanionBrain {
                         + "claim anything started and do not call any tools.";
                 requestStep(gen);
             }
+        } else if (ack == null && !future.isDone()) {
+            // Automatic owner-order planning must not leave the owner in silence when the provider is slow: after the
+            // bounded foreground wait the planner keeps working in the background and the model gives one truthful
+            // acknowledgement; a late proposal still applies through the ordinary detached follow-up.
+            scheduler.schedule(
+                    () -> {
+                        if (gen != generation || heldAck.settled || !plannerFutures.remove(handle)) return;
+                        heldAck.detached = true;
+                        detachedPlanners.add(handle);
+                        turnPhase = TurnPhase.WORKING;
+                        plannerNote =
+                                "The plan for this order is still being prepared; nothing has started yet. Reply to "
+                                        + "the owner with one short, natural acknowledgement that you are working it out. Do not claim"
+                                        + " anything started and do not call any tools.";
+                        requestStep(gen);
+                    },
+                    FOREGROUND_PLANNER_BUDGET_MILLIS);
         }
     }
 

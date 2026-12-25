@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.28] - 2026-12-25
+
+### Changed
+- Automatic planner consultations now have an 8-second foreground budget: when a provider is still held, the owner gets one short truthful acknowledgement while the plan continues in the background, and a late valid proposal still applies through the ordinary detached follow-up without bypassing stop or correction checks.
+
 ## [0.488.27] - 2026-12-25
 
 ### Changed

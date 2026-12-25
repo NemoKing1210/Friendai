@@ -1033,4 +1033,27 @@ class CompanionBrainPlannerTest {
         assertTrue(objective.contains("count 2"), objective);
         assertTrue(objective.contains("the kitchen one"), objective);
     }
+
+    @Test
+    void aHeldAutomaticPlannerReturnsAnAcknowledgementWithinTheForegroundBudget() {
+        plannerMode(PlannerMode.ALWAYS);
+        port.answer = new CompletableFuture<>();
+        gateway.enqueue(text("Working on the steps."));
+        gateway.enqueue(text("Starting it."));
+
+        brain.post(said("mine some iron"));
+        assertEquals(0, gateway.requests.size(), "the automatic planner is held before the model");
+        scheduler.advance(CompanionBrain.FOREGROUND_PLANNER_BUDGET_MILLIS - 1);
+        assertEquals(0, gateway.requests.size(), "within the budget the planner still holds the turn");
+
+        scheduler.advance(1);
+        assertEquals(1, gateway.requests.size(), "a held planner hands the turn to the model for an acknowledgement");
+        assertEquals(List.of("Working on the steps."), speaker.said);
+        assertTrue(port.appliedFor.isEmpty(), "nothing has started before the proposal arrives");
+
+        port.answer.complete(proposal());
+        assertEquals(1, port.appliedFor.size(), "the late proposal still applies through the planner port");
+        assertEquals(List.of("Working on the steps.", "Starting it."), speaker.said);
+        assertEquals(2, gateway.requests.size(), "the late proposal opens one follow-up turn");
+    }
 }
