@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.32] - 2026-12-25
+
+### Fixed
+- Acquisition planning no longer caches a station search cut short by a low reserve allowance, and a work-limited station decision now retries on the next tick instead of reporting a feasible station as unavailable.
+
 ## [0.488.31] - 2026-12-25
 
 ### Fixed

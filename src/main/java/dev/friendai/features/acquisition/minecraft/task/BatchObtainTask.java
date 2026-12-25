@@ -92,6 +92,9 @@ public final class BatchObtainTask implements Task {
     private final AcquisitionAttempts attempts = new AcquisitionAttempts();
     /** The last plan that stopped at the planner's work limit, so a failure names the limit, not a missing item. */
     private ObtainPlan limitedPlan;
+
+    /** Whether this planning pass was cut by its work allowance rather than by missing world evidence. */
+    private boolean planningWorkLimited;
     /** Plans this order really computed, and the questions a plan it already had answered instead. */
     private int planPasses;
 
@@ -619,10 +622,16 @@ public final class BatchObtainTask implements Task {
             // This batch is deciding its whole next step, so it is not cut by what another companion already spent:
             // a spurious planning limit would fail an order that is in fact plannable.
             search.renew();
+            planningWorkLimited = false;
             WorkAllowance share = c.planningAllowance();
             StationFallback.Decision decision = StationFallback.decide(
                     window, demand, inventory, book, stations, need -> executable(search, need, share));
             if (decision instanceof StationFallback.Blocked blocked) {
+                if (planningWorkLimited) {
+                    // The station question was cut by this pass's work allowance, not proven unavailable. Wait for
+                    // the next tick's fresh allowance and resume the same decision without failing the order.
+                    return TaskStatus.RUNNING;
+                }
                 String text = "station " + blocked.stationId() + " is required and cannot be made here; "
                         + progress(companion);
                 if (!lastGatherSummary.isBlank()) {
@@ -645,6 +654,9 @@ public final class BatchObtainTask implements Task {
                     }
                 }
                 if (legs.isEmpty()) {
+                    if (planningWorkLimited) {
+                        return TaskStatus.RUNNING;
+                    }
                     String text = limitedPlan != null
                             ? ObtainText.failureText(
                                     limitedPlan,
@@ -755,7 +767,11 @@ public final class BatchObtainTask implements Task {
                 exhausted = true;
                 exhaustedTick = taskTick;
             }
-            plans.put(key, plan);
+            // A cut plan is not a settled answer: caching it would let a later full allowance reuse an incomplete
+            // station search and report a feasible recipe as unavailable. Completed plans stay cached as before.
+            if (!plan.limited()) {
+                plans.put(key, plan);
+            }
             planPasses++;
             return plan;
         }
@@ -837,6 +853,7 @@ public final class BatchObtainTask implements Task {
             ObtainPlan plan = search.plan(candidate, need.count(), share);
             if (plan.limited()) {
                 limitedPlan = plan;
+                planningWorkLimited = true;
             }
             return plan;
         });

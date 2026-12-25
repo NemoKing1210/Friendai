@@ -7,6 +7,7 @@ import dev.friendai.features.crafting.CraftPlanner;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory;
+import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import java.util.List;
@@ -177,6 +178,56 @@ public class AcquisitionPlanningBudgetTests {
     }
 
     /** The world scans taken after {@code scanned=}; -1 when the status does not name it. */
+
+    /** A reserve question cut by a spent tick allowance must not cache a cut station plan for the active pass. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aLimitedReserveSearchDoesNotPoisonTheActivePlanningPass(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos table = new BlockPos(4, 2, 2);
+        h.setBlock(table, Blocks.CRAFTING_TABLE);
+        BlockPos chestPos = new BlockPos(5, 2, 3);
+        h.setBlock(chestPos, Blocks.CHEST);
+        var chest = (net.minecraft.world.Container) h.getLevel().getBlockEntity(h.absolutePos(chestPos));
+        chest.setItem(0, new ItemStack(Items.COBBLESTONE, 9));
+        chest.setChanged();
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                if ((x + z) % 5 == 0) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        companion.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        companion.inventory().setItem(1, new ItemStack(Items.STICK, 16));
+        companion.inventory().setItem(2, new ItemStack(Items.COBBLESTONE, 3));
+        BatchObtainTask batch = new BatchObtainTask(
+                List.of(new CraftPlanner.Target("minecraft:iron_pickaxe", 8)),
+                true,
+                false,
+                new MinecraftObtainSubtaskFactory());
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 9600, () -> false);
+        runner.setEventSink(result);
+        runner.start(batch, "obtain_items");
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        ServerRuntime state = GameTestSupport.runtime(h.getLevel().getServer());
+        state.planningBudget().spent(1_000_000);
+        batch.materialNeeds(context);
+        state.planningBudget().reset();
+        h.succeedWhen(() -> {
+            if (result.status == null) {
+                runner.tick();
+            }
+            if (result.status == null) return;
+            h.assertFalse(
+                    result.status == TaskStatus.FAILED
+                            && result.summary != null
+                            && result.summary.contains("is required and cannot be made here"),
+                    "a cut reserve query must not make a feasible station look unavailable: " + result.summary);
+            runner.stop("test cleanup");
+        });
+    }
+
     private static int scans(String status) {
         int at = status.indexOf("scanned=");
         if (at < 0) return -1;
