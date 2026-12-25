@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
-import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolSpec;
@@ -20,7 +19,6 @@ import dev.friendai.testutil.ManualScheduler;
 import dev.friendai.testutil.RecordingSpeaker;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -107,48 +105,46 @@ class CompanionBrainAnnouncementTest {
     }
 
     @Test
-    void aTextlessQueueAddKeepsTheHoldOpenForTheAcknowledgementStep() {
+    void aTextlessQueueAddAcknowledgesLocallyAndReleasesTheHoldAtOnce() {
         boolean[] heldAtSay = {false};
         speaker.afterSay = () -> heldAtSay[0] = tools.announcementOpen;
         gateway.enqueue(calls("", call("q1", "queue_add")));
-        gateway.enqueue(text("Working on the logs."));
 
         brain.post(said("mine three logs"));
 
-        assertEquals(List.of("Working on the logs."), speaker.said);
-        assertEquals(2, gateway.requests.size(), "the words-only acknowledgement step ran");
-        assertTrue(heldAtSay[0], "the plan's activation waited for the acknowledgement line");
-        assertFalse(tools.announcementOpen, "the acknowledgement line released it");
+        assertEquals(1, gateway.requests.size(), "no acknowledgement request is made");
+        assertTrue(speaker.said.isEmpty());
+        assertEquals(1, speaker.messages.size());
+        assertEquals("friendai.agent.plan_queued", speaker.messages.getFirst().key());
+        assertTrue(heldAtSay[0], "the plan's activation waited for the local acknowledgement line");
+        assertFalse(tools.announcementOpen, "the local acknowledgement line released it");
+        assertFalse(brain.isThinking());
     }
 
     @Test
-    void cancelReleasesAnAnnouncementHoldWaitingForTheNextStep() {
+    void aTextlessQueueAddLeavesNoPendingAcknowledgementStep() {
         gateway.enqueue(calls("", call("q1", "queue_add")));
-        CompletableFuture<LlmResponse> pending = gateway.enqueuePending();
+        var pending = gateway.enqueuePending();
 
         brain.post(said("mine three logs"));
-        assertEquals(TurnPhase.WAITING_REPLY, brainPhase());
-        assertTrue(tools.announcementOpen, "the hold stays open across the acknowledgement step");
-
-        brain.cancel();
-
-        assertTrue(pending.isCancelled(), "the in-flight step was cancelled");
-        assertEquals(1, tools.announcementCancels, "cancel drops the held activation instead of starting it");
-        assertFalse(tools.announcementOpen, "cancel releases the announcement hold");
+        assertEquals(TurnPhase.IDLE, brainPhase(), "the direct order ended without another model call");
+        assertTrue(tools.announcementEnds > 0, "the held activation was released for the next tick");
+        assertFalse(tools.announcementOpen);
+        assertFalse(pending.isDone(), "the extra provider slot was never consumed");
     }
 
     @Test
-    void anOwnerCorrectionCancelsTheHeldActivationInsteadOfReleasingIt() {
+    void anOwnerCorrectionAfterAnAdmittedOrderIsNotAcknowledgedAsNewWork() {
         gateway.enqueue(calls("", call("q1", "queue_add")));
-        gateway.enqueuePending();
+        gateway.enqueue(text("Stopped."));
 
         brain.post(said("mine three logs"));
-        assertTrue(tools.announcementOpen, "the plan waits for its acknowledgement line");
+        assertFalse(tools.announcementOpen, "the admitted order released its hold");
         brain.post(said("No, stay here instead"));
 
-        assertEquals(1, tools.announcementCancels, "the replaced order never starts its held plan");
-        assertEquals(0, tools.announcementEnds, "a correction does not release the old announcement");
-        assertFalse(tools.announcementOpen);
+        assertEquals(0, tools.announcementCancels, "the released order is not held for cancellation");
+        assertEquals(List.of("Stopped."), speaker.said, "the correction is handled by its own turn");
+        assertFalse(brain.isThinking());
     }
 
     @Test

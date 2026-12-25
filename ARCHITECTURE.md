@@ -443,7 +443,9 @@ plan; there is no second scheduler.
     inside the shared deadline. MoveGenerator skips sensitive farmland/crop jump landings for ordinary routes and PathExecutor rechecks the live
     landing before a jump, keeping gentle walking access to plots. PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
     across a sensitive plot the route detoured around, while farming goals opt out. PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
-    down only inside its final stopping distance. SocialDirector restricts teammate openers to verified crew topics and bounded teammate-answerable fallbacks,
+    down only inside its final stopping distance. CompanionBrain acknowledges a textless direct owner `queue_add` locally with `friendai.agent.plan_queued` and
+    releases announced work immediately instead of spending a second model request, preserving approval, delegation
+    and stop/correction paths. SocialDirector restricts teammate openers to verified crew topics and bounded teammate-answerable fallbacks,
     skipping the opener when none is eligible and directing the speaker to address the teammate directly.
     MemoryRetriever and LexicalEmbedder add bounded cross-language concept tokens for retrieval, and
     MemoryRetrieval applies a small recency/direct-source boost so newer corrections outrank older conflicting facts.

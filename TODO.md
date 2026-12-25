@@ -1477,7 +1477,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A scripted `PlannerTests` and `CompanionBrainPlannerTest` replay exact gathering, a complex staged order, an ambiguous order, and a slow or stalled provider. For the eligible exact order, assert first real task activation within ten seconds and measure the five-second target. For a late or blocked plan, assert one truthful foreground outcome by ten seconds even if the provider is still waiting or times out. Verify that acknowledgement does not count as activation, unapproved or stale work cannot start, and no retry extends the foreground budget. Report the two latency distributions separately on the same fixtures.
 
-- [ ] **953. Start admitted owner work without waiting for a model acknowledgement.**
+- [x] **953. Start admitted owner work without waiting for a model acknowledgement.**
 
   **Problem and observable result.** The server can finish validating and admitting a direct order, yet hold its first job until the companion's announcement is ready. A model reply that contains only the successful queue call can trigger another words-only request. Once a clear direct owner order is admitted and the worker is eligible, activate it through the ordinary scheduler at the next opportunity. Use the actual receipt for a short acknowledgement if model prose is unavailable. Keep advance notices for cases that require them, including the existing worker delegation announcement.
 

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.481.0] - 2026-12-24
+
+### Changed
+- A direct owner order admitted through `queue_add` without spoken reply no longer waits for a second words-only model turn: the server acknowledges locally with the existing ready line and releases the admitted work for the next scheduler opportunity, while approval previews, delegation announcements, failures and owner stops/corrections keep their existing paths.
+
 ## [0.480.0] - 2026-12-24
 
 ### Fixed

@@ -446,10 +446,10 @@ class CompanionBrainPlannerTest {
         brain.post(said("mine some stone"));
 
         assertTrue(port.failures.isEmpty(), "the turn already queued its plan");
-        assertEquals(2, gateway.requests.size(), "one words-only follow-up lets the model acknowledge");
-        assertTrue(gateway.requests.get(1).tools().isEmpty(), "the acknowledgement carries no tools");
-        assertEquals(List.of("Queued."), speaker.said);
-        assertTrue(speaker.messages.isEmpty());
+        assertEquals(1, gateway.requests.size(), "a direct owner order acknowledges locally without a follow-up");
+        assertTrue(speaker.said.isEmpty(), "no model prose was written");
+        assertEquals(1, speaker.messages.size(), "the composed plan_queued line acknowledges the order");
+        assertEquals("friendai.agent.plan_queued", speaker.messages.getFirst().key());
     }
 
     @Test

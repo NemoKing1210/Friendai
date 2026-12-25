@@ -39,6 +39,7 @@ import dev.friendai.features.trading.TradingTurnPort;
 import dev.friendai.foundation.companion.TurnPhase;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.limits.RequestGate;
+import dev.friendai.foundation.text.UserMessage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -3097,22 +3098,20 @@ public final class CompanionBrain {
                 && turnKind == TurnKind.PLAYER
                 && playerOnlyBatch
                 && decision.mode() != TurnMode.CHAT) {
-            // The plan is committed and the tool result is in history, but the model said nothing. Give it one
-            // words-only chance to acknowledge the work naturally from the receipt; if it stays silent, stay silent.
-            if (!acknowledgementOnlyTurn) {
-                acknowledgementOnlyTurn = true;
-                String receipt = queueReceipt == null
-                        ? ""
-                        : queueReceipt.replace('\n', ' ').replace('\r', ' ').strip();
-                if (receipt.length() > 120) receipt = receipt.substring(0, 120);
-                plannerNote = "The work is already queued and starting"
-                        + (receipt.isBlank() ? "" : " (" + receipt + ")")
-                        + ". Tell the owner in one short, natural sentence what you are about to do."
-                        + " Do not call any tools.";
-                requestStep(gen);
-                return;
+            // A direct owner order is already admitted: release eligible work for the next scheduler opportunity and
+            // acknowledge locally from the receipt rather than spending a second model call only for prose.
+            boolean delivered = false;
+            if (canSpeakThisTurn() && speaker.canDeliver()) {
+                UserMessage line = UserMessage.of("friendai.agent.plan_queued");
+                speakSafely("reply", () -> speaker.say(line, turnAudience, turnCaller.uuid()));
+                observe(o -> o.onDirectLine("friendai.agent.plan_queued"));
+                turnReplyDelivered = true;
+                delivered = true;
             }
-            observe(o -> o.onReplySuppressed("unacknowledged"));
+            if (!delivered) {
+                observe(o -> o.onReplySuppressed("owner_away"));
+            }
+            releaseAnnouncedActivation();
             endTurn();
             return;
         }

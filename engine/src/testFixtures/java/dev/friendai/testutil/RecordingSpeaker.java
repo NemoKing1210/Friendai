@@ -92,6 +92,7 @@ public final class RecordingSpeaker implements Speaker {
         messages.add(message);
         messageAudiences.add(audience);
         addressees.add(addressee);
+        afterSay.run();
     }
 
     @Override
