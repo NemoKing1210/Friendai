@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.14] - 2026-12-25
+
+### Changed
+- A failed development shift now parks only the affected milestone with the evidence relevant to it; free time chooses an eligible alternative instead of retrying the same blocked milestone, and wakes the parked milestone again when its station, stock, permission or gear evidence changes.
+
 ## [0.488.13] - 2026-12-25
 
 ### Fixed

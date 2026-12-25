@@ -120,14 +120,20 @@ public final class DevelopmentPlan {
         Set<String> claimed = claimedByOthers == null ? Set.of() : claimedByOthers;
         Set<String> blocked = unavailable == null ? Set.of() : unavailable;
         boolean completed = false;
+        boolean activeBlocked = false;
+        State activeBlockedState = null;
+        Milestone blockedMilestone = null;
         if (stored != null && stored.active()) {
             Milestone active = milestone(stored.milestoneId(), facts);
             if (active == null || isComplete(active.id(), facts)) {
                 completed = active != null;
             } else if (blocked.contains(active.id())) {
-                State state =
+                // Park only this milestone and look for another eligible one; when nothing else fits, keep the
+                // original commitment visible with its concrete blocker.
+                activeBlocked = true;
+                blockedMilestone = active;
+                activeBlockedState =
                         new State(active.id(), stored.startedMillis(), "", "prerequisite unavailable: " + active.id());
-                return new Resolution(state, active, "", state.blocker(), false);
             } else if (!facts.allowBuilding() && active.building()) {
                 State state = new State(active.id(), stored.startedMillis(), "", "construction is disabled");
                 return new Resolution(state, active, "", state.blocker(), false);
@@ -164,6 +170,9 @@ public final class DevelopmentPlan {
             }
             State state = new State(candidate.id(), facts.nowMillis(), candidate.nextStep(), "");
             return new Resolution(state, candidate, candidate.nextStep(), "", completed);
+        }
+        if (activeBlocked && activeBlockedState != null) {
+            return new Resolution(activeBlockedState, blockedMilestone, "", activeBlockedState.blocker(), completed);
         }
         String reason;
         if (sawBuilding) {
@@ -356,6 +365,34 @@ public final class DevelopmentPlan {
         if (!state.nextStep().isBlank()) text.append("; next: ").append(state.nextStep());
         if (!state.blocker().isBlank()) text.append("; blocked: ").append(state.blocker());
         return text.toString();
+    }
+
+    /**
+     * The facts relevant to reconsidering one parked milestone: a changed station, bed, stock or permission wakes it
+     * while unrelated progress elsewhere leaves it parked. Pure and stable so callers can compare snapshots.
+     */
+    public static String relevantEvidence(String milestoneId, Facts facts) {
+        if (facts == null || facts.facilities() == null) return "";
+        BaseAgenda.Facilities f = facts.facilities();
+        int people = Math.max(1, Math.max(facts.crewSize(), f.crewSize()));
+        if (milestoneId == null) milestoneId = "";
+        if (milestoneId.startsWith("GEAR_")) {
+            return "stage=" + facts.gearStage() + ";missing=" + String.join(",", facts.missingGear());
+        }
+        return switch (milestoneId) {
+            case "WORKSHOP" ->
+                "stations=" + f.craftingStations() + ";table=" + facts.hasCraftingTable() + ";furnace="
+                        + facts.hasFurnace() + ";build=" + facts.allowBuilding();
+            case "BEDS" -> "beds=" + f.beds() + ";crew=" + people;
+            case "FOOD" -> "food=" + f.foodServings() + ";crew=" + people;
+            case "LIGHTING" -> "lights=" + f.lightSources() + ";crew=" + people;
+            case "STORAGE" -> "slots=" + f.storageSlots() + ";crew=" + people;
+            case "SHELTER" -> "sheltered=" + f.sheltered() + ";build=" + facts.allowBuilding();
+            default ->
+                "sheltered=" + f.sheltered() + ";beds=" + f.beds() + ";food=" + f.foodServings()
+                        + ";lights=" + f.lightSources() + ";slots=" + f.storageSlots() + ";stations="
+                        + f.craftingStations() + ";build=" + facts.allowBuilding() + ";gear=" + facts.gearStage();
+        };
     }
 
     /** The bounded line for the model's free-time shift event. */

@@ -173,6 +173,8 @@ public final class FreeTimeDriver {
 
     private static final long WAIT_SAMPLE_MILLIS = 60_000L;
     private final Map<BodyKey, WaitState> waitStates = new HashMap<>();
+    /** Milestones parked by a failed attempt, each with the relevant facts that were true when it failed. */
+    private final Map<BodyKey, Map<String, String>> developmentBlockers = new HashMap<>();
     /** Free-time plans cancelled on purpose; their end event is swallowed once. */
     private record ReleasedPlan(CompanionId companion, long plan) {
         static ReleasedPlan of(CompanionEntity companion, long plan) {
@@ -776,6 +778,7 @@ public final class FreeTimeDriver {
         Shift shift = service().state(owner).shiftFor(companion.companionId().orElse(null));
         facts.invalidate(owner);
         AutonomyFacts settledFacts = facts.build(companion, owner, now, placeService);
+        updateDevelopmentBlocker(owner, companion, settledSuccess, shift, settledFacts);
         var diagnosis = success
                 ? null
                 : new dev.friendai.agent.recover.RecoveryAdvisor()
@@ -1394,7 +1397,53 @@ public final class FreeTimeDriver {
             DevelopmentPlan.State otherState = state.developmentFor(otherId);
             if (otherState != null && otherState.active()) claimed.add(otherState.milestoneId());
         }
-        return DevelopmentPlan.resolve(devFacts, state.developmentFor(bodyId), claimed, Set.of());
+        BodyKey key = new BodyKey(owner, bodyId);
+        Map<String, String> parked = developmentBlockers.get(key);
+        Set<String> unavailable = new java.util.LinkedHashSet<>();
+        if (parked != null) {
+            parked.entrySet()
+                    .removeIf(entry ->
+                            !entry.getValue().equals(DevelopmentPlan.relevantEvidence(entry.getKey(), devFacts)));
+            if (parked.isEmpty()) developmentBlockers.remove(key);
+            else unavailable.addAll(parked.keySet());
+        }
+        return DevelopmentPlan.resolve(devFacts, state.developmentFor(bodyId), claimed, unavailable);
+    }
+
+    /**
+     * Records a failed development shift as a parked milestone, or clears the parked entry once a milestone succeeds.
+     * The parked note carries the facts relevant to that milestone so a later change (a placed station, granted
+     * permission or changed gear) wakes it again while unrelated progress leaves it parked.
+     */
+    private void updateDevelopmentBlocker(
+            UUID owner, CompanionEntity companion, boolean success, Shift shift, AutonomyFacts settledFacts) {
+        if (owner == null || companion == null) return;
+        CompanionId body = companion.companionId().orElse(null);
+        if (body == null) return;
+        FreeTime state = service().state(owner);
+        DevelopmentPlan.State development = state.developmentFor(body);
+        if (development == null || !development.active()) return;
+        BodyKey key = new BodyKey(owner, body);
+        if (success) {
+            Map<String, String> parked = developmentBlockers.get(key);
+            if (parked != null) {
+                parked.remove(development.milestoneId());
+                if (parked.isEmpty()) developmentBlockers.remove(key);
+            }
+            return;
+        }
+        DevelopmentPlan.Facts devFacts = DevelopmentFactsBuilder.build(
+                server,
+                placeService,
+                companion,
+                settledFacts,
+                config.get().autonomy.toSettings(),
+                state.priority());
+        DevelopmentPlan.Milestone milestone = DevelopmentPlan.milestone(development.milestoneId(), devFacts);
+        if (shift == null || milestone == null || shift.need() != milestone.need()) return;
+        developmentBlockers
+                .computeIfAbsent(key, ignored -> new HashMap<>())
+                .put(development.milestoneId(), DevelopmentPlan.relevantEvidence(development.milestoneId(), devFacts));
     }
 
     /**

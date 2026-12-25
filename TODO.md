@@ -1099,7 +1099,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Add a bounded selection policy on the existing board that considers owner priority, deadline, prerequisite evidence and risk. Respect explicit orders and the body that owns any active plan.
   **Done when.** `GoalTickTests` covers a blocked or completed primary goal and one eligible background goal. Exactly one body starts it, an ineligible goal stays parked, and a new explicit owner order takes precedence.
 
-- [ ] **911. Park blocked milestones and reconsider them when prerequisites change.**
+- [x] **911. Park blocked milestones and reconsider them when prerequisites change.**
   **Priority.** P2. Depends on 901 and 904 for live facility evidence and typed failure inputs.
   **Problem and observable result.** The development policy can accept unavailable prerequisites, but the live caller always passes an empty set. Broad cooldowns leave the board unable to explain one blocked milestone or choose another reliably.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:784,1356` and `engine/src/main/java/dev/friendai/agent/autonomy/DevelopmentPlan.java:105`.

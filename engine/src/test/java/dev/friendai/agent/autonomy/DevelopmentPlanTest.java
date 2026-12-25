@@ -102,10 +102,37 @@ class DevelopmentPlanTest {
 
         var current = new DevelopmentPlan.State("SHELTER", 500, "build a house", "");
         var storedBlocked = DevelopmentPlan.resolve(facts, current, Set.of(), Set.of("SHELTER"));
-        assertEquals("SHELTER", storedBlocked.state().milestoneId());
-        assertTrue(storedBlocked.blocker().contains("prerequisite unavailable"), storedBlocked.blocker());
-        assertTrue(storedBlocked.nextStep().isEmpty());
-        assertEquals(500, storedBlocked.state().startedMillis(), "the commitment and start stay recorded");
+        assertFalse(
+                "SHELTER".equals(storedBlocked.state().milestoneId()),
+                "a blocked active milestone is parked for another eligible one: " + storedBlocked.state());
+        var woke = DevelopmentPlan.resolve(facts, current, Set.of(), Set.of());
+        assertEquals("SHELTER", woke.state().milestoneId(), "clearing the blocker resumes the parked milestone");
+        assertEquals(500, woke.state().startedMillis(), "the original commitment and start survive the park");
+    }
+
+    @Test
+    void aBlockedMilestoneFallsBackAndWakesOnlyWhenItsRelevantEvidenceChanges() {
+        var base = new BaseAgenda.Facilities(true, 1, 1, 2, 0, 4, 0);
+        var facts = facts(base, 1, "DIAMOND", List.of(), true);
+        var current = new DevelopmentPlan.State("WORKSHOP", 500, "place a crafting table", "");
+
+        var fallback = DevelopmentPlan.resolve(facts, current, Set.of(), Set.of("WORKSHOP"));
+        assertNotNull(fallback.milestone());
+        assertFalse("WORKSHOP".equals(fallback.state().milestoneId()), "the blocked workshop is parked: " + fallback);
+        assertEquals("LIGHTING", fallback.state().milestoneId(), "the eligible alternative runs instead");
+
+        var workshopEvidence = DevelopmentPlan.relevantEvidence("WORKSHOP", facts);
+        var brighter = facts(new BaseAgenda.Facilities(true, 1, 1, 2, 4, 4, 0), 1, "DIAMOND", List.of(), true);
+        assertEquals(
+                workshopEvidence,
+                DevelopmentPlan.relevantEvidence("WORKSHOP", brighter),
+                "unrelated lighting progress does not wake the parked workshop");
+        var withStation = facts(new BaseAgenda.Facilities(true, 1, 1, 2, 0, 4, 1), 1, "DIAMOND", List.of(), true);
+        assertFalse(
+                workshopEvidence.equals(DevelopmentPlan.relevantEvidence("WORKSHOP", withStation)),
+                "a supplied station changes the workshop prerequisite evidence");
+        var woke = DevelopmentPlan.resolve(withStation, current, Set.of(), Set.of());
+        assertEquals("WORKSHOP", woke.state().milestoneId(), "the supplied station wakes the parked milestone");
     }
 
     @Test
