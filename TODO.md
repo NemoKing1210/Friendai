@@ -1327,7 +1327,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PathSteeringTest` verifies that a walking body is not immediately clamped to terminal speed on a clear short leg. `PathingTests` compares ticks to arrive and peak overshoot before and after from 0.5, 1, 2 and 4 blocks on flat ground for point and interaction targets. Keep the existing fast corner fixture green and verify clean stops beside an edge and a wall.
 
-- [ ] **938. Route to a position that can actually reach the moving interaction target.**
+- [x] **938. Route to a position that can actually reach the moving interaction target.**
 
   **Problem and observable result.** An entity can be close in distance while a fence, a corner or a height difference blocks contact. The shared approach finds a point near the entity, then switches to direct horizontal steering. If it reaches the distance allowance without contact, it can give up even when a short walk around the obstruction would work. If the entity moves to another floor during alignment, the direct steering can keep following its X/Z coordinates instead of finding stairs.
 

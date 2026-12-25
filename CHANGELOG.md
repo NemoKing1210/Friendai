@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.476.0] - 2026-12-24
+
+### Fixed
+- Entity approaches now search a bounded set of nearby standable stances with clear interaction contact when the direct destination is blocked, and replan when the target changes floors during alignment, keeping the live contact check and bounded failure.
+
 ## [0.475.0] - 2026-12-24
 
 ### Fixed

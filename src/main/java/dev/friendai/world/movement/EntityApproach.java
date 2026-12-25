@@ -21,6 +21,11 @@ public final class EntityApproach {
     /** Whether the route has ended and the last step is walked by hand, tick after tick, until it lands. */
     private boolean aligning;
 
+    private Vec3 stanceTarget;
+    private int stanceAttempt;
+    private static final int MAX_STANCE_ATTEMPTS = 8;
+    private static final double[] STANCE_ANGLES = {0, 45, -45, 90, -90, 135, -135, 180};
+
     public EntityApproach(double reach) {
         this.reach = reach;
         this.mover = new MoveHelper(1.0, Math.max(1.0, reach * 0.8), 1.5, 8);
@@ -28,6 +33,8 @@ public final class EntityApproach {
 
     public void reset(TaskContext context) {
         aligning = false;
+        stanceTarget = null;
+        stanceAttempt = 0;
         mover.reset(context);
     }
 
@@ -43,12 +50,31 @@ public final class EntityApproach {
             return State.REACHED;
         }
         if (aligning) {
+            if (Math.abs(target.getY() - context.companion().getY()) > 1.5) {
+                // The target changed floors during alignment: find the stairs or a new reachable stance instead of
+                // steering only its X/Z coordinates.
+                aligning = false;
+                mover.reset(context);
+                return State.MOVING;
+            }
             return align(context, target);
+        }
+        if (stanceTarget != null) {
+            MoveHelper.State stanceState = mover.tick(context, stanceTarget);
+            if (stanceState == MoveHelper.State.ARRIVED) {
+                stanceTarget = null;
+                aligning = true;
+                return align(context, target);
+            }
+            if (stanceState == MoveHelper.State.MOVING) return State.MOVING;
+            mover.stop(context);
+            stanceTarget = null;
+            return nextStance(context, target);
         }
         return switch (mover.tick(context, target.position())) {
             case STUCK -> {
                 mover.stop(context);
-                yield State.UNREACHABLE;
+                yield nextStance(context, target);
             }
             // The route's goal band is wider than the reach, so it can end with the entity just outside it, and the
             // navigator keeps reporting that arrival. Walk the last step by hand instead of reporting movement that
@@ -60,6 +86,31 @@ public final class EntityApproach {
             }
             case MOVING -> State.MOVING;
         };
+    }
+
+    private State nextStance(TaskContext context, Entity target) {
+        CompanionEntity companion = context.companion();
+        while (stanceAttempt < MAX_STANCE_ATTEMPTS) {
+            double towardX = companion.getX() - target.getX();
+            double towardZ = companion.getZ() - target.getZ();
+            if (Math.abs(towardX) + Math.abs(towardZ) < 1.0e-4) {
+                towardX = 1.0;
+                towardZ = 0.0;
+            }
+            double base = Math.atan2(towardZ, towardX);
+            double angle = base + Math.toRadians(STANCE_ANGLES[stanceAttempt++]);
+            double distance = Math.min(reach * 0.75, 1.8);
+            Vec3 candidate = new Vec3(
+                    target.getX() + Math.cos(angle) * distance,
+                    target.getY(),
+                    target.getZ() + Math.sin(angle) * distance);
+            if (!standableAt(context, candidate) || !stanceContact(context, candidate, target)) continue;
+            stanceTarget = candidate;
+            mover.reset(context);
+            return State.MOVING;
+        }
+        stanceAttempt = 0;
+        return State.UNREACHABLE;
     }
 
     private State align(TaskContext context, Entity target) {
@@ -74,11 +125,35 @@ public final class EntityApproach {
         }
         aligning = false;
         mover.stop(context);
-        return lastStep == MoveHelper.State.ARRIVED
-                        && companion.distanceTo(target) <= reach
-                        && hasContact(context, target)
-                ? State.REACHED
-                : State.UNREACHABLE;
+        if (lastStep == MoveHelper.State.ARRIVED
+                && companion.distanceTo(target) <= reach
+                && hasContact(context, target)) {
+            stanceAttempt = 0;
+            return State.REACHED;
+        }
+        return nextStance(context, target);
+    }
+
+    private static boolean standableAt(TaskContext context, Vec3 feet) {
+        var pos = net.minecraft.core.BlockPos.containing(feet.x(), feet.y(), feet.z());
+        var level = context.level();
+        if (!level.hasChunkAt(pos)) return false;
+        var below = level.getBlockState(pos.below());
+        var at = level.getBlockState(pos);
+        var head = level.getBlockState(pos.above());
+        return below.isFaceSturdy(level, pos.below(), net.minecraft.core.Direction.UP)
+                && at.getCollisionShape(level, pos).isEmpty()
+                && head.getCollisionShape(level, pos.above()).isEmpty();
+    }
+
+    private boolean stanceContact(TaskContext context, Vec3 feet, Entity target) {
+        if (feet.distanceTo(target.position()) > reach) return false;
+        Vec3 from = feet.add(0, 1.6, 0);
+        Vec3 to = target.getBoundingBox().getCenter();
+        var hit = context.level()
+                .clip(new ClipContext(
+                        from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, context.companion()));
+        return hit.getType() == HitResult.Type.MISS;
     }
 
     /**
@@ -101,6 +176,7 @@ public final class EntityApproach {
 
     public void stop(TaskContext context) {
         aligning = false;
+        stanceTarget = null;
         mover.stop(context);
     }
 
