@@ -26,12 +26,14 @@ import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -590,6 +592,63 @@ public final class PathExecutor {
         return blocker.level() == c.level() && PassageYield.blocksCell(blocker, step.to());
     }
 
+    /** Whether a crawl starts upright into a dry passage rather than continuing in water or an already low body. */
+    private static boolean dryEntry(CompanionEntity companion, PathStep step) {
+        ServerLevel level = (ServerLevel) companion.level();
+        BlockPos foot =
+                new BlockPos(step.from().x(), step.from().y(), step.from().z());
+        BlockPos head = foot.above();
+        if (!level.getFluidState(foot).isEmpty()
+                || !level.getFluidState(head).isEmpty()
+                || !level.getFluidState(new BlockPos(
+                                step.to().x(), step.to().y(), step.to().z()))
+                        .isEmpty()) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Lowers the body into a dry passage the way a player does: a correctly placed top-half trapdoor over the entry
+     * is closed through the ordinary interaction path, and the resulting low hatch pose must be in effect before the
+     * companion advances. A missing, misplaced or protected hatch refuses the crawl so the route can detour or wait.
+     */
+    private static boolean closeTrapdoorOver(TaskContext c, PathStep step) {
+        CompanionEntity companion = c.companion();
+        BlockPos feet = companion.blockPosition();
+        BlockPos entry = new BlockPos(step.to().x(), step.to().y(), step.to().z());
+        for (BlockPos hatch : java.util.List.of(feet.above(), entry.above())) {
+            BlockState state = c.level().getBlockState(hatch);
+            if (!state.is(BlockTags.TRAPDOORS)
+                    || !state.hasProperty(BlockStateProperties.OPEN)
+                    || !state.hasProperty(BlockStateProperties.HALF)) {
+                continue;
+            }
+            if (state.getValue(BlockStateProperties.HALF)
+                    != net.minecraft.world.level.block.state.properties.Half.TOP) {
+                continue;
+            }
+            if (!state.getValue(BlockStateProperties.OPEN)) continue;
+            if (!companion.hands().canInteract(hatch) || dev.friendai.task.autonomy.PlaceGuard.protects(c, hatch)) {
+                continue;
+            }
+            companion.hands().use(hatch);
+            BlockState closed = c.level().getBlockState(hatch);
+            if (!closed.is(BlockTags.TRAPDOORS)
+                    || !closed.hasProperty(BlockStateProperties.OPEN)
+                    || closed.getValue(BlockStateProperties.OPEN)
+                    || !closed.hasProperty(BlockStateProperties.HALF)
+                    || closed.getValue(BlockStateProperties.HALF)
+                            != net.minecraft.world.level.block.state.properties.Half.TOP) {
+                continue;
+            }
+            // The lowered hatch is what forces the low pose; assert it took effect before the first crawl step.
+            companion.body().setCrawling(true);
+            return companion.body().crawling() && companion.getPose() == net.minecraft.world.entity.Pose.SWIMMING;
+        }
+        return false;
+    }
+
     /**
      * Whether the step enters a shut wooden door or gate at its feet or head. The search offers every step kind into
      * such a cell — a walk, a diagonal, a leap or a dug rise — so the door is opened for any of them, not only for a
@@ -605,6 +664,13 @@ public final class PathExecutor {
         CompanionEntity companion = c.companion();
         if (!guard.allowMove(c, step)) {
             return fail(c);
+        }
+        if (step.move() == Move.CRAWL && !companion.body().crawling() && dryEntry(companion, step)) {
+            if (!closeTrapdoorOver(c, step)) {
+                obstructedStepTo =
+                        new Pos(step.to().x(), step.to().y(), step.to().z());
+                return fail(c);
+            }
         }
         boolean crawlNode = step.move() == Move.CRAWL && Standable.crawlable(liveView, step.to());
         if (!MoveGenerator.standable(liveView, step.to()) && !crawlNode) {

@@ -252,6 +252,13 @@ public final class LevelCellView implements CellView {
             // as solid, it would turn into a wall the moment the route opened it.
             return Cell.Kind.PASSABLE;
         }
+        if (state.is(BlockTags.TRAPDOORS)
+                && state.hasProperty(BlockStateProperties.OPEN)
+                && state.getValue(BlockStateProperties.OPEN)) {
+            // An open trapdoor hangs vertically at its hinge; a body standing under the cell can still move until the
+            // hatch is lowered. A closed one keeps its half-block shape and blocks the head cell.
+            return Cell.Kind.PASSABLE;
+        }
         if (isClimbable(state)) {
             return Cell.Kind.CLIMBABLE;
         }

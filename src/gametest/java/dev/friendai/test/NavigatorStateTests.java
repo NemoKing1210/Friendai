@@ -392,8 +392,50 @@ public class NavigatorStateTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
-    public void crawlsThroughAOneBlockTunnelAndStandsBackUp(GameTestHelper h) {
+    private static final class DryTunnel {
+        int floor;
+        BlockPos mouth;
+        CompanionEntity companion;
+        TaskContext context;
+        Navigator navigator;
+        Vec3 target;
+    }
+
+    private static DryTunnel dryTunnel(GameTestHelper h, int floor) {
+        GameTestSupport.platformAt(h, floor, 16);
+        for (int x = 3; x <= 9; x++) {
+            h.setBlock(new BlockPos(x, floor + 2, 8), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 1, 7), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 1, 9), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 2, 7), Blocks.STONE);
+            h.setBlock(new BlockPos(x, floor + 2, 9), Blocks.STONE);
+        }
+        DryTunnel tunnel = new DryTunnel();
+        tunnel.floor = floor;
+        tunnel.mouth = new BlockPos(2, floor + 2, 8);
+        tunnel.companion = h.spawn(FriendaiEntities.COMPANION, 2, floor + 1, 8);
+        tunnel.companion.setPathBounds(
+                new AABB(h.absoluteVec(new Vec3(-1, floor - 1, 6)), h.absoluteVec(new Vec3(17, floor + 8, 11))));
+        tunnel.context = new TaskContext(tunnel.companion, h.getLevel());
+        tunnel.navigator = new Navigator(tunnel.context, true);
+        tunnel.target = h.absoluteVec(new Vec3(11.5, floor + 1, 8.5));
+        tunnel.navigator.setGoal(new GoalPoint(tunnel.target.x, tunnel.target.y, tunnel.target.z, 1.0, 2.0));
+        return tunnel;
+    }
+
+    private static net.minecraft.world.level.block.state.BlockState openHatch(boolean topHalf) {
+        return Blocks.OAK_TRAPDOOR
+                .defaultBlockState()
+                .setValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN, true)
+                .setValue(
+                        net.minecraft.world.level.block.TrapDoorBlock.HALF,
+                        topHalf
+                                ? net.minecraft.world.level.block.state.properties.Half.TOP
+                                : net.minecraft.world.level.block.state.properties.Half.BOTTOM);
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 700)
+    public void crawlsThroughAOneBlockTunnelAndStandsBackUpWithATrapdoor(GameTestHelper h) {
         int floor = 268;
         GameTestSupport.platformAt(h, floor, 16);
         for (int x = 3; x <= 9; x++) {
@@ -403,6 +445,8 @@ public class NavigatorStateTests {
             h.setBlock(new BlockPos(x, floor + 2, 7), Blocks.STONE);
             h.setBlock(new BlockPos(x, floor + 2, 9), Blocks.STONE);
         }
+        BlockPos hatch = new BlockPos(2, floor + 2, 8);
+        h.setBlock(hatch, openHatch(true));
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, floor + 1, 8);
         c.setPathBounds(
                 new AABB(h.absoluteVec(new Vec3(-1, floor - 1, 6)), h.absoluteVec(new Vec3(17, floor + 8, 11))));
@@ -417,9 +461,66 @@ public class NavigatorStateTests {
             if ("ARRIVED".equals(navigator.state().name())) {
                 h.assertTrue(crawled[0], "the route must actually crawl through the low tunnel");
                 h.assertFalse(c.body().crawling(), "the body must stand back up after leaving the tunnel");
+                h.assertFalse(
+                        h.getBlockState(hatch).getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN),
+                        "the hatch was closed over the body for the entry");
                 h.assertTrue(
                         c.position().distanceTo(target) <= 3.0,
                         "reached the far end, distance=" + c.position().distanceTo(target));
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 700)
+    public void dryOpeningWithoutATrapdoorTakesALegalDetourUpright(GameTestHelper h) {
+        DryTunnel tunnel = dryTunnel(h, 110);
+        boolean[] crawled = {false};
+        h.succeedWhen(() -> {
+            Navigator.State state = tunnel.navigator.tick(tunnel.context);
+            if (tunnel.companion.body().crawling()) crawled[0] = true;
+            if (state == Navigator.State.ARRIVED || state == Navigator.State.UNREACHABLE) {
+                h.assertFalse(crawled[0], "a dry opening without a hatch never starts a crawl");
+                if (state == Navigator.State.ARRIVED) {
+                    h.assertTrue(
+                            tunnel.companion.position().distanceTo(tunnel.target) <= 3.0,
+                            "the upright detour reaches the far side: " + tunnel.companion.position());
+                }
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 700)
+    public void aMisplacedTrapdoorCannotLowerTheBodyIntoADryPassage(GameTestHelper h) {
+        DryTunnel tunnel = dryTunnel(h, 130);
+        h.setBlock(tunnel.mouth, openHatch(false));
+        boolean[] crawled = {false};
+        h.succeedWhen(() -> {
+            Navigator.State state = tunnel.navigator.tick(tunnel.context);
+            if (tunnel.companion.body().crawling()) crawled[0] = true;
+            if (state == Navigator.State.ARRIVED || state == Navigator.State.UNREACHABLE) {
+                h.assertFalse(crawled[0], "a bottom-half hatch cannot lower the body from above");
+                h.assertTrue(
+                        h.getBlockState(tunnel.mouth).getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN),
+                        "the misplaced hatch was left open");
+            }
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 700)
+    public void aProtectedTrapdoorCannotLowerTheBodyIntoADryPassage(GameTestHelper h) {
+        DryTunnel tunnel = dryTunnel(h, 150);
+        h.setBlock(tunnel.mouth, openHatch(true));
+        BlockPos absoluteMouth = h.absolutePos(tunnel.mouth);
+        tunnel.companion.hands().overrideProtection(absoluteMouth::equals);
+        boolean[] crawled = {false};
+        h.succeedWhen(() -> {
+            Navigator.State state = tunnel.navigator.tick(tunnel.context);
+            if (tunnel.companion.body().crawling()) crawled[0] = true;
+            if (state == Navigator.State.ARRIVED || state == Navigator.State.UNREACHABLE) {
+                h.assertFalse(crawled[0], "a protected hatch is never interacted with or lowered");
+                h.assertTrue(
+                        h.getBlockState(tunnel.mouth).getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN),
+                        "the protected hatch stays open");
             }
         });
     }

@@ -1217,7 +1217,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Add a `PathingTests` regression that completes oak collection, resumes quiet follow with the logs carried and places the owner on a raised platform with no walkable route. Assert that no support is placed and the inventory count stays intact. Make a walkable route available and verify the companion resumes following on foot.
 
-- [ ] **927. Require a trapdoor to start crawling into a dry passage.**
+- [x] **927. Require a trapdoor to start crawling into a dry passage.**
 
   **Problem and observable result.** Item 779 added one-block passages and correctly gives a crawling body a low hitbox. The navigator can also start crawling from an upright stance simply because the next cell has a low ceiling. The owner observed a companion going through a dry one-block opening without using a trapdoor. An upright companion may start crawling into a dry passage only by using a correctly positioned trapdoor that closes over it. If there is no usable trapdoor, it should take another legal route or wait. After entering through the trapdoor, it can cross the passage and stand back up.
 

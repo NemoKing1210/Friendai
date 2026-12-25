@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.15] - 2026-12-25
+
+### Changed
+- Entering a dry one-block passage now requires closing a correctly positioned top-half trapdoor over the companion through the normal interaction path; a missing, misplaced, protected or unreachable hatch leaves the companion upright so it detours or waits, while water swimming and an already crawling body keep working.
+
 ## [0.488.14] - 2026-12-25
 
 ### Changed
