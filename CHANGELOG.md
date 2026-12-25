@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.490.0] - 2026-12-26
+
+### Added
+- Companions can now build and self-test a single-item redstone sorting module that sends the named item to one chest and other items to an overflow chest.
+
 ## [0.489.0] - 2026-12-25
 
 ### Added

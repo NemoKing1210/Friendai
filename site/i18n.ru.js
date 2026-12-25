@@ -11,7 +11,7 @@ const RU = {
   "As the leader, tell one named teammate or every in-earshot teammate to follow you; refused outside the leader role or out of hearing.": "Как лидер, вели названному союзнику или всем союзникам в пределах слышимости следовать за вами; отказ вне роли лидера или вне слышимости.",
   "Ride a saddled pig or strider, or another rideable animal, to coordinates with vanilla motion.": "Проехать на осёдланной свинье или страйдере либо другом ездовом животном до координат обычным движением.",
   "Start a vanilla raid at a village center by spending a carried ominous bottle.": "Начать набег в центре деревни, потратив принесённую зловещую бутылочку.",
-  "Build and operate a lever-driven piston or dispenser, or a hopper feeding a chest.": "Построить и запустить поршень или раздатчик с рычагом либо воронку, подающую предметы в сундук.",
+  "Build and operate a lever-driven piston or dispenser, a hopper feeding a chest, or a single-item redstone sorter that sends the named stackable item to one chest and other items to an overflow chest.": "Построить и запустить поршень или раздатчик с рычагом, воронку, подающую предметы в сундук, или сортировщик одного предмета, отправляющий выбранный складываемый предмет в один сундук, а остальные — в переполняющий.",
   "Sweep and loot reachable containers in a bounded structure footprint.": "Обойти и обыскать доступные контейнеры в ограниченной области строения.",
   "Loot nearby unchecked containers, stopping when the bag is full.": "Обыскать ближайшие непроверенные контейнеры, остановившись при заполненном рюкзаке.",
   /* ---- page chrome ---- */

@@ -23,6 +23,9 @@ import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Item;
 import org.jetbrains.annotations.Nullable;
 
 /** Small ordinary world chores: sapling replant, composter feeding, egg collection and own-log stripping. */
@@ -152,24 +155,35 @@ public final class ChoreTools implements FeatureToolContributor {
                         optionalPos(a))));
         registry.registerTask(task(
                 "redstone_mechanism",
-                "Build and operate one simple redstone mechanism at x, y, z with carried materials through vanilla placement: piston pushes a block when a lever is switched, dispenser fires a carried item when a lever is switched, or hopper moves a carried item into a chest below. Refuses blocked, unsupported or protected sites clearly.",
+                "Build and operate one simple redstone mechanism at x, y, z with carried materials through vanilla placement: piston pushes a block when a lever is switched, dispenser fires a carried item when a lever is switched, hopper moves a carried item into a chest below, or sorter builds and self-tests a single-item sorting module that sends the named stackable item to one chest and other items to an overflow chest. Sorter needs item set to the sorted item id. Refuses blocked, unsupported, protected or under-supplied sites clearly.",
                 SchemaBuilder.object()
-                        .enumeration("kind", "Which mechanism to build", "piston", "dispenser", "hopper")
+                        .enumeration("kind", "Which mechanism to build", "piston", "dispenser", "hopper", "sorter")
+                        .string("item", "Stackable item id to sort when kind is sorter, like minecraft:cobblestone")
                         .integer("x", "Mechanism X coordinate")
                         .integer("y", "Mechanism Y coordinate")
                         .integer("z", "Mechanism Z coordinate")
                         .enumeration(
-                                "facing", "Horizontal facing for piston or dispenser", "north", "south", "east", "west")
+                                "facing",
+                                "Horizontal facing for piston/dispenser or sorter chain direction",
+                                "north",
+                                "south",
+                                "east",
+                                "west")
                         .required("kind", "x", "y", "z")
                         .build(),
-                (c, a) -> new dev.friendai.features.construction.minecraft.task.RedstoneMechanismTask(
-                        RedstoneMechanism.Kind.parse(a.get("kind").getAsString())
-                                .orElseThrow(() -> new IllegalArgumentException("unknown mechanism kind")),
-                        new BlockPos(
-                                a.get("x").getAsInt(),
-                                a.get("y").getAsInt(),
-                                a.get("z").getAsInt()),
-                        facing(a))));
+                (c, a) -> {
+                    RedstoneMechanism.Kind kind = RedstoneMechanism.Kind.parse(
+                                    a.get("kind").getAsString())
+                            .orElseThrow(() -> new IllegalArgumentException("unknown mechanism kind"));
+                    return new dev.friendai.features.construction.minecraft.task.RedstoneMechanismTask(
+                            kind,
+                            new BlockPos(
+                                    a.get("x").getAsInt(),
+                                    a.get("y").getAsInt(),
+                                    a.get("z").getAsInt()),
+                            facing(a),
+                            sortedItem(kind, a));
+                }));
         registry.registerTask(task(
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",
@@ -200,6 +214,25 @@ public final class ChoreTools implements FeatureToolContributor {
                         TaskToolDefinition.QueueTraits.DEFAULT,
                         new ToolMeta(name, ToolGroup.INTERACTION, false, "", List.of(), Cost.MEDIUM))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
+    }
+
+    private static @Nullable Item sortedItem(RedstoneMechanism.Kind kind, JsonObject a) {
+        if (kind != RedstoneMechanism.Kind.SORTER) {
+            return null;
+        }
+        if (!a.has("item") || a.get("item").isJsonNull()) {
+            throw new IllegalArgumentException("a sorter needs item set to a stackable item id");
+        }
+        String text = a.get("item").getAsString();
+        Identifier id = Identifier.tryParse(text);
+        if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
+            throw new IllegalArgumentException("unknown item: " + text);
+        }
+        Item item = BuiltInRegistries.ITEM.getValue(id);
+        if (new net.minecraft.world.item.ItemStack(item).getMaxStackSize() < 2) {
+            throw new IllegalArgumentException(id + " cannot be sorted because it is not stackable");
+        }
+        return item;
     }
 
     private static BlockPos pos(JsonObject a) {

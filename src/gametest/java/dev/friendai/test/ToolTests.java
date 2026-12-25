@@ -1732,6 +1732,140 @@ public class ToolTests {
         });
     }
 
+    private static void giveSorterMaterials(CompanionEntity c, int diamonds) {
+        if (diamonds > 0) c.inventory().addItem(new ItemStack(Items.DIAMOND, diamonds));
+        c.inventory().addItem(new ItemStack(Items.STICK, 4));
+        c.inventory().addItem(new ItemStack(Items.DIRT, 1));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 5));
+        c.inventory().addItem(new ItemStack(Items.HOPPER, 3));
+        c.inventory().addItem(new ItemStack(Items.CHEST, 3));
+        c.inventory().addItem(new ItemStack(Items.COMPARATOR, 1));
+        c.inventory().addItem(new ItemStack(Items.REPEATER, 1));
+        c.inventory().addItem(new ItemStack(Items.REDSTONE_TORCH, 1));
+        c.inventory().addItem(new ItemStack(Items.REDSTONE, 3));
+    }
+
+    private static String sorterRequest(BlockPos anchor) {
+        return "{\"kind\":\"sorter\",\"item\":\"minecraft:diamond\",\"x\":" + anchor.getX() + ",\"y\":" + anchor.getY()
+                + ",\"z\":" + anchor.getZ() + ",\"facing\":\"south\"}";
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1400)
+    public void sorterToolRoutesMatchingAndOverflowItems(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 8);
+        giveSorterMaterials(c, 43);
+        TaskOutcome outcome = new TaskOutcome();
+        c.executionCoordinator().setEventSink(outcome);
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 3, 8));
+        ToolResult r = runArgs(
+                tools(c),
+                "redstone_mechanism",
+                JsonParser.parseString(sorterRequest(anchor)).getAsJsonObject());
+        h.assertTrue(!r.error() && r.content().startsWith("task #"), "result was " + r.content());
+        h.succeedWhen(() -> {
+            h.assertTrue(outcome.status != null, "the sorter task must report");
+            h.assertTrue(outcome.status == dev.friendai.task.TaskStatus.SUCCESS, "summary was " + outcome.summary);
+            BlockPos outputChest = anchor.below().east();
+            BlockPos overflowChest = anchor.above().south();
+            var output = dev.friendai.task.interact.ContainerAccess.at(h.getLevel(), outputChest)
+                    .orElseThrow();
+            var overflow = dev.friendai.task.interact.ContainerAccess.at(h.getLevel(), overflowChest)
+                    .orElseThrow();
+            h.assertValueEqual(countOf(output, Items.DIAMOND), 1, "matching chest holds the test diamond");
+            h.assertValueEqual(countOf(output, Items.DIRT), 0, "matching chest has no overflow item");
+            h.assertValueEqual(countOf(overflow, Items.DIRT), 1, "overflow chest holds the nonmatching item");
+            h.assertValueEqual(countOf(overflow, Items.DIAMOND), 0, "overflow chest has no matching item");
+            h.assertTrue(h.getLevel().getBlockState(anchor).is(Blocks.HOPPER), "filter hopper placed");
+            var filter = dev.friendai.task.interact.ContainerAccess.at(h.getLevel(), anchor)
+                    .orElseThrow();
+            h.assertValueEqual(countOf(filter, Items.DIAMOND), 41, "filter keeps its baseline diamond stack");
+            h.assertValueEqual(countOf(filter, Items.STICK), 4, "filter keeps its filler");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void sorterToolRefusesMissingMaterialsWithoutChangingTheSite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 8);
+        giveSorterMaterials(c, 10);
+        TaskOutcome outcome = new TaskOutcome();
+        c.executionCoordinator().setEventSink(outcome);
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 3, 8));
+        ToolResult r = runArgs(
+                tools(c),
+                "redstone_mechanism",
+                JsonParser.parseString(sorterRequest(anchor)).getAsJsonObject());
+        h.assertTrue(!r.error() && r.content().startsWith("task #"), "result was " + r.content());
+        h.succeedWhen(() -> {
+            h.assertTrue(outcome.status != null, "the sorter task must report");
+            h.assertTrue(outcome.status == dev.friendai.task.TaskStatus.FAILED, "summary was " + outcome.summary);
+            h.assertTrue(outcome.summary.contains("diamond"), "summary was " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(anchor).isAir(), "the occupied filter cell must stay empty");
+            h.assertTrue(h.getLevel().getBlockState(anchor.below().east()).isAir(), "no chest may be placed");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void sorterToolRefusesProtectedAndOccupiedFootprints(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 8);
+        giveSorterMaterials(c, 43);
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 3, 8));
+        c.hands().overrideProtection(anchor.below()::equals);
+        TaskOutcome protectedOutcome = new TaskOutcome();
+        c.executionCoordinator().setEventSink(protectedOutcome);
+        ToolResult protectedRun = runArgs(
+                tools(c),
+                "redstone_mechanism",
+                JsonParser.parseString(sorterRequest(anchor)).getAsJsonObject());
+        h.assertTrue(
+                !protectedRun.error() && protectedRun.content().startsWith("task #"),
+                "result was " + protectedRun.content());
+        h.succeedWhen(() -> {
+            h.assertTrue(protectedOutcome.status != null, "the protected sorter task must report");
+            h.assertTrue(
+                    protectedOutcome.status == dev.friendai.task.TaskStatus.FAILED,
+                    "summary was " + protectedOutcome.summary);
+            h.assertTrue(protectedOutcome.summary.contains("protected"), "summary was " + protectedOutcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(anchor).isAir(), "nothing may be placed on a protected site");
+            h.assertTrue(h.getLevel().getBlockState(anchor.below()).isAir(), "the protected cell stays empty");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void sorterToolRefusesOccupiedFootprintWithoutChangingTheSite(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 10, 2, 8);
+        giveSorterMaterials(c, 43);
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 3, 8));
+        h.getLevel().setBlockAndUpdate(anchor, Blocks.STONE.defaultBlockState());
+        TaskOutcome outcome = new TaskOutcome();
+        c.executionCoordinator().setEventSink(outcome);
+        ToolResult r = runArgs(
+                tools(c),
+                "redstone_mechanism",
+                JsonParser.parseString(sorterRequest(anchor)).getAsJsonObject());
+        h.assertTrue(!r.error() && r.content().startsWith("task #"), "result was " + r.content());
+        h.succeedWhen(() -> {
+            h.assertTrue(outcome.status != null, "the occupied sorter task must report");
+            h.assertTrue(outcome.status == dev.friendai.task.TaskStatus.FAILED, "summary was " + outcome.summary);
+            h.assertTrue(outcome.summary.contains("occupied"), "summary was " + outcome.summary);
+            h.assertTrue(h.getLevel().getBlockState(anchor).is(Blocks.STONE), "the occupied cell must stay");
+            h.assertTrue(
+                    h.getLevel().getBlockState(anchor.below().east()).isAir(), "no chest may be placed on a refusal");
+        });
+    }
+
+    private static int countOf(net.minecraft.world.Container container, net.minecraft.world.item.Item item) {
+        int count = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            ItemStack stack = container.getItem(slot);
+            if (stack.is(item)) count += stack.getCount();
+        }
+        return count;
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16)
     public void describeBlockReportsToolNeed(GameTestHelper h) {
         GameTestSupport.platform(h, 12);
