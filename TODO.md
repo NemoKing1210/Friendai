@@ -1347,7 +1347,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `NavigatorStateTests` holds a replacement search open while the old route is ready to dig or build, and proves no new old-route block change occurs. A second fixture verifies that safe compatible walking can continue and existing door, pillar and cancellation cleanup remains correct.
 
-- [ ] **940. Honor walking pace and sneaking when planning running jumps.**
+- [x] **940. Honor walking pace and sneaking when planning running jumps.**
 
   **Problem and observable result.** The movement tool describes Walk as never sprinting and the body command promises that crouching prevents sprinting. Running jumps can still enter the path search whenever the body has enough food, and the route run-up can explicitly switch sprinting on. A companion set to walk, or already crouching, should use a walking detour or stop when only a sprint jump is possible.
 

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.470.0] - 2026-12-24
+
+### Fixed
+- Walking pace or crouching now prevents running-jump route admission and live run-ups: a sprint-only gap gets a walking detour or a bounded wait, and changing to Walk or crouching during an approach stops the run-up before takeoff while short walking jumps and authorized running routes remain.
+
 ## [0.469.0] - 2026-12-24
 
 ### Fixed

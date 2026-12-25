@@ -49,7 +49,12 @@ public final class Pace {
      */
     public void requestRunUp(boolean requested) {
         this.runUpRequested = requested;
-        boolean sprint = requested && companion.canSprint();
+        boolean sprint = requested
+                && PacePolicy.canRunUp(
+                        companion.paceMode(),
+                        companion.body().sneaking(),
+                        companion.body().sitting(),
+                        companion.canSprint());
         if (sprint != companion.isSprinting()) {
             companion.setSprinting(sprint);
         }

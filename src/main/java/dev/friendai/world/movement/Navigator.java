@@ -741,7 +741,11 @@ public final class Navigator {
                 PathingConfig.SEARCH_RANGE,
                 placeable,
                 price,
-                companion.canSprint(),
+                dev.friendai.foundation.movement.PacePolicy.canRunUp(
+                        companion.paceMode(),
+                        companion.body().sneaking(),
+                        companion.body().sitting(),
+                        companion.canSprint()),
                 MoveGenerator.underwaterRunLimit(companion.getAirSupply(), breathesWater));
         searchNanos = 0;
         search = new PathSearch(view, CostModel.DEFAULTS, goal, start, options);

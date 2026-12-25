@@ -10,6 +10,11 @@ public final class PacePolicy {
 
     private PacePolicy() {}
 
+    /** Whether this pace and stance may plan or perform a running jump or run-up. */
+    public static boolean canRunUp(PaceMode mode, boolean crouched, boolean sitting, boolean canSprint) {
+        return canSprint && !crouched && !sitting && mode != PaceMode.WALK;
+    }
+
     public static boolean shouldRun(
             PaceMode mode, boolean following, double ownerDistance, boolean canSprint, boolean running) {
         if (!canSprint) {

@@ -602,12 +602,17 @@ public final class PathExecutor {
             }
             return State.RUNNING;
         }
-        if (step.move() == Move.JUMP_GAP && !companion.canSprint() && needsSprint(step)) {
-            // A wide crossing is cleared by a running jump, and a companion without the food to sprint cannot take
-            // one: give the step up so the route is planned around the gap instead of walked off the edge.
+        boolean mayRunUp = dev.friendai.foundation.movement.PacePolicy.canRunUp(
+                companion.paceMode(),
+                companion.body().sneaking(),
+                companion.body().sitting(),
+                companion.canSprint());
+        if (step.move() == Move.JUMP_GAP && needsSprint(step) && !mayRunUp) {
+            // A wide crossing is cleared by a running jump; a body that cannot sprint, is walking or is crouching
+            // gives the step up before takeoff so the route is replanned around the gap.
             return fail(c);
         }
-        if (runUpDue(companion) && companion.canSprint() && !runUpSprint) {
+        if (runUpDue(companion) && mayRunUp && !runUpSprint) {
             // The sprint starts a few blocks early: the leap itself leaves the ground within a few ticks. The pace
             // owner applies it on its next update rather than a second writer toggling the flag back off.
             companion.pace().requestRunUp(true);
