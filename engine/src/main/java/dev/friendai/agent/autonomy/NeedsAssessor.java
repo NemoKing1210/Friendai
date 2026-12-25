@@ -153,6 +153,30 @@ public final class NeedsAssessor {
                     Executor.DIRECTOR,
                     "food is low and there is no farm; breed or hunt animals near home"));
         }
+        if (f.maintenance().hasStorageSite()) {
+            var site = f.maintenance().firstStorageSite();
+            needs.add(new Need(
+                    NeedKind.MAINTAIN_STORAGE,
+                    43,
+                    Executor.REFLEX,
+                    site.detail() + " at " + site.x() + "," + site.y() + "," + site.z()));
+        }
+        if (f.maintenance().hasFarmSite()) {
+            var site = f.maintenance().firstFarmSite();
+            needs.add(new Need(
+                    NeedKind.MAINTAIN_FARM,
+                    42,
+                    Executor.REFLEX,
+                    site.detail() + " at " + site.x() + "," + site.y() + "," + site.z()));
+        }
+        if (f.maintenance().hasFuelSite()) {
+            var site = f.maintenance().firstFuelSite();
+            needs.add(new Need(
+                    NeedKind.MAINTAIN_FUEL,
+                    42,
+                    Executor.REFLEX,
+                    site.detail() + " at " + site.x() + "," + site.y() + "," + site.z()));
+        }
         if (f.maintenance().hasDarkSite()) {
             var site = f.maintenance().firstDarkSite();
             if (f.count(StockKind.TORCHES) > 0) {

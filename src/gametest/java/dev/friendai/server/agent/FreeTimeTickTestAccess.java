@@ -53,6 +53,18 @@ public final class FreeTimeTickTestAccess {
         return outcome.allowed() ? FreeTimePlanGate.stepsOf(outcome.steps()) : List.of();
     }
 
+    /** The bounded maintenance facts the server builder reads for this companion's current base. */
+    public static dev.friendai.agent.autonomy.MaintenanceFacts maintenanceFacts(CompanionEntity companion) {
+        if (companion.level() == null || companion.ownerUuid() == null) {
+            return dev.friendai.agent.autonomy.MaintenanceFacts.NONE;
+        }
+        var context = new dev.friendai.task.TaskContext(
+                companion, (net.minecraft.server.level.ServerLevel) companion.level());
+        return new AutonomyFactsBuilder()
+                .build(companion, companion.ownerUuid(), System.currentTimeMillis(), context.placeService())
+                .maintenance();
+    }
+
     /** Queues one deterministic template directly, as a reflex or spent-budget fallback decision would. */
     public static boolean queueTemplate(
             FreeTimeDriver driver, CompanionEntity companion, List<ReflexStep> steps, long now) {

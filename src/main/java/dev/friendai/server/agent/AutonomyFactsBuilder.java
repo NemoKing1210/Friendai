@@ -16,6 +16,7 @@ import dev.friendai.features.construction.minecraft.task.LightAreaTask;
 import dev.friendai.features.cooking.minecraft.FuelPolicy;
 import dev.friendai.features.crafting.Station;
 import dev.friendai.features.crafting.minecraft.Stations;
+import dev.friendai.features.farming.minecraft.Crops;
 import dev.friendai.features.places.PlaceQuery;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.item.Tier;
@@ -43,9 +44,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -326,6 +329,20 @@ final class AutonomyFactsBuilder {
         java.util.List<Place> all = placeService.book(companion).all();
         String dimension = level.dimension().identifier().toString();
         java.util.List<MaintenanceFacts.Site> sites = new java.util.ArrayList<>();
+        java.util.List<MaintenanceFacts.Site> farmSites = new java.util.ArrayList<>();
+        java.util.List<MaintenanceFacts.Site> storageSites = new java.util.ArrayList<>();
+        java.util.List<MaintenanceFacts.Site> fuelSites = new java.util.ArrayList<>();
+        java.util.List<Place> approved = new java.util.ArrayList<>();
+        for (Place candidate : all) {
+            if (!dimension.equals(candidate.dimension())) continue;
+            BlockPos candidateAnchor = anchor(candidate);
+            if (!level.hasChunkAt(candidateAnchor)) continue;
+            if (!policy.buildPlaces().isEmpty() && !named(policy.buildPlaces(), candidate)) continue;
+            approved.add(candidate);
+        }
+        observeStorage(companion, level, approved, storageSites);
+        observeFarms(companion, level, approved, farmSites);
+        observeFuel(companion, level, approved, fuelSites);
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
                 for (int dy = 0; dy <= Math.min(4, place.above()); dy++) {
@@ -370,7 +387,188 @@ final class AutonomyFactsBuilder {
                 }
             }
         }
-        return new MaintenanceFacts(sites, true, true);
+        return new MaintenanceFacts(sites, farmSites, storageSites, fuelSites, true, true);
+    }
+
+    /** Full containers with an approved loaded alternative container that still has room. */
+    private static void observeStorage(
+            CompanionEntity companion,
+            ServerLevel level,
+            java.util.List<Place> approved,
+            java.util.List<MaintenanceFacts.Site> out) {
+        record Spot(Place place, BlockPos pos, Container container, int free, ItemStack sample) {}
+        java.util.List<Spot> spots = new java.util.ArrayList<>();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        for (Place place : approved) {
+            for (BlockPos pos : containersIn(level, place)) {
+                if (!seen.add(pos.asLong())) continue;
+                if (!companion.hands().mayReadStorage(pos)) continue;
+                Optional<Container> container = ContainerAccess.at(level, pos);
+                if (container.isEmpty()) continue;
+                int free = 0;
+                ItemStack sample = ItemStack.EMPTY;
+                for (int slot = 0; slot < container.get().getContainerSize(); slot++) {
+                    ItemStack stack = container.get().getItem(slot);
+                    if (stack.isEmpty()) free++;
+                    else if (sample.isEmpty()) sample = stack.copy();
+                }
+                spots.add(new Spot(place, pos.immutable(), container.get(), free, sample));
+            }
+        }
+        for (Spot source : spots) {
+            if (out.size() >= 4) return;
+            if (source.free() > 0 || source.sample().isEmpty()) continue;
+            Spot target = spots.stream()
+                    .filter(spot -> spot != source && spot.free() > 0)
+                    .findFirst()
+                    .orElse(null);
+            if (target == null) continue;
+            String item =
+                    BuiltInRegistries.ITEM.getKey(source.sample().getItem()).toString();
+            int move = Math.min(
+                    source.sample().getCount(),
+                    Math.max(1, target.free() * source.sample().getMaxStackSize()));
+            out.add(new MaintenanceFacts.Site(
+                    MaintenanceFacts.Kind.STORAGE,
+                    source.pos().getX(),
+                    source.pos().getY(),
+                    source.pos().getZ(),
+                    "full storage at " + source.place().name() + "; move " + item + " to "
+                            + target.place().name(),
+                    item,
+                    move,
+                    target.pos().getX(),
+                    target.pos().getY(),
+                    target.pos().getZ(),
+                    target.place().name()));
+        }
+    }
+
+    /** Approved loaded farms with a known crop and more open tilled cells than carried matching seeds. */
+    private static void observeFarms(
+            CompanionEntity companion,
+            ServerLevel level,
+            java.util.List<Place> approved,
+            java.util.List<MaintenanceFacts.Site> out) {
+        for (Place place : approved) {
+            if (out.size() >= 4 || place.kind() == null || place.kind() != PlaceKind.FARM) continue;
+            BlockPos anchor = anchor(place);
+            int r = Math.min(6, place.radius());
+            int minY = anchor.getY() - Math.max(0, place.below());
+            int maxY = anchor.getY() + Math.min(4, place.above());
+            int empty = 0;
+            Item seed = null;
+            for (int x = anchor.getX() - r; x <= anchor.getX() + r; x++) {
+                for (int z = anchor.getZ() - r; z <= anchor.getZ() + r; z++) {
+                    if (!level.hasChunkAt(new BlockPos(x, minY, z))) continue;
+                    for (int y = minY; y <= maxY; y++) {
+                        BlockPos at = new BlockPos(x, y, z);
+                        var state = level.getBlockState(at);
+                        if (seed == null && Crops.isCrop(state)) {
+                            seed = Crops.seedFor(state).orElse(null);
+                        }
+                        if (state.is(Blocks.FARMLAND)
+                                && level.getBlockState(at.above()).isAir()) empty++;
+                    }
+                }
+            }
+            if (seed == null || empty <= 0) continue;
+            String seedId = BuiltInRegistries.ITEM.getKey(seed).toString();
+            int deficit = empty - carriedItem(companion, seedId);
+            if (deficit <= 0) continue;
+            out.add(new MaintenanceFacts.Site(
+                    MaintenanceFacts.Kind.FARM,
+                    anchor.getX(),
+                    anchor.getY(),
+                    anchor.getZ(),
+                    "farm " + place.name() + " needs " + deficit + " " + seedId,
+                    seedId,
+                    deficit,
+                    0,
+                    0,
+                    0,
+                    place.name()));
+        }
+    }
+
+    /** Loaded furnaces that have input waiting and little or no fuel, using a carried fuel when known. */
+    private static void observeFuel(
+            CompanionEntity companion,
+            ServerLevel level,
+            java.util.List<Place> approved,
+            java.util.List<MaintenanceFacts.Site> out) {
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        String carriedFuel = carriedFuel(companion);
+        for (Place place : approved) {
+            if (out.size() >= 4) return;
+            BlockPos anchor = anchor(place);
+            int r = Math.min(6, place.radius());
+            for (int cx = (anchor.getX() - r) >> 4; cx <= (anchor.getX() + r) >> 4 && out.size() < 4; cx++) {
+                for (int cz = (anchor.getZ() - r) >> 4; cz <= (anchor.getZ() + r) >> 4 && out.size() < 4; cz++) {
+                    BlockPos sample = new BlockPos(cx << 4, anchor.getY(), cz << 4);
+                    if (!level.hasChunkAt(sample)) continue;
+                    for (BlockEntity entity :
+                            level.getChunkAt(sample).getBlockEntities().values()) {
+                        if (!(entity instanceof AbstractFurnaceBlockEntity furnace)) continue;
+                        BlockPos at = furnace.getBlockPos();
+                        if (!place.contains(new Pos(at.getX(), at.getY(), at.getZ()))) continue;
+                        if (!seen.add(at.asLong())) continue;
+                        if (furnace.getItem(0).isEmpty()) continue;
+                        ItemStack fuelSlot = furnace.getItem(1);
+                        if (!fuelSlot.isEmpty() && fuelSlot.getCount() > 1) continue;
+                        String fuel = carriedFuel.isBlank() ? "minecraft:coal" : carriedFuel;
+                        out.add(new MaintenanceFacts.Site(
+                                MaintenanceFacts.Kind.FUEL,
+                                at.getX(),
+                                at.getY(),
+                                at.getZ(),
+                                "working furnace at " + place.name() + " is low on fuel",
+                                fuel,
+                                1,
+                                0,
+                                0,
+                                0,
+                                place.name()));
+                        if (out.size() >= 4) return;
+                    }
+                }
+            }
+        }
+    }
+
+    private static int carriedItem(CompanionEntity companion, String itemId) {
+        int count = 0;
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (!stack.isEmpty()
+                    && itemId.equals(
+                            BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())) {
+                count += stack.getCount();
+            }
+        }
+        for (ItemStack stack : List.of(companion.getMainHandItem(), companion.getOffhandItem())) {
+            if (!stack.isEmpty()
+                    && itemId.equals(
+                            BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())) {
+                count += stack.getCount();
+            }
+        }
+        return count;
+    }
+
+    private static String carriedFuel(CompanionEntity companion) {
+        for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+            ItemStack stack = companion.inventory().getItem(slot);
+            if (!stack.isEmpty() && FuelPolicy.isFuel(stack)) {
+                return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            }
+        }
+        for (ItemStack stack : List.of(companion.getMainHandItem(), companion.getOffhandItem())) {
+            if (!stack.isEmpty() && FuelPolicy.isFuel(stack)) {
+                return BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            }
+        }
+        return "";
     }
 
     private static boolean named(java.util.List<String> approved, Place place) {

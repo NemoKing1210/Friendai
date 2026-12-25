@@ -38,6 +38,9 @@ public final class ShiftContract {
             case NETHER -> "preparing for the nether";
             case STOCK -> "restocking";
             case EXPLORE -> "exploring";
+            case MAINTAIN_STORAGE -> "restoring base storage";
+            case MAINTAIN_FARM -> "resowing the farm";
+            case MAINTAIN_FUEL -> "refuelling the furnace";
         };
     }
 

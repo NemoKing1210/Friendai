@@ -1106,7 +1106,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Feed verified blockers into the existing resolution, park only the affected milestone, and reconsider it when relevant stock, route or site evidence changes.
   **Done when.** `DevelopmentPlanTest` covers blocker-specific fallback and wakeup. `FreeTimeTests` supplies a blocked workshop and an eligible alternative, verifies that the alternative finishes without repeated workshop attempts, then provides the missing prerequisite and verifies one resumed attempt.
 
-- [ ] **912. Extend observed base maintenance to farms, storage and furnace fuel.**
+- [x] **912. Extend observed base maintenance to farms, storage and furnace fuel.**
   **Priority.** P2. Depends on 901. Follow-up to 835.
   **Problem and observable result.** Maintenance recognizes dark spots, but a full harvest chest, missing seeds or low station fuel can leave an established base idle.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/autonomy/MaintenanceFacts.java:11` and `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:292-348`.

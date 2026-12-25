@@ -2,20 +2,26 @@ package dev.friendai.features.interaction.minecraft.task;
 
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
+import dev.friendai.features.cooking.minecraft.FuelPolicy;
+import dev.friendai.features.cooking.minecraft.FurnaceSlots;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.autonomy.ProtectionText;
+import dev.friendai.task.inventory.InventoryOps;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.Approach;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ComparatorBlock;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.ComparatorBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -36,6 +42,7 @@ public final class UseBlockTask implements Task {
     private final String want;
     private final int delay;
     private final ComparatorMode mode;
+    private final String fuelItem;
 
     private Approach approach;
     private Block buttonAwaitingRelease;
@@ -44,20 +51,29 @@ public final class UseBlockTask implements Task {
     private String summary = "";
 
     public UseBlockTask(BlockPos pos, String want) {
-        this(pos, want, 0, null);
+        this(pos, want, 0, null, null);
     }
 
     /** Sets a repeater's delay (1..4) or a comparator's mode; exactly one requested state is accepted. */
     public UseBlockTask(BlockPos pos, String want, int delay, ComparatorMode mode) {
+        this(pos, want, delay, mode, null);
+    }
+
+    /** Loads carried fuel into a furnace at {@code pos}; exactly one action shape is accepted. */
+    public UseBlockTask(BlockPos pos, String want, int delay, ComparatorMode mode, String fuelItem) {
         if (delay != 0 && (delay < 1 || delay > 4)) throw new IllegalArgumentException("repeater delay must be 1 to 4");
         if (delay != 0 && mode != null)
             throw new IllegalArgumentException("use_block takes a repeater delay or a comparator mode, not both");
         if (want != null && (delay != 0 || mode != null))
             throw new IllegalArgumentException("use_block takes want or a redstone setting, not both");
+        String fuel = fuelItem == null ? "" : fuelItem.strip();
+        if (!fuel.isEmpty() && (want != null || delay != 0 || mode != null))
+            throw new IllegalArgumentException("use_block takes fuel instead of want or a redstone setting");
         this.pos = pos;
         this.want = want;
         this.delay = delay;
         this.mode = mode;
+        this.fuelItem = fuel;
     }
 
     @Override
@@ -84,6 +100,9 @@ public final class UseBlockTask implements Task {
         }
         if (mode != null) {
             return tickMode(c, state);
+        }
+        if (!fuelItem.isEmpty()) {
+            return tickFuel(c);
         }
         if (!whitelisted(state)) {
             summary = "I can only use doors, trapdoors, fence gates, levers and buttons; " + coords() + " is "
@@ -164,6 +183,66 @@ public final class UseBlockTask implements Task {
                     : (after.getValue(changed) ? "on" : "off");
             summary = "used " + id + " at " + coords() + ": now " + observed;
         }
+        return TaskStatus.SUCCESS;
+    }
+
+    /** Loads carried fuel into a furnace through the same bounded station rule as cooking. */
+    private TaskStatus tickFuel(TaskContext c) {
+        ServerLevel level = c.level();
+        if (!(level.getBlockEntity(pos) instanceof AbstractFurnaceBlockEntity furnace)) {
+            summary = "the block at " + coords() + " is not a furnace";
+            return TaskStatus.FAILED;
+        }
+        if (approach == null) {
+            approach = new Approach(pos);
+        }
+        switch (approach.tick(c)) {
+            case UNREACHABLE -> {
+                summary = "can't reach " + coords();
+                return TaskStatus.FAILED;
+            }
+            case MOVING -> {
+                return TaskStatus.RUNNING;
+            }
+            case IN_REACH -> approach = null;
+        }
+        if (!c.companion().hands().canInteract(pos) || PlaceGuard.protects(c, pos)) {
+            summary = coords() + " is " + ProtectionText.describe(c, pos);
+            return TaskStatus.FAILED;
+        }
+        ItemMatcher matcher = ItemMatcher.parse(fuelItem).orElse(null);
+        if (matcher == null) {
+            summary = "unknown fuel " + fuelItem;
+            return TaskStatus.FAILED;
+        }
+        ItemStack fuel = ItemStack.EMPTY;
+        for (int slot = 0; slot < c.companion().inventory().getContainerSize(); slot++) {
+            ItemStack stack = c.companion().inventory().getItem(slot);
+            if (!stack.isEmpty() && matcher.test(stack) && FuelPolicy.isFuel(stack)) {
+                fuel = stack.copy();
+                break;
+            }
+        }
+        if (fuel.isEmpty() || !FuelPolicy.isFuel(fuel)) {
+            summary = "I don't carry usable fuel " + fuelItem;
+            return TaskStatus.FAILED;
+        }
+        ItemStack beforeSlot = furnace.getItem(1).copy();
+        int placed = FurnaceSlots.loadFuel(furnace, fuel);
+        if (placed <= 0) {
+            summary = "the furnace at " + coords() + " has no free fuel slot for " + fuelItem;
+            return TaskStatus.FAILED;
+        }
+        InventoryOps.remove(c.companion().inventory(), matcher, placed);
+        c.companion().inventory().setChanged();
+        int after = furnace.getItem(1).isEmpty() ? 0 : furnace.getItem(1).getCount();
+        int before = beforeSlot.isEmpty() ? 0 : beforeSlot.getCount();
+        if (after <= before) {
+            summary = "the furnace fuel slot did not accept " + fuelItem;
+            return TaskStatus.FAILED;
+        }
+        summary =
+                "loaded " + placed + " " + fuelItem + " into the furnace at " + coords() + " (fuel slot " + after + ")";
         return TaskStatus.SUCCESS;
     }
 

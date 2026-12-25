@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.26] - 2026-12-25
+
+### Changed
+- Free-time maintenance now observes full storage with a free approved alternative, farms with a crop seed deficit and working furnaces low on fuel, turning each into a bounded move, seed-and-farm or furnace-refuel action; healthy sites stop producing needs, and unapproved or unloaded places stay untouched.
+
 ## [0.488.25] - 2026-12-25
 
 ### Changed

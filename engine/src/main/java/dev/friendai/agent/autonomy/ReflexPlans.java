@@ -43,6 +43,9 @@ public final class ReflexPlans {
             case COLLECT ->
                 f.homeHere().map(home -> List.of(step("go_to_place", "name", home.name()), step("collect_smelted")));
             case LIGHT -> maintenanceLightPlan(f);
+            case MAINTAIN_STORAGE -> maintenanceStoragePlan(f);
+            case MAINTAIN_FARM -> maintenanceFarmPlan(f);
+            case MAINTAIN_FUEL -> maintenanceFuelPlan(f);
             default -> Optional.empty();
         };
     }
@@ -55,6 +58,9 @@ public final class ReflexPlans {
             case PROCESS -> Optional.of(List.of(step("smelt_items")));
             case FOOD -> Optional.of(List.of(step("get_food")));
             case LIGHT -> Optional.of(List.of(step("obtain_item", "item", "minecraft:torch", "count", 16)));
+            case MAINTAIN_STORAGE -> maintenanceStoragePlan(f);
+            case MAINTAIN_FARM -> maintenanceFarmPlan(f);
+            case MAINTAIN_FUEL -> maintenanceFuelPlan(f);
             case BUILD -> buildSteps(f);
             case STORAGE -> storageSteps(f);
             case FARM ->
@@ -69,6 +75,50 @@ public final class ReflexPlans {
     /** The template for a need kind, for callers that only have the stored shift's kind. */
     public static Optional<List<ReflexStep>> fallback(NeedKind kind, AutonomyFacts f) {
         return fallback(new Need(kind, 50, Executor.DIRECTOR, ""), f);
+    }
+
+    private static Optional<List<ReflexStep>> maintenanceStoragePlan(AutonomyFacts f) {
+        var site = f.maintenance().firstStorageSite();
+        if (site == null || site.item().isBlank() || site.count() <= 0) return Optional.empty();
+        JsonObject move = new JsonObject();
+        move.addProperty("item", site.item());
+        move.addProperty("count", site.count());
+        move.addProperty("from_x", site.x());
+        move.addProperty("from_y", site.y());
+        move.addProperty("from_z", site.z());
+        move.addProperty("to_x", site.targetX());
+        move.addProperty("to_y", site.targetY());
+        move.addProperty("to_z", site.targetZ());
+        return Optional.of(List.of(new ReflexStep("move_items", move)));
+    }
+
+    private static Optional<List<ReflexStep>> maintenanceFarmPlan(AutonomyFacts f) {
+        var site = f.maintenance().firstFarmSite();
+        if (site == null || site.item().isBlank() || site.count() <= 0) return Optional.empty();
+        List<ReflexStep> steps = new ArrayList<>();
+        steps.add(step("obtain_item", "item", site.item(), "count", Math.min(64, site.count())));
+        if (!site.place().isBlank()) steps.add(step("go_to_place", "name", site.place()));
+        JsonObject farm = new JsonObject();
+        farm.addProperty("radius", 4);
+        farm.addProperty("till", true);
+        farm.addProperty("crop", site.item());
+        if (!site.place().isBlank()) farm.addProperty("place", site.place());
+        steps.add(new ReflexStep("farm", farm));
+        return Optional.of(List.copyOf(steps));
+    }
+
+    private static Optional<List<ReflexStep>> maintenanceFuelPlan(AutonomyFacts f) {
+        var site = f.maintenance().firstFuelSite();
+        if (site == null || site.item().isBlank()) return Optional.empty();
+        List<ReflexStep> steps = new ArrayList<>();
+        steps.add(step("obtain_item", "item", site.item(), "count", 1));
+        JsonObject use = new JsonObject();
+        use.addProperty("x", site.x());
+        use.addProperty("y", site.y());
+        use.addProperty("z", site.z());
+        use.addProperty("fuel", site.item());
+        steps.add(new ReflexStep("use_block", use));
+        return Optional.of(List.copyOf(steps));
     }
 
     /** One known dark maintenance site at home: approach and place the carried torch at the exact cell. */

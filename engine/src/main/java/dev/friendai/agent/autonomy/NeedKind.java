@@ -22,5 +22,8 @@ public enum NeedKind {
     ENCHANT,
     NETHER,
     STOCK,
-    EXPLORE
+    EXPLORE,
+    MAINTAIN_STORAGE,
+    MAINTAIN_FARM,
+    MAINTAIN_FUEL
 }

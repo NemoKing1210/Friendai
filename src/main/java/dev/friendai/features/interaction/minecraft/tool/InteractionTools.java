@@ -228,6 +228,7 @@ public final class InteractionTools implements FeatureToolContributor {
                                 "Repeater delay to set, from 1 to 4. The block is left alone when it already has it.",
                                 1,
                                 4)
+                        .string("fuel", "Carried fuel item id to load into a furnace at x, y, z")
                         .enumeration(
                                 "mode",
                                 "Comparator mode to set: compare keeps the rear signal, subtract takes the side signal "
@@ -273,12 +274,16 @@ public final class InteractionTools implements FeatureToolContributor {
                 default -> throw new IllegalArgumentException("mode must be compare or subtract");
             };
         }
+        String fuel = a.has("fuel") && a.get("fuel").isJsonNull() == false
+                ? a.get("fuel").getAsString().strip()
+                : "";
         return new UseBlockTask(
                 new BlockPos(
                         a.get("x").getAsInt(), a.get("y").getAsInt(), a.get("z").getAsInt()),
                 want,
                 delay,
-                mode);
+                mode,
+                fuel);
     }
 
     private static Task useBucket(CompanionEntity companion, JsonObject a) {

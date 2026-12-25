@@ -4546,4 +4546,85 @@ public class FreeTimeTests {
             h.assertValueEqual(reviewed.getLast().tool(), "search_resource", "the search stays after the torch supply");
         });
     }
+
+    /** Observed full storage, a crop seed deficit and a low-fuelled furnace become maintenance sites and clear from world evidence. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void maintenanceObservesStorageFarmAndFurnaceNeedsUntilRestored(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        rememberPlace(h, c, "home", PlaceKind.HOUSE, 5, 2, 5, 6);
+        rememberPlace(h, c, "field", PlaceKind.FARM, 10, 2, 2, 2);
+        for (int x = 4; x <= 6; x++) {
+            for (int y = 2; y <= 4; y++) {
+                for (int z = 4; z <= 6; z++) h.setBlock(new BlockPos(x, y, z), Blocks.AIR);
+            }
+        }
+        h.setBlock(new BlockPos(4, 2, 4), Blocks.CHEST);
+        h.setBlock(new BlockPos(6, 2, 4), Blocks.CHEST);
+        Container full = chest(h, 4, 2, 4);
+        for (int slot = 0; slot < full.getContainerSize(); slot++) {
+            full.setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        full.setChanged();
+        h.setBlock(new BlockPos(10, 2, 2), Blocks.FARMLAND);
+        h.setBlock(new BlockPos(11, 2, 2), Blocks.FARMLAND);
+        h.setBlock(new BlockPos(11, 3, 2), Blocks.WHEAT);
+        BlockPos furnacePos = h.absolutePos(new BlockPos(3, 2, 3));
+        h.setBlock(new BlockPos(3, 2, 3), Blocks.FURNACE);
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(furnacePos);
+        furnace.setItem(0, new ItemStack(Items.RAW_IRON, 2));
+        furnace.setChanged();
+        c.inventory().addItem(new ItemStack(Items.COAL, 1));
+
+        var observed = FreeTimeTickTestAccess.maintenanceFacts(c);
+        h.assertTrue(observed.hasStorageSite(), "a full storage chest with a permitted empty alternative: " + observed);
+        h.assertValueEqual(observed.firstStorageSite().item(), "minecraft:cobblestone", "storage move item");
+        h.assertTrue(observed.firstStorageSite().count() > 0, "the storage move has a bounded count");
+        h.assertTrue(observed.hasFarmSite(), "a known crop with open tilled cells and no seeds: " + observed);
+        h.assertValueEqual(observed.firstFarmSite().item(), "minecraft:wheat_seeds", "farm seed deficit");
+        h.assertTrue(observed.firstFarmSite().count() >= 1, "farm deficit count");
+        h.assertTrue(observed.hasFuelSite(), "a working furnace with low fuel: " + observed);
+        h.assertValueEqual(observed.firstFuelSite().item(), "minecraft:coal", "carried fuel selected");
+
+        full.setItem(0, ItemStack.EMPTY);
+        full.setChanged();
+        c.inventory().addItem(new ItemStack(Items.WHEAT_SEEDS, 1));
+        furnace.setItem(1, new ItemStack(Items.COAL, 2));
+        furnace.setChanged();
+        var healthy = FreeTimeTickTestAccess.maintenanceFacts(c);
+        h.assertFalse(healthy.hasStorageSite(), "a free storage slot clears the full-storage need: " + healthy);
+        h.assertFalse(healthy.hasFarmSite(), "enough carried seeds clear the farm deficit: " + healthy);
+        h.assertFalse(healthy.hasFuelSite(), "loaded fuel clears the furnace need: " + healthy);
+        h.succeed();
+    }
+
+    /** The maintenance fuel action physically loads carried fuel into a waiting furnace. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void maintenanceFuelTaskLoadsCarriedFuelIntoFurnace(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        BlockPos pos = h.absolutePos(new BlockPos(4, 2, 4));
+        h.getLevel().setBlockAndUpdate(pos, Blocks.FURNACE.defaultBlockState());
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(pos);
+        furnace.setItem(0, new ItemStack(Items.RAW_IRON, 2));
+        furnace.setChanged();
+        c.inventory().addItem(new ItemStack(Items.COAL, 2));
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new dev.friendai.features.interaction.minecraft.task.UseBlockTask(pos, null, 0, null, "minecraft:coal"),
+                "use_block");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, result.summary);
+            h.assertTrue(result.summary.contains("loaded"), result.summary);
+            h.assertTrue(
+                    !furnace.getItem(1).isEmpty() && furnace.getItem(1).is(Items.COAL),
+                    "the furnace fuel slot received real coal: " + furnace.getItem(1));
+            h.assertValueEqual(c.inventory().countItem(Items.COAL), 0, "carried coal was loaded");
+        });
+    }
 }
