@@ -51,6 +51,8 @@ public final class MoveHelper {
     /** Distance to the owner while following, or NaN: the pace policy runs automatic followers by it. */
     private double ownerDistance = Double.NaN;
 
+    private boolean ownerSneaking;
+
     public MoveHelper(double speed, double arriveDistance) {
         this(speed, arriveDistance, 1.0, 16, true);
     }
@@ -77,7 +79,13 @@ public final class MoveHelper {
      * tick covers it. Call it every tick while following; {@code NaN} (the default) means not following.
      */
     public void following(double ownerDistance) {
+        following(ownerDistance, false);
+    }
+
+    /** The same signal with whether the followed body is crouching carefully nearby. */
+    public void following(double ownerDistance, boolean ownerSneaking) {
         this.ownerDistance = ownerDistance;
+        this.ownerSneaking = ownerSneaking;
     }
 
     public State tick(PathfinderMob mob, Vec3 target) {
@@ -119,7 +127,7 @@ public final class MoveHelper {
         boolean followingOwner = !Double.isNaN(ownerDistance);
         double paceDistance =
                 followingOwner ? ownerDistance : (navigator != null ? navigator.remainingDistance() : 0.0);
-        companion.pace().update(followingOwner, paceDistance, paceDistance);
+        companion.pace().update(followingOwner, paceDistance, paceDistance, followingOwner && ownerSneaking);
         boolean passiveFollow = context.defaultActivity() && context.passiveFlightAllowed();
         boolean mayFly = context.flightAuthorized() || passiveFollow;
         if (companion.creativeMode() && mayFly) {
@@ -210,7 +218,10 @@ public final class MoveHelper {
             return State.ARRIVED;
         }
         companion.setPathing(true);
-        companion.getMoveControl().setWantedPosition(x, companion.getY(), z, speed);
+        companion
+                .getMoveControl()
+                .setWantedPosition(
+                        x, companion.getY(), z, speed * companion.pace().movementScale());
         if (sinceCheckpoint == 0) {
             checkpointDistance = horizontal;
         }

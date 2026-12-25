@@ -602,11 +602,7 @@ public final class PathExecutor {
             }
             return State.RUNNING;
         }
-        boolean mayRunUp = dev.friendai.foundation.movement.PacePolicy.canRunUp(
-                companion.paceMode(),
-                companion.body().sneaking(),
-                companion.body().sitting(),
-                companion.canSprint());
+        boolean mayRunUp = companion.pace().mayRunUp();
         if (step.move() == Move.JUMP_GAP && sensitiveLanding(c, step)) {
             // The world changed since the route was planned: never land on a sensitive farm cell.
             return fail(c);
@@ -657,6 +653,7 @@ public final class PathExecutor {
             // A running body slides on after it turns; brake at corners and let a body facing away turn in place.
             speed = PathSteering.readyToWalk(step, companion.getX(), companion.getZ(), yaw)
                     ? PathSteering.speed(path.steps(), index, companion.getX(), companion.getZ())
+                            * companion.pace().movementScale()
                     : 0.0;
         }
         companion

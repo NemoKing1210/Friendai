@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; PacePolicy.canRunUp is shared by route admission, run-up requests and PathExecutor takeoff checks so Walk or
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; FollowTask passes the followed body's crouch to MoveHelper and Pace: automatic following near a sneaking owner
+    uses a slower walk and suppresses running jumps until the owner stands, while explicit work stays independent.
+    PacePolicy.canRunUp is shared by route admission, run-up requests and PathExecutor takeoff checks so Walk or
     crouching never plans or performs a sprint-only jump. PlannerPrompt renders one internally consistent grammar per PlanShape (flat action-only for started-plan repairs)
     and derives guard fields from Guard metadata with JSON types and required flags. LlmClient treats the planner's completeJson token ceiling as strict: generic empty/truncation retries never
     raise a planner send above it, while LlmPlanner owns at most one explicit compact-stage repair for truncation

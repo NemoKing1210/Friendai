@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.472.0] - 2026-12-24
+
+### Fixed
+- Automatic following now slows to a careful pace and declines running jumps while a nearby owner is sneaking, resuming ordinary pace when the owner stands up, without changing direct movement orders or independent work.
+
 ## [0.471.0] - 2026-12-24
 
 ### Fixed

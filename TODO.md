@@ -1277,7 +1277,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `TreeFellingTests` gives a companion no supports, a tall tree and permitted reachable dirt. Assert that it actually gathers dirt before climbing, cuts and collects the high logs, removes its temporary scaffold and recovers any safely reachable support drops. Repeat with sufficient carried dirt, with protected nearby dirt, and with reserved or absent supplies. Verify that sufficient stock skips gathering, protected and reserved blocks stay intact, and no eligible supply produces a bounded fallback or blocker. Check that ordinary following does not spend the work stock.
 
-- [ ] **933. Match the owner's careful pace while following.**
+- [x] **933. Match the owner's careful pace while following.**
 
   **Problem and observable result.** Automatic following regulates sprinting by distance and movement mode. A player sneaking along a ledge or moving carefully through a crowded spot can still be followed by a companion trying to catch up at full speed. In automatic pace, a grounded companion following a sneaking owner nearby should slow down and avoid starting a running jump. When the owner stands up, ordinary pace should resume.
 

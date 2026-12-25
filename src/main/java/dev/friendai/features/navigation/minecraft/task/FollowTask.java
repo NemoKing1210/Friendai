@@ -252,7 +252,10 @@ public final class FollowTask implements Task {
             return walking();
         }
         releaseJourney(c);
-        mover.following(distance);
+        boolean followedSneaking = followed instanceof ServerPlayer player
+                ? player.isCrouching()
+                : followed instanceof CompanionEntity other && other.body().sneaking();
+        mover.following(distance, followedSneaking);
         switch (mover.tick(c, target)) {
             case ARRIVED -> {
                 mover.stopAtDestination(c);

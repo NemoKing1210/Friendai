@@ -17,7 +17,21 @@ public final class PacePolicy {
 
     public static boolean shouldRun(
             PaceMode mode, boolean following, double ownerDistance, boolean canSprint, boolean running) {
+        return shouldRun(mode, following, ownerDistance, canSprint, running, false);
+    }
+
+    /** The same decision with the nearby owner's careful crouch suppressing automatic sprinting. */
+    public static boolean shouldRun(
+            PaceMode mode,
+            boolean following,
+            double ownerDistance,
+            boolean canSprint,
+            boolean running,
+            boolean ownerSneaking) {
         if (!canSprint) {
+            return false;
+        }
+        if (mode == PaceMode.AUTO && following && ownerSneaking) {
             return false;
         }
         return switch (mode) {
