@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.480.0] - 2026-12-24
+
+### Fixed
+- Crew conversation openers now choose only verified shared crew topics or bounded teammate-answerable fallbacks instead of owner-bank questions, skip the opener when no eligible subject remains, and instruct the speaker to address the named teammate directly without asking them to relay questions or jobs to the owner.
+
 ## [0.479.0] - 2026-12-24
 
 ### Improved

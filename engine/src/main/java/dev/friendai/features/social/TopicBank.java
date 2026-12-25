@@ -41,7 +41,23 @@ public final class TopicBank {
                     "ask the owner whether they would like anything gathered while you" + " are out"),
             new Intent("bank:better_day", "ask the owner what would make today go better for them"));
 
+    /**
+     * Teammate-answerable fallbacks: a short remark or a question the addressed teammate can answer from its own
+     * observations and knowledge, never an owner-bank question or a request to relay work to the owner.
+     */
+    private static final List<Intent> TEAMMATE_INTENTS = List.of(
+            new Intent("crew:day_remark", "share one short remark about the current daylight or weather"),
+            new Intent("crew:base_remark", "share one short remark about the base or surroundings you can see"),
+            new Intent("crew:carrying", "ask the teammate what they are carrying or working with"),
+            new Intent("crew:recent_work", "ask the teammate how their last piece of work went"),
+            new Intent("crew:nearby_blocks", "share one short observation about a nearby block or feature"));
+
     private TopicBank() {}
+
+    /** Every structured subject intent the addressed teammate can answer, in rotation order. */
+    public static List<Intent> teammateIntents() {
+        return TEAMMATE_INTENTS;
+    }
 
     /** Every structured subject intent, in rotation order. */
     public static List<Intent> intents() {

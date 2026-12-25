@@ -894,6 +894,16 @@ public final class SocialDirector {
                 return preferTaste(grounded, learned);
             }
         }
+        if (teammate) {
+            // A crew opener must stay answerable by the addressed teammate: no owner-bank question and no request to
+            // relay work to the owner. With no eligible teammate subject the crew opening is skipped.
+            List<TopicCandidate> crewFallback = new ArrayList<>();
+            for (TopicBank.Intent intent : TopicBank.teammateIntents()) {
+                crewFallback.add(new TopicCandidate(intent.id(), intent.prompt(), TopicBank.asks(intent.prompt())));
+            }
+            List<TopicCandidate> allowedCrew = TopicCandidates.allowed(crewFallback, ring, language, allowQuestion);
+            return allowedCrew.isEmpty() ? null : preferTaste(allowedCrew, learned);
+        }
         List<TopicCandidate> own = new ArrayList<>(
                 dev.friendai.features.social.OwnTopics.candidates(dev.friendai.features.social.OwnTopics.fromFacts(
                         runtime.memory().book(owner).facts(new Subject.Player(owner)))));

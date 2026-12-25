@@ -1197,7 +1197,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Resolve duration, scope and authority in the existing memory and settings flows. Use actual autonomy and spending policy for mandatory restrictions, memory for preferences, and the active order for a scoped exception. Support changes and revocation without applying preferences to unrelated owners or projects.
   **Done when.** `MemoryActionsTest` and `FreeTimeTests` establish spruce as a default, apply oak to one shed, and verify spruce remains the next suggestion. After the owner protects spruce stock in the selected chest and reloads, a routine cannot spend protected stock. Explicitly changing the agreement affects subsequent decisions within its scope.
 
-- [ ] **925. Keep crew conversation topics answerable by the addressed teammate.**
+- [x] **925. Keep crew conversation topics answerable by the addressed teammate.**
 
   **Problem and observable result.** Friendai 0.453.0 handed Fen an owner-facing question as the topic of a teammate opener. Fen asked Rune to ask the owner what to do next, and Rune used the crew channel to decline without ever putting the question to the owner. Crew openers should yield a short line or a question the addressed teammate can answer from their own knowledge. Owner-facing questions should use the existing owner conversation path when eligible.
 

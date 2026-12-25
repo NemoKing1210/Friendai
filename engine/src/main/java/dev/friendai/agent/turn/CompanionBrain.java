@@ -1078,8 +1078,10 @@ public final class CompanionBrain {
                     + " it. Do not ask questions, do not start other work, and do not promise more than the"
                     + " assignment.";
         } else if (crewTurn instanceof BrainEvent.TeammateOpening) {
-            directions = "If you have something worth saying, use tell_teammate once to the named teammate. Ask one"
-                    + " real question or say one short line. For a question set expects_reply=true.";
+            directions = "If you have something worth saying, use tell_teammate once to the named teammate. Address"
+                    + " that teammate directly: ask one question they can answer from their own knowledge, or say one"
+                    + " short line. Do not ask them to relay a question or job to the owner, and do not promise work."
+                    + " For a question set expects_reply=true.";
         } else {
             directions = "This is a short exchange with the named teammate; earlier lines are quoted as context only."
                     + " If the question is about what you see, what you carry or what you know, ground your answer in"
