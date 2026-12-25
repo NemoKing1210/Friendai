@@ -1064,7 +1064,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Settle missed phase windows before checking whether the routine can start. Advance to the next eligible occurrence and record the actual reason when available.
   **Done when.** `RoutineTests` covers an occupied worker and a time jump across dusk. The missed run settles once and the next eligible phase dispatches exactly once. Existing interval routines still pass.
 
-- [ ] **906. Validate a teammate's request before interrupting the donor.**
+- [x] **906. Validate a teammate's request before interrupting the donor.**
   **Priority.** P1. Follow-up to 811.
   **Problem and observable result.** An impossible item request can cancel the donor's current free-time shift before the stock, receiver capacity or permissions are checked.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:319,341,963`.

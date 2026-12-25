@@ -316,16 +316,11 @@ public final class ServerCoordination {
         }
         var server = requester.level().getServer();
         boolean ownerOnline = server != null && server.getPlayerList().getPlayer(owner) != null;
-        // A teammate's request preempts the donor's autonomous free-time work the same way the owner's share order
-        // does, while owner-ordered plans and safety shifts stay protected and are named in the refusal.
-        if (!canShareNow(donor)) {
-            preemptAutonomousWork(donor, owner);
-        }
+        // Validate every read-only fact before interrupting the donor: a malformed item, missing stock, full
+        // receiver, offline owner or missing permission must never cancel the donor's current work.
         HandoffEntries.Parsed resolved = HandoffEntries.resolveForDonor(donor, rawEntries);
         if (!resolved.ok()) return ToolResult.error(resolved.error());
         List<HandoffEntry> entries = resolved.entries();
-        Map<String, Integer> heldByItem = new LinkedHashMap<>();
-        Map<String, Integer> reservedByItem = new LinkedHashMap<>();
         boolean freeEnough = true;
         for (HandoffEntry line : entries) {
             ItemMatcher matcher = ItemMatcher.parse(line.item()).orElse(null);
@@ -334,16 +329,32 @@ public final class ServerCoordination {
             }
             int held = InventoryOps.count(donor.inventory(), matcher);
             int reserved = HandoffValidation.reservedFor(donor, matcher.label());
-            heldByItem.put(matcher.label(), held);
-            reservedByItem.put(matcher.label(), reserved);
             if (Math.max(0, held - reserved) < line.count()) freeEnough = false;
         }
         // The donor's own active task and queued plan may need this item; handing it away would break that work.
         boolean room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), entries);
-        boolean donorBusy = !canShareNow(donor);
         boolean requesterBusy = !canShareNow(requester);
         boolean allowed = CreativeModeService.mayStartWorldChangingTask(donor, owner)
                 && CreativeModeService.mayStartWorldChangingTask(requester, owner);
+        boolean preemptable =
+                !ownerOnline || !allowed || requesterBusy || !freeEnough || !room ? false : canPreemptForShare(donor);
+        boolean donorBusy = !canShareNow(donor);
+        if (donorBusy && preemptable) {
+            preemptAutonomousWork(donor, owner);
+            donorBusy = !canShareNow(donor);
+            if (!donorBusy) {
+                // Preemption releases an autonomous plan; recheck mutable stock and capacity before admission.
+                freeEnough = true;
+                for (HandoffEntry line : entries) {
+                    ItemMatcher matcher = ItemMatcher.parse(line.item()).orElse(null);
+                    if (matcher == null) continue;
+                    int held = InventoryOps.count(donor.inventory(), matcher);
+                    int reserved = HandoffValidation.reservedFor(donor, matcher.label());
+                    if (Math.max(0, held - reserved) < line.count()) freeEnough = false;
+                }
+                room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), entries);
+            }
+        }
         var decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.ACCEPT;
         if (!ownerOnline) {
             decision = dev.friendai.agent.coordination.TeamResourceRequest.Decision.REFUSE_OWNER_OFFLINE;
@@ -974,6 +985,15 @@ public final class ServerCoordination {
                     dev.friendai.agent.autonomy.ShiftStopWhen.WORK_CONFLICTS);
         }
         body.executionCoordinator().cancelAutonomousPlans("the owner asked to share items");
+    }
+
+    /** Only an unpaused, unstoppable free-time hold can be released by preemption; owner state is never overridden. */
+    private static boolean canPreemptForShare(CompanionEntity body) {
+        ExecutionCoordinator runner = body.executionCoordinator();
+        return !runner.paused()
+                && !runner.suspended()
+                && !runner.stoppedByOrder()
+                && runner.holdReason().isEmpty();
     }
 
     private static boolean canShareNow(CompanionEntity body) {
