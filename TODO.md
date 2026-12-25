@@ -1134,7 +1134,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Carry the accepted order fields through the existing intent and clarification flow. Apply an unambiguous correction to the matching pending or active order, revalidate its changed plan, and ask about the missing field when multiple targets fit.
   **Done when.** `PendingClarificationsTest` and `CompanionBrainPlannerTest` script a chest-by-the-furnace order followed by “make it double.” Only size changes. With two qualifying furnaces, one targeted question is asked and no placement is queued before the answer. An unrelated answer or a replaced order cannot approve the original action.
 
-- [ ] **916. Verify the world facts that determine the next plan choice.**
+- [x] **916. Verify the world facts that determine the next plan choice.**
   **Priority.** P1.
   **Problem and observable result.** The planner already receives perception and remembered evidence. A choice between routes or resources should probe the specific uncertain fact that could change the decision.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionPerception.java:34,64`, `engine/src/main/java/dev/friendai/agent/plan/PlannerInput.java:311`, and `engine/src/main/java/dev/friendai/agent/verify/VerifiedEvidence.java:16,34`.

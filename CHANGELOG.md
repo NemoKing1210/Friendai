@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.18] - 2026-12-25
+
+### Changed
+- Perception now reports remembered nearby storage with live observed contents when the container is loaded and permitted, marks an empty observed chest as empty, and keeps an inaccessible container's contents explicitly unknown instead of offering a stale count as stock.
+
 ## [0.488.17] - 2026-12-25
 
 ### Changed

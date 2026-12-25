@@ -1,6 +1,7 @@
 package dev.friendai.server.agent.perception;
 
 import dev.friendai.agent.autonomy.FreeTimeText;
+import dev.friendai.agent.perception.ContainerEvidence;
 import dev.friendai.agent.perception.DayTime;
 import dev.friendai.agent.perception.NearbyDrops;
 import dev.friendai.agent.perception.NearbyPlayers;
@@ -210,6 +211,7 @@ public final class PerceptionBuilder {
         BlockFindings blocks = scanBlocks(resources, c, blockRadius);
         String dimension = level.dimension().identifier().toString();
         String structure = StructureHint.promptLine(blocks.visibleIds(), dimension);
+        String storage = storageEvidence(c, level, pos);
         PerceptionSnapshot base = new PerceptionSnapshot(
                 pos.getX() + " " + pos.getY() + " " + pos.getZ(),
                 level.dimension().identifier().getPath(),
@@ -237,7 +239,7 @@ public final class PerceptionBuilder {
                 level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION),
                 visible.drops(),
                 visible.players(),
-                "",
+                storage,
                 structure);
         String sinceLastLook = recordAndDelta(c, scope, principal, base);
         return sinceLastLook.isEmpty() ? base : base.withSinceLastLook(sinceLastLook);
@@ -288,6 +290,62 @@ public final class PerceptionBuilder {
         if (source == null) return List.of();
         long now = c.level() == null ? 0L : c.level().getGameTime();
         return TeammateView.visible(TeammateView.fresh(source.near(c), now));
+    }
+
+    /**
+     * The bounded storage facts for the prompt: containers the owner's companion remembers within the short scan are
+     * re-inspected when loaded and permitted, showing their current contents; an inaccessible or unloaded one keeps
+     * its contents unknown rather than trusting an old count.
+     */
+    private static String storageEvidence(CompanionEntity c, ServerLevel level, BlockPos origin) {
+        if (c.ownerUuid() == null) return "";
+        try {
+            var context = new dev.friendai.task.TaskContext(c, level);
+            var book = context.ownerKnowledge();
+            long now = level.getServer().overworld().getGameTime();
+            String dimension = level.dimension().identifier().toString();
+            List<ContainerEvidence.Known> rows = new java.util.ArrayList<>();
+            for (var observation : book.containerObservations()) {
+                if (!dimension.equals(observation.location().dimension())
+                        || !dev.friendai.features.knowledge.ContainerFreshness.remembered(
+                                observation.observedTick(), now)) {
+                    continue;
+                }
+                var at = observation.location().pos();
+                BlockPos pos = new BlockPos(at.x(), at.y(), at.z());
+                double distance = Math.sqrt(origin.distSqr(pos));
+                if (distance > 16.0) continue;
+                String label = observation.kind().isBlank() ? "container" : observation.kind();
+                boolean readable = level.hasChunkAt(pos)
+                        && c.hands().mayReadStorage(pos)
+                        && !dev.friendai.task.autonomy.PlaceGuard.protects(context, pos);
+                if (!readable) {
+                    rows.add(new ContainerEvidence.Known(
+                            ContainerEvidence.State.UNKNOWN,
+                            label,
+                            pos.getX(),
+                            pos.getY(),
+                            pos.getZ(),
+                            Map.of(),
+                            distance));
+                    continue;
+                }
+                var container = dev.friendai.task.interact.ContainerAccess.at(level, pos);
+                if (container.isEmpty()) continue;
+                Map<String, Integer> items = new LinkedHashMap<>();
+                for (int slot = 0; slot < container.get().getContainerSize(); slot++) {
+                    ItemStack stack = container.get().getItem(slot);
+                    if (stack.isEmpty()) continue;
+                    items.merge(
+                            BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+                }
+                rows.add(new ContainerEvidence.Known(
+                        ContainerEvidence.State.OBSERVED, label, pos.getX(), pos.getY(), pos.getZ(), items, distance));
+            }
+            return ContainerEvidence.promptLine(rows);
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
     }
 
     private static String equipmentText(CompanionEntity c) {

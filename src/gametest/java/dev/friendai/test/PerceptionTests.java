@@ -139,6 +139,41 @@ public class PerceptionTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void storageEvidenceObservesCurrentStockAndHidesInaccessibleCounts(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        var owner = GameTestSupport.mockPlayerAt(h, 1, 2, 1);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(owner.getUUID());
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.CHEST);
+        BlockPos chestPos = h.absolutePos(new BlockPos(5, 2, 5));
+        var chest = (net.minecraft.world.Container) h.getLevel().getBlockEntity(chestPos);
+        chest.setItem(0, new ItemStack(Items.COAL, 3));
+        chest.setChanged();
+        dev.friendai.task.interact.ContainerAccess.recordContents(new TaskContext(c, h.getLevel()), chestPos, chest);
+
+        String present = brief(c).toPromptText();
+        h.assertTrue(present.contains("Storage evidence:"), present);
+        h.assertTrue(
+                present.contains("chest at " + chestPos.getX() + " " + chestPos.getY() + " " + chestPos.getZ()
+                        + ": observed now: minecraft:coal×3"),
+                present);
+
+        chest.setItem(0, ItemStack.EMPTY);
+        chest.setChanged();
+        String empty = brief(c).toPromptText();
+        h.assertTrue(empty.contains("observed now: empty"), empty);
+        h.assertTrue(!empty.contains("minecraft:coal×3"), "a removed stock is not reported: " + empty);
+
+        chest.setItem(0, new ItemStack(Items.COAL, 3));
+        chest.setChanged();
+        c.hands().overrideProtection(chestPos::equals);
+        String inaccessible = brief(c).toPromptText();
+        h.assertTrue(inaccessible.contains("unknown, cannot inspect now"), inaccessible);
+        h.assertTrue(!inaccessible.contains("minecraft:coal×3"), "inaccessible stock stays unknown: " + inaccessible);
+        h.succeed();
+    }
+
     private static boolean seesBlock(ResourceObserver.ObservationBatch batch, String blockId) {
         return batch.observations().stream()
                 .anyMatch(observation -> observation.blockId().equals(blockId));
