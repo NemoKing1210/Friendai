@@ -81,6 +81,31 @@ public final class TickWorkBudget {
         return grant;
     }
 
+    /**
+     * Opens a grant for a decision that can safely wait until the next tick: unlike {@link #open}, a spent allowance
+     * returns 0 instead of a minimum floor, so the caller defers rather than spending past the server-wide target.
+     */
+    public int openDeferrable(long tickId, int tickBudget, String actor) {
+        if (tickId != tick) {
+            tick = tickId;
+            remaining = Math.max(0, tickBudget);
+            tickGranted = 0;
+            tickSpent = 0;
+            callers = 0;
+        }
+        callers++;
+        totalCallers++;
+        if (remaining <= 0) {
+            exhaustedGrants++;
+            noteDeferred(actor);
+            return 0;
+        }
+        int grant = Math.max(MINIMUM_UNITS, remaining);
+        grantedUnits += grant;
+        tickGranted += grant;
+        return grant;
+    }
+
     /** Debits the work one caller really spent, so the next caller sees what this tick has left. */
     public void spent(int units) {
         if (units > 0) {

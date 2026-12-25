@@ -228,6 +228,69 @@ public class AcquisitionPlanningBudgetTests {
         });
     }
 
+    /** Concurrent active acquisitions share the tick target and defer instead of failing when it is spent. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 500)
+    public void concurrentAcquisitionsShareTheTickTargetAndDeferWithoutFailing(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                if ((x + z) % 3 == 0) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+            }
+        }
+        CompanionEntity first = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        CompanionEntity second = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        first.setOwner(java.util.UUID.randomUUID());
+        second.setOwner(java.util.UUID.randomUUID());
+        first.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        second.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        BlockPos firstStone = new BlockPos(3, 2, 2);
+        BlockPos secondStone = new BlockPos(5, 2, 4);
+        h.setBlock(firstStone, Blocks.STONE);
+        h.setBlock(secondStone, Blocks.STONE);
+        h.assertTrue(GameTestSupport.observeVisible(h, first, h.absolutePos(firstStone)), "first companion sees stone");
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, second, h.absolutePos(secondStone)), "second companion sees stone");
+        Result firstResult = new Result();
+        Result secondResult = new Result();
+        ExecutionCoordinator firstRunner = new ExecutionCoordinator(first, () -> 1200, () -> false);
+        ExecutionCoordinator secondRunner = new ExecutionCoordinator(second, () -> 1200, () -> false);
+        firstRunner.setEventSink(firstResult);
+        secondRunner.setEventSink(secondResult);
+        firstRunner.start(
+                new dev.friendai.features.acquisition.minecraft.task.ObtainTask(
+                        "minecraft:cobblestone", 1, false, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        secondRunner.start(
+                new dev.friendai.features.acquisition.minecraft.task.ObtainTask(
+                        "minecraft:cobblestone", 1, false, false, new MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        ServerRuntime state = GameTestSupport.runtime(h.getLevel().getServer());
+        long tick = h.getLevel().getGameTime();
+        state.planningBudget().open(tick, dev.friendai.foundation.spatial.TickWorkBudget.DEFAULT_UNITS, "test");
+        state.planningBudget().spent(1_000_000);
+        firstRunner.tick();
+        secondRunner.tick();
+        h.assertTrue(
+                firstResult.status == null && secondResult.status == null,
+                "a spent tick target defers, not fails: first=" + firstResult.status + " " + firstResult.summary
+                        + ", second=" + secondResult.status + " " + secondResult.summary);
+        h.assertTrue(firstRunner.current().isPresent(), "the deferred acquisition stays runnable");
+        state.planningBudget().reset();
+        h.succeedWhen(() -> {
+            if (firstResult.status == null) firstRunner.tick();
+            if (secondResult.status == null) secondRunner.tick();
+            if (firstResult.status == null || secondResult.status == null) return;
+            h.assertTrue(firstResult.status == TaskStatus.SUCCESS, "first worker finished: " + firstResult.summary);
+            h.assertTrue(secondResult.status == TaskStatus.SUCCESS, "second worker finished: " + secondResult.summary);
+            h.assertTrue(first.inventory().countItem(Items.COBBLESTONE) >= 1, "first worker got real cobblestone");
+            h.assertTrue(second.inventory().countItem(Items.COBBLESTONE) >= 1, "second worker got real cobblestone");
+            var snapshot = state.planningBudget().snapshot();
+            h.assertTrue(snapshot.spentUnits() > 0, "the shared planning ledger recorded the work: " + snapshot);
+            firstRunner.stop("test cleanup");
+            secondRunner.stop("test cleanup");
+        });
+    }
+
     private static int scans(String status) {
         int at = status.indexOf("scanned=");
         if (at < 0) return -1;

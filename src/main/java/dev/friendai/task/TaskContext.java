@@ -199,6 +199,19 @@ public record TaskContext(
     }
 
     /**
+     * A shared allowance for an active acquisition decision that may wait for the next tick when concurrent workers
+     * have already spent this tick's planning target. Empty means defer without spending or failing the order.
+     */
+    public java.util.Optional<WorkAllowance> obtainPlanningAllowance() {
+        TickWorkBudget ledger = runtime().planningBudget();
+        int grant = ledger.openDeferrable(level.getGameTime(), TickWorkBudget.DEFAULT_UNITS, actorLabel());
+        if (grant <= 0) return java.util.Optional.empty();
+        int evaluations =
+                Math.min(WorkAllowance.DEFAULT_EVALUATIONS, Math.max(WorkAllowance.MINIMUM_EVALUATIONS, grant));
+        return java.util.Optional.of(WorkAllowance.sharing(evaluations, evaluations * 2, ledger::spent));
+    }
+
+    /**
      * The planner work optional questions — a material-reserve refresh — may spend. Unlike a decision this is
      * deferrable, so it only receives what this tick still has, and a spent ledger makes it report its plans as
      * work-limited so the caller waits for the next refresh instead of deciding from a truncated search.

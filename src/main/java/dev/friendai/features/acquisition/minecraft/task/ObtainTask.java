@@ -17,6 +17,7 @@ import dev.friendai.features.acquisition.ObtainText;
 import dev.friendai.features.acquisition.Source;
 import dev.friendai.features.acquisition.StepVerification;
 import dev.friendai.features.acquisition.TradingContext;
+import dev.friendai.features.acquisition.WorkAllowance;
 import dev.friendai.features.acquisition.WorldFacts;
 import dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
@@ -604,6 +605,12 @@ public final class ObtainTask implements Task {
             return fail("gave up after " + maxSteps + " steps; have " + have + " of " + count + " " + item);
         }
         ServerLevel level = c.level();
+        // An active acquisition decision can wait for the next tick when concurrent workers have already spent the
+        // server-wide planning target; deferral is not a failed order and avoids a fresh scan + solve per worker.
+        java.util.Optional<WorkAllowance> sharedAllowance = c.obtainPlanningAllowance();
+        if (sharedAllowance.isEmpty()) {
+            return TaskStatus.RUNNING;
+        }
         long scanStart = System.nanoTime();
         WorldFacts facts = WorldScan.scan(
                         c,
@@ -718,8 +725,14 @@ public final class ObtainTask implements Task {
                     DropIndex.of(level),
                     facts,
                     tradingContext,
-                    c.planningAllowance());
+                    sharedAllowance.get());
             lastPlanNanos = System.nanoTime() - planStart;
+        }
+        if (plan.limited()
+                && sharedAllowance.get().spentEvaluations() > 0
+                && plan.work().evaluations() <= WorkAllowance.MINIMUM_EVALUATIONS) {
+            // The shared allowance cut this solve at its floor; wait for the next tick's fresh target.
+            return TaskStatus.RUNNING;
         }
         lastPlanWork = plan.work();
         reusable = new ReusablePlan(facts, currentBag, excludedSiteIds.size(), plan);
