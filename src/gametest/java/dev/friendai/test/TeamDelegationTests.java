@@ -381,6 +381,60 @@ public class TeamDelegationTests {
         h.succeed();
     }
 
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void aWorkerCorrectsAnEndedAssignmentOnceAndAControlIsRefused(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-ended-correction", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        String[] names = {"EndedFailed", "EndedDone", "EndedCancelled"};
+        String[] states = {"failed", "done", "cancelled"};
+        String leaderName = leader.getName().getString();
+        for (int index = 0; index < names.length; index++) {
+            CompanionEntity worker = manager.create(owner, names[index]).body().orElseThrow();
+            JsonObject wait = new JsonObject();
+            wait.addProperty("seconds", 10);
+            ToolResult assigned = run(runtime, leader, "assign_task", assignArgs(names[index], "wait", wait), owner);
+            h.assertFalse(assigned.error(), "the assignment is admitted: " + assigned.content());
+            var queue = worker.executionCoordinator().queue();
+            Job job = queue.jobs().stream()
+                    .filter(candidate -> "wait".equals(candidate.tool()))
+                    .max(java.util.Comparator.comparingLong(Job::id))
+                    .orElseThrow();
+            switch (states[index]) {
+                case "failed" -> queue.failPermanently(job.id(), "test failure");
+                case "done" -> queue.finish(job.id(), "test completion");
+                default -> queue.cancel(job.id(), "test cancellation");
+            }
+            JsonObject promise = new JsonObject();
+            promise.addProperty("name", leaderName);
+            promise.addProperty("message", "I will start on it now.");
+            promise.addProperty("expects_reply", false);
+            ToolResult stale = run(runtime, worker, "tell_teammate", promise, owner);
+            h.assertTrue(
+                    stale.error() && stale.content().contains("expects_reply=false"),
+                    states[index] + " assignment refuses a stale promise with guidance: " + stale.content());
+            JsonObject correction = new JsonObject();
+            correction.addProperty("name", leaderName);
+            correction.addProperty("message", "It did not finish: " + states[index] + ".");
+            correction.addProperty("expects_reply", false);
+            ToolResult fact = run(runtime, worker, "tell_teammate", correction, owner);
+            h.assertFalse(
+                    fact.error(), states[index] + " assignment accepts the factual correction: " + fact.content());
+            JsonObject question = new JsonObject();
+            question.addProperty("name", leaderName);
+            question.addProperty("message", "Want me to try again?");
+            question.addProperty("expects_reply", true);
+            ToolResult after = run(runtime, worker, "tell_teammate", question, owner);
+            h.assertFalse(
+                    after.error(),
+                    states[index] + " assignment consumed the pending reply after the correction: " + after.content());
+        }
+        h.succeed();
+    }
+
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
     public void delegatedAcquisitionVerifiesCarriedStockWithoutAnnouncingRoutineSuccess(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

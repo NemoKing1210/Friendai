@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.1] - 2026-12-25
+
+### Fixed
+- A teammate no longer stays silent when its assigned job ends before its reply: the stale acceptance is refused once with guidance, and the worker's next factual one-line correction reaches the leader and closes the pending reply.
+
 ## [0.488.0] - 2026-12-24
 
 ### Changed

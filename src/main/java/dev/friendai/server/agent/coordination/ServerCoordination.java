@@ -1127,7 +1127,11 @@ public final class ServerCoordination {
 
     private record MessageWindow(long startedTick, int used) {}
 
-    private record PendingAssignmentReply(CompanionId leader, long jobId, long expiresAtTick) {}
+    private record PendingAssignmentReply(CompanionId leader, long jobId, long expiresAtTick, boolean endGuidanceSent) {
+        PendingAssignmentReply withEndGuidance() {
+            return new PendingAssignmentReply(leader, jobId, expiresAtTick, true);
+        }
+    }
 
     private enum AssignmentReplyStatus {
         ACTIVE,
@@ -1520,9 +1524,17 @@ public final class ServerCoordination {
         PendingAssignmentReply reply = question.isEmpty() ? assignmentReplyFor(from, target.id()) : null;
         AssignmentReplyStatus replyStatus =
                 reply == null ? AssignmentReplyStatus.ACTIVE : assignmentReplyStatus(sender, reply.jobId());
-        if (reply != null && replyStatus != AssignmentReplyStatus.ACTIVE) {
+        boolean endedCorrection = question.isEmpty()
+                && reply != null
+                && replyStatus != AssignmentReplyStatus.ACTIVE
+                && reply.endGuidanceSent()
+                && !expectsReply;
+        if (reply != null && replyStatus != AssignmentReplyStatus.ACTIVE && !endedCorrection) {
             // The model's acceptance was composed before the job failed, finished or moved. Refuse the stale promise
-            // and hand the authoritative state back as a fact so the model can correct itself in its next step.
+            // and hand the authoritative state back as a fact so the model can correct itself in its next step; the
+            // following factual line is then accepted once instead of hitting the same refusal.
+            pendingAssignmentReplies.computeIfPresent(
+                    from, (worker, pending) -> pending.jobId() == reply.jobId() ? pending.withEndGuidance() : pending);
             String state = switch (replyStatus) {
                 case COMPLETED -> "already done";
                 case CANCELLED -> "stopped before it could start";
@@ -1536,7 +1548,8 @@ public final class ServerCoordination {
         }
         text = dev.friendai.agent.coordination.TeammateAddress.address(
                 runtime.sessions().redactor().apply(text), target.name());
-        boolean assignmentReply = question.isEmpty() && reply != null && replyStatus == AssignmentReplyStatus.ACTIVE;
+        boolean assignmentReply =
+                question.isEmpty() && reply != null && (replyStatus == AssignmentReplyStatus.ACTIVE || endedCorrection);
         if (question.isEmpty() && !assignmentReply && !allowTeamMessage(owner)) {
             return ToolResult.error("too many teammate messages right now; wait a moment");
         }
@@ -2195,7 +2208,7 @@ public final class ServerCoordination {
         long now = clock();
         pendingAssignmentReplies.values().removeIf(reply -> reply.expiresAtTick() <= now);
         pendingAssignmentReplies.put(
-                worker, new PendingAssignmentReply(leader, jobId, now + TEAM_MESSAGE_WINDOW_TICKS));
+                worker, new PendingAssignmentReply(leader, jobId, now + TEAM_MESSAGE_WINDOW_TICKS, false));
     }
 
     /** The pending reply this worker owes the assigning leader, without consuming it before delivery. */

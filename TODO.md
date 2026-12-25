@@ -1487,7 +1487,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CompanionBrainPlannerTest` and a focused server GameTest admit an ordinary gather order with a deliberately delayed or silent reply and show the eligible job activating on the next scheduler opportunity without a second model call solely for acknowledgement. Verify that queued work reports queued, an approval-only plan stays pending, an owner stop or correction wins, and the existing delegation announcement-before-activation test remains green.
 
-- [ ] **954. Accept a worker's correction after its assigned job has already ended.**
+- [x] **954. Accept a worker's correction after its assigned job has already ended.**
 
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** `tell_teammate` refuses every reply while a pending assignment reply exists and the job is no longer active, and never consumes that pending entry. The error tells the worker to send a one-line factual correction with `expects_reply=false`, but that next call hits the same refusal, so the leader never gets the report and the turn ends silent.
