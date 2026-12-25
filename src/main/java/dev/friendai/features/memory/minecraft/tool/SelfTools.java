@@ -433,7 +433,8 @@ public final class SelfTools implements FeatureToolContributor {
                 limit,
                 newest,
                 self.resultBudget(),
-                self.redactor()));
+                self.redactor(),
+                companion == null ? null : companion.getUUID()));
     }
 
     private ToolResult recentChat(CompanionEntity companion, Caller caller, JsonObject args) {

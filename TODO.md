@@ -1551,7 +1551,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Accept `plan=<id>` for retrying the unique failed/stopped step of a structured plan, or name that job id in the refusal and show job ids in the plan tree; state job requirements in the tool description.
   **Done when.** A queue/`CompanionBrain` fixture with a failed structured-plan step retries in at most two tool calls (baseline 4 calls, no retry, step_limit), or the first error names the failed job id and the second call succeeds.
 
-- [ ] **962. Make `read_log` return only the calling companion's activity, or label it as shared.**
+- [x] **962. Make `read_log` return only the calling companion's activity, or label it as shared.**
 
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `read_log` is described as "your own recent activity", but it reads the owner-wide debug ring, which contains siblings' entries. A companion read Faye's entries and told the owner it had mined cobblestone and was crafting a pickaxe while its own foundation task was stuck on dirt.

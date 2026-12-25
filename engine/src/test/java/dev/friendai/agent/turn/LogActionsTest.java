@@ -135,4 +135,25 @@ class LogActionsTest {
         assertTrue(text.lines().anyMatch(line -> line.startsWith("[1] USER: message 1")), text);
         assertFalse(text.contains("message 5"), text);
     }
+
+    @Test
+    void aCompanionReadSeesItsOwnEntriesAndNotASiblingsInTheSharedOwnerRing() {
+        DebugLog log = log();
+        UUID companionA = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
+        UUID companionB = UUID.fromString("00000000-0000-0000-0000-0000000000b2");
+        log.add(LogKind.USER, "owner asked both", "", "", "", 0L, 0L, 0L, 0L);
+        log.add(LogKind.TOOL_CALL, "A mined cobblestone", "", "", companionA.toString(), 0L, 0L, 0L, 0L);
+        log.add(LogKind.TOOL_CALL, "B crafted a pickaxe", "", "", companionB.toString(), 0L, 0L, 0L, 0L);
+
+        String text = LogActions.read(
+                OWNER_CALLER, OWNER, log, Set.of(), 0, 0, 20, true, 6000, UnaryOperator.identity(), companionA);
+
+        assertTrue(text.contains("A mined cobblestone"), text);
+        assertTrue(text.contains("owner asked both"), "unattributed shared entries stay visible: " + text);
+        assertFalse(text.contains("B crafted a pickaxe"), "a sibling's entry is hidden: " + text);
+        assertTrue(text.contains("scope: this companion only"), text);
+        String ownerWide =
+                LogActions.read(OWNER_CALLER, OWNER, log, Set.of(), 0, 0, 20, true, 6000, UnaryOperator.identity());
+        assertTrue(ownerWide.contains("B crafted a pickaxe"), "the owner-wide view still carries both: " + ownerWide);
+    }
 }

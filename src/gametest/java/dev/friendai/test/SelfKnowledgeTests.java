@@ -15,6 +15,7 @@ import dev.friendai.features.memory.Category;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.memory.transcript.Speaker;
 import dev.friendai.features.memory.transcript.TranscriptBook;
+import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.server.agent.chat.ChatRouter;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.ArrayDeque;
@@ -105,6 +106,51 @@ public class SelfKnowledgeTests {
             h.assertTrue(user.content().contains("what do you carry"), user.content());
             state.applyLoggingLevel(level);
         });
+    }
+
+    @GameTest(maxTicks = 300)
+    public void readLogOnOneCompanionHidesASiblingsEntriesInTheOwnerRing(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "read-log-ring", 2, 2, 2, true).player();
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionManager manager = CompanionManager.get(server);
+        var leader = manager.summon(owner);
+        var made = manager.create(owner, "Second");
+        h.assertTrue(made.created(), "the second companion is admitted: " + made.reason().orElse("ok"));
+        var second = made.body().orElseThrow();
+        var log = state.sessions().debug().logOf(owner.getUUID());
+        log.add(
+                LogKind.TASK,
+                "minecraft cobblestone collected",
+                "",
+                "",
+                leader.getUUID().toString(),
+                0L,
+                0L,
+                0L,
+                0L);
+        log.add(
+                LogKind.TASK,
+                "crafted a finished pickaxe",
+                "",
+                "",
+                second.getUUID().toString(),
+                0L,
+                0L,
+                0L,
+                0L);
+
+        var result = state.sessions().runTool(leader, "read_log", "{\"kind\":\"TASK\",\"limit\":20}");
+
+        h.assertFalse(result.error(), result.content());
+        h.assertTrue(result.content().contains("minecraft cobblestone collected"), result.content());
+        h.assertFalse(
+                result.content().contains("crafted a finished pickaxe"),
+                "a sibling's entry is not this companion's activity: " + result.content());
+        h.assertTrue(result.content().contains("scope: this companion only"), result.content());
+        h.succeed();
     }
 
     @GameTest(maxTicks = 400)

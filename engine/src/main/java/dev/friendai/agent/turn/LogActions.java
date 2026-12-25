@@ -31,6 +31,26 @@ public final class LogActions {
             boolean newestFirst,
             int maxChars,
             UnaryOperator<String> redactor) {
+        return read(caller, owner, log, kinds, since, before, limit, newestFirst, maxChars, redactor, null);
+    }
+
+    /**
+     * The same read filtered to one companion when {@code companion} is given: entries attributed to another companion
+     * in the owner's shared ring are left out, while unattributed owner-wide entries stay visible. Entries are
+     * filtered before the limit applies, so a hidden sibling cannot push this companion's own lines out.
+     */
+    public static String read(
+            Caller caller,
+            UUID owner,
+            DebugLog log,
+            Set<LogKind> kinds,
+            long since,
+            long before,
+            int limit,
+            boolean newestFirst,
+            int maxChars,
+            UnaryOperator<String> redactor,
+            UUID companion) {
         if (owner == null) {
             throw new IllegalArgumentException("The companion has no owner to read a log for.");
         }
@@ -38,7 +58,19 @@ public final class LogActions {
             throw new IllegalArgumentException("Only the owner may read the brain log.");
         }
         int capped = Math.max(1, Math.min(200, limit));
-        List<LogEntry> entries = log.query(new DebugLog.Query(kinds, since, before, capped + 1, newestFirst));
+        int scanLimit = Math.max(capped + 1, log.size());
+        List<LogEntry> matches = log.query(new DebugLog.Query(kinds, since, before, scanLimit, newestFirst));
+        if (companion != null) {
+            String self = companion.toString();
+            List<LogEntry> own = new ArrayList<>(matches.size());
+            for (LogEntry entry : matches) {
+                if (entry.companion().isEmpty() || entry.companion().equals(self)) {
+                    own.add(entry);
+                }
+            }
+            matches = own;
+        }
+        List<LogEntry> entries = matches;
         boolean more = entries.size() > capped;
         if (more) {
             entries = new ArrayList<>(entries.subList(0, capped));
@@ -77,6 +109,9 @@ public final class LogActions {
                 .append('/')
                 .append(log.capacity())
                 .append(" buffered.");
+        if (companion != null) {
+            text.append("\nscope: this companion only (unattributed shared entries included)");
+        }
         text.append('\n').append(TextBudget.join(fit));
         boolean truncated = fit.truncated() || more || fit.lines().size() < entries.size();
         text.append("\ntruncated: ").append(truncated);

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.9] - 2026-12-25
+
+### Fixed
+- `read_log` now filters the owner's shared log ring to the calling companion's own entries (unattributed owner-wide entries stay visible and the result labels that scope), so a companion no longer reads and reports a sibling's activity as its own.
+
 ## [0.488.8] - 2026-12-25
 
 ### Changed
