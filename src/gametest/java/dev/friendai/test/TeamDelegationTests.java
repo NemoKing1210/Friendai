@@ -3371,4 +3371,41 @@ public class TeamDelegationTests {
         }
         return false;
     }
+
+    /** A competing request can promise only crew surplus, and stopping the objective releases its claim. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void crewReservationLimitsCompetingRequestToSurplusAndReleasesOnStop(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-reserved", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity carrier = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Worker").body().orElseThrow();
+        CompanionEntity requester = manager.create(owner, "Requester").body().orElseThrow();
+        carrier.inventory().addItem(new ItemStack(Items.OAK_LOG, 5));
+        List<dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch> branches =
+                List.of(new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                        "gather oak logs",
+                        worker.getName().getString(),
+                        "wait",
+                        waitStockArgs(30, "minecraft:oak_log", 3),
+                        -1,
+                        3,
+                        List.of()));
+        h.assertTrue(
+                runtime.coordination().startSharedObjective(owner, "reserved logs", branches),
+                "the objective is admitted with its stock claim");
+        ToolResult refused = runtime.coordination()
+                .requestTeamItem(requester, carrier.getName().getString(), "minecraft:oak_log", 3);
+        h.assertTrue(
+                refused.error(), "the reserved three logs cannot be promised to competing work: " + refused.content());
+        h.assertTrue(refused.content().contains("reserved") || refused.content().contains("free"), refused.content());
+        h.assertTrue(runtime.coordination().stopSharedObjective(owner.getUUID()), "the objective is stopped");
+        ToolResult allowed = runtime.coordination()
+                .requestTeamItem(requester, carrier.getName().getString(), "minecraft:oak_log", 3);
+        h.assertFalse(allowed.error(), "stopping releases exactly the objective's reservation: " + allowed.content());
+        h.succeed();
+    }
 }

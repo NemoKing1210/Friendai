@@ -1071,7 +1071,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Perform read-only validation before interrupting work, classify conflicts that the interruption can actually resolve, and recheck mutable stock and capacity before admission.
   **Done when.** `TeamDelegationTests` verifies that malformed input, insufficient stock and a full receiver leave the donor's plan and progress intact. A valid request still preempts eligible free time and completes a physical handover.
 
-- [ ] **907. Enforce shared material reservations at allocation and transfer.**
+- [x] **907. Enforce shared material reservations at allocation and transfer.**
   **Priority.** P1. Depends on 899 for terminal release.
   **Problem and observable result.** Objective reservations are summarized for the model. Separate transfer checks can allocate the same stock twice, and branches sharing a source and item can overwrite each other's quantities.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:3538,3563,3863,3893`, `engine/src/main/java/dev/friendai/agent/coordination/CrewReservations.java:55`, and `src/main/java/dev/friendai/features/coordination/minecraft/tool/HandoffValidation.java:161`.

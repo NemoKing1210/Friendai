@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.foundation.companion.CompanionId;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -107,5 +108,58 @@ class CrewReservationsTest {
         book.releaseAll(OWNER);
 
         assertTrue(book.live(OWNER, 0L).isEmpty());
+    }
+
+    @Test
+    void additiveClaimsForOneItemAreSummedConsumedAndReleasedByScope() {
+        CrewReservations book = new CrewReservations();
+        book.reserve(OWNER, "objective:a", "storage", "minecraft:iron_ingot", 3, 0L, 1_000L);
+        book.reserve(OWNER, "objective:b", "storage", "minecraft:iron_ingot", 4, 0L, 1_000L);
+
+        assertEquals(7, book.reservedBySource(OWNER, "storage", 0L).get("minecraft:iron_ingot"));
+        assertEquals(3, book.reservedForScope(OWNER, "objective:a", "minecraft:iron_ingot", 0L));
+        assertEquals(4, book.reservedForScope(OWNER, "objective:b", "minecraft:iron_ingot", 0L));
+
+        assertEquals(2, book.consume(OWNER, "objective:a", "storage", "minecraft:iron_ingot", 2));
+        assertEquals(1, book.reservedForScope(OWNER, "objective:a", "minecraft:iron_ingot", 0L));
+        assertEquals(5, book.reservedBySource(OWNER, "storage", 0L).get("minecraft:iron_ingot"));
+
+        assertEquals(1, book.releaseScope(OWNER, "objective:a"));
+        assertEquals(4, book.reservedBySource(OWNER, "storage", 0L).get("minecraft:iron_ingot"));
+    }
+
+    @Test
+    void allocationAcrossCarriersKeepsEachBodyReservationAndLeavesOnlySurplusFree() {
+        CompanionId first = CompanionId.create();
+        CompanionId second = CompanionId.create();
+        String item = "minecraft:oak_log";
+        CrewReservations book = new CrewReservations();
+        var before = new CrewStock.Snapshot(
+                java.util.List.of(
+                        new CrewStock.BodyStock(first, Map.of(item, 3), Map.of()),
+                        new CrewStock.BodyStock(second, Map.of(item, 4), Map.of())),
+                Map.of(),
+                Map.of());
+        CrewStock.Plan plan = CrewStock.plan(before, Map.of(item, 7));
+        assertEquals(7, plan.planned(item), plan.toString());
+        assertEquals(2, plan.allocations().size(), "allocation must cover both carriers: " + plan);
+        Map<String, Integer> bySource = new java.util.LinkedHashMap<>();
+        for (CrewStock.Allocation allocation : plan.allocations()) {
+            bySource.merge(allocation.worker().toString(), allocation.count(), Integer::sum);
+        }
+        book.allocate(OWNER, "objective:team:0", item, bySource, 0L, 1_000L);
+
+        assertEquals(3, book.reservedBySource(OWNER, first.toString(), 0L).getOrDefault(item, 0));
+        assertEquals(4, book.reservedBySource(OWNER, second.toString(), 0L).getOrDefault(item, 0));
+        assertEquals(7, book.reservedForScope(OWNER, "objective:team:0", item, 0L));
+        var after = new CrewStock.Snapshot(
+                java.util.List.of(
+                        new CrewStock.BodyStock(
+                                first, Map.of(item, 3), book.reservedBySource(OWNER, first.toString(), 0L)),
+                        new CrewStock.BodyStock(
+                                second, Map.of(item, 4), book.reservedBySource(OWNER, second.toString(), 0L))),
+                Map.of(),
+                Map.of());
+        assertEquals(0, CrewStock.available(after, item), "nothing promised to the objective is advertised twice");
     }
 }

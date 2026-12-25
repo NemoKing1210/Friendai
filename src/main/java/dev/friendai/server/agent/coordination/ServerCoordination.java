@@ -324,7 +324,7 @@ public final class ServerCoordination {
                 return ToolResult.error("unknown item or tag: " + line.item());
             }
             int held = InventoryOps.count(donor.inventory(), matcher);
-            int reserved = HandoffValidation.reservedFor(donor, matcher.label());
+            int reserved = reservedForTransfer(donor, matcher.label());
             if (Math.max(0, held - reserved) < line.count()) freeEnough = false;
         }
         // The donor's own active task and queued plan may need this item; handing it away would break that work.
@@ -345,7 +345,7 @@ public final class ServerCoordination {
                     ItemMatcher matcher = ItemMatcher.parse(line.item()).orElse(null);
                     if (matcher == null) continue;
                     int held = InventoryOps.count(donor.inventory(), matcher);
-                    int reserved = HandoffValidation.reservedFor(donor, matcher.label());
+                    int reserved = reservedForTransfer(donor, matcher.label());
                     if (Math.max(0, held - reserved) < line.count()) freeEnough = false;
                 }
                 room = HandoffValidation.hasRoom(requester.inventory(), donor.inventory(), entries);
@@ -440,7 +440,7 @@ public final class ServerCoordination {
             if (held < line.count()) {
                 return ToolResult.error("the giving companion is carrying only " + held + " " + matcher.label());
             }
-            int reserved = HandoffValidation.reservedFor(source, matcher.label());
+            int reserved = reservedForTransfer(source, matcher.label());
             if (held - reserved < line.count()) {
                 return ToolResult.error("the giving companion has only " + Math.max(0, held - reserved) + " free "
                         + matcher.label() + "; the rest is reserved for its current work");
@@ -521,7 +521,7 @@ public final class ServerCoordination {
         Map<String, Integer> secondReserved = new LinkedHashMap<>();
         for (HandoffEntry line : give) {
             int held = HandoffEntries.held(first, line.item());
-            int reserved = HandoffValidation.reservedFor(first, line.item());
+            int reserved = reservedForTransfer(first, line.item());
             firstHeld.put(line.item(), held);
             firstReserved.put(line.item(), reserved);
             if (held < line.count()) firstHasGive = false;
@@ -529,7 +529,7 @@ public final class ServerCoordination {
         }
         for (HandoffEntry line : want) {
             int held = HandoffEntries.held(second, line.item());
-            int reserved = HandoffValidation.reservedFor(second, line.item());
+            int reserved = reservedForTransfer(second, line.item());
             secondHeld.put(line.item(), held);
             secondReserved.put(line.item(), reserved);
             if (held < line.count()) secondHasWant = false;
@@ -767,7 +767,7 @@ public final class ServerCoordination {
         Map<String, Integer> reserved = new LinkedHashMap<>();
         for (HandoffEntry line : entries) {
             int have = HandoffEntries.held(donor, line.item());
-            int keep = HandoffValidation.reservedFor(donor, line.item());
+            int keep = reservedForTransfer(donor, line.item());
             held.put(line.item(), have);
             reserved.put(line.item(), keep);
             if (have < line.count()) {
@@ -893,8 +893,20 @@ public final class ServerCoordination {
      * How many of this item the donor's active task and remaining plan have set aside. The matcher is always one
      * exact item here (tags are resolved before admission), so its label is the id the reserve is keyed by.
      */
-    private static int donorReservedFor(CompanionEntity donor, ItemMatcher matcher) {
-        return HandoffValidation.reservedFor(donor, matcher.label());
+    private int reservedForTransfer(CompanionEntity donor, String item) {
+        int own = HandoffValidation.reservedFor(donor, item);
+        if (donor == null || donor.ownerUuid() == null) return own;
+        CompanionId id = donor.companionId().orElse(null);
+        if (id == null) return own;
+        int crew = crewReservations
+                .reservedBySource(
+                        donor.ownerUuid(), id.toString(), runtime.server().getTickCount())
+                .getOrDefault(item, 0);
+        return own + crew;
+    }
+
+    private int donorReservedFor(CompanionEntity donor, ItemMatcher matcher) {
+        return reservedForTransfer(donor, matcher.label());
     }
 
     /**
@@ -2485,7 +2497,7 @@ public final class ServerCoordination {
                 Map<String, Integer> secondReserved = new LinkedHashMap<>();
                 for (HandoffEntry line : phaseTwo.entries()) {
                     secondHeld.put(line.item(), HandoffEntries.held(giverTwo, line.item()));
-                    secondReserved.put(line.item(), HandoffValidation.reservedFor(giverTwo, line.item()));
+                    secondReserved.put(line.item(), reservedForTransfer(giverTwo, line.item()));
                 }
                 String refusal = HandoffBundle.stockRefusal(phaseTwo.entries(), secondHeld, secondReserved);
                 if (refusal == null && !HandoffValidation.hasRoom(receiverTwo, giverTwo, phaseTwo.entries())) {
@@ -2581,7 +2593,7 @@ public final class ServerCoordination {
                 Map<String, Integer> reserved = new LinkedHashMap<>();
                 for (HandoffEntry line : deliver) {
                     held.put(line.item(), HandoffEntries.held(courier, line.item()));
-                    reserved.put(line.item(), HandoffValidation.reservedFor(courier, line.item()));
+                    reserved.put(line.item(), reservedForTransfer(courier, line.item()));
                 }
                 String stock = HandoffBundle.stockRefusal(deliver, held, reserved);
                 if (stock != null) {
@@ -3579,44 +3591,10 @@ public final class ServerCoordination {
      */
     public String crewStockSummary(UUID owner, CompanionId self) {
         if (owner == null) return "";
-        java.util.List<dev.friendai.agent.coordination.CrewStock.BodyStock> bodies = new ArrayList<>();
-        Map<String, Integer> observed = new LinkedHashMap<>();
-        java.util.Set<String> seenContainers = new java.util.HashSet<>();
         long now = runtime.server().getTickCount();
-        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
-            CompanionId id = body.companionId().orElse(null);
-            if (id == null) continue;
-            Map<String, Integer> carried = new LinkedHashMap<>();
-            for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
-                var stack = body.inventory().getItem(slot);
-                if (stack == null || stack.isEmpty()) continue;
-                carried.merge(
-                        BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
-            }
-            for (var stack : List.of(body.getMainHandItem(), body.getOffhandItem())) {
-                if (stack != null && !stack.isEmpty()) {
-                    carried.merge(
-                            BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
-                }
-            }
-            // A body's own shares are reduced by what any open objective already reserved, so a second order sees the
-            // remainder instead of the same stack counted twice.
-            bodies.add(new dev.friendai.agent.coordination.CrewStock.BodyStock(
-                    id, carried, crewReservations.reservedBySource(owner, id.toString(), now)));
-            try {
-                for (var record : runtime.storage().records(body)) {
-                    if (body.level().getGameTime() - record.lastSeenTick() > 2_400L) continue;
-                    String key = record.key().dimension() + "@" + record.key().x() + ","
-                            + record.key().y() + "," + record.key().z();
-                    if (!seenContainers.add(key)) continue;
-                    record.counts().forEach((item, count) -> observed.merge(item, count, Integer::sum));
-                }
-            } catch (RuntimeException unavailable) {
-                // Remembered storage is optional context; a damaged book never hides carried facts.
-            }
-        }
-        var snapshot = new dev.friendai.agent.coordination.CrewStock.Snapshot(
-                bodies, observed, crewReservations.reservedBySource(owner, "storage", now));
+        var snapshot = crewStockSnapshot(owner, now);
+        var bodies = snapshot.bodies();
+        var observed = snapshot.storageObserved();
         if (bodies.isEmpty() && observed.isEmpty()) return "";
         StringBuilder text = new StringBuilder("Crew stock (distinct bags; not yet delivered):");
         int lines = 0;
@@ -3641,6 +3619,45 @@ public final class ServerCoordination {
             text.append(String.join(", ", entries)).append(" (verified by inspection, not yet withdrawn);");
         }
         return text.length() <= 500 ? text.toString() : text.substring(0, 499) + ".";
+    }
+
+    /** The live crew stock view with each source's existing reservations subtracted from its availability. */
+    private dev.friendai.agent.coordination.CrewStock.Snapshot crewStockSnapshot(UUID owner, long now) {
+        java.util.List<dev.friendai.agent.coordination.CrewStock.BodyStock> bodies = new ArrayList<>();
+        Map<String, Integer> observed = new LinkedHashMap<>();
+        java.util.Set<String> seenContainers = new java.util.HashSet<>();
+        for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
+            CompanionId id = body.companionId().orElse(null);
+            if (id == null) continue;
+            Map<String, Integer> carried = new LinkedHashMap<>();
+            for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
+                var stack = body.inventory().getItem(slot);
+                if (stack == null || stack.isEmpty()) continue;
+                carried.merge(
+                        BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+            }
+            for (var stack : List.of(body.getMainHandItem(), body.getOffhandItem())) {
+                if (stack != null && !stack.isEmpty()) {
+                    carried.merge(
+                            BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
+                }
+            }
+            bodies.add(new dev.friendai.agent.coordination.CrewStock.BodyStock(
+                    id, carried, crewReservations.reservedBySource(owner, id.toString(), now)));
+            try {
+                for (var record : runtime.storage().records(body)) {
+                    if (body.level().getGameTime() - record.lastSeenTick() > 2_400L) continue;
+                    String key = record.key().dimension() + "@" + record.key().x() + ","
+                            + record.key().y() + "," + record.key().z();
+                    if (!seenContainers.add(key)) continue;
+                    record.counts().forEach((item, count) -> observed.merge(item, count, Integer::sum));
+                }
+            } catch (RuntimeException unavailable) {
+                // Remembered storage is optional context; a damaged book never hides carried facts.
+            }
+        }
+        return new dev.friendai.agent.coordination.CrewStock.Snapshot(
+                bodies, observed, crewReservations.reservedBySource(owner, "storage", now));
     }
 
     /**
@@ -3944,6 +3961,29 @@ public final class ServerCoordination {
         }
     }
 
+    /**
+     * Books one branch's remaining demand across the carriers and storage that actually hold it, using CrewStock's
+     * single-allocation rule. Recomputing releases this branch's previous rows first, so a renewal never multiplies a
+     * claim or hides its own stock; other branches' claims stay additive and reduce what this branch may allocate.
+     */
+    private void reserveObjectiveStock(
+            UUID owner, ObjectiveRun run, int index, String item, int remaining, long now, long expiresAt) {
+        String scope = objectiveScope(run, index);
+        crewReservations.releaseScope(owner, scope);
+        var snapshot = crewStockSnapshot(owner, now);
+        var plan = dev.friendai.agent.coordination.CrewStock.plan(snapshot, Map.of(item, remaining));
+        Map<String, Integer> claims = new LinkedHashMap<>();
+        for (var allocation : plan.allocations()) {
+            String source = allocation.worker() == null
+                    ? "storage"
+                    : allocation.worker().toString();
+            claims.merge(source, allocation.count(), Integer::sum);
+        }
+        int missing = plan.missing().getOrDefault(item, 0);
+        if (missing > 0) claims.merge(objectiveSource(owner, item), missing, Integer::sum);
+        crewReservations.allocate(owner, scope, item, claims, now, expiresAt);
+    }
+
     private void renewObjectiveReservations() {
         if (sharedObjectives.isEmpty()) return;
         long now = runtime.server().getTickCount();
@@ -3969,14 +4009,7 @@ public final class ServerCoordination {
                 if (remaining <= 0) continue;
                 String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
                 if (item.isBlank()) continue;
-                crewReservations.reserve(
-                        owner,
-                        objectiveScope(run, index),
-                        objectiveSource(owner, item),
-                        item,
-                        remaining,
-                        now,
-                        expiresAt);
+                reserveObjectiveStock(owner, run, index, item, remaining, now, expiresAt);
             }
         }
     }
@@ -4002,12 +4035,9 @@ public final class ServerCoordination {
             if (remaining <= 0) continue;
             String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
             if (item.isBlank()) continue;
-            // Book the claim against the source that actually holds the stock: a body carrying it first, so the crew
-            // snapshot reduces that body's visible free stock instead of only a storage bucket it does not occupy;
-            // shared storage otherwise. The actual physical transfer stays on the ordinary handover path. The real
-            // tick lets a full book refuse instead of dropping another objective's live claim.
-            crewReservations.reserve(
-                    owner, objectiveScope(run, index), objectiveSource(owner, item), item, remaining, now, expiresAt);
+            // Allocate the claim across the real stock carriers and storage so each body's free stock shrinks by
+            // exactly what it promised; the ordinary handover path still performs the transfer.
+            reserveObjectiveStock(owner, run, index, item, remaining, now, expiresAt);
         }
     }
 
@@ -4340,14 +4370,7 @@ public final class ServerCoordination {
         }
         String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
         if (item.isBlank()) return;
-        crewReservations.reserve(
-                owner,
-                objectiveScope(run, index),
-                objectiveSource(owner, item),
-                item,
-                remaining,
-                now,
-                now + OBJECTIVE_RESERVATION_TICKS);
+        reserveObjectiveStock(owner, run, index, item, remaining, now, now + OBJECTIVE_RESERVATION_TICKS);
     }
 
     /** Releases claims and cancels every branch that depends on a failed or cancelled prerequisite. */
