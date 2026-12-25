@@ -65,7 +65,11 @@ public final class MemoryRetriever {
         for (String token : text.toLowerCase(java.util.Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
             if (token.length() >= 2 && !STOPWORDS.contains(token)) {
                 // Fold to a comparison form so an inflection or a plural can still meet its base word.
-                tokens.add(TokenNorm.fold(token));
+                String folded = TokenNorm.fold(token);
+                tokens.add(folded);
+                String concept = MemoryConcepts.conceptFor(token);
+                if (concept.isEmpty()) concept = MemoryConcepts.conceptFor(folded);
+                if (!concept.isEmpty()) tokens.add("@concept:" + concept);
             }
         }
         return java.util.Set.copyOf(tokens);
@@ -159,6 +163,22 @@ public final class MemoryRetriever {
             int topK,
             int maxChars,
             UnaryOperator<String> redactor) {
+        return rank(candidates, query, queryVector, vectors, topK, maxChars, redactor, Map.of());
+    }
+
+    /**
+     * The same ranking with bounded per-fact priority boosts, used to prefer explicit newer corrections when lexical
+     * evidence ties or nearly ties an older conflicting fact.
+     */
+    public static List<Candidate> rank(
+            List<Candidate> candidates,
+            String query,
+            float[] queryVector,
+            Map<Integer, float[]> vectors,
+            int topK,
+            int maxChars,
+            UnaryOperator<String> redactor,
+            Map<Integer, Double> boosts) {
         if (candidates == null
                 || candidates.isEmpty()
                 || queryVector == null
@@ -187,6 +207,9 @@ public final class MemoryRetriever {
                 continue;
             }
             double score = cosine(queryVector, vector);
+            if (boosts != null) {
+                score += boosts.getOrDefault(candidate.id(), 0.0);
+            }
             if (score < MIN_SCORE) {
                 continue;
             }

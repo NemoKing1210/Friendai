@@ -443,7 +443,9 @@ plan; there is no second scheduler.
     inside the shared deadline. MoveGenerator skips sensitive farmland/crop jump landings for ordinary routes and PathExecutor rechecks the live
     landing before a jump, keeping gentle walking access to plots. PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
     across a sensitive plot the route detoured around, while farming goals opt out. PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
-    down only inside its final stopping distance. ShiftPlanRequester runs the FreeTimePlanGate over a shift's deterministic template before spending a provider
+    down only inside its final stopping distance. MemoryRetriever and LexicalEmbedder add bounded cross-language concept tokens for retrieval, and
+    MemoryRetrieval applies a small recency/direct-source boost so newer corrections outrank older conflicting facts.
+    ShiftPlanRequester runs the FreeTimePlanGate over a shift's deterministic template before spending a provider
     consultation, ending or falling back early on stable local refusals while keeping live admission on return.
     FollowTask disables route placement for quiet default following (MoveHelper mayPlace=false), preserving carried
     materials while explicit follow orders and emergency reflexes keep their placement policy.

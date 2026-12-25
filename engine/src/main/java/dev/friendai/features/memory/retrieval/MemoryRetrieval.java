@@ -248,7 +248,14 @@ public final class MemoryRetrieval {
                 }
             }
             List<MemoryRetriever.Candidate> selected = MemoryRetriever.rank(
-                    candidates(visible), content, queryVector, vectors, settings.topK(), settings.maxChars(), clean);
+                    candidates(visible),
+                    content,
+                    queryVector,
+                    vectors,
+                    settings.topK(),
+                    settings.maxChars(),
+                    clean,
+                    recencyBoosts(visible));
             if (selected.isEmpty()) {
                 return partial ? Result.PARTIAL_NO_MATCH : Result.NO_MATCH;
             }
@@ -351,6 +358,24 @@ public final class MemoryRetrieval {
             texts.add(redactor.apply(source.text()));
         }
         return texts;
+    }
+
+    /** Small bounded boost that makes a newer owner correction beat an older conflicting fact on a tie. */
+    private static Map<Integer, Double> recencyBoosts(List<Fact> facts) {
+        long min = Long.MAX_VALUE;
+        long max = Long.MIN_VALUE;
+        for (Fact fact : facts) {
+            min = Math.min(min, fact.createdAt());
+            max = Math.max(max, fact.createdAt());
+        }
+        if (min == Long.MAX_VALUE || max <= min) return Map.of();
+        Map<Integer, Double> boosts = new java.util.LinkedHashMap<>();
+        for (Fact fact : facts) {
+            double share = (double) (fact.createdAt() - min) / (double) (max - min);
+            double boost = share * 0.08 + (fact.source() == Fact.Source.DIRECT ? 0.01 : 0.0);
+            if (boost > 0.0) boosts.put(fact.id(), boost);
+        }
+        return boosts;
     }
 
     private static List<MemoryRetriever.Candidate> candidates(List<Fact> facts) {

@@ -1169,7 +1169,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend the existing incident-to-learning path with the failed condition, scoped evidence, attempted remedy and verified outcome. Update or retire advice when a new observation contradicts it.
   **Done when.** `RecoveryIncidentBookTest` and `CompanionBrainRecoveryIncidentTest` distinguish an unrelated success from an actual workaround. In a scripted repeat of an obstructed route, the verified workaround avoids the earlier failure; opening the original route removes the stale preference for the detour.
 
-- [ ] **921. Retrieve relevant memories across paraphrases and changed preferences.**
+- [x] **921. Retrieve relevant memories across paraphrases and changed preferences.**
   **Priority.** P2.
   **Problem and observable result.** Memory ranking requires token overlap even when a remembered place or preference is referred to in different words. A stale preference can also compete with its owner's correction.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/memory/retrieval/MemoryRetriever.java:56,151,186` and `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java`.

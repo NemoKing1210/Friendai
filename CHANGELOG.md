@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.479.0] - 2026-12-24
+
+### Improved
+- Memory retrieval now recognizes bounded cross-language and paraphrase concept groups (food, containers, places, home, wood, light, seeds) alongside folded words, and slightly prioritizes newer explicit owner corrections when lexical evidence ties an older conflicting fact, while keeping visibility filtering, redaction and unrelated-fact exclusion unchanged.
+
 ## [0.478.0] - 2026-12-24
 
 ### Changed

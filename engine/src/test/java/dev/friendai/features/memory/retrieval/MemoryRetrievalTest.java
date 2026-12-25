@@ -646,4 +646,21 @@ class MemoryRetrievalTest {
         }
         return RetrievalIndex.digest(sources);
     }
+
+    @Test
+    void aCrossLanguageParaphraseSelectsTheFactAndANewerCorrectionOutranksTheOldOne() {
+        MemoryBook book = new MemoryBook();
+        book.addFact(Subject.WORLD, Category.PLACE, "Хранит еду в сундуке на кухне", OWNER, "Ann", 0, LIMITS);
+        String cross = MemoryRetrieval.prompt(
+                book, OWNER, owner(), "where is the food chest?", settings(1), new RetrievalCache(), null);
+        assertTrue(cross.contains("Хранит еду в сундуке"), cross);
+
+        MemoryBook changed = new MemoryBook();
+        changed.addFact(Subject.WORLD, Category.PLACE, "Food chest is in the kitchen", OWNER, "Ann", 10, LIMITS);
+        changed.addFact(Subject.WORLD, Category.PLACE, "Food chest is now in the cellar", OWNER, "Ann", 20, LIMITS);
+        String latest = MemoryRetrieval.prompt(
+                changed, OWNER, owner(), "where is the food chest?", settings(1), new RetrievalCache(), null);
+        assertTrue(latest.contains("cellar"), latest);
+        assertFalse(latest.contains("kitchen"), latest);
+    }
 }
