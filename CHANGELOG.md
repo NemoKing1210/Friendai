@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.0] - 2026-12-24
+
+### Changed
+- A failed speculative lookahead plan for an unchanged goal and evidence revision now cools down for a bounded interval instead of relaunching on the next idle check; a changed goal text, criteria, lessons, stage, queue epoch or deadline wakes a fresh request.
+
 ## [0.487.0] - 2026-12-24
 
 ### Changed

@@ -106,6 +106,10 @@ final class LookaheadDriver {
     private final Map<UUID, ActiveRequest> requests = new HashMap<>();
     private final Map<BodyKey, PreparedPlan> preparedPlans = new HashMap<>();
     private final Map<BodyKey, PreparedTemplate> preparedTemplates = new HashMap<>();
+    /** Bounded cooldown for an unchanged failed speculative goal request, keyed by goal and evidence revision. */
+    private final Map<String, Long> failedGoalUntilNanos = new HashMap<>();
+
+    private static final long FAILED_GOAL_BACKOFF_NANOS = 30_000_000_000L;
 
     LookaheadDriver(
             MinecraftServer server,
@@ -156,6 +160,7 @@ final class LookaheadDriver {
         requests.clear();
         preparedPlans.clear();
         preparedTemplates.clear();
+        failedGoalUntilNanos.clear();
     }
 
     /** Once-per-second check for every loaded companion; bounded work and never runs for a removed body. */
@@ -430,6 +435,13 @@ final class LookaheadDriver {
                 || stage.unmet().isEmpty()) {
             return;
         }
+        String failureKey = goalFailureKey(owner, companion, stage, goalSnapshot, queue);
+        long nowNanos = System.nanoTime();
+        Long retryAt = failedGoalUntilNanos.get(failureKey);
+        if (retryAt != null && retryAt > nowNanos) {
+            brains.plannerDebug(owner, "preparedPlan.skipped cooldown goal #" + stage.goalId());
+            return;
+        }
         List<Job> jobs = queue.jobsOfPlan(stage.planId());
         var planRecord = queue.plan(stage.planId());
         var definition = planRecord
@@ -485,6 +497,35 @@ final class LookaheadDriver {
                 () -> onGoalAnswer(owner, companion, active, goalSnapshot, actor, proposal, error)));
     }
 
+    private static String goalFailureKey(
+            UUID owner, CompanionEntity companion, LookaheadPolicy.GoalStage stage, Goal goal, JobQueue queue) {
+        String body = companion
+                .companionId()
+                .map(CompanionId::toString)
+                .orElse(companion.getUUID().toString());
+        return owner
+                + "|"
+                + body
+                + "|"
+                + stage.goalId()
+                + "|"
+                + stage.planId()
+                + "|"
+                + QueueEpoch.of(queue, stage.planId())
+                + "|"
+                + stage.unmet()
+                + "|"
+                + goal.text()
+                + "|"
+                + goal.criteria()
+                + "|"
+                + goal.lessons()
+                + "|"
+                + goal.deadlineTick()
+                + "|"
+                + goal.order();
+    }
+
     private void onGoalAnswer(
             UUID owner,
             CompanionEntity companion,
@@ -505,6 +546,18 @@ final class LookaheadDriver {
                         PlanFailure.unwrap(error) instanceof PlannerException planner ? planner.failure() : null;
                 String code =
                         failure == null ? "REQUEST_FAILED" : failure.code().name();
+                Goal failedSnapshot =
+                        goals.board(owner).find(active.subject().goalId()).orElse(null);
+                if (failedSnapshot != null) {
+                    String key = goalFailureKey(
+                            owner,
+                            companion,
+                            active.subject(),
+                            failedSnapshot,
+                            companion.executionCoordinator().queue());
+                    if (failedGoalUntilNanos.size() > 64) failedGoalUntilNanos.clear();
+                    failedGoalUntilNanos.put(key, System.nanoTime() + FAILED_GOAL_BACKOFF_NANOS);
+                }
                 brains.logPlanner(owner, companion, new PlannerAttempt(subject, 1, "failed", code, durationMs, 0L));
                 brains.plannerDebug(
                         owner,
@@ -539,6 +592,7 @@ final class LookaheadDriver {
             return;
         }
         BodyKey key = bodyKey(owner, companion);
+        failedGoalUntilNanos.remove(goalFailureKey(owner, companion, active.subject(), goalSnapshot, currentQueue));
         preparedPlans.put(
                 key,
                 new PreparedPlan(

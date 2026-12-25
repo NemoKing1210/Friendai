@@ -1397,7 +1397,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `LlmClientTest` verifies every serialized planner send stays within the ceiling. `LlmPlannerTest` verifies truncation, compact repair, exhausted time and cancellation. Compare oversized replies, physical sends and time to validated plan in the same recorded workload and profile.
 
-- [ ] **945. Stop repeating the same failed lookahead and reuse useful in-flight preparation.**
+- [x] **945. Stop repeating the same failed lookahead and reuse useful in-flight preparation.**
 
   **Problem and observable result.** A failed speculative plan for an unchanged goal is eligible again as soon as its request leaves the in-flight map. It can occupy the provider repeatedly while current work or a repair proceeds. Conversely, when the current stage ends just before a valid speculative answer is ready, the boundary only consumes an already prepared plan. Reuse an equivalent, still-valid request across that boundary where possible and cool down an unchanged failed request.
 
