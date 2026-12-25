@@ -1427,7 +1427,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `FreeTimeTests` shows no remote send for a shift ruled out at both submission and admission. If night falls while a valid search proposal is in flight, it is still refused on return. Compare avoidable planner sends and time to useful work in the same guarded scenarios.
 
-- [ ] **948. Send a concise planner context for the current stage.**
+- [x] **948. Send a concise planner context for the current stage.**
 
   **Problem and observable result.** The current planner prompt limits output and the tool digest, but many consultations still carry a broad tool list and substantial world, memory and queue context. Simple stages should send the facts and tool families that can change the next decision. Keep enough evidence to resolve the owner's references and use an explicit broader pass only when needed.
 

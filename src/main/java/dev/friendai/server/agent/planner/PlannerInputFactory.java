@@ -277,6 +277,9 @@ public final class PlannerInputFactory {
             }
         }
         Set<String> scoped = PlannerScope.toolNames(subject, groups, planStepTools, declaredStepTools);
+        if (subject instanceof PlanSubject.ActiveGoal && objective.stage() != null) {
+            scoped.retainAll(PlannerScope.stageToolNames(objective.stage().objective(), groups));
+        }
         Map<String, TaskToolDefinition> visible = new LinkedHashMap<>();
         source.forEach((name, definition) -> {
             if (!denied.contains(name) && caller.access().allows(definition.minAccess())) {
@@ -295,7 +298,9 @@ public final class PlannerInputFactory {
         });
         CompanionGuardFacts facts = new CompanionGuardFacts(companion);
         facts.refresh();
-        String queue = QueueText.show(queue(), facts, null, 20, false);
+        // Keep the queue block focused on the current work: the plan being repaired or the shortest recent view,
+        // bounded so a long history cannot crowd out the facts the current stage needs to decide.
+        String queue = QueueText.truncate(QueueText.show(queue(), facts, null, 8, false), 1600);
         List<PlaceQuery.Result> known = List.of();
         if (settings.places.enabled && caller.access().allows(AccessLevel.TRUSTED)) {
             var at = companion.blockPosition();
@@ -333,9 +338,24 @@ public final class PlannerInputFactory {
                 targetPlanId == 0 ? "" : PlanFingerprint.of(queue(), targetPlanId),
                 pendingNodePath,
                 normalizers,
-                dialogue.dialogue(),
-                dialogue.remembered(),
+                tail(dialogue.dialogue(), 12),
+                bounded(dialogue.remembered(), 2400),
                 shape(subject));
+    }
+
+    /** The most recent lines of a long exchange, keeping the current referents without replaying all history. */
+    private static List<String> tail(List<String> lines, int limit) {
+        if (lines == null || lines.size() <= limit) return lines == null ? List.of() : lines;
+        return List.copyOf(lines.subList(lines.size() - limit, lines.size()));
+    }
+
+    /** A bounded evidence block, cut cleanly at a line boundary when possible. */
+    private static String bounded(String text, int limit) {
+        if (text == null || text.length() <= limit) return text == null ? "" : text;
+        String cut = text.substring(0, limit);
+        int newline = cut.lastIndexOf('\n');
+        if (newline > limit / 2) cut = cut.substring(0, newline);
+        return cut + "...";
     }
 
     private JobQueue queue() {

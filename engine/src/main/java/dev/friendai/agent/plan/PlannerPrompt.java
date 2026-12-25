@@ -107,56 +107,78 @@ public final class PlannerPrompt {
                 .assemble(context);
     }
 
-    /** @param redact removes configured secrets from the text before it leaves the server */
-    public static String user(PlannerInput in, UnaryOperator<String> redact) {
-        StringBuilder out = new StringBuilder("Goal: ").append(in.goal().text()).append('\n');
+    /** The bounded context sections the user prompt is assembled from, in prompt order. */
+    public static java.util.Map<String, String> sections(PlannerInput in, UnaryOperator<String> redact) {
+        java.util.Map<String, String> sections = new java.util.LinkedHashMap<>();
+        StringBuilder goal =
+                new StringBuilder("Goal: ").append(in.goal().text()).append('\n');
         if (!in.pendingNodePath().isBlank()) {
-            out.append("Pending action: ").append(in.pendingNodePath()).append('\n');
+            goal.append("Pending action: ").append(in.pendingNodePath()).append('\n');
         }
         if (!in.goal().criteria().isEmpty()) {
-            out.append("Done when:\n");
+            goal.append("Done when:\n");
             for (Criterion c : in.goal().criteria()) {
-                out.append("- ").append(c.text()).append('\n');
+                goal.append("- ").append(c.text()).append('\n');
             }
         }
         if (in.goal().stage() != null) {
-            out.append("Current stage: ")
+            goal.append("Current stage: ")
                     .append(in.goal().stage().objective())
                     .append(" (done when: ")
                     .append(in.goal().stage().doneWhen().describe())
                     .append(")\n");
         }
-        out.append("World:\n").append(in.world()).append('\n');
+        sections.put("goal", goal.toString());
+        sections.put("world", "World:\n" + in.world() + '\n');
         if (!in.dialogue().isEmpty()) {
-            out.append("Dialogue so far, oldest first:\n");
+            StringBuilder dialogue = new StringBuilder("Dialogue so far, oldest first:\n");
             for (String line : in.dialogue()) {
-                out.append("- ").append(line).append('\n');
+                dialogue.append("- ").append(line).append('\n');
             }
+            sections.put("dialogue", dialogue.toString());
         }
         if (!in.remembered().isBlank()) {
-            out.append("What you remember about the owner and this world:\n")
-                    .append(in.remembered())
-                    .append('\n');
+            sections.put("remembered", "What you remember about the owner and this world:\n" + in.remembered() + '\n');
         }
         if (!in.verified().isEmpty()) {
-            out.append("Already verified by earlier tasks:\n");
+            StringBuilder verified = new StringBuilder("Already verified by earlier tasks:\n");
             for (int i = 0; i < Math.min(8, in.verified().size()); i++) {
-                out.append("- ").append(in.verified().get(i)).append('\n');
+                verified.append("- ").append(in.verified().get(i)).append('\n');
             }
+            sections.put("verified", verified.toString());
         }
         if (!in.knowledge().isBlank()) {
-            out.append("Known places and resources:\n").append(in.knowledge()).append('\n');
+            sections.put("knowledge", "Known places and resources:\n" + in.knowledge() + '\n');
         }
-        in.queueState()
-                .ifPresent(queue -> out.append("Current queue:\n").append(queue).append('\n'));
+        in.queueState().ifPresent(queue -> sections.put("queue", "Current queue:\n" + queue + '\n'));
         if (!in.lessons().isEmpty()) {
-            out.append("Lessons so far:\n");
-            in.lessons().forEach(l -> out.append("- ").append(l).append('\n'));
+            StringBuilder lessons = new StringBuilder("Lessons so far:\n");
+            in.lessons().forEach(l -> lessons.append("- ").append(l).append('\n'));
+            sections.put("lessons", lessons.toString());
         }
         if (!in.failure().isBlank()) {
-            out.append("What just failed:\n").append(in.failure()).append('\n');
+            sections.put("failure", "What just failed:\n" + in.failure() + '\n');
         }
-        out.append("Tools:\n").append(in.toolDigest());
-        return redact.apply(out.toString());
+        sections.put("tools", "Tools:\n" + in.toolDigest());
+        // Redact each section once so a secret in one field never travels and diagnostics can account for it.
+        java.util.Map<String, String> clean = new java.util.LinkedHashMap<>();
+        sections.forEach((key, text) -> clean.put(key, redact.apply(text)));
+        return java.util.Collections.unmodifiableMap(clean);
+    }
+
+    /** Per-section character sizes of the redacted planner prompt, for measuring context cost without logging it. */
+    public static java.util.Map<String, Integer> breakdown(PlannerInput in, UnaryOperator<String> redact) {
+        java.util.Map<String, Integer> sizes = new java.util.LinkedHashMap<>();
+        sections(in, redact).forEach((key, text) -> sizes.put(key, text.length()));
+        return java.util.Collections.unmodifiableMap(sizes);
+    }
+
+    /** @param redact removes configured secrets from the text before it leaves the server */
+    public static String user(PlannerInput in, UnaryOperator<String> redact) {
+        StringBuilder out = new StringBuilder();
+        for (String text : sections(in, redact).values()) {
+            out.append(text);
+        }
+        return out.toString();
     }
 }

@@ -94,4 +94,39 @@ class PlannerScopeTest {
         assertFalse(PlannerScope.builds("mine_blocks", ToolGroup.GATHERING));
         assertFalse(PlannerScope.builds("unknown", null));
     }
+
+    @Test
+    void aSimpleDeclaredStageShortlistsItsFamilyWhileAnUncertainStageKeepsEveryTool() {
+        Map<String, ToolGroup> tools = Map.of(
+                "obtain_item", ToolGroup.OBTAIN,
+                "craft_item", ToolGroup.CRAFTING,
+                "place_block", ToolGroup.BUILDING,
+                "build_structure", ToolGroup.STRUCTURE,
+                "breed_animals", ToolGroup.ANIMALS,
+                "trade_item", ToolGroup.TRADING,
+                "smelt_items", ToolGroup.COOKING,
+                "wait", ToolGroup.BODY);
+
+        Set<String> carry = PlannerScope.stageToolNames("carry 3 iron ingots", tools);
+        assertTrue(carry.contains("obtain_item"), carry.toString());
+        assertTrue(carry.contains("craft_item"), carry.toString());
+        assertFalse(carry.contains("breed_animals"), carry.toString());
+        assertFalse(carry.contains("trade_item"), carry.toString());
+
+        Set<String> build = PlannerScope.stageToolNames("place torches around home", tools);
+        assertTrue(build.contains("place_block") && build.contains("build_structure"), build.toString());
+        assertFalse(build.contains("breed_animals"), build.toString());
+
+        assertEquals(
+                ALL_TOOLS,
+                PlannerScope.stageToolNames(
+                        "do whatever seems best?",
+                        Map.of(
+                                "mine_blocks", ToolGroup.GATHERING,
+                                "mine_block_at", ToolGroup.GATHERING,
+                                "wait", ToolGroup.BODY,
+                                "go_to_place", ToolGroup.PLACE)));
+        assertEquals(
+                ALL_TOOLS, PlannerScope.stageToolNames("follow the leader", TOOLS), "crew work keeps the wider path");
+    }
 }

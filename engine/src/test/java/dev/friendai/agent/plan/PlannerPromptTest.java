@@ -1,5 +1,6 @@
 package dev.friendai.agent.plan;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -271,5 +272,30 @@ class PlannerPromptTest {
                 text -> text);
         assertFalse(user.contains("Dialogue so far"), user);
         assertFalse(user.contains("What you remember"), user);
+    }
+
+    @Test
+    void thePromptBreakdownAccountsForEverySectionAndTotal() {
+        PlannerInput in = PlannerInput.promptOnly(
+                goal(),
+                "Position: 1 2 3",
+                "- jump {}",
+                "iron near the river",
+                Optional.of("job #1 jump"),
+                List.of("no axe"),
+                "missing 3 minecraft:iron_ingot");
+        var breakdown = PlannerPrompt.breakdown(in, text -> text);
+        String user = PlannerPrompt.user(in, text -> text);
+
+        assertTrue(breakdown.containsKey("goal"), breakdown.toString());
+        assertTrue(breakdown.containsKey("world"), breakdown.toString());
+        assertTrue(breakdown.containsKey("knowledge"), breakdown.toString());
+        assertTrue(breakdown.containsKey("queue"), breakdown.toString());
+        assertTrue(breakdown.containsKey("lessons"), breakdown.toString());
+        assertTrue(breakdown.containsKey("failure"), breakdown.toString());
+        assertTrue(breakdown.containsKey("tools"), breakdown.toString());
+        assertEquals(
+                user.length(),
+                breakdown.values().stream().mapToInt(Integer::intValue).sum());
     }
 }

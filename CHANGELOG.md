@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.17] - 2026-12-25
+
+### Changed
+- The planner request now sends a bounded queue block, the most recent dialogue lines and a bounded memory block, with per-section size breakdown available for measurement; a declared active-goal stage shortlists the tool families its wording needs while uncertain or mixed stages keep the full tool list.
+
 ## [0.488.16] - 2026-12-25
 
 ### Changed
