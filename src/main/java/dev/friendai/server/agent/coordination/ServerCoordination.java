@@ -3970,6 +3970,14 @@ public final class ServerCoordination {
             }
             if (index < 0 || index >= run.branches.size()) continue;
             ObjectiveBranch spec = run.branches.get(index);
+            if (run.autonomous && isBuildTool(spec.tool()) && !runtime.config().autonomy.allowBuilding) {
+                run.board.block(branch.id(), "autonomous building is switched off");
+                continue;
+            }
+            if (run.autonomous && !objectiveTargetAllowed(owner, spec)) {
+                run.board.block(branch.id(), "the autonomous target is outside the approved travel limits");
+                continue;
+            }
             CompanionEntity worker = run.autonomous
                     ? autonomousObjectiveWorker(owner, spec.workerName(), run)
                     : objectiveWorker(owner, spec.workerName());
@@ -4049,7 +4057,57 @@ public final class ServerCoordination {
         }
     }
 
+    /** Autonomous objective branches stay inside the owner's live approved travel limits before dispatch. */
+    private boolean objectiveTargetAllowed(UUID owner, ObjectiveBranch spec) {
+        if (spec == null || spec.args() == null) return true;
+        var first = runtime.companions().loadedForOwner(owner);
+        if (first.isEmpty()) return false;
+        CompanionEntity body = first.getFirst();
+        var config = runtime.config();
+        var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(config.autonomy.toSettings());
+        if (policy.travelLimitBlocks() <= 0) return true;
+        var places = runtime.placeService().book(body).all();
+        String dimension = body.level().dimension().identifier().toString();
+        var args = spec.args();
+        if (args.has("x")
+                && args.has("y")
+                && args.has("z")
+                && args.get("x").isJsonPrimitive()
+                && args.get("y").isJsonPrimitive()
+                && args.get("z").isJsonPrimitive()) {
+            try {
+                var at = new dev.friendai.foundation.spatial.Pos(
+                        (int) Math.floor(args.get("x").getAsDouble()),
+                        (int) Math.floor(args.get("y").getAsDouble()),
+                        (int) Math.floor(args.get("z").getAsDouble()));
+                if (dev.friendai.agent.autonomy.AutonomyBounds.travelRefusal(policy, places, dimension, at) != null) {
+                    return false;
+                }
+            } catch (RuntimeException invalid) {
+                return false;
+            }
+        }
+        if (args.has("place") && args.get("place").isJsonPrimitive()) {
+            String name = args.get("place").getAsString();
+            for (var place : places) {
+                if (place.name().equalsIgnoreCase(name)
+                        || place.aliases().stream().anyMatch(a -> a.equalsIgnoreCase(name))) {
+                    var at = new dev.friendai.foundation.spatial.Pos(
+                            place.anchor().x(),
+                            place.anchor().y(),
+                            place.anchor().z());
+                    if (dev.friendai.agent.autonomy.AutonomyBounds.travelRefusal(policy, places, dimension, at)
+                            != null) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
     private CompanionEntity autonomousObjectiveWorker(UUID owner, String workerName, ObjectiveRun run) {
+        // A stopped sibling is never restarted by an autonomous objective; only new owner work releases its stop.
         Set<CompanionId> busy = new HashSet<>();
         for (var branch : run.board.branches()) {
             if (branch.state() == dev.friendai.agent.coordination.TeamObjective.State.ADMITTED
@@ -4065,13 +4123,14 @@ public final class ServerCoordination {
                     .orElse(null);
             if (entry != null && !busy.contains(entry.id())) {
                 CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
-                if (eligibleObjectiveWorker(body)) return body;
+                if (eligibleObjectiveWorker(body)
+                        && !body.executionCoordinator().stoppedByOrder()) return body;
             }
         }
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
             CompanionId id = body.companionId().orElse(null);
             if (id == null || busy.contains(id)) continue;
-            if (eligibleObjectiveWorker(body)) return body;
+            if (eligibleObjectiveWorker(body) && !body.executionCoordinator().stoppedByOrder()) return body;
         }
         return null;
     }

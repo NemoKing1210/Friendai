@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.463.0] - 2026-12-24
+
+### Fixed
+- Autonomous shared objectives no longer select or restart a sibling under an owner stop, recheck the live building switch before dispatching a building branch, and reject branch targets outside the owner's approved travel limits.
+
 ## [0.462.0] - 2026-12-24
 
 ### Fixed

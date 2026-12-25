@@ -987,7 +987,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `ToolTests` issues a sorter request and observes real items reach the correct two chests. Missing materials and a protected or occupied footprint refuse without modifying the site. A failed sorting check cannot report a working sorter.
 
-- [ ] **895. Preserve owner stops and autonomy limits in shared objectives.**
+- [x] **895. Preserve owner stops and autonomy limits in shared objectives.**
   **Priority.** P0.
   **Problem and observable result.** A free-time objective dispatches team jobs as owner orders. A stopped sibling can start working again, and a dependent branch can ignore updated travel or building limits.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:3623,3988,4017,4077` and `src/main/java/dev/friendai/server/execution/ExecutionCoordinator.java:1162,1203,1549,2262`.
