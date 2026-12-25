@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.477.0] - 2026-12-24
+
+### Fixed
+- Retargeting a walking route now suspends the old executor's uncommitted breaks and placements while the replacement search runs, preserving safe walking momentum and already committed effects without making stale terrain edits.
+
 ## [0.476.0] - 2026-12-24
 
 ### Fixed

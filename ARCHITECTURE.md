@@ -429,7 +429,8 @@ plan; there is no second scheduler.
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
     `stopAutonomousObjective` cancels only that autonomous board and its jobs; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
     body plays it through the existing gesture path when free and near the giver, honouring idleGestures and a cooldown.
-    EntityApproach tries a bounded ring of reachable contact stances when the direct entity position is blocked and
+    Navigator pauses PathExecutor terrain edits when a new goal starts a replacement search, keeping safe walking momentum
+    while stopping obsolete uncommitted breaks and placements. EntityApproach tries a bounded ring of reachable contact stances when the direct entity position is blocked and
     replans on a floor change during alignment. FlightNavigator retargets a materially moved destination from the current checked position with a bounded cooldown
     and validates arrival against the live requested point, keeping the walked prefix and collision-safe search limits.
     RouteMetrics records vertical travel, net displacement, wasted loop travel and opt-in braking ticks beside the

@@ -289,6 +289,11 @@ public final class Navigator {
         bestHeuristic = goal.heuristic(node(), CostModel.DEFAULTS);
         probing = false;
         gatherRounds = 0;
+        if (executor != null) {
+            // The previous route may keep carrying the body while the replacement search runs, but its uncommitted
+            // breaks and placements belong to the obsolete goal and must stop now.
+            executor.pauseTerrainEdits(true);
+        }
         startSearch();
         if (executor == null) {
             state = State.SEARCHING;

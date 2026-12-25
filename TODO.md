@@ -1337,7 +1337,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `EntityApproachTest` and a focused `PathingTests` or `BoatTests` fixture cover an entity beside a fence opening and one that walks up a step during the approach. Verify actual arrival on the reachable side, no interaction through the barrier, and bounded failure when no stance exists.
 
-- [ ] **939. Stop terrain edits on an obsolete route while a moving target is replanned.**
+- [x] **939. Stop terrain edits on an obsolete route while a moving target is replanned.**
 
   **Problem and observable result.** Keeping an old walking route briefly while a new one is computed avoids stuttering. The old executor can also continue a planned break or placement during that overlap, even though its destination has moved. When the target changes direction, the companion should preserve safe walking momentum where useful and stop stale world edits until the new route justifies them.
 

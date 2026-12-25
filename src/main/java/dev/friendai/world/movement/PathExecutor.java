@@ -143,6 +143,8 @@ public final class PathExecutor {
     private @Nullable Pos obstructedPlacement;
 
     private @Nullable Pos obstructedStepTo;
+    /** Retargeting suspended uncommitted terrain edits while the old walking route may still carry momentum. */
+    private boolean terrainEditsPaused;
     /** The drop of a just-broken cell, taken at the feet once the vanilla pickup delay has run out. */
     private DropSettle settle;
     /** Ticks between two pickup scans; the delay is ten ticks, so every other tick is enough and halves the scans. */
@@ -229,6 +231,11 @@ public final class PathExecutor {
         return brokenBlocks;
     }
 
+    /** Suspends or resumes uncommitted breaks and placements without discarding the walking route. */
+    public void pauseTerrainEdits(boolean paused) {
+        this.terrainEditsPaused = paused;
+    }
+
     /** The cell whose placement was persistently blocked by a body on the last failed step, or null. */
     public @Nullable Pos obstructedPlacement() {
         return obstructedPlacement;
@@ -299,6 +306,17 @@ public final class PathExecutor {
         }
         if (companion.getY() < lowestY - 1.0) {
             return fail(c);
+        }
+        if (terrainEditsPaused) {
+            if (action != null) {
+                action.stop(c);
+                action = null;
+            }
+            if (phase == Phase.BREAK || phase == Phase.PLACE) {
+                // The old route is obsolete while its replacement search runs: keep safe walking momentum, but no
+                // new stale block edits until the new route justifies them.
+                return State.RUNNING;
+            }
         }
         return switch (phase) {
             case CHECK -> {
@@ -407,6 +425,13 @@ public final class PathExecutor {
     }
 
     private State breakCell(TaskContext c) {
+        if (terrainEditsPaused) {
+            if (action != null) {
+                action.stop(c);
+                action = null;
+            }
+            return State.RUNNING;
+        }
         Pos pos = breaks.get(0);
         PathStep step = path.steps().get(index);
         if (!guard.allowBreak(c, step, pos)) {
@@ -440,6 +465,7 @@ public final class PathExecutor {
     }
 
     private State place(TaskContext c, PathStep step) {
+        if (terrainEditsPaused) return State.RUNNING;
         CompanionEntity companion = c.companion();
         if (placeTicks > PLACE_TIMEOUT) {
             return fail(c);
