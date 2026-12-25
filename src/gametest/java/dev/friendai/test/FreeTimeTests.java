@@ -4627,4 +4627,129 @@ public class FreeTimeTests {
             h.assertValueEqual(c.inventory().countItem(Items.COAL), 0, "carried coal was loaded");
         });
     }
+
+    /** Standing owner material agreements pick a default wood and keep a scoped exception for one shed. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void standingAgreementsPickDefaultWoodAndScopedException(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var book = GameTestSupport.runtime(h).memory().book(owner);
+        book.addFact(
+                dev.friendai.features.memory.Subject.WORLD,
+                dev.friendai.features.memory.Category.PREFERENCE,
+                "Use spruce by default for buildings",
+                owner,
+                "owner",
+                0,
+                dev.friendai.features.memory.MemoryLimits.DEFAULTS);
+        book.addFact(
+                dev.friendai.features.memory.Subject.WORLD,
+                dev.friendai.features.memory.Category.PREFERENCE,
+                "Use oak for the shed",
+                owner,
+                "owner",
+                1,
+                dev.friendai.features.memory.MemoryLimits.DEFAULTS);
+        var houseSpec = new com.google.gson.JsonObject();
+        houseSpec.addProperty("type", "house");
+        houseSpec.addProperty("name", "house");
+        var shedSpec = new com.google.gson.JsonObject();
+        shedSpec.addProperty("type", "house");
+        shedSpec.addProperty("name", "shed");
+
+        var house = dev.friendai.features.construction.minecraft.build.LocalPalette.choose(
+                h.getLevel(), c, c.blockPosition(), houseSpec);
+        var shed = dev.friendai.features.construction.minecraft.build.LocalPalette.choose(
+                h.getLevel(), c, c.blockPosition(), shedSpec);
+        h.assertValueEqual(house.wood().family(), "spruce", "the default agreement chooses spruce");
+        h.assertValueEqual(shed.wood().family(), "oak", "the shed exception chooses oak");
+        var next = dev.friendai.features.construction.minecraft.build.LocalPalette.choose(
+                h.getLevel(), c, c.blockPosition(), houseSpec);
+        h.assertValueEqual(next.wood().family(), "spruce", "the next building keeps the spruce default");
+
+        book.addFact(
+                dev.friendai.features.memory.Subject.WORLD,
+                dev.friendai.features.memory.Category.PREFERENCE,
+                "Use birch for the shed",
+                owner,
+                "owner",
+                2,
+                dev.friendai.features.memory.MemoryLimits.DEFAULTS);
+        h.assertValueEqual(
+                dev.friendai.features.construction.minecraft.build.LocalPalette.choose(
+                                h.getLevel(), c, c.blockPosition(), shedSpec)
+                        .wood()
+                        .family(),
+                "birch",
+                "changing the scoped agreement changes only the shed");
+        h.assertValueEqual(
+                dev.friendai.features.construction.minecraft.build.LocalPalette.choose(
+                                h.getLevel(), c, c.blockPosition(), houseSpec)
+                        .wood()
+                        .family(),
+                "spruce",
+                "the default is still spruce");
+        h.succeed();
+    }
+
+    /** A standing stock agreement protects its selected container from autonomous withdrawals until changed. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void standingStockAgreementProtectsSelectedChestForAutonomousWithdrawals(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        OnlineCrew crew = onlineCrew(h, "agreement-stock");
+        var runtime = GameTestSupport.runtime(h);
+        h.setBlock(new BlockPos(3, 2, 3), Blocks.CHEST);
+        rememberPlace(h, crew.first(), "pantry", PlaceKind.STORAGE, 3, 2, 3, 2);
+        BlockPos chestPos = h.absolutePos(new BlockPos(3, 2, 3));
+        Container chest = chest(h, 3, 2, 3);
+        chest.setItem(0, new ItemStack(Items.SPRUCE_LOG, 20));
+        chest.setChanged();
+        var book = runtime.memory().book(crew.owner());
+        book.addFact(
+                dev.friendai.features.memory.Subject.WORLD,
+                dev.friendai.features.memory.Category.PREFERENCE,
+                "Keep 12 spruce logs in the chest at " + chestPos.getX() + " " + chestPos.getY() + " "
+                        + chestPos.getZ(),
+                crew.owner(),
+                "owner",
+                0,
+                dev.friendai.features.memory.MemoryLimits.DEFAULTS);
+        String args = "\"item\":\"minecraft:spruce_log\",\"count\":10,\"x\":" + chestPos.getX() + ",\"y\":"
+                + chestPos.getY() + ",\"z\":" + chestPos.getZ();
+        String steps = "[{\"tool\":\"take_items\",\"args\":{" + args + "}}]";
+        long firstPlan = shiftPlan(h, crew.first(), steps);
+        long[] phase = {0, 0};
+        h.succeedWhen(() -> {
+            crew.first().executionCoordinator().tick();
+            if (phase[0] == 0) {
+                h.assertTrue(
+                        crew.first().executionCoordinator().queue().archives().stream()
+                                .anyMatch(record -> record.id() == firstPlan),
+                        "waiting for the first autonomous withdrawal");
+                h.assertValueEqual(count(chest, Items.SPRUCE_LOG), 12, "the 12-log agreement keeps the chest stock");
+                h.assertValueEqual(crew.first().inventory().countItem(Items.SPRUCE_LOG), 8, "only the surplus moved");
+                book.addFact(
+                        dev.friendai.features.memory.Subject.WORLD,
+                        dev.friendai.features.memory.Category.PREFERENCE,
+                        "Keep 5 spruce logs in the chest at " + chestPos.getX() + " " + chestPos.getY() + " "
+                                + chestPos.getZ(),
+                        crew.owner(),
+                        "owner",
+                        1,
+                        dev.friendai.features.memory.MemoryLimits.DEFAULTS);
+                phase[1] = shiftPlan(h, crew.second(), steps.replace("\"count\":10", "\"count\":7"));
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for the changed agreement withdrawal");
+                return;
+            }
+            crew.second().executionCoordinator().tick();
+            h.assertTrue(
+                    crew.second().executionCoordinator().queue().archives().stream()
+                            .anyMatch(record -> record.id() == phase[1]),
+                    "waiting for the changed agreement withdrawal");
+            h.assertValueEqual(count(chest, Items.SPRUCE_LOG), 5, "the changed agreement protects 5 logs");
+            h.assertValueEqual(crew.second().inventory().countItem(Items.SPRUCE_LOG), 7, "the new surplus moved");
+        });
+    }
 }

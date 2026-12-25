@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.27] - 2026-12-25
+
+### Changed
+- Standing owner agreements now apply a default building wood with project-scoped exceptions and protect an exact amount of stock in a selected storage container from autonomous withdrawals; later statements and explicit removals change the decision within their scope, while owner orders keep normal access.
+
 ## [0.488.26] - 2026-12-25
 
 ### Changed

@@ -1190,7 +1190,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend existing crew perception or resource-site evidence with source, site, dimension, observed tick and verification scope. Share only relevant authorized observations and refresh or invalidate the observation when contradicted.
   **Done when.** `TeamDelegationTests` has one sibling observe a blocked farm entrance and another choose a verified alternate route without repeating the failed approach. Opening the entrance supersedes the older report. The same coordinates in another dimension and another owner's private observations do not affect the route.
 
-- [ ] **924. Apply standing owner agreements with explicit scope and exceptions.**
+- [x] **924. Apply standing owner agreements with explicit scope and exceptions.**
   **Priority.** P2. Use 915 for order scope and 921 for contextual recall.
   **Problem and observable result.** A preference, a one-project exception and a mandatory stock rule should each affect the decisions the owner intended, including after reload.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/features/memory/MemoryActions.java`, `engine/src/main/java/dev/friendai/features/memory/MemoryBook.java`, and `engine/src/main/java/dev/friendai/agent/autonomy/AutonomySettings.java`.

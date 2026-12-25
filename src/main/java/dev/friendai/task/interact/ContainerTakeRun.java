@@ -189,7 +189,21 @@ public final class ContainerTakeRun {
                 if (context.autonomous()) {
                     Map<String, Integer> floors = SpendingFloors.of(
                             context.companion().serverSettings().autonomy());
-                    if (!floors.isEmpty()) {
+                    java.util.List<dev.friendai.features.memory.OwnerAgreements.StockRule> agreements =
+                            java.util.List.of();
+                    java.util.UUID owner = context.companion().ownerUuid();
+                    if (owner != null && context.level() != null) {
+                        try {
+                            agreements = dev.friendai.features.memory.OwnerAgreements.stockRules(
+                                    context.memory().book(owner));
+                        } catch (RuntimeException unavailable) {
+                            agreements = java.util.List.of();
+                        }
+                    }
+                    if (!floors.isEmpty() || !agreements.isEmpty()) {
+                        String dimension = context.level() == null
+                                ? ""
+                                : context.level().dimension().identifier().toString();
                         Map<String, Integer> counts = new LinkedHashMap<>();
                         for (int slot = 0; slot < container.getContainerSize(); slot++) {
                             var stack = container.getItem(slot);
@@ -203,7 +217,11 @@ public final class ContainerTakeRun {
                         }
                         int above = 0;
                         for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-                            above += Math.max(0, entry.getValue() - SpendingFloors.floor(floors, entry.getKey()));
+                            int keep = Math.max(
+                                    SpendingFloors.floor(floors, entry.getKey()),
+                                    dev.friendai.features.memory.OwnerAgreements.floorFor(
+                                            agreements, dimension, at.getX(), at.getY(), at.getZ(), entry.getKey()));
+                            above += Math.max(0, entry.getValue() - keep);
                         }
                         allowed = Math.min(allowed, above);
                     }

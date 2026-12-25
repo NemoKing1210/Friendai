@@ -49,6 +49,9 @@ public final class LocalPalette {
         if (wood.equalsIgnoreCase("auto")) {
             wood = "";
         }
+        if (wood.isBlank()) {
+            wood = agreedWood(companion, spec);
+        }
         return ConstructionPalette.choose(
                 new ConstructionPalette.Input(
                         biome,
@@ -121,8 +124,9 @@ public final class LocalPalette {
         if (allSupported) {
             return List.of();
         }
+        String agreed = agreedWood(companion, specForAdvice(level, companion, anchor));
         ConstructionPalette.Choice suggested = ConstructionPalette.choose(
-                new ConstructionPalette.Input(biome, local, Map.of(), stock, "", null, null, null),
+                new ConstructionPalette.Input(biome, local, Map.of(), stock, agreed, null, null, null),
                 BlueprintResolver.knownState());
         String suggestedFamily = suggested.wood().family();
         if (sources.contains(suggestedFamily)) {
@@ -130,6 +134,27 @@ public final class LocalPalette {
         }
         return List.of("palette: " + suggestedFamily + " (" + describe(suggested) + ") is available here; planned "
                 + String.join("/", sources) + " may be missing locally");
+    }
+
+    private static JsonObject specForAdvice(ServerLevel level, CompanionEntity companion, BlockPos anchor) {
+        JsonObject spec = new JsonObject();
+        spec.addProperty("name", "");
+        return spec;
+    }
+
+    /** A standing owner material agreement for this building name, or a scoped exception, when one exists. */
+    private static String agreedWood(CompanionEntity companion, JsonObject spec) {
+        if (companion == null || companion.ownerUuid() == null || companion.level() == null) return "";
+        var server = companion.level().getServer();
+        if (server == null) return "";
+        var runtime =
+                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server).orElse(null);
+        if (runtime == null) return "";
+        String project = text(spec, "name");
+        if (project.isBlank()) project = text(spec, "type");
+        return dev.friendai.features.memory.OwnerAgreements.woodFor(
+                        runtime.memory().book(companion.ownerUuid()), project)
+                .orElse("");
     }
 
     private static String describe(ConstructionPalette.Choice choice) {

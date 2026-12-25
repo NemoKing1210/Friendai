@@ -220,4 +220,44 @@ class MemoryActionsTest {
         assertEquals("key ***", book.allFacts().get(0).text());
         assertEquals("About Steve:\n [1] NOTE: key ***", redacting.recall("me"));
     }
+
+    @Test
+    void standingAgreementsKeepScopeAndUpdateFromFacts() {
+        actions(ownerCaller).remember("world", "PREFERENCE", "Use spruce by default for buildings");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Use oak for the shed");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Keep 32 spruce logs in the chest at 4 64 5");
+
+        assertEquals(Optional.of("spruce"), OwnerAgreements.woodFor(book, "house"));
+        assertEquals(Optional.of("oak"), OwnerAgreements.woodFor(book, "shed"));
+        assertEquals(Optional.of("spruce"), OwnerAgreements.woodFor(book, "workshop"));
+        var rules = OwnerAgreements.stockRules(book);
+        assertEquals(1, rules.size(), rules.toString());
+        assertEquals("minecraft:spruce_log", rules.getFirst().item());
+        assertEquals(32, rules.getFirst().floor());
+        assertEquals(32, OwnerAgreements.floorFor(rules, "minecraft:overworld", 4, 64, 5, "minecraft:spruce_log"));
+        assertEquals(
+                0,
+                OwnerAgreements.floorFor(rules, "minecraft:overworld", 4, 64, 6, "minecraft:spruce_log"),
+                rules.toString());
+        assertEquals(0, OwnerAgreements.floorFor(rules, "minecraft:the_nether", 4, 64, 5, "minecraft:spruce_log"));
+
+        actions(ownerCaller).remember("world", "PREFERENCE", "Use birch for the shed");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Keep 12 spruce logs in the chest at 4 64 5");
+        assertEquals(Optional.of("birch"), OwnerAgreements.woodFor(book, "shed"));
+        assertEquals(Optional.of("spruce"), OwnerAgreements.woodFor(book, "house"));
+        assertEquals(
+                12,
+                OwnerAgreements.floorFor(
+                        OwnerAgreements.stockRules(book), "minecraft:overworld", 4, 64, 5, "minecraft:spruce_log"));
+
+        actions(ownerCaller).remember("world", "PREFERENCE", "Stop using birch for the shed");
+        assertEquals(
+                Optional.of("spruce"),
+                OwnerAgreements.woodFor(book, "shed"),
+                "removed exception falls back to default");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Clear default wood");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Stop keeping spruce logs in the chest at 4 64 5");
+        assertEquals(Optional.empty(), OwnerAgreements.woodFor(book, "house"), "the default was cleared");
+        assertTrue(OwnerAgreements.stockRules(book).isEmpty(), "the chest protection was removed");
+    }
 }
