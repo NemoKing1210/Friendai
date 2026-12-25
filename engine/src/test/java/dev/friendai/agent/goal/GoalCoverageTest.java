@@ -14,6 +14,7 @@ import dev.friendai.execution.queue.PlanNode;
 import dev.friendai.execution.queue.QueuedStep;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class GoalCoverageTest {
@@ -976,5 +977,58 @@ class GoalCoverageTest {
                         new Guard.InDimension("minecraft:overworld"))));
 
         assertTrue(GoalCoverage.checkProof(order, List.of(composite)).covered());
+    }
+
+    @Test
+    void eachRequestedBuildingNeedsItsOwnBuildActionOnEveryPath() {
+        OrderIntent order = OrderIntent.parse("build a house and a barn with a roof and a door");
+        assertEquals(2, order.builds().size(), "the order names two buildings: " + order.builds());
+        JsonObject houseArgs = com.google.gson.JsonParser.parseString(
+                        "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"parts\":[\"roof\",\"entrance\"]}")
+                .getAsJsonObject();
+        JsonObject barnArgs = com.google.gson.JsonParser.parseString(
+                        "{\"generator\":\"{\\\"type\\\":\\\"barn\\\"}\",\"parts\":[\"roof\",\"entrance\"]}")
+                .getAsJsonObject();
+        QueuedStep house =
+                new QueuedStep("build_structure", houseArgs, null, List.of(), GuardAction.WAIT, null, 1, List.of());
+        QueuedStep barn =
+                new QueuedStep("build_structure", barnArgs, null, List.of(), GuardAction.WAIT, null, 1, List.of());
+
+        var one = GoalCoverage.checkPlan(order, plan(house));
+        assertFalse(one.covered(), "one build action cannot answer a two-building order");
+        assertTrue(one.describeMissing().contains("barn"), one.describeMissing());
+
+        assertTrue(GoalCoverage.checkPlan(order, plan(house, barn)).covered(), "both buildings are planned");
+        var conditionalBoth = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.HasItem("minecraft:oak_planks", 1),
+                List.of(new PlanNode.Action(house), new PlanNode.Action(barn)),
+                List.of(new PlanNode.Action(house), new PlanNode.Action(barn)))));
+        assertTrue(GoalCoverage.checkPlan(order, conditionalBoth).covered(), "both arms cover both buildings");
+
+        var conditionalSplit = new PlanDefinition(List.of(new PlanNode.Conditional(
+                new Guard.HasItem("minecraft:oak_planks", 1),
+                List.of(new PlanNode.Action(house)),
+                List.of(new PlanNode.Action(barn)))));
+        assertFalse(
+                GoalCoverage.checkPlan(order, conditionalSplit).covered(),
+                "splitting house and barn across exclusive arms covers neither reliably");
+    }
+
+    @Test
+    void aGroundedSiteIsNotMovedByAProposalAndAWrongSiteIsRefused() {
+        OrderIntent grounded = OrderIntent.parse("build a house")
+                .withBuildSites(List.of(new OrderIntent.BuildNeed("house", Set.of(), 10, 64, -3)));
+        OrderIntent proposedElsewhere =
+                grounded.withBuildSites(List.of(new OrderIntent.BuildNeed("house", Set.of(), 20, 64, 0)));
+        assertEquals(10, proposedElsewhere.builds().getFirst().x(), "the grounded site stays in place");
+        assertEquals(-3, proposedElsewhere.builds().getFirst().z(), "the grounded site stays in place");
+
+        QueuedStep moved =
+                step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":20,\"y\":64,\"z\":0}");
+        var wrong = GoalCoverage.checkPlan(proposedElsewhere, plan(moved));
+        assertFalse(wrong.covered(), "a proposal that moves the agreed site is refused");
+        QueuedStep right =
+                step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":10,\"y\":64,\"z\":-3}");
+        assertTrue(GoalCoverage.checkPlan(proposedElsewhere, plan(right)).covered(), "the agreed site passes");
     }
 }

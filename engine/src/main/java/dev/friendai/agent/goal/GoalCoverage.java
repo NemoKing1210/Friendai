@@ -293,22 +293,24 @@ public final class GoalCoverage {
         }
     }
 
-    private static BuildCoverage buildCoverage(List<PlanNode> nodes) {
-        return buildCoverage(nodes, BuildCoverage.NONE);
+    private static BuildCoverage buildCoverage(List<PlanNode> nodes, OrderIntent.BuildNeed target, int totalBuilds) {
+        return buildCoverage(nodes, BuildCoverage.NONE, target, totalBuilds);
     }
 
-    private static BuildCoverage buildCoverage(List<PlanNode> nodes, BuildCoverage incoming) {
+    private static BuildCoverage buildCoverage(
+            List<PlanNode> nodes, BuildCoverage incoming, OrderIntent.BuildNeed target, int totalBuilds) {
         BuildCoverage current = incoming;
         for (PlanNode node : nodes) {
             switch (node) {
                 case PlanNode.Action action -> {
-                    if ("build_structure".equals(action.step().tool())) {
+                    if ("build_structure".equals(action.step().tool())
+                            && matchesBuild(action.step(), target, totalBuilds)) {
                         current = current.with(action.step());
                     }
                 }
                 case PlanNode.Conditional branch -> {
-                    BuildCoverage thenCoverage = buildCoverage(branch.thenNodes(), current);
-                    BuildCoverage elseCoverage = buildCoverage(branch.elseNodes(), current);
+                    BuildCoverage thenCoverage = buildCoverage(branch.thenNodes(), current, target, totalBuilds);
+                    BuildCoverage elseCoverage = buildCoverage(branch.elseNodes(), current, target, totalBuilds);
                     current = BuildCoverage.intersect(thenCoverage, elseCoverage);
                 }
                 // A repeat checks until before its body, so it may run zero times and promises no build.
@@ -318,9 +320,44 @@ public final class GoalCoverage {
         return current;
     }
 
+    /** Whether one declared build action answers this requested structure, site and (via parts) coverage. */
+    private static boolean matchesBuild(QueuedStep step, OrderIntent.BuildNeed target, int totalBuilds) {
+        JsonObject args = step.args();
+        if (target.hasSite()) {
+            boolean placed = args.has("x")
+                    && args.has("y")
+                    && args.has("z")
+                    && args.get("x").isJsonPrimitive()
+                    && args.get("y").isJsonPrimitive()
+                    && args.get("z").isJsonPrimitive();
+            if (placed) {
+                OrderIntent.BuildNeed actionSite = OrderIntent.siteOf(structureName(args), args);
+                if (actionSite.x() != target.x() || actionSite.y() != target.y() || actionSite.z() != target.z()) {
+                    return false;
+                }
+                if (target.bindsDimension()
+                        && (!actionSite.bindsDimension()
+                                || !actionSite.dimension().equals(target.dimension()))) {
+                    return false;
+                }
+            }
+        }
+        String actionStructure = structureName(args);
+        if (!target.structure().isBlank() && !actionStructure.isBlank()) {
+            return OrderIntent.sameStructure(actionStructure, target.structure());
+        }
+        if (target.structure().isBlank() || actionStructure.isBlank()) {
+            // An unnamed action is still unambiguous for a single requested building, or when its site was matched.
+            return totalBuilds <= 1 || target.hasSite();
+        }
+        return false;
+    }
+
     private static void checkBuilds(List<OrderIntent.BuildNeed> builds, PlanDefinition plan, List<Missing> missing) {
-        BuildCoverage coverage = buildCoverage(plan == null ? List.of() : plan.nodes());
+        List<PlanNode> nodes = plan == null ? List.of() : plan.nodes();
+        int totalBuilds = builds.size();
         for (OrderIntent.BuildNeed build : builds) {
+            BuildCoverage coverage = buildCoverage(nodes, build, totalBuilds);
             if (!coverage.hasBuild()) {
                 missing.add(new Missing(build.structure(), 0, 0, "no build step plans it"));
             } else if (!build.parts().isEmpty()
@@ -519,18 +556,22 @@ public final class GoalCoverage {
      * build can still bind to its site.
      */
     private static String structureName(JsonObject args) {
-        if (!args.has("blueprint") || !args.get("blueprint").isJsonPrimitive()) return "";
-        String text = args.get("blueprint").getAsString().strip();
-        if (!text.startsWith("{")) return text;
-        try {
-            JsonObject blueprint = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
-            for (String key : List.of("name", "type", "structure")) {
-                if (blueprint.has(key) && blueprint.get(key).isJsonPrimitive()) {
-                    return blueprint.get(key).getAsString();
+        for (String field : List.of("blueprint", "generator", "template")) {
+            if (!args.has(field) || !args.get(field).isJsonPrimitive()) continue;
+            String text = args.get(field).getAsString().strip();
+            if (text.isEmpty()) continue;
+            if (!text.startsWith("{")) return text;
+            try {
+                JsonObject blueprint =
+                        com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+                for (String key : List.of("name", "type", "structure")) {
+                    if (blueprint.has(key) && blueprint.get(key).isJsonPrimitive()) {
+                        return blueprint.get(key).getAsString();
+                    }
                 }
+            } catch (RuntimeException malformed) {
+                // An unreadable inline blueprint names nothing; the plan itself will refuse it.
             }
-        } catch (RuntimeException malformed) {
-            // An unreadable inline blueprint names nothing; the plan itself will refuse it.
         }
         return "";
     }

@@ -86,7 +86,7 @@ public final class OrderIntent {
                     "minecraft:netherite_sword"));
 
     private static final Set<String> STRUCTURES =
-            Set.of("house", "hut", "cabin", "shelter", "wall", "tower", "bridge", "platform", "fence");
+            Set.of("house", "hut", "cabin", "shelter", "barn", "wall", "tower", "bridge", "platform", "fence");
 
     private static final Map<String, String> PARTS = Map.of(
             "roof", "roof",
@@ -158,6 +158,11 @@ public final class OrderIntent {
         if (sites == null || sites.isEmpty() || builds.isEmpty()) return this;
         List<BuildNeed> placed = new ArrayList<>(builds.size());
         for (BuildNeed build : builds) {
+            if (build.hasSite()) {
+                // A site grounded by the order or its criteria is not the proposal's to move; fill only a missing one.
+                placed.add(build);
+                continue;
+            }
             BuildNeed site = null;
             // A step that names the structure matches it; a generator or template step names none, so an order with
             // one build takes the one site the plan has. Two unnamed builds are never paired, because nothing says
@@ -332,20 +337,19 @@ public final class OrderIntent {
             consumed[i] = true;
         }
         List<BuildNeed> builds = new ArrayList<>();
-        int structureAt = -1;
-        for (int i = 0; i < tokens.size(); i++) {
-            if (STRUCTURES.contains(tokens.get(i)) && joined.contains("build")) {
-                structureAt = i;
-                break;
+        List<String> structures = new ArrayList<>();
+        if (joined.contains("build")) {
+            for (String token : tokens) {
+                if (STRUCTURES.contains(token) && !structures.contains(token)) structures.add(token);
             }
         }
-        if (structureAt >= 0) {
+        if (!structures.isEmpty()) {
             Set<String> parts = new LinkedHashSet<>();
             for (String token : tokens) {
                 String part = PARTS.get(token);
                 if (part != null) parts.add(part);
             }
-            builds.add(new BuildNeed(tokens.get(structureAt), parts));
+            for (String structure : structures) builds.add(new BuildNeed(structure, parts));
         }
         if (items.isEmpty() && builds.isEmpty() && hasOrderVerb(tokens)) {
             unresolved.add(

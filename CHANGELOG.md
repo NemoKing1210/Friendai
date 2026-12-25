@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.38] - 2026-12-25
+
+### Fixed
+- Orders for several buildings now require a matching planned build for every requested structure and site; a proposal can no longer satisfy a house-and-barn order with one generic build or move a site already grounded by the order.
+
 ## [0.488.37] - 2026-12-25
 
 ### Fixed
