@@ -438,7 +438,8 @@ plan; there is no second scheduler.
     goal is absent or waiting, gated by the same idle, owner-online, combat, turn and interval checks and posted only
     by the primary body. ServerCoordination validates a teammate resource request's entries, stock, receiver capacity and permissions before
     preempting the donor's autonomous work, only preempts unpaused unstoppable owner-state-free work, and rechecks
-    stock and capacity before admission. HungerWatcher and AutoMealReflex share quantity-aware edible-surplus accounting: reserved food is protected by
+    stock and capacity before admission. AutoMealReflex shares the explicit eat action's economical meal ranking (best fit, or smallest overfill)
+    while keeping its reservation and golden-emergency eligibility rules. HungerWatcher and AutoMealReflex share quantity-aware edible-surplus accounting: reserved food is protected by
     count rather than whole stacks, and losing usable food while still starving rearms the delayed emergency search
     with existing cooldown and stop checks. RoutineDriver settles a missed phase window before checking due(), so a day jump advances the stored occurrence
     exactly once instead of stranding every later phase. MapOperationTask powers map_operation: it takes a selected carried filled map to a reachable permitted

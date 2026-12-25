@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.465.0] - 2026-12-24
+
+### Fixed
+- Automatic meals now use the same economical food ranking as the explicit eat action: the best meal that fits the missing hunger is chosen, and when every eligible meal would overfill the bar, the smaller snack is eaten and the larger meal is kept.
+
 ## [0.464.0] - 2026-12-24
 
 ### Fixed

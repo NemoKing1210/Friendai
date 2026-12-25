@@ -119,7 +119,10 @@ public final class AutoMealReflex {
     private int chooseUnreserved() {
         int best = -1;
         int room = HungerModel.MAX_FOOD - companion.hunger().food();
-        int bestScore = Integer.MIN_VALUE;
+        int bestNutrition = 0;
+        float bestSaturation = 0.0F;
+        int bestCount = 0;
+        boolean bestFits = false;
         java.util.Map<String, Integer> totals = safeFoodTotals();
         for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
             ItemStack stack = companion.inventory().getItem(slot);
@@ -128,11 +131,33 @@ public final class AutoMealReflex {
             if (totals.getOrDefault(id, 0) <= companion.materialReserve().reserved(id)) continue;
             var food = stack.get(net.minecraft.core.component.DataComponents.FOOD);
             if (food == null) continue;
-            // Prefer a food that fits the empty hunger bar, then the one that restores the most.
-            int score = (food.nutrition() <= room ? 10_000 : 0) + food.nutrition() * 10 + (int) food.saturation();
-            if (score > bestScore) {
-                bestScore = score;
+            // The same economical ranking as the explicit eat action: the most filling meal that fits the missing
+            // hunger, and when every meal would overfill, the smallest one so the larger meal stays for later.
+            boolean fits = food.nutrition() <= room;
+            boolean better;
+            if (best < 0) {
+                better = true;
+            } else if (fits != bestFits) {
+                better = fits;
+            } else if (fits) {
+                better = food.nutrition() > bestNutrition
+                        || (food.nutrition() == bestNutrition && food.saturation() > bestSaturation)
+                        || (food.nutrition() == bestNutrition
+                                && food.saturation() == bestSaturation
+                                && stack.getCount() < bestCount);
+            } else {
+                better = food.nutrition() < bestNutrition
+                        || (food.nutrition() == bestNutrition && food.saturation() > bestSaturation)
+                        || (food.nutrition() == bestNutrition
+                                && food.saturation() == bestSaturation
+                                && stack.getCount() < bestCount);
+            }
+            if (better) {
                 best = slot;
+                bestNutrition = food.nutrition();
+                bestSaturation = food.saturation();
+                bestCount = stack.getCount();
+                bestFits = fits;
             }
         }
         return best;

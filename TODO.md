@@ -1297,7 +1297,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend the owner-gift fixture in `HungerTests` or `SocialBondTests` to verify one nod request after real pickup and none when the bag is full, the drop never reaches the bag, or gestures are off. Manually check that the receiving body acknowledges the nearby giver without a chat line or a movement interruption.
 
-- [ ] **935. Avoid wasting food when a small snack would do.**
+- [x] **935. Avoid wasting food when a small snack would do.**
 
   **Problem and observable result.** The ordinary eat action already chooses the smallest safe food if every option would overfill the hunger bar. Automatic meals have a separate ranking that can choose the most filling food in that same case. When the companion chooses a meal automatically, it should make the same economical choice among eligible items and keep the larger meal for later.
 
