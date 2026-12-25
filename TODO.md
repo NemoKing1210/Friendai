@@ -1148,7 +1148,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend the existing bounded ranking with comparable outbound and return costs, readiness, uncertainty and danger. Filter unavailable and disallowed options first and retain stable ordering when scores tie.
   **Done when.** `ObtainPlannerLocalComparisonTest` supplies carried coal, local charcoal ingredients and a remembered vein for a torch order. Vary only stock, dusk or pickaxe durability and assert the corresponding feasible choice. `ObtainTests` compares active ticks, travel and verified production against the current ranking with the same arena and inputs.
 
-- [ ] **918. Repair only the remaining work affected by changed facts.**
+- [x] **918. Repair only the remaining work affected by changed facts.**
   **Priority.** P1. Use 916 for revalidation and 904 for typed blockers.
   **Problem and observable result.** A lost station or route can invalidate some remaining steps after useful work has already finished. Keep the completed effect and recover the affected dependency chain.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/execution/queue/PlanPatchPolicy.java:42,98,118`, `engine/src/main/java/dev/friendai/agent/plan/PlannerStaleCheck.java`, and `engine/src/main/java/dev/friendai/agent/plan/ReplanBudget.java:21,36`.

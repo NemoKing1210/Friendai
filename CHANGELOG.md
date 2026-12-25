@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.24] - 2026-12-25
+
+### Changed
+- A repaired failed step no longer recollects items the companion already carries when the planner repeats an acquisition, while guarded steps, unsupplied batch rows, unrelated tools, independent following work and the original plan limits stay intact.
+
 ## [0.488.23] - 2026-12-25
 
 ### Changed

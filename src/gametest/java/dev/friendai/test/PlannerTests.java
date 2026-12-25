@@ -117,6 +117,50 @@ public class PlannerTests {
         return new PlanProposal(plan, steps, "build the house", "the house stands", 0, "", null);
     }
 
+    /** A repair proposal that redundantly asks for carried dirt before crafting at an alternative station. */
+    private static PlanProposal stonePickaxeRepairProposal() {
+        JsonArray steps = new JsonArray();
+        JsonObject obtain = new JsonObject();
+        obtain.addProperty("tool", "obtain_item");
+        JsonObject obtainArgs = new JsonObject();
+        obtainArgs.addProperty("item", "minecraft:dirt");
+        obtainArgs.addProperty("count", 1);
+        obtain.add("args", obtainArgs.deepCopy());
+        steps.add(obtain);
+        JsonObject craft = new JsonObject();
+        craft.addProperty("tool", "craft_item");
+        JsonObject craftArgs = new JsonObject();
+        craftArgs.addProperty("item", "minecraft:stone_pickaxe");
+        craftArgs.addProperty("count", 1);
+        craft.add("args", craftArgs.deepCopy());
+        steps.add(craft);
+        var obtainStep = new dev.friendai.execution.queue.QueuedStep(
+                "obtain_item",
+                obtainArgs,
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        var craftStep = new dev.friendai.execution.queue.QueuedStep(
+                "craft_item",
+                craftArgs,
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        return new PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(List.of(
+                        new dev.friendai.execution.queue.PlanNode.Action(obtainStep),
+                        new dev.friendai.execution.queue.PlanNode.Action(craftStep))),
+                steps,
+                "craft at another table without recollecting carried stock",
+                "the pickaxe is crafted");
+    }
+
     /** One wait step that keeps the queued plan alive long enough to observe its boundary. */
     private static PlanProposal waitProposal(double seconds) {
         JsonArray steps = new JsonArray();
@@ -1704,5 +1748,72 @@ public class PlannerTests {
                         49152)
                 .plan();
         return new PlanProposal(plan, steps, "hand the logs over", "the logs are delivered", 0, "", null);
+    }
+
+    /**
+     * A lost workbench after material collection is repaired with only the affected craft: carried stock is not
+     * recollected, an eligible alternative table is used, and the independent following step still runs.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 900)
+    public void a_repair_uses_alternative_table_without_recollecting_verified_stock(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionSessions brains = state.sessions();
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
+        companion.inventory().clearContent();
+        companion.inventory().addItem(new ItemStack(Items.COBBLESTONE, 3));
+        companion.inventory().addItem(new ItemStack(Items.STICK, 2));
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 1));
+        BlockPos selected = companion.blockPosition().offset(2, 0, 0);
+        h.getLevel()
+                .setBlockAndUpdate(selected, net.minecraft.world.level.block.Blocks.CRAFTING_TABLE.defaultBlockState());
+        h.assertTrue(GameTestSupport.observeVisible(h, companion, selected), "the selected table must be observed");
+        AtomicInteger asked = new AtomicInteger();
+        brains.setPlannerOverride(player.getUUID(), input -> {
+            asked.incrementAndGet();
+            BlockPos alternative = companion.blockPosition().offset(-2, 0, 0);
+            h.getLevel()
+                    .setBlockAndUpdate(
+                            alternative, net.minecraft.world.level.block.Blocks.CRAFTING_TABLE.defaultBlockState());
+            GameTestSupport.observeVisible(h, companion, alternative);
+            return CompletableFuture.completedFuture(stonePickaxeRepairProposal());
+        });
+        brains.setGatewayOverride(
+                player.getUUID(),
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        brains.post(player.getUUID(), new BrainEvent.WorldNotice("ready"));
+        Caller owner = new Caller(player.getUUID(), "Steve", AccessLevel.OWNER);
+        h.assertFalse(
+                call(
+                                companion,
+                                owner,
+                                "queue_add",
+                                "{\"goal\":\"craft pickaxe\",\"steps\":["
+                                        + "{\"tool\":\"craft_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:stone_pickaxe\\\",\\\"count\\\":1}\"},"
+                                        + "{\"tool\":\"jump\"}]}")
+                        .error(),
+                "the plan is queued");
+        // The selected table is removed after the materials are already in the bag.
+        h.getLevel().setBlockAndUpdate(selected, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        h.succeedWhen(() -> {
+            h.assertTrue(asked.get() == 1, "the planner is consulted once, asked=" + asked.get());
+            var queue = companion.executionCoordinator().queue();
+            if (queue.archives().isEmpty()) {
+                h.assertTrue(false, "waiting for the repaired plan to finish: " + queue.jobs());
+            }
+            var archived = queue.archives().getFirst();
+            h.assertTrue(archived.success(), "the repaired plan completed: " + archived);
+            h.assertValueEqual(archived.stepCount(), 2, "only the craft and the independent following step ran");
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.DIRT),
+                    1,
+                    "the redundant obtain_item was pruned: carried dirt stays untouched");
+            h.assertTrue(
+                    queue.jobs().stream().noneMatch(job -> job.tool().equals("obtain_item")),
+                    "no recollection job was inserted: " + queue.jobs());
+        });
     }
 }

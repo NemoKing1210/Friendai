@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -282,5 +283,81 @@ class PlanPatchPolicyTest {
         assertTrue(refusal.contains("already finished (done)"), refusal);
         assertTrue(refusal.contains("queue the work again"), refusal);
         assertTrue(PlanPatchPolicy.reject(queue, 999).orElseThrow().contains("unknown"));
+    }
+
+    @Test
+    void aRepairDoesNotRecollectStockAlreadyVerified() {
+        GuardFacts facts = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return switch (idOrTag) {
+                    case "minecraft:cobblestone" -> 3;
+                    case "minecraft:stick" -> 2;
+                    default -> 0;
+                };
+            }
+
+            @Override
+            public int emptySlots() {
+                return 10;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+        };
+        JsonObject cobble = new JsonObject();
+        cobble.addProperty("item", "minecraft:cobblestone");
+        cobble.addProperty("count", 3);
+        JsonObject batchArgs = new JsonObject();
+        JsonArray rows = new JsonArray();
+        JsonObject satisfied = new JsonObject();
+        satisfied.addProperty("item", "minecraft:stick");
+        satisfied.addProperty("count", 2);
+        JsonObject needed = new JsonObject();
+        needed.addProperty("item", "minecraft:oak_log");
+        needed.addProperty("count", 1);
+        rows.add(satisfied);
+        rows.add(needed);
+        batchArgs.add("items", rows);
+        List<QueuedStep> replacement = List.of(
+                new QueuedStep("obtain_item", cobble, null, List.of(), GuardAction.WAIT, null, 1, List.of()),
+                new QueuedStep("obtain_items", batchArgs, null, List.of(), GuardAction.WAIT, null, 1, List.of()),
+                step("craft_item"));
+
+        List<QueuedStep> pruned = PlanPatchPolicy.withoutSatisfiedStock(replacement, facts);
+
+        assertEquals(2, pruned.size(), pruned.toString());
+        assertEquals("obtain_items", pruned.getFirst().tool());
+        assertEquals(
+                1,
+                pruned.getFirst().argsView().getAsJsonArray("items").size(),
+                "only the unsupplied row remains: " + pruned.getFirst().argsView());
+        assertEquals(
+                "minecraft:oak_log",
+                pruned.getFirst()
+                        .argsView()
+                        .getAsJsonArray("items")
+                        .get(0)
+                        .getAsJsonObject()
+                        .get("item")
+                        .getAsString());
+        assertEquals("craft_item", pruned.getLast().tool());
     }
 }

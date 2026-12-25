@@ -1,5 +1,9 @@
 package dev.friendai.execution.queue;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -129,6 +133,93 @@ public final class PlanPatchPolicy {
             if (job.state() == JobState.PENDING && reject(queue, job.id()).isEmpty()) return Optional.of(job);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Removes acquisition steps a repair proposal would repeat from stock the companion already carries. Only
+     * unguarded {@code obtain_item} and {@code obtain_items} rows are pruned; a guarded or conditioned row keeps its
+     * meaning, and a batch keeps its unsupplied rows. Other steps and their order are preserved unchanged.
+     */
+    public static List<QueuedStep> withoutSatisfiedStock(List<QueuedStep> steps, GuardFacts facts) {
+        if (steps == null || steps.isEmpty() || facts == null) return List.copyOf(steps == null ? List.of() : steps);
+        List<QueuedStep> kept = new ArrayList<>(steps.size());
+        for (QueuedStep step : steps) {
+            if (step == null) continue;
+            if (!step.guards().isEmpty()) {
+                kept.add(step);
+                continue;
+            }
+            if ("obtain_item".equals(step.tool())) {
+                String item = stringArg(step.argsView(), "item");
+                int count = intArg(step.argsView(), "count", 1);
+                if (!item.isBlank() && count > 0 && facts.countItems(item) >= count) continue;
+                kept.add(step);
+                continue;
+            }
+            if ("obtain_items".equals(step.tool())) {
+                JsonObject args = step.argsView();
+                JsonElement raw = args.get("items");
+                if (raw == null || !raw.isJsonArray()) {
+                    kept.add(step);
+                    continue;
+                }
+                JsonArray remaining = new JsonArray();
+                for (JsonElement element : raw.getAsJsonArray()) {
+                    if (!element.isJsonObject()) continue;
+                    JsonObject row = element.getAsJsonObject().deepCopy();
+                    String item = stringArg(row, "item");
+                    int count = intArg(row, "count", 1);
+                    if (!item.isBlank() && count > 0 && facts.countItems(item) >= count) continue;
+                    remaining.add(row);
+                }
+                if (remaining.isEmpty()) continue;
+                if (remaining.size() == raw.getAsJsonArray().size()) {
+                    kept.add(step);
+                    continue;
+                }
+                JsonObject changed = args.deepCopy();
+                changed.add("items", remaining);
+                kept.add(copyStep(step, changed));
+                continue;
+            }
+            kept.add(step);
+        }
+        return kept.isEmpty() ? List.copyOf(steps) : List.copyOf(kept);
+    }
+
+    private static QueuedStep copyStep(QueuedStep step, JsonObject args) {
+        return new QueuedStep(
+                step.tool(),
+                args,
+                step.priority(),
+                step.guards(),
+                step.onUnmet(),
+                step.onFailure(),
+                step.maxAttempts(),
+                step.afterSteps(),
+                step.principal(),
+                step.creativeSensitive());
+    }
+
+    private static String stringArg(JsonObject args, String name) {
+        if (args == null) return "";
+        JsonElement value = args.get(name);
+        return value != null
+                        && value.isJsonPrimitive()
+                        && value.getAsJsonPrimitive().isString()
+                ? value.getAsString().strip()
+                : "";
+    }
+
+    private static int intArg(JsonObject args, String name, int fallback) {
+        if (args == null) return fallback;
+        JsonElement value = args.get(name);
+        if (value == null || !value.isJsonPrimitive()) return fallback;
+        try {
+            return value.getAsInt();
+        } catch (RuntimeException invalid) {
+            return fallback;
+        }
     }
 
     private static boolean insideFrame(PlanCursor cursor) {
