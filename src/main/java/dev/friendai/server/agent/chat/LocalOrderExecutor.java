@@ -53,7 +53,12 @@ public final class LocalOrderExecutor {
         String companionName = companion.getName().getString();
         Optional<LocalControlIntents.Intent> parsed = LocalControlIntents.parse(text, companionName, cfg.chat.prefix);
         if (parsed.isEmpty()) {
-            return false;
+            Optional<LocalResourceOrders.Order> resource =
+                    LocalResourceOrders.parse(text, companionName, cfg.chat.prefix);
+            if (resource.isEmpty()) {
+                return false;
+            }
+            return runResourceOrder(runtime, sender, owner, companion, resource.get());
         }
         LocalControlIntents.Intent intent = parsed.get();
         runtime.sessions()
@@ -78,6 +83,55 @@ public final class LocalOrderExecutor {
                 .runOwnerOrder(companion, call, sender.getName().getString());
         sender.sendSystemMessage(message(intent, result));
         runtime.sessions().logDirectDelivery(owner, result.error() ? "friendai.local_order.failed" : keyFor(intent));
+        return true;
+    }
+
+    /** Exact counted gathering through the same obtain and handover tools the model would call, without a provider. */
+    private static boolean runResourceOrder(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            CompanionEntity companion,
+            LocalResourceOrders.Order order) {
+        runtime.sessions()
+                .debug()
+                .logOf(owner)
+                .add(
+                        LogKind.MANUAL,
+                        "local resource order " + order.itemId() + " x" + order.count() + " for "
+                                + companion.getName().getString());
+        JsonObject obtain = new JsonObject();
+        obtain.addProperty("item", order.itemId());
+        obtain.addProperty("count", order.count());
+        ToolResult first = runtime.sessions()
+                .runOwnerOrder(
+                        companion,
+                        call("obtain_item", obtain, obtain.toString()),
+                        sender.getName().getString());
+        if (first.error()) {
+            sender.sendSystemMessage(Component.translatable("friendai.local_order.failed", first.content()));
+            runtime.sessions().logDirectDelivery(owner, "friendai.local_order.failed");
+            return true;
+        }
+        if (order.deliver()) {
+            JsonObject give = new JsonObject();
+            give.addProperty("item", order.itemId());
+            give.addProperty("count", order.count());
+            give.addProperty("retain", 0);
+            give.addProperty("strict", true);
+            ToolResult second = runtime.sessions()
+                    .runOwnerOrder(
+                            companion,
+                            call("give_items", give, give.toString()),
+                            sender.getName().getString());
+            if (second.error()) {
+                sender.sendSystemMessage(Component.translatable("friendai.local_order.failed", second.content()));
+                runtime.sessions().logDirectDelivery(owner, "friendai.local_order.failed");
+                return true;
+            }
+        }
+        sender.sendSystemMessage(Component.translatable("friendai.local_order.result", first.content()));
+        runtime.sessions().logDirectDelivery(owner, "friendai.local_order.result");
         return true;
     }
 

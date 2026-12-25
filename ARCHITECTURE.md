@@ -443,7 +443,9 @@ plan; there is no second scheduler.
     inside the shared deadline. MoveGenerator skips sensitive farmland/crop jump landings for ordinary routes and PathExecutor rechecks the live
     landing before a jump, keeping gentle walking access to plots. PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
     across a sensitive plot the route detoured around, while farming goals opt out. PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
-    down only inside its final stopping distance. CompanionBrain.turnPhase and CompanionSessions.planningInFlight project detached, lookahead and free-time planning
+    down only inside its final stopping distance. LocalOrderExecutor accepts exact counted gathering phrases through LocalResourceOrders, resolving one unique item id
+    and starting the existing obtain/handover tools without a provider call while ambiguous lines stay with the model.
+    CompanionBrain.turnPhase and CompanionSessions.planningInFlight project detached, lookahead and free-time planning
     into the existing menu TurnPhase.PLANNING even while idle, separate from pendingPlanView and active task status.
     CompanionBrain acknowledges a textless direct owner `queue_add` locally with `friendai.agent.plan_queued` and
     releases announced work immediately instead of spending a second model request, preserving approval, delegation
@@ -2905,7 +2907,9 @@ most 128 seeded, spaced cells plus 32 sites and 32 roads of the player's current
 open viewer per server tick in rotation, so each menu keeps its ten-tick cadence while several open menus no longer
 rebuild every snapshot in the same tick; each viewer's terrain projection is cached until its grid generation or
 dimension changes or it is a hundred ticks old. `A turn in flight also reports what it waits on:
-`CompanionBrain.turnPhase()` answers the `foundation/companion/TurnPhase` the brain set when it handed a request to
+`LocalOrderExecutor accepts exact counted gathering phrases through LocalResourceOrders, resolving one unique item id
+    and starting the existing obtain/handover tools without a provider call while ambiguous lines stay with the model.
+    CompanionBrain.turnPhase()` answers the `foundation/companion/TurnPhase` the brain set when it handed a request to
 the planner (`planning`) or to the model (`waiting_reply`), `working` while it is busy locally, and `idle` once
 `endTurn`, `cancel` or a correction ends the turn, so a stop cannot leave a wait behind; `SnapshotBuilder` reads it
 from the brain of the body the menu shows, the CONTROL frame carries it as a stable token that the codec refuses past

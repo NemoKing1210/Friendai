@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.483.0] - 2026-12-24
+
+### Added
+- Exact counted gathering orders ("gather 8 oak logs", "bring me 8 wheat seeds") can now use the opt-in local order path without a provider call, resolving a uniquely named carried item and starting the existing obtain (and, for delivery orders, handover) tools; vague, quoted, conditional, negated or multi-clause requests still go to the model.
+
 ## [0.482.0] - 2026-12-24
 
 ### Changed

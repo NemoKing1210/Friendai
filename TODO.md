@@ -1457,7 +1457,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** A delayed provider fixture and a client menu check show planning through a detached owner consultation and a free-time consultation, retain the displayed current task when present, and clear the planning signal on success, failure, stop and late cancellation. No extra provider call is needed to show the state.
 
-- [ ] **951. Start clear resource requests through existing deterministic task templates.**
+- [x] **951. Start clear resource requests through existing deterministic task templates.**
 
   **Problem and observable result.** Direct gathering can still take several serial conversation turns before a task is admitted. A short owner request with a uniquely resolved resource, quantity and recipient should compile into the existing obtain or obtain-and-deliver template where safe. Ambiguous requests and larger decisions still use the ordinary model planner.
 
