@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.464.0] - 2026-12-24
+
+### Fixed
+- Quiet automatic following now moves only over existing walkable routes and waits at a safe reachable stance when no route exists, preserving carried building materials; explicit follow orders and emergency movement keep their current placement policy.
+
 ## [0.463.0] - 2026-12-24
 
 ### Fixed

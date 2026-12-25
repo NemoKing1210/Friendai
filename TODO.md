@@ -1207,7 +1207,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Extend `SocialOpeningTests` with three idle companions and no verified shared results. Assert that the selected crew opener never receives an owner-bank question and that an eligible owner-facing turn can still ask it directly. Keep the existing crew cadence and verified-topic coverage green. In a live repeat, verify that the Fen/Rune ask-and-refuse exchange no longer appears.
 
-- [ ] **926. Keep automatic following from spending carried materials on path supports.**
+- [x] **926. Keep automatic following from spending carried materials on path supports.**
 
   **Problem and observable result.** After a delegated collection job finishes, the default follower can use the newly carried material to pillar or bridge toward its owner. The owner reported this after Lemon collected oak logs and followed them up a tree. Automatic following should use an existing walkable route or wait at a safe reachable position, preserving the haul for later work.
 

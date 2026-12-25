@@ -64,7 +64,7 @@ public final class MoveHelper {
         this(speed, arriveDistance, goalTolerance, snapDrop, true);
     }
 
-    private MoveHelper(double speed, double arriveDistance, double goalTolerance, int snapDrop, boolean mayPlace) {
+    public MoveHelper(double speed, double arriveDistance, double goalTolerance, int snapDrop, boolean mayPlace) {
         this.speed = speed;
         this.arriveDistance = arriveDistance;
         this.goalTolerance = goalTolerance;

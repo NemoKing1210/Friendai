@@ -132,7 +132,9 @@ public final class FollowTask implements Task {
                 mover.stop(c);
             }
             stopDistance = wanted;
-            mover = new MoveHelper(1.0, stopDistance, 4.0, SNAP_DROP);
+            // Quiet default following preserves the haul: explicit follow orders may still scaffold, while
+            // automatic following uses only an existing walkable route or waits at a safe reachable stance.
+            mover = new MoveHelper(1.0, stopDistance, 4.0, SNAP_DROP, !quiet);
             moving = false;
         }
         ServerPlayer owner = c.owner().orElse(null);
