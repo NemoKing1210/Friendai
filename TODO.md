@@ -1029,7 +1029,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Bind the objective to an approved site, quantity and physical completion rule. Assign the carrier or depend on a verified normal handover. Record progress from the resulting facility and retry the remaining deficit under a bound.
   **Done when.** `TeamDelegationTests` uses real materials with distinct supplier and builder, observes throw and pickup before placement, verifies every required block at the approved site, and repeats with a recoverable first-attempt failure. Admission or the wrong placement cannot close the milestone.
 
-- [ ] **901. Derive development milestones from live base facilities.**
+- [x] **901. Derive development milestones from live base facilities.**
   **Priority.** P1.
   **Problem and observable result.** Both bed halves count separately, and remembered shelter and storage can satisfy development after removal. The milestone should reflect the loaded world and recognize uncertainty at unloaded sites.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/DevelopmentFactsBuilder.java:49,73,114`, `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:4252`, and `engine/src/main/java/dev/friendai/agent/autonomy/DevelopmentPlan.java:304`.

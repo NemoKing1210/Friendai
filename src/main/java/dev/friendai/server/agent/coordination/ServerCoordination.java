@@ -56,8 +56,6 @@ import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.diagnostics.LogLevel;
 import dev.friendai.foundation.diagnostics.LogRecord;
-import dev.friendai.foundation.places.Place;
-import dev.friendai.foundation.places.PlaceKind;
 import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.creative.CreativeModeService;
 import dev.friendai.server.execution.ExecutionCoordinator;
@@ -83,8 +81,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.BlockTags;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -4233,52 +4229,10 @@ public final class ServerCoordination {
         if (owner == null) return "";
         List<CompanionEntity> crew = runtime.companions().loadedForOwner(owner);
         if (crew.isEmpty()) return "Shared base: no loaded companion to inspect.";
-        var places = runtime.placeService().book(crew.getFirst());
-        boolean sheltered = false;
-        BlockPos base = null;
-        int farms = 0;
-        int storagePlaces = 0;
-        for (Place place : places.all()) {
-            if (place.kind() == PlaceKind.FARM) farms++;
-            if (place.kind() == PlaceKind.STORAGE) storagePlaces++;
-            if (place.kind() == PlaceKind.HOUSE) {
-                sheltered = true;
-                if (base == null
-                        && !crew.isEmpty()
-                        && place.dimension()
-                                .equals(crew.getFirst()
-                                        .level()
-                                        .dimension()
-                                        .identifier()
-                                        .toString())) {
-                    base = new BlockPos(
-                            place.anchor().x(),
-                            place.anchor().y(),
-                            place.anchor().z());
-                }
-            }
-        }
-        int beds = 0;
-        int lights = 0;
-        int stations = 0;
-        if (base != null && !crew.isEmpty()) {
-            ServerLevel level = (ServerLevel) crew.getFirst().level();
-            for (int dx = -6; dx <= 6; dx++) {
-                for (int dz = -6; dz <= 6; dz++) {
-                    for (int dy = -2; dy <= 4; dy++) {
-                        BlockPos at = base.offset(dx, dy, dz);
-                        if (!level.hasChunkAt(at)) continue;
-                        var state = level.getBlockState(at);
-                        if (state.is(BlockTags.BEDS)) beds++;
-                        if (state.getLightEmission() > 0) lights++;
-                        if (state.is(Blocks.CRAFTING_TABLE)
-                                || state.is(Blocks.FURNACE)
-                                || state.is(Blocks.SMOKER)
-                                || state.is(Blocks.BLAST_FURNACE)
-                                || state.is(Blocks.STONECUTTER)) stations++;
-                    }
-                }
-            }
+        var facilitiesBase =
+                dev.friendai.server.agent.DevelopmentFactsBuilder.probeFacilities(runtime.placeService(), crew, owner);
+        if (facilitiesBase == null) {
+            return "Shared base: base site is not loaded; facilities are unknown.";
         }
         int food = 0;
         for (CompanionEntity body : crew) {
@@ -4297,9 +4251,14 @@ public final class ServerCoordination {
                 }
             }
         }
-        int storageSlots = storagePlaces * 27;
         var facilities = new dev.friendai.agent.autonomy.BaseAgenda.Facilities(
-                sheltered, beds, crew.size(), food, lights, storageSlots, stations);
+                facilitiesBase.sheltered(),
+                facilitiesBase.beds(),
+                crew.size(),
+                food,
+                facilitiesBase.lightSources(),
+                facilitiesBase.storageSlots(),
+                facilitiesBase.craftingStations());
         var plan = dev.friendai.agent.autonomy.BaseAgenda.plan(facilities, crew.size());
         if (plan.complete()) return "Shared base: all core facilities are present.";
         var next = dev.friendai.agent.autonomy.BaseAgenda.next(plan);

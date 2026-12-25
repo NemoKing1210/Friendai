@@ -204,6 +204,7 @@ public class CompanionCoordinationTests {
         BlockPos anchor = h.absolutePos(new BlockPos(5, 2, 5));
         h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
         h.setBlock(new BlockPos(6, 2, 5), Blocks.TORCH);
+        h.setBlock(new BlockPos(7, 2, 5), Blocks.CHEST);
         h.setBlock(new BlockPos(4, 2, 5), Blocks.CRAFTING_TABLE);
         h.setBlock(new BlockPos(4, 2, 6), Blocks.FURNACE);
         var book = runtime.places().book(ownerId);

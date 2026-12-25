@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; QueueDriver failure recovery consumes Task.failureKind and TaskWorkResult typed reason codes before the
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; DevelopmentFactsBuilder.probeFacilities is the shared live base probe for solo and team decisions: it counts
+    connected bed blocks once, verifies remembered shelter and container storage only in loaded chunks, and returns
+    null for unloaded sites so DevelopmentPlan reports an explicit unknown without duplicate building. QueueDriver failure recovery consumes Task.failureKind and TaskWorkResult typed reason codes before the
     RecoveryAdvisor text fallback; temporary occupancy and unavailable chunks are typed transient, policy/protected
     refusals stay permanent. AgentIdleTick selects at most one eligible background goal through GoalBoard.selectBackground while the primary
     goal is absent or waiting, gated by the same idle, owner-online, combat, turn and interval checks and posted only

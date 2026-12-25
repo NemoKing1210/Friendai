@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.462.0] - 2026-12-24
+
+### Fixed
+- Base development facilities now come from one live loaded-world probe shared by solo and team planning: each bed is counted once, remembered shelter and storage count only while the loaded structure and real containers exist, and an unloaded site stays an explicit unknown instead of being treated as missing or triggering duplicate construction.
+
 ## [0.461.0] - 2026-12-24
 
 ### Fixed

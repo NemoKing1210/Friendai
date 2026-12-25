@@ -103,7 +103,20 @@ public final class DevelopmentPlan {
 
     /** Resolves the companion's milestone from live facts, keeping an unfinished commitment and skipping claims. */
     public static Resolution resolve(Facts facts, State stored, Set<String> claimedByOthers, Set<String> unavailable) {
-        if (facts == null) return new Resolution(null, null, "", "development facts are unavailable", false);
+        if (facts == null || facts.facilities() == null) {
+            return new Resolution(
+                    stored != null && stored.active()
+                            ? new State(
+                                    stored.milestoneId(),
+                                    stored.startedMillis(),
+                                    "",
+                                    "base facilities are in an unloaded site")
+                            : null,
+                    null,
+                    "",
+                    "base facilities are in an unloaded site",
+                    false);
+        }
         Set<String> claimed = claimedByOthers == null ? Set.of() : claimedByOthers;
         Set<String> blocked = unavailable == null ? Set.of() : unavailable;
         boolean completed = false;
@@ -180,6 +193,7 @@ public final class DevelopmentPlan {
     /** Every milestone that may be needed from these facts, in the early-survival order. */
     public static List<Milestone> candidates(Facts facts) {
         List<Milestone> list = new ArrayList<>();
+        if (facts == null || facts.facilities() == null) return List.copyOf(list);
         BaseAgenda.Plan plan = BaseAgenda.plan(facts.facilities(), facts.crewSize());
         Set<String> ids = new LinkedHashSet<>();
         for (BaseAgenda.Step step : plan.remaining()) ids.add(step.milestone().name());
@@ -194,7 +208,7 @@ public final class DevelopmentPlan {
 
     /** The concrete definition of one milestone id for these live facts, or null for an unknown id. */
     public static Milestone milestone(String id, Facts facts) {
-        if (id == null || id.isBlank()) return null;
+        if (id == null || id.isBlank() || facts == null || facts.facilities() == null) return null;
         int people = Math.max(1, Math.max(facts.crewSize(), facts.facilities().crewSize()));
         BaseAgenda.Facilities facilities = facts.facilities();
         if ("SHELTER".equals(id)) {
@@ -302,7 +316,7 @@ public final class DevelopmentPlan {
 
     /** Whether the milestone's measurable completion condition is satisfied by these live facts. */
     public static boolean isComplete(String id, Facts facts) {
-        if (id == null || id.isBlank() || facts == null) return false;
+        if (id == null || id.isBlank() || facts == null || facts.facilities() == null) return false;
         BaseAgenda.Facilities facilities = facts.facilities();
         int people = Math.max(1, Math.max(facts.crewSize(), facilities.crewSize()));
         if ("SHELTER".equals(id)) return facilities.sheltered();
