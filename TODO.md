@@ -937,7 +937,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** AnvilSkillTests. Behind a closed wall the route leaves every block untouched. An accessible route through an appropriate entrance still opens the station.
 
-- [ ] **890. Apply a requested banner pattern at a loom.**
+- [x] **890. Apply a requested banner pattern at a loom.**
 
   **Problem and observable result.** A companion can wash a banner in a cauldron, but it cannot take a carried banner to a loom and add a requested pattern in a chosen dye color. The finished banner should retain its existing layers and show the new layer.
 

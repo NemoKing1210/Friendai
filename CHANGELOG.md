@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.455.0] - 2026-12-24
+
+### Added
+- The companion can apply a requested banner pattern in a chosen dye colour at a loom with `apply_banner_pattern`, retaining existing layers and vanilla ingredient costs while leaving the banner and dye intact when the pattern item or loom is unavailable.
+
 ## [0.454.0] - 2026-12-24
 
 ### Fixed

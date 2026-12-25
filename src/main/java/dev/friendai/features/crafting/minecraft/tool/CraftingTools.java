@@ -17,6 +17,7 @@ import dev.friendai.features.crafting.StationPolicy;
 import dev.friendai.features.crafting.minecraft.RecipeIndex;
 import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.crafting.minecraft.task.CraftTask;
+import dev.friendai.features.crafting.minecraft.task.LoomPatternTask;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -80,6 +81,51 @@ public final class CraftingTools implements FeatureToolContributor {
                         TaskToolDefinition.QueueTraits.DEFAULT,
                         metadata("craft_item"))
                 // Ingredients may already be consumed before the save, so a reload asks the owner.
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+        registry.registerTask(new TaskToolDefinition(
+                        "apply_banner_pattern",
+                        "Take a carried banner and dye to a reachable loom and apply one requested banner pattern in a chosen dye colour; existing banner layers are preserved and a required banner pattern item is carried and returned. A missing pattern item or inaccessible loom refuses without consuming anything.",
+                        SchemaBuilder.object()
+                                .string(
+                                        "pattern",
+                                        "Banner pattern name or id, like creeper, skull, stripes or minecraft:flower")
+                                .string("dye", "Dye colour name or dye item id, like red or minecraft:blue_dye")
+                                .string("color", "Alias for dye: colour name or dye item id")
+                                .string("banner", "Optional carried banner item id or tag to pattern")
+                                .integer("x", "Loom X coordinate; omit to find a nearby loom")
+                                .integer("y", "Loom Y coordinate")
+                                .integer("z", "Loom Z coordinate")
+                                .required("pattern")
+                                .build(),
+                        (c, a) -> {
+                            String pattern = a.get("pattern").getAsString();
+                            String dye = a.has("dye") && !a.get("dye").isJsonNull()
+                                    ? a.get("dye").getAsString()
+                                    : a.has("color") && !a.get("color").isJsonNull()
+                                            ? a.get("color").getAsString()
+                                            : "";
+                            if (dye.isBlank()) throw new IllegalArgumentException("give dye or color");
+                            dev.friendai.task.inventory.ItemMatcher banner =
+                                    a.has("banner") && !a.get("banner").isJsonNull()
+                                            ? dev.friendai.task.inventory.ItemMatcher.parse(
+                                                            a.get("banner").getAsString())
+                                                    .orElseThrow(() -> new IllegalArgumentException("unknown banner: "
+                                                            + a.get("banner").getAsString()))
+                                            : null;
+                            net.minecraft.core.BlockPos pos = a.has("x")
+                                            && a.has("y")
+                                            && a.has("z")
+                                            && !a.get("x").isJsonNull()
+                                    ? new net.minecraft.core.BlockPos(
+                                            a.get("x").getAsInt(),
+                                            a.get("y").getAsInt(),
+                                            a.get("z").getAsInt())
+                                    : null;
+                            return new LoomPatternTask(pattern, dye, banner, pos);
+                        },
+                        true,
+                        TaskToolDefinition.QueueTraits.DEFAULT,
+                        metadata("apply_banner_pattern"))
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
         registry.registerTool(
                 new Tool<>() {
