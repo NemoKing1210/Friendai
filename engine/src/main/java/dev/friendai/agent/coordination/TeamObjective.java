@@ -159,6 +159,61 @@ public final class TeamObjective {
         return replace(branch, done ? State.VERIFIED : State.ADMITTED, total, "");
     }
 
+    /**
+     * Returns a partially verified branch to dispatch for its remaining demand without losing the measured progress.
+     * The caller bounds how many times a branch may be reissued.
+     */
+    public synchronized Branch retryRemaining(UUID branchId) {
+        Branch branch = require(branchId);
+        if (stopped || branch.terminal()) return branch;
+        if (branch.requested() <= 0 || branch.verified() <= 0 || branch.verified() >= branch.requested()) {
+            return branch;
+        }
+        return replace(branch, State.PENDING, branch.verified(), "");
+    }
+
+    /** Settles a branch as cancelled with its visible blocker, so the board and its dependents can close. */
+    public synchronized Branch cancel(UUID branchId, String reason) {
+        Branch branch = require(branchId);
+        if (stopped || branch.terminal()) return branch;
+        return replace(branch, State.CANCELLED, branch.verified(), reason == null ? "" : reason);
+    }
+
+    /**
+     * Cancels every branch that depends, directly or transitively, on a failed branch, recording the inherited
+     * blocker. Independent branches stay eligible and untouched.
+     */
+    public synchronized List<Branch> settleDependents(UUID prerequisiteId, String reason) {
+        if (prerequisiteId == null) return List.of();
+        java.util.Set<UUID> dead = new java.util.HashSet<>();
+        dead.add(prerequisiteId);
+        List<Branch> changed = new ArrayList<>();
+        boolean progress = true;
+        while (progress) {
+            progress = false;
+            for (Branch branch : List.copyOf(branches.values())) {
+                if (branch.terminal() || dead.contains(branch.id())) continue;
+                boolean depends = false;
+                for (UUID prerequisite : branch.prerequisites) {
+                    if (dead.contains(prerequisite)) {
+                        depends = true;
+                        break;
+                    }
+                }
+                if (!depends) continue;
+                Branch cancelled = replace(
+                        branch,
+                        State.CANCELLED,
+                        branch.verified(),
+                        "prerequisite unavailable: " + (reason == null ? "" : reason));
+                changed.add(cancelled);
+                dead.add(branch.id());
+                progress = true;
+            }
+        }
+        return List.copyOf(changed);
+    }
+
     public synchronized Branch block(UUID branchId, String reason) {
         Branch branch = require(branchId);
         if (stopped || branch.terminal()) return branch;

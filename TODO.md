@@ -1015,7 +1015,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Route results by the existing worker and job identity. Let only the run owning the job settle its receipt.
   **Done when.** `TeamDelegationTests` overlaps a regular crew order with a shared objective for one owner. Both runs credit their own receipts exactly once, including a duplicate callback case, and the objective releases its dependent branch.
 
-- [ ] **899. Retry only outstanding shared-objective work and release stranded reservations.**
+- [x] **899. Retry only outstanding shared-objective work and release stranded reservations.**
   **Priority.** P1. Depends on 898 for overlapping runs.
   **Problem and observable result.** Partial settlement can remove the job mapping while leaving the branch admitted. Dependent work then waits and material reservations continue renewing.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:3889,3943,4091,4115` and `engine/src/main/java/dev/friendai/agent/coordination/TeamObjective.java:81,152,185`.

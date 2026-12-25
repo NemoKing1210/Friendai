@@ -1084,6 +1084,7 @@ public final class ServerCoordination {
         private final List<ObjectiveBranch> branches;
         private final Map<Integer, UUID> branchIds = new LinkedHashMap<>();
         private final Map<JobKey, Integer> jobs = new LinkedHashMap<>();
+        private final Map<Integer, Integer> retries = new LinkedHashMap<>();
         private final String team;
         private final boolean autonomous;
 
@@ -1100,6 +1101,9 @@ public final class ServerCoordination {
     }
 
     private static final String OBJECTIVE_WORKER_UNAVAILABLE = "no eligible worker available";
+    /** Bounded reissues of one partially completed branch before it settles with a visible blocker. */
+    private static final int MAX_OBJECTIVE_BRANCH_RETRIES = 4;
+
     private long autonomousObjectiveRetryBucket = Long.MIN_VALUE;
 
     private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
@@ -2414,7 +2418,13 @@ public final class ServerCoordination {
         autonomousObjectiveRetryBucket = bucket;
         for (UUID owner : new ArrayList<>(sharedObjectives.keySet())) {
             ObjectiveRun run = sharedObjectives.get(owner);
-            if (run != null && run.autonomous) dispatchObjective(owner);
+            if (run == null) continue;
+            // Retry autonomous objectives on their cadence, and any objective whose branch was parked only because
+            // its named worker was busy: freeing that body should resume the outstanding work without a new order.
+            boolean waitingForWorker = run.board.branches().stream()
+                    .anyMatch(branch -> branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                            && OBJECTIVE_WORKER_UNAVAILABLE.equals(branch.blocker()));
+            if (run.autonomous || waitingForWorker) dispatchObjective(owner);
         }
     }
 
@@ -3872,7 +3882,7 @@ public final class ServerCoordination {
         ObjectiveRun run = owner == null ? null : sharedObjectives.remove(owner);
         if (owner != null) completedObjectives.remove(owner);
         if (run == null) return false;
-        crewReservations.releaseScope(owner, "objective:" + run.team);
+        releaseObjectiveReservations(owner, run);
         run.board.stop();
         for (JobKey key : run.jobs.keySet()) {
             runtime.companions()
@@ -3918,6 +3928,22 @@ public final class ServerCoordination {
      * its claim would lapse and the same stock could be promised to another order mid-run. Renewal replaces the count
      * (not adds), so re-issuing a branch's demand never multiplies the claim.
      */
+    /** Reservation scope of one objective branch, so a settled branch releases only its own remaining claim. */
+    private static String objectiveScope(ObjectiveRun run, int index) {
+        return "objective:" + run.team + ":" + index;
+    }
+
+    private void releaseObjectiveBranchReservation(UUID owner, ObjectiveRun run, int index) {
+        crewReservations.releaseScope(owner, objectiveScope(run, index));
+    }
+
+    private void releaseObjectiveReservations(UUID owner, ObjectiveRun run) {
+        crewReservations.releaseScope(owner, "objective:" + run.team);
+        for (int index = 0; index < run.branches.size(); index++) {
+            releaseObjectiveBranchReservation(owner, run, index);
+        }
+    }
+
     private void renewObjectiveReservations() {
         if (sharedObjectives.isEmpty()) return;
         long now = runtime.server().getTickCount();
@@ -3925,21 +3951,32 @@ public final class ServerCoordination {
         for (var entry : sharedObjectives.entrySet()) {
             UUID owner = entry.getKey();
             ObjectiveRun run = entry.getValue();
-            String scope = "objective:" + run.team;
             for (int index = 0; index < run.branches.size(); index++) {
                 var branch = run.branches.get(index);
                 UUID branchId = run.branchIds.get(index);
-                if (branchId != null
-                        && run.board.branches().stream()
+                var current = branchId == null
+                        ? null
+                        : run.board.branches().stream()
                                 .filter(row -> row.id().equals(branchId))
-                                .allMatch(row -> row.terminal())) {
+                                .findFirst()
+                                .orElse(null);
+                int remaining =
+                        current == null ? branch.requested() : Math.max(0, current.requested() - current.verified());
+                if (current != null && (current.terminal() || remaining <= 0)) {
+                    releaseObjectiveBranchReservation(owner, run, index);
                     continue;
                 }
-                if (branch.requested() <= 0) continue;
+                if (remaining <= 0) continue;
                 String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
                 if (item.isBlank()) continue;
                 crewReservations.reserve(
-                        owner, scope, objectiveSource(owner, item), item, branch.requested(), now, expiresAt);
+                        owner,
+                        objectiveScope(run, index),
+                        objectiveSource(owner, item),
+                        item,
+                        remaining,
+                        now,
+                        expiresAt);
             }
         }
     }
@@ -3948,9 +3985,21 @@ public final class ServerCoordination {
         if (owner == null || run == null) return;
         long now = runtime.server().getTickCount();
         long expiresAt = now + OBJECTIVE_RESERVATION_TICKS;
-        String scope = "objective:" + run.team;
-        for (var branch : run.branches) {
-            if (branch.requested() <= 0) continue;
+        for (int index = 0; index < run.branches.size(); index++) {
+            var branch = run.branches.get(index);
+            int remaining = branch.requested();
+            UUID branchId = run.branchIds.get(index);
+            if (branchId != null) {
+                var current = run.board.branches().stream()
+                        .filter(row -> row.id().equals(branchId))
+                        .findFirst()
+                        .orElse(null);
+                if (current != null) {
+                    remaining = Math.max(0, current.requested() - current.verified());
+                    if (current.terminal()) remaining = 0;
+                }
+            }
+            if (remaining <= 0) continue;
             String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
             if (item.isBlank()) continue;
             // Book the claim against the source that actually holds the stock: a body carrying it first, so the crew
@@ -3958,7 +4007,7 @@ public final class ServerCoordination {
             // shared storage otherwise. The actual physical transfer stays on the ordinary handover path. The real
             // tick lets a full book refuse instead of dropping another objective's live claim.
             crewReservations.reserve(
-                    owner, scope, objectiveSource(owner, item), item, branch.requested(), now, expiresAt);
+                    owner, objectiveScope(run, index), objectiveSource(owner, item), item, remaining, now, expiresAt);
         }
     }
 
@@ -4019,12 +4068,8 @@ public final class ServerCoordination {
                 continue;
             }
             CompanionId workerId = worker.companionId().orElseThrow();
-            ToolCall call = new ToolCall(
-                    "objective-" + branch.id(),
-                    spec.tool(),
-                    spec.args().deepCopy(),
-                    spec.args().toString(),
-                    null);
+            JsonObject callArgs = objectiveRemainingArgs(spec.args(), branch);
+            ToolCall call = new ToolCall("objective-" + branch.id(), spec.tool(), callArgs, callArgs.toString(), null);
             ToolResult started =
                     runtime.sessions().runTool(worker, call, new Caller(owner, callerName, AccessLevel.OWNER));
             if (started.error()) {
@@ -4276,6 +4321,95 @@ public final class ServerCoordination {
         return !runner.paused() && !runner.suspended() && !runner.hasWork() && body.getTarget() == null;
     }
 
+    /** Reserves the still-outstanding demand of one branch after partial verified progress. */
+    private void reserveObjectiveBranch(UUID owner, ObjectiveRun run, int index, long now) {
+        if (owner == null || run == null || index < 0 || index >= run.branches.size()) return;
+        ObjectiveBranch branch = run.branches.get(index);
+        UUID branchId = run.branchIds.get(index);
+        int remaining = branch.requested();
+        if (branchId != null) {
+            remaining = run.board.branches().stream()
+                    .filter(row -> row.id().equals(branchId))
+                    .findFirst()
+                    .map(row -> Math.max(0, row.requested() - row.verified()))
+                    .orElse(remaining);
+        }
+        if (remaining <= 0) {
+            releaseObjectiveBranchReservation(owner, run, index);
+            return;
+        }
+        String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
+        if (item.isBlank()) return;
+        crewReservations.reserve(
+                owner,
+                objectiveScope(run, index),
+                objectiveSource(owner, item),
+                item,
+                remaining,
+                now,
+                now + OBJECTIVE_RESERVATION_TICKS);
+    }
+
+    /** Releases claims and cancels every branch that depends on a failed or cancelled prerequisite. */
+    private void settleDependentBranches(UUID owner, ObjectiveRun run, UUID prerequisiteId, String reason) {
+        if (run == null || prerequisiteId == null) return;
+        for (var dependent : run.board.settleDependents(prerequisiteId, reason)) {
+            for (int index = 0; index < run.branches.size(); index++) {
+                if (dependent.id().equals(run.branchIds.get(index))) {
+                    releaseObjectiveBranchReservation(owner, run, index);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Reduces a reissued branch's arguments to the quantity still outstanding, so a partial receipt never asks the
+     * worker for the whole original demand again.
+     */
+    private static JsonObject objectiveRemainingArgs(
+            JsonObject original, dev.friendai.agent.coordination.TeamObjective.Branch branch) {
+        if (original == null) return new JsonObject();
+        JsonObject args = original.deepCopy();
+        if (branch == null || branch.requested() <= 0 || branch.verified() <= 0) return args;
+        int remaining = Math.max(1, branch.requested() - branch.verified());
+        if (args.has("count")
+                && args.get("count").isJsonPrimitive()
+                && args.get("count").getAsJsonPrimitive().isNumber()) {
+            args.addProperty("count", remaining);
+            return args;
+        }
+        if (args.has("items") && args.get("items").isJsonArray()) {
+            int left = remaining;
+            JsonArray items = args.getAsJsonArray("items");
+            for (int i = 0; i < items.size(); i++) {
+                if (!items.get(i).isJsonObject()) continue;
+                JsonObject entry = items.get(i).getAsJsonObject();
+                int want = entry.has("count")
+                                && entry.get("count").isJsonPrimitive()
+                                && entry.get("count").getAsJsonPrimitive().isNumber()
+                        ? Math.max(0, entry.get("count").getAsInt())
+                        : 1;
+                int give = Math.min(want, left);
+                entry.addProperty("count", give);
+                left -= give;
+                if (left <= 0) {
+                    // Drop rows beyond the outstanding total.
+                    JsonArray kept = new JsonArray();
+                    for (int j = 0; j <= i; j++) {
+                        JsonElement row = items.get(j);
+                        if (row.isJsonObject()
+                                && row.getAsJsonObject().get("count").getAsInt() <= 0) continue;
+                        kept.add(row);
+                    }
+                    args.add("items", kept);
+                    break;
+                }
+            }
+        }
+        return args;
+    }
+
     private boolean settleSharedObjective(
             UUID owner,
             CompanionId worker,
@@ -4298,31 +4432,65 @@ public final class ServerCoordination {
         String blocker = "";
         if (success) {
             int requested = run.branches.get(index).requested();
+            int already = branch.verified();
+            int outstanding = requested > 0 ? Math.max(1, requested - already) : 0;
             // A finished branch is credited only for what its receipt proves: a zero or absent effect leaves it
             // incomplete, and a partial receipt credits exactly the measured amount.
             dev.friendai.execution.BranchEvidence.Evidence evidence = dev.friendai.execution.BranchEvidence.of(
                     run.branches.get(index).role(),
-                    requested,
+                    outstanding,
                     run.branches.get(index).tool(),
                     dev.friendai.execution.BranchEvidence.expectedItem(
                             run.branches.get(index).args()),
                     true,
                     workResult);
             if (evidence.advances() && evidence.verified() > 0) {
-                run.board.verify(branch.id(), evidence.verified());
+                int total = requested > 0 ? Math.min(requested, already + evidence.verified()) : evidence.verified();
+                run.board.verify(branch.id(), total);
             } else if (evidence.advances()) {
                 // A non-quantity branch has no count to hold; its confirmed effect is the branch's demand.
-                run.board.verify(branch.id(), Math.max(1, requested));
+                run.board.verify(branch.id(), Math.max(1, already + 1));
             } else {
-                run.board.block(branch.id(), evidence.note().isBlank() ? "no verified effect" : evidence.note());
+                String reason = evidence.note().isBlank() ? "no verified effect" : evidence.note();
+                run.board.cancel(branch.id(), reason);
+                releaseObjectiveBranchReservation(owner, run, index);
+                settleDependentBranches(owner, run, branch.id(), reason);
             }
             emitSharedBranchEvidence(owner, run, branch, evidence, worker, jobId);
+            java.util.UUID branchKey = branch.id();
+            var updated = run.board.branches().stream()
+                    .filter(row -> row.id().equals(branchKey))
+                    .findFirst()
+                    .orElse(branch);
+            if (evidence.advances() && !updated.terminal()) {
+                if (updated.verified() > 0 && updated.requested() > updated.verified()) {
+                    int tries = run.retries.merge(index, 1, Integer::sum);
+                    if (tries <= MAX_OBJECTIVE_BRANCH_RETRIES) {
+                        // Only the outstanding remainder goes back to dispatch, with its claim reduced to match.
+                        run.board.retryRemaining(branch.id());
+                        reserveObjectiveBranch(owner, run, index, clock());
+                    } else {
+                        String reason = "incomplete after " + tries + " attempt(s): " + updated.verified() + "/"
+                                + updated.requested();
+                        run.board.cancel(branch.id(), reason);
+                        releaseObjectiveBranchReservation(owner, run, index);
+                        settleDependentBranches(owner, run, branch.id(), reason);
+                    }
+                } else {
+                    releaseObjectiveBranchReservation(owner, run, index);
+                }
+            } else if (updated.terminal()) {
+                releaseObjectiveBranchReservation(owner, run, index);
+            }
+            branch = updated;
         } else {
             blocker = workResult
                     .map(TaskWorkResult::blocker)
                     .filter(text -> !text.isBlank())
                     .orElse("task failed");
-            run.board.block(branch.id(), blocker);
+            run.board.cancel(branch.id(), blocker);
+            releaseObjectiveBranchReservation(owner, run, index);
+            settleDependentBranches(owner, run, branch.id(), blocker);
         }
         emitTeam(TeamLogEvents.outcome(
                 owner,
@@ -4337,18 +4505,15 @@ public final class ServerCoordination {
                 jobId,
                 disposition == null ? "" : disposition.name().toLowerCase(java.util.Locale.ROOT),
                 branch.requested(),
-                run.board.branches().stream()
-                        .filter(row -> row.id().equals(branch.id()))
-                        .findFirst()
-                        .map(dev.friendai.agent.coordination.TeamObjective.Branch::verified)
-                        .orElse(0),
+                branch.verified(),
                 Math.max(0, branch.requested() - branch.verified()),
                 !success));
         dispatchObjective(owner);
-        if (run.board.complete() || branches.stream().allMatch(row -> row.terminal())) {
+        var currentBranches = run.board.branches();
+        if (run.board.complete() || currentBranches.stream().allMatch(row -> row.terminal())) {
             // Every branch settled: its stock claim is released and the finished run leaves the live map, so a
             // later objective is admitted and the per-tick renewal stops rescanning its stock.
-            crewReservations.releaseScope(owner, "objective:" + run.team);
+            releaseObjectiveReservations(owner, run);
             emitTeam(TeamLogEvents.objective(
                     owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), branches.size(), 0));
             sharedObjectives.remove(owner);

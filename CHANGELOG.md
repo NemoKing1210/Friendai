@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.13] - 2026-12-25
+
+### Fixed
+- A shared objective that receives a partial result now reissues only the outstanding remaining quantity under a bounded retry limit, releases the completed branch's stock claim, and settles dependent branches with a visible blocker when a branch fails or is cancelled while independent branches still complete; a branch parked for a busy worker resumes once that worker frees up.
+
 ## [0.488.12] - 2026-12-25
 
 ### Fixed

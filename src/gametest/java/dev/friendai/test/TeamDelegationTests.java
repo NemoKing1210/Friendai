@@ -1090,6 +1090,246 @@ public class TeamDelegationTests {
         });
     }
 
+    /** A partial shared-objective receipt reissues only the outstanding count and releases its dependent once. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void sharedObjectiveRetriesOnlyTheOutstandingRemainder(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-partial", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.summon(owner);
+        CompanionEntity miner = manager.create(owner, "PartialMiner").body().orElseThrow();
+        CompanionEntity builder = manager.create(owner, "PartialBuilder").body().orElseThrow();
+        JsonObject logs = new JsonObject();
+        logs.addProperty("item", "minecraft:oak_log");
+        logs.addProperty("count", 5);
+        JsonObject wait = new JsonObject();
+        wait.addProperty("seconds", 1);
+        h.assertTrue(
+                runtime.coordination()
+                        .startSharedObjective(
+                                owner,
+                                "five logs then a dependent step",
+                                List.of(
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                                                "gather five oak logs",
+                                                "PartialMiner",
+                                                "obtain_item",
+                                                logs,
+                                                -1,
+                                                5),
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                                                "finish after the logs",
+                                                "PartialBuilder",
+                                                "wait",
+                                                wait,
+                                                0,
+                                                0))),
+                "the shared objective is admitted");
+        var branches = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        long firstJob = branches.getFirst().jobId();
+        h.assertTrue(firstJob > 0, "the gather branch has a job");
+        var firstQueue = miner.executionCoordinator().queue();
+        int[] stage = {0};
+        long[] retryJob = {0};
+        h.succeedWhen(() -> {
+            if (stage[0] == 0) {
+                firstQueue.finish(firstJob, "partial");
+                runtime.coordination()
+                        .onTeamJobFinished(
+                                owner.getUUID(),
+                                miner.companionId().orElseThrow(),
+                                firstJob,
+                                TaskDisposition.SUCCESS,
+                                java.util.Optional.of(new dev.friendai.execution.TaskWorkResult(
+                                        java.util.List.of(new dev.friendai.execution.TaskWorkResult.Line(
+                                                "minecraft:oak_log",
+                                                5,
+                                                2,
+                                                dev.friendai.execution.TaskWorkResult.Evidence.CARRIED)),
+                                        "completed",
+                                        "",
+                                        "continue")));
+                var partial = runtime.coordination()
+                        .sharedObjectiveBranches(owner.getUUID())
+                        .getFirst();
+                h.assertValueEqual(partial.verified(), 2, "two of five logs are credited");
+                h.assertFalse(partial.terminal(), "the branch remains outstanding");
+                // Free the body from the test's manual completion so the autonomous retry can dispatch the rest.
+                miner.executionCoordinator().cancelJob(firstJob, "test free worker");
+                stage[0] = 1;
+                h.assertTrue(false, "waiting for the outstanding branch retry");
+            }
+            miner.executionCoordinator().tick();
+            builder.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            if (stage[0] == 1) {
+                var pending = firstQueue.jobs().stream()
+                        .filter(job -> "obtain_item".equals(job.tool()) && !JobQueue.terminal(job))
+                        .toList();
+                if (pending.isEmpty()) {
+                    h.assertTrue(
+                            false,
+                            "waiting for the remaining job: branches="
+                                    + runtime.coordination().sharedObjectiveBranches(owner.getUUID())
+                                    + " hasWork=" + miner.executionCoordinator().hasWork()
+                                    + " jobs=" + firstQueue.jobs());
+                    return;
+                }
+                retryJob[0] = pending.getFirst().id();
+                h.assertValueEqual(
+                        pending.getFirst().args().get("count").getAsInt(),
+                        3,
+                        "only the remaining three logs are requested");
+                h.assertValueEqual(
+                        builder.executionCoordinator().queue().jobs().stream()
+                                .filter(job -> "wait".equals(job.tool()))
+                                .count(),
+                        0L,
+                        "the dependent branch waits for the full count");
+                firstQueue.finish(retryJob[0], "done");
+                runtime.coordination()
+                        .onTeamJobFinished(
+                                owner.getUUID(),
+                                miner.companionId().orElseThrow(),
+                                retryJob[0],
+                                TaskDisposition.SUCCESS,
+                                java.util.Optional.of(new dev.friendai.execution.TaskWorkResult(
+                                        java.util.List.of(new dev.friendai.execution.TaskWorkResult.Line(
+                                                "minecraft:oak_log",
+                                                3,
+                                                3,
+                                                dev.friendai.execution.TaskWorkResult.Evidence.CARRIED)),
+                                        "completed",
+                                        "",
+                                        "continue")));
+                stage[0] = 2;
+                h.assertTrue(false, "waiting for the dependent branch");
+            }
+            if (stage[0] == 2) {
+                var dependent = builder.executionCoordinator().queue().jobs().stream()
+                        .filter(job -> "wait".equals(job.tool()))
+                        .toList();
+                if (dependent.isEmpty()) h.assertTrue(false, "waiting for the dependent branch");
+                h.assertValueEqual(dependent.size(), 1, "the dependent branch dispatches exactly once");
+                builder.executionCoordinator()
+                        .queue()
+                        .finish(dependent.getFirst().id(), "done");
+                runtime.coordination()
+                        .onTeamJobFinished(
+                                owner.getUUID(),
+                                builder.companionId().orElseThrow(),
+                                dependent.getFirst().id(),
+                                TaskDisposition.SUCCESS,
+                                java.util.Optional.empty());
+                stage[0] = 3;
+                h.assertTrue(false, "waiting for completion");
+            }
+            if (!runtime.coordination().sharedObjectiveComplete(owner.getUUID())) {
+                h.assertTrue(false, "waiting for completion");
+                return;
+            }
+            runtime.coordination()
+                    .onTeamJobFinished(
+                            owner.getUUID(),
+                            miner.companionId().orElseThrow(),
+                            retryJob[0],
+                            TaskDisposition.SUCCESS,
+                            java.util.Optional.empty());
+            h.assertValueEqual(
+                    builder.executionCoordinator().queue().jobs().stream()
+                            .filter(job -> "wait".equals(job.tool()))
+                            .count(),
+                    1L,
+                    "a duplicate callback credits no extra job");
+        });
+    }
+
+    /** A cancelled branch settles its dependents while an independent branch still runs and completes. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void sharedObjectiveCancellationSettlesDependentsButNotIndependentWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-settle", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        manager.summon(owner);
+        CompanionEntity first = manager.create(owner, "SettleFirst").body().orElseThrow();
+        CompanionEntity second = manager.create(owner, "SettleSecond").body().orElseThrow();
+        CompanionEntity third = manager.create(owner, "SettleThird").body().orElseThrow();
+        JsonObject logs = new JsonObject();
+        logs.addProperty("item", "minecraft:oak_log");
+        logs.addProperty("count", 2);
+        JsonObject wait = new JsonObject();
+        wait.addProperty("seconds", 1);
+        h.assertTrue(
+                runtime.coordination()
+                        .startSharedObjective(
+                                owner,
+                                "cancel settles only dependents",
+                                List.of(
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                                                "gather logs",
+                                                "SettleFirst",
+                                                "obtain_item",
+                                                logs,
+                                                -1,
+                                                2),
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                                                "depends on logs",
+                                                "SettleSecond",
+                                                "wait",
+                                                wait,
+                                                0,
+                                                0),
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                                                "independent work",
+                                                "SettleThird",
+                                                "wait",
+                                                wait,
+                                                -1,
+                                                0))),
+                "the three-branch objective is admitted");
+        var branches = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        long firstJob = branches.getFirst().jobId();
+        first.executionCoordinator().cancelJob(firstJob, "owner refused");
+        var after = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertValueEqual(
+                after.getFirst().state(),
+                dev.friendai.agent.coordination.TeamObjective.State.CANCELLED,
+                "the cancelled branch settles terminally");
+        h.assertValueEqual(
+                after.get(1).state(),
+                dev.friendai.agent.coordination.TeamObjective.State.CANCELLED,
+                "its dependent settles with a visible blocker: " + after.get(1));
+        h.assertTrue(
+                after.get(1).blocker().contains("prerequisite"), after.get(1).blocker());
+        var independent = third.executionCoordinator().queue().jobs().stream()
+                .filter(job -> "wait".equals(job.tool()))
+                .toList();
+        h.assertValueEqual(independent.size(), 1, "the independent branch still runs");
+        third.executionCoordinator().cancelJob(independent.getFirst().id(), "test independent receipt");
+        runtime.coordination()
+                .onTeamJobFinished(
+                        owner.getUUID(),
+                        third.companionId().orElseThrow(),
+                        independent.getFirst().id(),
+                        TaskDisposition.SUCCESS,
+                        java.util.Optional.empty());
+        var finalBranches = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertTrue(
+                finalBranches.isEmpty() || finalBranches.stream().allMatch(branch -> branch.terminal()),
+                "the objective settles without leaving work hanging: " + finalBranches);
+        h.assertFalse(runtime.coordination().hasRunningSharedObjective(owner.getUUID()), "the run left the live map");
+        h.succeed();
+    }
+
     /** A crew order larger than one wave issues the left-over target automatically when its worker frees up. */
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
     public void crewOrderIssuesFurtherWavesUntilTheOriginalQuantityIsDone(GameTestHelper h) {
