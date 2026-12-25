@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.2] - 2026-12-25
+
+### Fixed
+- A planner reply cut off at the output token limit is now rejected once with its own reason instead of being sent back with the cut text and cut off again; planner fallback records also name the real failure (`truncated`, `too_large`, `limit`, `parse`, `blocked` and so on) instead of calling every non-transport failure `parse`.
+
 ## [0.488.1] - 2026-12-25
 
 ### Fixed

@@ -1495,7 +1495,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** On a non-ACTIVE reply status, accept and consume the one factual `expects_reply=false` correction instead of refusing it again (or clear the pending entry before returning the guidance). Do not treat it as an acceptance and keep stale-promise refusal for non-active jobs.
   **Done when.** A coordination unit/GameTest with failed, completed and cancelled assignments shows the first `expects_reply=false` correction reaching the leader and clearing the pending entry, while an acceptance/promise for a non-active job stays refused; replay seq 1345-1369 without a repeated error loop.
 
-- [ ] **955. Stop resending the cut planner reply after a TRUNCATED consultation.**
+- [x] **955. Stop resending the cut planner reply after a TRUNCATED consultation.**
 
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** Planner first replies often hit the 3200-token cap; the repair resends the same prompt plus the cut assistant text under the same cap, so almost every repair truncates again. Eight of 18 consultations in the session truncated on the first reply; one of eight repairs validated; five consultations ended `TRUNCATED` after 50.7-55.0 s each. The `plan.fallback` record also labels all such failures `parse` instead of the actual code.

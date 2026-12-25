@@ -16,6 +16,8 @@ import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.model.Role;
 import dev.friendai.agent.llm.model.ToolSpec;
+import dev.friendai.agent.plan.PlanFailure;
+import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.execution.TaskWorkResult;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.ToolResult;
@@ -2837,5 +2839,30 @@ class CompanionBrainTest {
         gateway.enqueue(text("Done."));
         quiet.post(new BrainEvent.TaskFinished(2, "mine_blocks", true, "done"));
         assertEquals(List.of("Done."), inner.said, "the unheard line was not remembered as recently spoken");
+    }
+
+    @Test
+    void fallbackReasonsReportTheActualPlannerFailureCode() {
+        assertEquals(
+                "truncated",
+                CompanionBrain.fallbackReason(
+                        new PlannerException(new PlanFailure(PlanFailure.Code.TRUNCATED, "cut", 1))));
+        assertEquals(
+                "limit",
+                CompanionBrain.fallbackReason(
+                        new PlannerException(new PlanFailure(PlanFailure.Code.LIMIT_EXCEEDED, "steps", 1))));
+        assertEquals(
+                "too_large",
+                CompanionBrain.fallbackReason(
+                        new PlannerException(new PlanFailure(PlanFailure.Code.TOO_LARGE, "big", 1))));
+        assertEquals(
+                "parse",
+                CompanionBrain.fallbackReason(
+                        new PlannerException(new PlanFailure(PlanFailure.Code.STEPS_INVALID, "bad", 1))));
+        assertEquals(
+                "blocked",
+                CompanionBrain.fallbackReason(
+                        new PlannerException(new PlanFailure(PlanFailure.Code.BLOCKED, "missing", 1))));
+        assertEquals("transport", CompanionBrain.fallbackReason(new IllegalStateException("x")));
     }
 }

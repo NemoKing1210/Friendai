@@ -360,13 +360,8 @@ public final class LlmPlanner implements Planner {
             // The corrective turn sends the already redacted, capped text, never the raw provider echo: a configured
             // secret the model repeated must not travel back to the provider a second time.
             corrective.add(Message.assistant(clean == null ? "" : clean, List.of()));
-            corrective.add(
-                    Message.user(
-                            failure.code() == PlanFailure.Code.TRUNCATED
-                                    ? "That reply was cut off at the output token limit: " + failure.detail()
-                                            + "\nAnswer with one corrected JSON object only, using the smallest next stage and compact arguments."
-                                    : "That plan could not be used: " + failure.detail()
-                                            + "\nAnswer with one corrected JSON object only, in the same shape and with the same tools."));
+            corrective.add(Message.user("That plan could not be used: " + failure.detail()
+                    + "\nAnswer with one corrected JSON object only, in the same shape and with the same tools."));
             emit(new Event(number, "", failure, "repair", durationMs(), response.usage(), requestId));
             attemptCorrected(number + 1, corrective);
         }
@@ -374,13 +369,14 @@ public final class LlmPlanner implements Planner {
         /**
          * True for the malformed shapes a model can reliably correct from the exact error: unreadable JSON, prose
          * instead of a plan, an empty answer, a valid envelope whose steps fail validation, or a plan over a limit. A
-         * genuine blocker is the planner doing its job, and a cancellation is not the model's to fix.
+         * genuine blocker is the planner doing its job, a truncation already spent the reply room, and a cancellation
+         * is not the model's to fix.
          */
         private static boolean repairable(PlanFailure failure) {
             if (failure == null) return false;
             return switch (failure.code()) {
-                case BROKEN_JSON, NO_JSON, EMPTY_REPLY, STEPS_INVALID, LIMIT_EXCEEDED, TOO_LARGE, TRUNCATED -> true;
-                case REQUEST_FAILED, TIMEOUT, CANCELLED, BLOCKED -> false;
+                case BROKEN_JSON, NO_JSON, EMPTY_REPLY, STEPS_INVALID, LIMIT_EXCEEDED, TOO_LARGE -> true;
+                case REQUEST_FAILED, TIMEOUT, CANCELLED, BLOCKED, TRUNCATED -> false;
             };
         }
 

@@ -508,6 +508,28 @@ class LlmPlannerTest {
     }
 
     @Test
+    void aTruncatedReplyIsFinalWithTheTypedReasonAndNoCutTextIsResent() {
+        ScriptedGateway scripted = new ScriptedGateway();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        LlmPlanner truncating = new LlmPlanner(() -> scripted, text -> text, 30, 12, 8192, 49152, 2, events::add);
+        String cut = "{\"rationale\":\"cut\",\"steps\":[{\"tool\":\"jump\"}";
+        scripted.enqueue(new LlmResponse(
+                cut, List.of(), StopReason.MAX_TOKENS, new dev.friendai.agent.llm.model.Usage(100, 3200)));
+        scripted.enqueue(FakeGateway.text(GOOD));
+
+        ExecutionException error = assertThrows(
+                ExecutionException.class, () -> truncating.propose(input()).get(5, TimeUnit.SECONDS));
+
+        PlanFailure failure = ((PlannerException) error.getCause()).failure();
+        assertEquals(PlanFailure.Code.TRUNCATED, failure.code());
+        assertEquals(1, scripted.jsonRequests.size(), "a cut reply is not asked again");
+        assertEquals(1, events.size(), "the truncation closes the consultation once: " + events);
+        assertEquals("given up", events.getFirst().disposition());
+        assertEquals(PlanFailure.Code.TRUNCATED, events.getFirst().failure().code());
+        assertEquals(cut, events.getFirst().reply().substring(0, cut.length()));
+    }
+
+    @Test
     void aSlowCorrectiveSendWarnsOnce() throws Exception {
         var scripted = new ScriptedGateway();
         scripted.enqueue("prose instead of json");

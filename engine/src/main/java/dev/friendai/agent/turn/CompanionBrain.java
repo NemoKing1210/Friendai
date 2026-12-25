@@ -3206,15 +3206,20 @@ public final class CompanionBrain {
     }
 
     /** Why the turn goes on without a plan, as the durable record names it. */
-    private static String fallbackReason(Throwable cause) {
+    static String fallbackReason(Throwable cause) {
         if (!(cause instanceof PlannerException planner)) return "transport";
         return switch (planner.failure().code()) {
             case REQUEST_FAILED -> "transport";
             case TIMEOUT -> "timeout";
             case CANCELLED -> "cancelled";
+            case TRUNCATED -> "truncated";
             case LIMIT_EXCEEDED -> "limit";
+            case TOO_LARGE -> "too_large";
+            case EMPTY_REPLY -> "empty_reply";
+            case NO_JSON -> "no_json";
+            case BROKEN_JSON -> "broken_json";
             case BLOCKED -> "blocked";
-            default -> "parse";
+            case STEPS_INVALID -> "parse";
         };
     }
 
