@@ -135,6 +135,7 @@ public final class PendingClarifications {
     /** Whether this line could answer one of the unexpired questions on its input channel. */
     public synchronized boolean canAnswer(UUID principal, Audience audience, String text, long now) {
         if (!isShortReply(text) || text.stripTrailing().endsWith("?")) return false;
+        if (OrderCorrection.isCorrection(text)) return false;
         List<Open> list = open.get(principal);
         return list != null
                 && list.stream()
@@ -167,7 +168,7 @@ public final class PendingClarifications {
             return Optional.empty();
         }
         String answer = said.text() == null ? "" : said.text().strip();
-        if (!isShortReply(answer) || answer.endsWith("?")) {
+        if (!isShortReply(answer) || answer.endsWith("?") || OrderCorrection.isCorrection(answer)) {
             // A long line is a new order; it neither answers a question nor clears one.
             return Optional.empty();
         }

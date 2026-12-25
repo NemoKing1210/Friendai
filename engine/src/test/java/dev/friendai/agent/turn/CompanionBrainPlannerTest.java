@@ -979,4 +979,58 @@ class CompanionBrainPlannerTest {
         assertEquals(2, gateway.requests.size());
         assertFalse(gateway.requests.get(1).system().contains("Internal instruction"));
     }
+
+    @Test
+    void aShortCorrectionKeepsTheOriginalOrderForThePlanner() {
+        gateway.enqueue(calls("", planRequest("p1", false)));
+        gateway.enqueue(text("Placing the chest."));
+        brain.post(said("put a chest by the furnace without moving my logs"));
+        assertEquals(1, port.proposed.size());
+        assertEquals(
+                "put a chest by the furnace without moving my logs",
+                ((PlanSubject.OwnerOrder) port.subjects.get(0)).text());
+
+        gateway.enqueue(calls("", planRequest("p2", false)));
+        gateway.enqueue(text("Doubling it."));
+        brain.post(said("make it double"));
+
+        assertEquals(2, port.proposed.size(), "the correction asks the planner again");
+        String merged = ((PlanSubject.OwnerOrder) port.subjects.get(1)).text();
+        assertTrue(merged.contains("put a chest by the furnace without moving my logs"), merged);
+        assertTrue(merged.contains("make it double"), merged);
+        assertTrue(merged.contains("count 2"), merged);
+        assertTrue(
+                gateway.requests.get(2).messages().stream()
+                        .anyMatch(m -> m.text().contains("[order correction context")),
+                "the model receives the preserved order context: "
+                        + gateway.requests.get(2).messages());
+    }
+
+    @Test
+    void aCorrectionDoesNotPlanPastAPendingFurnaceQuestionAndKeepsTheAnswerContext() {
+        gateway.enqueue(text("Which furnace should I use?"));
+        brain.post(said("put a chest by the furnace"));
+        assertTrue(speaker.said.contains("Which furnace should I use?"), speaker.said.toString());
+
+        gateway.enqueue(calls("", planRequest("p1", false)));
+        gateway.enqueue(text("Which furnace did you mean?"));
+        brain.post(said("make it double"));
+
+        assertTrue(port.proposed.isEmpty(), "no plan is queued while the furnace choice is unanswered");
+        assertTrue(
+                toolMessages(gateway.requests.get(2)).stream()
+                        .anyMatch(m -> m.text().contains("clarification is still pending")),
+                toolMessages(gateway.requests.get(2)).toString());
+
+        gateway.enqueue(calls("", planRequest("p2", false)));
+        gateway.enqueue(text("Planning the kitchen chest."));
+        brain.post(said("the kitchen one"));
+
+        assertEquals(1, port.proposed.size(), "the answer permits planning");
+        String objective = ((PlanSubject.OwnerOrder) port.subjects.get(0)).text();
+        assertTrue(objective.contains("put a chest by the furnace"), objective);
+        assertTrue(objective.contains("make it double"), objective);
+        assertTrue(objective.contains("count 2"), objective);
+        assertTrue(objective.contains("the kitchen one"), objective);
+    }
 }

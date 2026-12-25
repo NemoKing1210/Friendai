@@ -313,6 +313,15 @@ public final class CompanionBrain {
     private long nextProposalId = 1;
 
     private final PendingClarifications pendingClarifications = new PendingClarifications();
+
+    /** The last substantive order of each caller, so a short correction keeps its target, place and restrictions. */
+    private final Map<UUID, String> recentOrders = new java.util.LinkedHashMap<>();
+
+    private record OrderCorrectionContext(String previous, String correction, String merged) {}
+
+    private OrderCorrectionContext turnOrderCorrection;
+    /** The player line that answered an open clarification this turn, so its original order stays attached. */
+    private String turnClarificationAnswer = "";
     /** True while this turn only presents a plan: no work, queue change or goal change may start. */
     private boolean proposalTurn;
     /** The plan the model asked for this turn with request_plan, or null when it asked for none. */
@@ -509,7 +518,7 @@ public final class CompanionBrain {
                 && turnCaller != null
                 && said.playerUuid().equals(access.owner())
                 && said.playerUuid().equals(turnCaller.uuid())
-                && router.marksCorrection(said.text());
+                && (router.marksCorrection(said.text()) || OrderCorrection.isCorrection(said.text()));
     }
 
     /**
@@ -1194,6 +1203,49 @@ public final class CompanionBrain {
                 || (event instanceof BrainEvent.PlanFinished finished && finished.success());
     }
 
+    /** Remembers a substantive order, or merges a short correction into the caller's last one. */
+    private void rememberOrderLine(BrainEvent.PlayerSaid said) {
+        if (said == null) return;
+        String text = said.text() == null ? "" : said.text().strip();
+        if (text.isEmpty()) return;
+        UUID caller = said.playerUuid();
+        String previous = recentOrders.get(caller);
+        boolean correction = OrderCorrection.isCorrection(text) || router.marksCorrection(text);
+        if (correction && previous != null && !previous.isBlank()) {
+            String merged = OrderCorrection.merge(previous, text);
+            turnOrderCorrection = new OrderCorrectionContext(previous, text, merged);
+            putRecentOrder(caller, merged);
+            return;
+        }
+        if (text.endsWith("?")
+                || router.isSafelyConversational(text)
+                || pendingClarifications.canAnswer(caller, said.audience(), text, scheduler.nowMillis())) {
+            return;
+        }
+        putRecentOrder(caller, text);
+    }
+
+    private void putRecentOrder(UUID caller, String text) {
+        if (caller == null || text == null || text.isBlank()) return;
+        recentOrders.remove(caller);
+        recentOrders.put(caller, text);
+        while (recentOrders.size() > 8) {
+            recentOrders.remove(recentOrders.keySet().iterator().next());
+        }
+    }
+
+    private String planningPlayerText() {
+        if (turnOrderCorrection != null) return turnOrderCorrection.merged();
+        String raw = String.join("\n", turnPlayerTexts);
+        if (!turnClarificationAnswer.isBlank() && turnCaller != null) {
+            String previous = recentOrders.get(turnCaller.uuid());
+            if (previous != null && !previous.isBlank()) {
+                return previous + " (clarification answer: " + raw.strip() + ")";
+            }
+        }
+        return raw;
+    }
+
     /** The player a turn acts for. Task events belong to the owner. */
     private UUID principalOf(BrainEvent event) {
         return event instanceof BrainEvent.PlayerSaid said ? said.playerUuid() : access.owner();
@@ -1428,6 +1480,8 @@ public final class CompanionBrain {
         }
         String name = "";
         turnPlayerTexts.clear();
+        turnOrderCorrection = null;
+        turnClarificationAnswer = "";
         turnReferent = Optional.empty();
         turnAudience = crewTurn == null ? Audience.NEARBY : Audience.PRIVATE;
         for (BrainEvent event : batch) {
@@ -1440,6 +1494,7 @@ public final class CompanionBrain {
                     continuations = 0;
                 }
                 turnPlayerTexts.add(said.text());
+                rememberOrderLine(said);
                 // The narrowest line in the batch decides who hears the answer, and a typed line stays public.
                 if (!said.audience().broadcast()) {
                     turnAudience = Audience.PRIVATE;
@@ -1542,7 +1597,7 @@ public final class CompanionBrain {
                         && !tick.unmet().isEmpty());
         RouteSignals turnSignals = new RouteSignals(
                 turnKind,
-                String.join("\n", turnPlayerTexts),
+                planningPlayerText(),
                 planTrouble,
                 level == AccessLevel.OWNER,
                 ownsTroubledPlan,
@@ -1641,13 +1696,33 @@ public final class CompanionBrain {
                 .collect(Collectors.joining("\n")));
         for (BrainEvent event : batch) {
             if (event instanceof BrainEvent.PlayerSaid said) {
-                pendingClarifications
-                        .takeContext(said, scheduler.nowMillis())
-                        .ifPresent(question -> promptLines
-                                .append("\n[clarification context, internal: your earlier question was \"")
-                                .append(question)
-                                .append("\"; interpret a short reply in that context, re-check the referenced work "
-                                        + "before acting, and ask which task is meant when more than one fits]"));
+                pendingClarifications.takeContext(said, scheduler.nowMillis()).ifPresent(question -> {
+                    turnClarificationAnswer =
+                            said.text() == null ? "" : said.text().strip();
+                    promptLines
+                            .append("\n[clarification context, internal: your earlier question was \"")
+                            .append(question)
+                            .append("\"; interpret a short reply in that context, re-check the referenced work "
+                                    + "before acting, and ask which task is meant when more than one fits]");
+                });
+            }
+        }
+        if (turnOrderCorrection != null) {
+            promptLines
+                    .append("\n[order correction context, internal: previous order was \"")
+                    .append(turnOrderCorrection.previous())
+                    .append("\"; apply only this change to that order and keep its target, location, restrictions and"
+                            + " remaining work. Merged order: \"")
+                    .append(turnOrderCorrection.merged())
+                    .append("\"]");
+            if (turnCaller != null) {
+                List<PendingClarifications.Open> open = pendingClarifications.open(turnCaller.uuid(), turnAudience);
+                if (!open.isEmpty()) {
+                    promptLines
+                            .append("\n[clarification still pending, internal: \"")
+                            .append(open.getFirst().question())
+                            .append("\"; ask one targeted question before planning or placing anything]");
+                }
             }
         }
         String lines = promptLines.toString();
@@ -3406,7 +3481,29 @@ public final class CompanionBrain {
                         && args.get("objective").getAsJsonPrimitive().isString()
                 ? args.get("objective").getAsString().strip()
                 : "";
-        if (objective.isEmpty()) objective = String.join("\n", turnPlayerTexts).strip();
+        if (turnOrderCorrection != null && turnCaller != null) {
+            List<PendingClarifications.Open> open = pendingClarifications.open(turnCaller.uuid(), turnAudience);
+            if (!open.isEmpty()) {
+                return ToolResult.error(
+                        "A clarification is still pending: \"" + open.getFirst().question()
+                                + "\". Ask the owner that missing choice before requesting a plan or placing anything.");
+            }
+        }
+        String rawPlayerText = String.join("\n", turnPlayerTexts).strip();
+        if (objective.isEmpty()) objective = rawPlayerText;
+        if (turnOrderCorrection != null
+                && (objective.isEmpty()
+                        || objective.equalsIgnoreCase(rawPlayerText)
+                        || OrderCorrection.isCorrection(objective))) {
+            objective = turnOrderCorrection.merged();
+        } else if (!turnClarificationAnswer.isBlank()
+                && objective.equalsIgnoreCase(rawPlayerText)
+                && turnCaller != null) {
+            String previous = recentOrders.get(turnCaller.uuid());
+            if (previous != null && !previous.isBlank()) {
+                objective = previous + " (clarification answer: " + rawPlayerText + ")";
+            }
+        }
         if (objective.length() > TurnRouter.MAX_TEXT) objective = objective.substring(0, TurnRouter.MAX_TEXT);
         if (objective.isEmpty()) {
             return ToolResult.error("request_plan needs an objective when the player has not given one.");

@@ -1127,7 +1127,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Measure matching baseline scenarios with one, four and eight siblings. If duplicate scans are material, share loaded-site observations and bound the combined inspection budget while keeping inventories and conditions body-specific.
   **Done when.** `TeamBenchmarkTests` or its measurement fixture records block visits and session-stage p95/p99 using the same world, settings and sample counts before and after. If changed, scans scale with distinct sites under the chosen budget, and a world mutation invalidates shared observations without mixing body facts. Record measured evidence if the baseline already meets the goal.
 
-- [ ] **915. Preserve order details across clarifications and corrections.**
+- [x] **915. Preserve order details across clarifications and corrections.**
   **Priority.** P1.
   **Problem and observable result.** The current clarification mechanism binds answers to an intent and named options. Extend order corrections so a short change to one parameter keeps the original target, location, restrictions and remaining work.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/turn/PendingClarifications.java:51,63,169`, `engine/src/main/java/dev/friendai/agent/route/TurnRouter.java:18,82`, and `engine/src/main/java/dev/friendai/agent/turn/CompanionBrain.java:2691,3348`.

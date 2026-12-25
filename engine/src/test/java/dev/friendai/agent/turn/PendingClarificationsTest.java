@@ -258,4 +258,28 @@ class PendingClarificationsTest {
         assertTrue(pending.open(OWNER, PUBLIC).isEmpty());
         assertTrue(pending.open(OWNER, PRIVATE).isEmpty());
     }
+
+    @Test
+    void aCorrectionKeepsTheOrderFieldsAndDoesNotConsumeAPendingQuestion() {
+        OrderCorrection.Fields original = OrderCorrection.fields("put a chest by the furnace without moving my logs");
+        OrderCorrection.Fields merged = OrderCorrection.fields(
+                OrderCorrection.merge("put a chest by the furnace without moving my logs", "make it double"));
+
+        assertEquals("chest", original.target());
+        assertEquals("by the furnace", original.location());
+        assertEquals(1, original.count());
+        assertEquals(original.target(), merged.target(), "the target is preserved");
+        assertEquals(original.location(), merged.location(), "the location is preserved");
+        assertEquals(original.restrictions(), merged.restrictions(), "the restrictions are preserved");
+        assertEquals(2, merged.count(), "only the count changed");
+
+        PendingClarifications pending = new PendingClarifications();
+        pending.remember(OWNER, PUBLIC, "Which furnace should I use?", 1_000);
+        assertTrue(pending.resolve(said(OWNER, "make it double"), 2_000).isEmpty(), "a correction is not an answer");
+        assertEquals(1, pending.open(OWNER, PUBLIC).size(), "the furnace question stays open");
+        assertEquals(
+                Optional.of("Which furnace should I use?"),
+                pending.takeContext(said(OWNER, "the kitchen one"), 3_000),
+                "the real answer still resolves the question");
+    }
 }

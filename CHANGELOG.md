@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.23] - 2026-12-25
+
+### Changed
+- Short order corrections such as "make it double" now keep the original target, location, restrictions and remaining work for the planner; a correction no longer answers or clears an open clarification, and planning waits for the owner's missing choice before the preserved order and answer are sent together.
+
 ## [0.488.22] - 2026-12-25
 
 ### Changed
