@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.474.0] - 2026-12-24
+
+### Changed
+- Navigation diagnostics now record vertical travel, net displacement, wasted loop movement and final-approach braking ticks alongside the existing horizontal distance, so ladder climbs, repeated squares and slow short approaches can be told apart in the movement trace and debug view without extra world queries.
+
 ## [0.473.0] - 2026-12-24
 
 ### Added

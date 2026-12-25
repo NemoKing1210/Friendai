@@ -318,7 +318,13 @@ public final class Navigator {
             }
         }
         long nowTick = c.level().getGameTime();
-        routeMetrics.observe(companion.getX(), companion.getZ(), executor != null || state == State.MOVING, nowTick);
+        routeMetrics.observe(
+                companion.getX(),
+                companion.getY(),
+                companion.getZ(),
+                executor != null || state == State.MOVING,
+                nowTick);
+        routeMetrics.observeBraking(executor != null && companion.onGround() && remainingDistance() <= 2.5, nowTick);
         if (stopped || state == State.ARRIVED || state == State.UNREACHABLE) {
             return state;
         }

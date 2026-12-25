@@ -16,7 +16,12 @@ public final class RouteMetrics {
     private int suspended;
     private int trimmed;
     private double travelled;
+    private double verticalTravelled;
+    private long brakingTicks;
+    private double startX = Double.NaN;
+    private double startZ = Double.NaN;
     private double lastX = Double.NaN;
+    private double lastY = Double.NaN;
     private double lastZ = Double.NaN;
     private boolean walking;
     private long startedTick = -1L;
@@ -30,7 +35,12 @@ public final class RouteMetrics {
         suspended = 0;
         trimmed = 0;
         travelled = 0.0;
+        verticalTravelled = 0.0;
+        brakingTicks = 0L;
+        startX = x;
+        startZ = z;
         lastX = x;
+        lastY = Double.NaN;
         lastZ = z;
         walking = false;
         startedTick = tick;
@@ -63,17 +73,35 @@ public final class RouteMetrics {
 
     /** Observes one tick's horizontal position while a route is active and measures productive movement. */
     public void observe(double x, double z, boolean routeActive, long tick) {
+        observe(x, Double.NaN, z, routeActive, tick);
+    }
+
+    /**
+     * The same observation including the body's Y coordinate, so a ladder climb records vertical progress that keeps
+     * horizontal telemetry from calling it stationary.
+     */
+    public void observe(double x, double y, double z, boolean routeActive, long tick) {
         if (startedTick < 0L && routeActive) startedTick = tick;
         if (walking && routeActive && !Double.isNaN(lastX)) {
             double step = Math.hypot(x - lastX, z - lastZ);
+            double rise = Double.isNaN(lastY) || Double.isNaN(y) ? 0.0 : Math.abs(y - lastY);
             if (step < 32.0 && Double.isFinite(step)) {
                 travelled += step;
-                if (firstProgressTick < 0L && travelled >= 0.25) firstProgressTick = tick;
             }
+            if (rise < 32.0 && Double.isFinite(rise)) {
+                verticalTravelled += rise;
+            }
+            if (firstProgressTick < 0L && travelled + verticalTravelled >= 0.25) firstProgressTick = tick;
         }
         lastX = x;
+        lastY = y;
         lastZ = z;
         walking = routeActive;
+    }
+
+    /** Opt-in sample of the final-approach braking state, kept bounded to one counter per tick. */
+    public void observeBraking(boolean braking, long tick) {
+        if (braking && walking) brakingTicks++;
     }
 
     public int attempts() {
@@ -94,6 +122,25 @@ public final class RouteMetrics {
 
     public double travelled() {
         return travelled;
+    }
+
+    public double verticalTravelled() {
+        return verticalTravelled;
+    }
+
+    /** Displacement from the goal's start; a repeated loop can travel far while this stays small. */
+    public double netProgress() {
+        if (Double.isNaN(startX) || Double.isNaN(lastX)) return 0.0;
+        return Math.hypot(lastX - startX, lastZ - startZ);
+    }
+
+    /** Travel not explained by net displacement: repeated loops and back-and-forth movement. */
+    public double wastedTravel() {
+        return Math.max(0.0, travelled - netProgress());
+    }
+
+    public long brakingTicks() {
+        return brakingTicks;
     }
 
     public String lastOutcome() {
@@ -129,6 +176,10 @@ public final class RouteMetrics {
         facts.put("suspended", Integer.toString(suspended));
         facts.put("trimmed", Integer.toString(trimmed));
         facts.put("moved", number(travelled));
+        facts.put("vertical", number(verticalTravelled));
+        facts.put("netProgress", number(netProgress()));
+        facts.put("wasted", number(wastedTravel()));
+        facts.put("brakingTicks", Long.toString(brakingTicks));
         facts.put("remaining", number(remaining));
         long first = firstProgressTicks(nowTick);
         facts.put("firstProgressTicks", Long.toString(first));
@@ -143,6 +194,10 @@ public final class RouteMetrics {
                 + " suspended=" + suspended
                 + " outcome=" + (lastOutcome.isEmpty() ? "none" : lastOutcome)
                 + " moved=" + number(travelled)
+                + " vertical=" + number(verticalTravelled)
+                + " net=" + number(netProgress())
+                + " wasted=" + number(wastedTravel())
+                + " brakingTicks=" + brakingTicks
                 + " left=" + number(remaining);
     }
 

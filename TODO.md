@@ -1377,7 +1377,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PathSmootherTest` builds a detour around a same-height sensitive strip and verifies that the adopted shortcut stays clear in ordinary travel. A farming goal may still cross deliberately, and a clear diagonal still smooths. A focused `PathingTests` fixture checks the resulting movement around a live plot.
 
-- [ ] **943. Measure climbing, short approaches and wasted route movement in navigation diagnostics.**
+- [x] **943. Measure climbing, short approaches and wasted route movement in navigation diagnostics.**
 
   **Problem and observable result.** Existing route telemetry measures horizontal distance only. A ladder climb can look stationary in the movement record, and a repeated loop increments the same travelled counter as a useful route. Record enough evidence to distinguish vertical progress, motion toward the goal, repeated movement without progress, and a short grounded route that is spending its time braking.
 
