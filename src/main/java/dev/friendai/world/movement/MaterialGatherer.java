@@ -172,6 +172,7 @@ public final class MaterialGatherer {
     }
 
     private State tickBreak(TaskContext c, CompanionEntity companion) {
+        BlockPos aimed = action.pos();
         switch (action.tick(c, state -> !state.isAir() && dropsMaterial(state, companion))) {
             case WORKING -> {
                 return State.WORKING;
@@ -181,10 +182,15 @@ public final class MaterialGatherer {
                 settle = new DropSettle(SETTLE_TICKS, DropSettle.INTERACT_RADIUS, null);
             }
             case GONE -> {
-                // Something else removed it; the inventory growth decides whether it counted.
+                // Something else removed it; the inventory growth decides whether it counted. Drop the candidate so
+                // another round cannot pick the same vanished block again.
+                candidates = without(candidates, aimed);
             }
             case BLOCKED -> {
-                // A live protection or safety check refused the block; it did not count as gathered material.
+                // A live protection or safety check refused the block; it did not count as gathered material, and a
+                // protected block must not be offered again or gathering would loop in place.
+                candidates = without(candidates, aimed);
+                blacklist.add(aimed);
             }
         }
         action = null;

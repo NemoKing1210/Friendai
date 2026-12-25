@@ -555,6 +555,69 @@ public class TreeFellingTests {
         });
     }
 
+    /** A tall tree with no carried supports gathers reachable dirt first, fells it and recovers the scaffold drops. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 5000)
+    public void tallTreeGathersScaffoldDirtAndRecoversItsSupports(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 8; y++) {
+            h.setBlock(new BlockPos(12, y, 12), Blocks.OAK_LOG);
+        }
+        leaf(h, 11, 8, 12);
+        leaf(h, 13, 8, 12);
+        leaf(h, 12, 8, 11);
+        leaf(h, 12, 8, 13);
+        for (int x = 3; x <= 6; x++) {
+            for (int z = 3; z <= 5; z++) {
+                h.setBlock(new BlockPos(x, 2, z), Blocks.DIRT);
+            }
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 8, 2, 8);
+        for (int x = 3; x <= 6; x++) {
+            for (int z = 3; z <= 5; z++) {
+                observeFromBeside(h, c, new BlockPos(x, 2, z));
+            }
+        }
+        BlockPos spawn = h.absolutePos(new BlockPos(8, 2, 8));
+        c.teleportTo(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5);
+        var dirtMatcher = BlockMatcher.parse("#minecraft:dirt").orElseThrow();
+        h.assertTrue(
+                GameTestSupport.runtime(h.getLevel().getServer())
+                                .resourceCandidates()
+                                .knownOrVisible(c, dirtMatcher, 16, 8)
+                                .size()
+                        >= 8,
+                "observed dirt: "
+                        + GameTestSupport.runtime(h.getLevel().getServer())
+                                .resourceCandidates()
+                                .knownOrVisible(c, dirtMatcher, 16, 8));
+        Result result = new Result();
+        ExecutionCoordinator runner = start(c, result, new FellTreeTask(treeAt(h, 12, 12), oak(), 0, false));
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertTrue(result.summary.contains("scaffold blocks placed"), result.summary);
+            h.assertTrue(
+                    c.inventory().countItem(Items.DIRT) > 0,
+                    "the scaffold drops were recovered for reuse: "
+                            + c.inventory().countItem(Items.DIRT)
+                            + "; summary " + result.summary);
+            for (int y = 2; y <= 8; y++) {
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(12, y, 12)).isAir(),
+                        "the tall tree was completely felled at y " + y);
+            }
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    for (int y = 3; y <= 14; y++) {
+                        h.assertFalse(
+                                h.getBlockState(new BlockPos(x, y, z)).is(Blocks.DIRT),
+                                "scaffold dirt left in the world at " + x + "," + y + "," + z);
+                    }
+                }
+            }
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
     public void startsAtTheTopLog(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

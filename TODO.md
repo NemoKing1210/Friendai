@@ -1267,7 +1267,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `ObtainTests` and `TreeFellingTests` start a substantial wood order with no axe, provide reachable starter materials, and verify real recipe costs, axe equip and use, and delivery of the requested wood. Compare elapsed active ticks with the same hand-only fixture. Separate cases verify that a short collection skips unnecessary crafting and a carried adequate axe is reused. A blocked station or unavailable material settles through the ordinary fallback or a concrete blocker without repeated crafting attempts.
 
-- [ ] **932. Prepare and recover cheap scaffold blocks for tall trees and similar jobs.**
+- [x] **932. Prepare and recover cheap scaffold blocks for tall trees and similar jobs.**
 
   **Problem and observable result.** Tall-tree felling already plans a climb, counts dirt and cobblestone surplus, and takes down its own scaffold. A viable climb can still be rejected because the companion arrived without enough supports, even with reachable dirt nearby. Before climbing, estimate the actual shortfall, obtain an appropriate small supply of cheap blocks, and complete the job with those blocks. Reuse carried dirt or comparable cheap supports, recover actual drops from temporary scaffolds when safe, and preserve the wood harvest and reserved project stock.
 

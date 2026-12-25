@@ -27,6 +27,7 @@ import dev.friendai.world.block.Scaffold;
 import dev.friendai.world.block.ScaffoldCleanupTask;
 import dev.friendai.world.movement.Approach;
 import dev.friendai.world.movement.LevelCellView;
+import dev.friendai.world.movement.MaterialGatherer;
 import dev.friendai.world.movement.MoveHelper;
 import dev.friendai.world.movement.Sight;
 import java.util.ArrayList;
@@ -102,6 +103,7 @@ public final class FellTreeTask implements Task {
         CLIMB,
         CUT,
         CLEANUP,
+        SUPPORT_SWEEP,
         SWEEP,
         DONE
     }
@@ -148,6 +150,10 @@ public final class FellTreeTask implements Task {
 
     private MoveHelper mover;
     private Scaffold scaffold;
+    private MaterialGatherer gatherer;
+    private boolean gatherAttempted;
+    private DropCollector supportSweep;
+    private boolean supportSweepStarted;
     private BlockBreaker breaker;
     private boolean supportRetry;
     /** The log the current breaker is aimed at; it may be a log that hides the planned one, cut first. */
@@ -425,6 +431,7 @@ public final class FellTreeTask implements Task {
             case CLIMB -> climb(c);
             case CUT -> cut(c);
             case CLEANUP -> cleanup(c);
+            case SUPPORT_SWEEP -> supportSweep(c);
             case SWEEP -> sweep(c);
             case DONE -> {
                 // A drop taken at the feet on this tick must reach the work result before the task reports success.
@@ -436,8 +443,19 @@ public final class FellTreeTask implements Task {
 
     /** Picks the first climb side the world allows and walks to the foot of its column. */
     private TaskStatus walk(TaskContext c) {
-        if (climb == null && !chooseClimb(c)) {
-            return TaskStatus.RUNNING;
+        if (climb == null) {
+            if (gatherer != null) {
+                if (gatherer.tick(c) == MaterialGatherer.State.WORKING) {
+                    return TaskStatus.RUNNING;
+                }
+                gatherer = null;
+            }
+            if (!gatherAttempted && prepareScaffold(c)) {
+                return TaskStatus.RUNNING;
+            }
+            if (!chooseClimb(c)) {
+                return TaskStatus.RUNNING;
+            }
         }
         BlockPos column = pos(climb.column());
         if (mover == null) {
@@ -491,6 +509,44 @@ public final class FellTreeTask implements Task {
             }
         }
         return TaskStatus.RUNNING;
+    }
+
+    /**
+     * Before rejecting a viable climb for missing supports, gathers only the shortfall of cheap dirt or cobblestone
+     * from permitted nearby blocks. Protected ground and the tree's own cells are excluded; reserved stock stays
+     * untouched because {@link Scaffold#available} counts only its surplus. Returns true when gathering has started.
+     */
+    private boolean prepareScaffold(TaskContext c) {
+        int available = scaffold.available(c);
+        FellPlan.Climb wanted = null;
+        int shortfall = Integer.MAX_VALUE;
+        for (FellPlan.Climb candidate : plan.climbs()) {
+            int need = candidate.scaffoldNeeded();
+            if (need > MAX_CLIMB || need <= available) continue;
+            if (!columnProblem(c, candidate).isEmpty()) continue;
+            if (need - available < shortfall) {
+                shortfall = need - available;
+                wanted = candidate;
+            }
+        }
+        if (wanted == null) return false;
+        int maxGather = Math.max(1, c.pathingConfig().maxGatherBlocks());
+        int want = Math.min(shortfall, maxGather);
+        if (want <= 0) return false;
+        Set<BlockPos> avoid = new HashSet<>(remaining);
+        avoid.addAll(tree.logs());
+        avoid.add(tree.base());
+        BlockPos column = pos(wanted.column());
+        int low = Math.min(wanted.groundFeetY(), wanted.climbFeetY());
+        int high = Math.max(wanted.groundFeetY(), wanted.climbFeetY());
+        for (int y = low; y <= high; y++) {
+            avoid.add(new BlockPos(column.getX(), y, column.getZ()));
+        }
+        gatherAttempted = true;
+        gatherer = new MaterialGatherer(
+                want, avoid, c.pathingConfig().withActions(true, false), c.breakList(), c.placeList());
+        c.debug("gathering " + want + " scaffold block(s) for the " + label + " tree");
+        return true;
     }
 
     /**
@@ -975,6 +1031,19 @@ public final class FellTreeTask implements Task {
                 if (scaffold.used() > 0) {
                     summary += " and removed";
                 }
+                if (!supportSweepStarted && scaffold.used() > 0) {
+                    supportSweepStarted = true;
+                    BlockPos base = climb != null ? pos(climb.column()) : tree.base();
+                    supportSweep = new DropCollector(
+                            Vec3.atCenterOf(
+                                    new BlockPos(base.getX(), tree.base().getY(), base.getZ())),
+                            4,
+                            supportMatcher(),
+                            Set.of(),
+                            60);
+                    phase = Phase.SUPPORT_SWEEP;
+                    return TaskStatus.RUNNING;
+                }
                 return startSweep(c);
             }
             case FAILED -> {
@@ -985,6 +1054,35 @@ public final class FellTreeTask implements Task {
             }
         }
         return TaskStatus.RUNNING;
+    }
+
+    /** Walks to and collects the scaffold blocks that dropped when the temporary column came down. */
+    private TaskStatus supportSweep(TaskContext c) {
+        if (supportSweep == null) {
+            return cleanup(c);
+        }
+        if (supportSweep.tick(c) == DropCollector.State.COLLECTING) {
+            return TaskStatus.RUNNING;
+        }
+        supportSweep.stop(c);
+        supportSweep = null;
+        return startSweep(c);
+    }
+
+    private static ItemMatcher supportMatcher() {
+        return new ItemMatcher() {
+            @Override
+            public boolean test(net.minecraft.world.item.ItemStack stack) {
+                return !stack.isEmpty()
+                        && (stack.is(net.minecraft.world.item.Items.DIRT)
+                                || stack.is(net.minecraft.world.item.Items.COBBLESTONE));
+            }
+
+            @Override
+            public String label() {
+                return "scaffold";
+            }
+        };
     }
 
     private TaskStatus sweep(TaskContext c) {
@@ -1378,6 +1476,14 @@ public final class FellTreeTask implements Task {
             breaker.stop(c);
             breaker = null;
             breaking = null;
+        }
+        if (gatherer != null) {
+            gatherer.stop(c);
+            gatherer = null;
+        }
+        if (supportSweep != null) {
+            supportSweep.stop(c);
+            supportSweep = null;
         }
         if (sweep != null) {
             sweep.stop(c);

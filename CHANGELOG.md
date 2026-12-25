@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.11] - 2026-12-25
+
+### Added
+- A companion felling a tall tree with too few scaffold blocks now gathers just the reachable dirt or cobblestone shortfall first, leaves protected ground and reserved stock alone, and collects the temporary scaffold's drops for reuse once the column is taken down.
+
 ## [0.488.10] - 2026-12-25
 
 ### Fixed
