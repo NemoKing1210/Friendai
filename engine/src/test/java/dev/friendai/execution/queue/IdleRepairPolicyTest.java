@@ -61,6 +61,8 @@ class IdleRepairPolicyTest {
                 "1 minecraft:oak_planks",
                 repair.prerequisite().describe(),
                 "nine carried of ten must not queue ten more");
+        assertEquals(1, repair.shortage(), "the typed remedy keeps the shortage");
+        assertEquals(10, repair.requiredTotal(), "and the total stock the guard requires");
     }
 
     @Test

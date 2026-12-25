@@ -19,7 +19,23 @@ public final class IdleRepairPolicy {
     /** The only guard this first bounded policy repairs. */
     public static final String REMEDY_TOOL = "obtain_item";
 
-    public record Repair(Job blocked, PlanRepair.Prerequisite prerequisite, String remedyTool, String reason) {}
+    public record Repair(
+            Job blocked,
+            PlanRepair.Prerequisite prerequisite,
+            String remedyTool,
+            String reason,
+            int shortage,
+            int requiredTotal) {
+        public Repair(Job blocked, PlanRepair.Prerequisite prerequisite, String remedyTool, String reason) {
+            this(
+                    blocked,
+                    prerequisite,
+                    remedyTool,
+                    reason,
+                    prerequisite instanceof PlanRepair.Item item ? item.count() : 1,
+                    prerequisite instanceof PlanRepair.Item item ? item.count() : 1);
+        }
+    }
 
     private IdleRepairPolicy() {}
 
@@ -84,7 +100,9 @@ public final class IdleRepairPolicy {
                         job,
                         new PlanRepair.Item(item.item(), shortfall, REMEDY_TOOL),
                         REMEDY_TOOL,
-                        "job #" + job.id() + " is short " + shortfall + " " + item.item());
+                        "job #" + job.id() + " is short " + shortfall + " " + item.item(),
+                        shortfall,
+                        item.count());
             }
             if (guard instanceof Guard.ToolAtLeast tool
                     && tool.evaluate(facts) == Guard.Truth.FALSE
@@ -96,7 +114,9 @@ public final class IdleRepairPolicy {
                             job,
                             new PlanRepair.Item(item, 1, REMEDY_TOOL),
                             REMEDY_TOOL,
-                            "job #" + job.id() + " needs a tool for " + tool.block());
+                            "job #" + job.id() + " needs a tool for " + tool.block(),
+                            1,
+                            1);
                 }
             }
         }

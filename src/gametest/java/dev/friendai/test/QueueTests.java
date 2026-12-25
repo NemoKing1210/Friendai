@@ -531,7 +531,9 @@ public final class QueueTests {
                 new dev.friendai.execution.queue.PlanDefinition(
                         List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
                 PlanOptions.DEFAULT,
-                Map.of("wait", (context, ignored) -> new dev.friendai.features.interaction.minecraft.task.WaitTask(40)));
+                Map.of(
+                        "wait",
+                        (context, ignored) -> new dev.friendai.features.interaction.minecraft.task.WaitTask(40)));
         for (int i = 0; i < 5 && coordinator.queue().jobsOfPlan(structured).isEmpty(); i++) coordinator.tick();
         h.assertTrue(
                 !coordinator.queue().jobsOfPlan(structured).isEmpty(), "the structured plan emitted its step as a job");
@@ -1330,5 +1332,109 @@ public final class QueueTests {
         state.sessions().post(owner.getUUID(), new BrainEvent.WorldNotice("queue status checked"));
         h.succeedWhen(
                 () -> h.assertTrue(gateway.requests.size() > before, "a real event should reach the model gateway"));
+    }
+
+    /** Automatic item repair asks for the guard total, acquires only the shortfall and activates the original job. */
+    @GameTest(maxTicks = 120)
+    public void idleRepairUsesRequiredTotalAndActivatesTheOriginalJob(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        companion.inventory().clearContent();
+        companion.inventory().addItem(new ItemStack(Items.OAK_LOG, 6));
+        ExecutionCoordinator coordinator = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        java.util.concurrent.atomic.AtomicInteger repairCount = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger started = new java.util.concurrent.atomic.AtomicInteger();
+        coordinator.setRepairFactory((principal, args) -> {
+            repairCount.set(args.get("count").getAsInt());
+            return java.util.Optional.of(new ExecutionCoordinator.RepairPlan(
+                    context -> new Task() {
+                        boolean added;
+
+                        @Override
+                        public String type() {
+                            return "obtain_item";
+                        }
+
+                        @Override
+                        public void start(TaskContext context) {}
+
+                        @Override
+                        public TaskStatus tick(TaskContext context) {
+                            if (!added) {
+                                added = true;
+                                context.companion().inventory().addItem(new ItemStack(Items.OAK_LOG, 4));
+                            }
+                            return TaskStatus.SUCCESS;
+                        }
+
+                        @Override
+                        public void stop(TaskContext context) {}
+
+                        @Override
+                        public String resultSummary() {
+                            return "repaired";
+                        }
+
+                        @Override
+                        public String describe() {
+                            return "repairing stock";
+                        }
+                    },
+                    false));
+        });
+        JsonObject args = new JsonObject();
+        args.addProperty("block", "minecraft:oak_planks");
+        QueuedStep blocked = new QueuedStep(
+                "place_block",
+                args,
+                null,
+                List.of(new Guard.HasItem("minecraft:oak_log", 10)),
+                GuardAction.WAIT,
+                FailurePolicy.ASK,
+                1,
+                List.of());
+        coordinator.enqueuePlan(
+                "use ten logs",
+                List.of(blocked),
+                List.of(context -> new Task() {
+                    @Override
+                    public String type() {
+                        return "place_block";
+                    }
+
+                    @Override
+                    public void start(TaskContext context) {
+                        started.incrementAndGet();
+                    }
+
+                    @Override
+                    public TaskStatus tick(TaskContext context) {
+                        return TaskStatus.SUCCESS;
+                    }
+
+                    @Override
+                    public void stop(TaskContext context) {}
+
+                    @Override
+                    public String resultSummary() {
+                        return "done";
+                    }
+
+                    @Override
+                    public String describe() {
+                        return "using logs";
+                    }
+                }),
+                PlanOptions.DEFAULT);
+        h.succeedWhen(() -> {
+            coordinator.tick();
+            if (started.get() == 0) return;
+            h.assertValueEqual(repairCount.get(), 10, "the remedy asks for the total ten, not the four missing");
+            h.assertValueEqual(companion.inventory().countItem(Items.OAK_LOG), 10, "six plus four = ten logs");
+            h.assertValueEqual(started.get(), 1, "the original job activates exactly once");
+            coordinator.stop("test cleanup");
+        });
     }
 }

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.30] - 2026-12-25
+
+### Fixed
+- Automatic repair of a missing-item guard now asks `obtain_item` for the total stock the job requires while keeping the missing shortfall as the diagnosis, so a 6-of-10 guard acquires the remaining four items and activates the original job instead of queuing a no-op remedy.
+
 ## [0.488.29] - 2026-12-25
 
 ### Changed

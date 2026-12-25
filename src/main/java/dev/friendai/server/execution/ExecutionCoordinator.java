@@ -2651,14 +2651,15 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 repair -> repair.prerequisite() instanceof dev.friendai.execution.queue.PlanRepair.Item candidate
                         && admitted.computeIfAbsent(
                                         repair.blocked().id(),
-                                        ignored -> Optional.ofNullable(admit(repair.blocked(), argsFor(candidate))))
+                                        ignored -> Optional.ofNullable(
+                                                admit(repair.blocked(), argsFor(candidate, repair.requiredTotal()))))
                                 .isPresent());
         if (selected.isEmpty()) return false;
         var repair = selected.get();
         if (!(repair.prerequisite() instanceof dev.friendai.execution.queue.PlanRepair.Item item)) return false;
         Job blocked = repair.blocked();
         RepairPlan plan = admitted.get(blocked.id()).orElseThrow();
-        JsonObject args = argsFor(item);
+        JsonObject args = argsFor(item, repair.requiredTotal());
         String key = blocked.id() + ":" + item.item();
         if (repairRequests.size() >= MAX_TRACKED_REPAIRS) pruneRepairRequests(facts());
         if (!repairRequests.add(key)) return false;
@@ -2699,10 +2700,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return true;
     }
 
-    private static JsonObject argsFor(dev.friendai.execution.queue.PlanRepair.Item item) {
+    private static JsonObject argsFor(dev.friendai.execution.queue.PlanRepair.Item item, int requiredTotal) {
         JsonObject args = new JsonObject();
         args.addProperty("item", item.item());
-        args.addProperty("count", item.count());
+        // obtain_item's count is the total the companion must hold, not the missing part: keeping the guard total
+        // lets the existing tool finish immediately when stock is already enough and acquire only the real shortfall.
+        args.addProperty("count", Math.max(item.count(), requiredTotal));
         return args;
     }
 
