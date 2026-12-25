@@ -502,6 +502,62 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                         null));
     }
 
+    /**
+     * Records one owner line and one direct local reply in the transcript and the companion's live history, so the
+     * next model request sees the exchange without a second model turn now. The diagnostic direct-delivery record is
+     * emitted exactly once here as well.
+     */
+    public void recordLocalExchange(
+            UUID owner,
+            CompanionEntity companion,
+            Caller caller,
+            String ownerText,
+            String replyText,
+            String translationKey) {
+        logDirectDelivery(owner, translationKey);
+        if (owner == null
+                || companion == null
+                || caller == null
+                || caller.uuid() == null
+                || ownerText == null
+                || ownerText.isBlank()
+                || replyText == null
+                || replyText.isBlank()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        dev.friendai.foundation.companion.CompanionId companionId =
+                companion.companionId().orElse(null);
+        try {
+            var book = transcripts.book(owner);
+            String cleanOwner = gateways.redactor().apply(ownerText);
+            String cleanReply = gateways.redactor().apply(replyText);
+            String playerName = caller.name() == null ? "" : caller.name();
+            book.add(
+                    caller.uuid(),
+                    playerName,
+                    dev.friendai.features.memory.transcript.Speaker.PLAYER,
+                    cleanOwner,
+                    now,
+                    Audience.PUBLIC,
+                    companionId);
+            book.add(
+                    caller.uuid(),
+                    companion.getName().getString(),
+                    dev.friendai.features.memory.transcript.Speaker.COMPANION,
+                    cleanReply,
+                    now,
+                    Audience.PUBLIC,
+                    companionId);
+        } catch (RuntimeException ignored) {
+            // Transcript persistence must never break a direct local reply.
+        }
+        if (companionId != null) {
+            brainOf(companionId)
+                    .ifPresent(brain -> brain.recordLocalExchange(caller, Audience.PUBLIC, ownerText, replyText));
+        }
+    }
+
     /** The durable log id of the owner's current session; empty before the brain attaches. */
     public String logSession(UUID owner) {
         return session(owner).logSession();

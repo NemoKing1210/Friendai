@@ -455,6 +455,9 @@ plan; there is no second scheduler.
     model calls, while failed repairs and owner-facing acknowledgements keep the follow-up path.
     LocalOrderExecutor accepts exact counted gathering phrases through LocalResourceOrders, resolving one unique item id
     and starting the existing obtain/handover tools without a provider call while ambiguous lines stay with the model.
+    The same local layer answers short owner capabilities, status and travel questions from the live enabled tool
+    catalogue and active task without a provider call, and records every local owner line and reply in the transcript
+    and live brain history for the next model turn.
     CompanionBrain.turnPhase and CompanionSessions.planningInFlight project detached, lookahead and free-time planning
     into the existing menu TurnPhase.PLANNING even while idle, separate from pendingPlanView and active task status.
     CompanionBrain acknowledges a textless direct owner `queue_add` locally with `friendai.agent.plan_queued` and
@@ -1078,10 +1081,11 @@ loop are kernel code in `world/food/`.
   last-good retention on oversized read), and selects quiet-moment stories with theme weighting, a one-hour per-story
   cooldown, no immediate repeat and quiet/danger/work suppression.
 
-- `agent/chat/LocalControlIntents` is the narrow opt-in allowlist for immediate local control phrases (stop, follow,
-  stay, come, sleep, where/status) after prefix/name stripping: negation, other-subject words, multi-clause lines,
-  questions and open dialogue return empty so they still reach the model; the allowlist never bypasses permissions or
-  answers guests with coordinates.
+- `agent/chat/LocalControlIntents` is the narrow opt-in allowlist for immediate local control and short status phrases
+  (stop, follow, stay, come, sleep, where, capabilities, current status, travel destination) after prefix/name
+  stripping: negation, other-subject words, multi-clause lines, quoted text and open questions return empty so they
+  still reach the model; the allowlist never bypasses permissions or answers guests with coordinates, and local
+  exchanges are recorded for the next model turn.
 
 - `features/settings/SettingsTransferPolicy` supplies a compact first-run Quick Start with verified provider/local links
   and optional voice, versioned keybind transfer validation with unknown-control skipping and atomic rollback (never
@@ -2172,8 +2176,10 @@ on the next tick when those facts change. Both are constructed only when the `vo
 
 1. A chat message reaches `ChatRouter.onChat`; voice text arrives in a typed SPEECH-family `ProtocolRequestC2SPayload`
 and `ProtocolRequestDispatcher` invokes `VoiceTranscriptHandler` on the server thread. Trust confirmations are handled
-before addressing. Every accepted chat or voice line goes through model interpretation; there is no phrase shortcut
-that starts or stops a task before the model sees it. Explicit stop works without a provider through
+before addressing. Accepted chat or voice lines normally go through model interpretation; when
+`chat.localControlIntents` is enabled, the narrow `LocalControlIntents` allowlist answers a few exact owner controls
+and bounded status/capability questions locally through the existing tools and live state, recording both sides for the
+next model turn, while ambiguous or open lines still reach the model. Explicit stop works without a provider through
 `CompanionSessions.stopByOwner`, the same control as the menu and `/friendai stop`: it can interrupt a free-time
 choice, releases the shift before stopping the current task, and cancels the in-flight model turn. Commands and the
 menu use the tool registry with the caller's normal access. A bounded `PendingClarifications` record keeps the

@@ -17,7 +17,10 @@ public final class LocalControlIntents {
         STAY,
         COME,
         SLEEP,
-        WHERE
+        WHERE,
+        CAPABILITIES,
+        STATUS,
+        GOING
     }
 
     private static final Set<String> NEGATIONS =
@@ -33,6 +36,34 @@ public final class LocalControlIntents {
             Set.of("sleep", "go to sleep", "sleep now", "спи", "иди спать", "ложись спать");
     private static final Set<String> WHERE =
             Set.of("where are you", "where are you?", "where r u", "where", "где ты", "ты где");
+    private static final Set<String> CAPABILITIES = Set.of(
+            "what can you do",
+            "what are your abilities",
+            "what are your skills",
+            "what can you help with",
+            "how can you help",
+            "help",
+            "что ты умеешь",
+            "чем можешь помочь",
+            "чем ты можешь помочь",
+            "что можешь делать");
+    private static final Set<String> STATUS = Set.of(
+            "what are you doing",
+            "what is your status",
+            "status",
+            "are you busy",
+            "what are you up to",
+            "чем ты занят",
+            "что ты делаешь",
+            "что делаешь");
+    private static final Set<String> GOING = Set.of(
+            "where are you going",
+            "where are you headed",
+            "where are you going now",
+            "куда ты идешь",
+            "куда ты идёшь",
+            "куда идешь",
+            "куда идёшь");
     private static final Set<String> OTHER_SUBJECTS = Set.of("him", "her", "them", "it", "его", "её", "ее", "их");
 
     private LocalControlIntents() {}
@@ -42,7 +73,8 @@ public final class LocalControlIntents {
         if (text == null) return Optional.empty();
         String raw = text.strip();
         if (raw.isEmpty() || raw.length() > 64) return Optional.empty();
-        if (raw.contains("\n") || raw.contains(";") || raw.contains("?")) return Optional.empty();
+        if (raw.contains("\n") || raw.contains(";")) return Optional.empty();
+        if (raw.contains("\"") || raw.contains("\u201c") || raw.contains("\u201d")) return Optional.empty();
         if (raw.toLowerCase(Locale.ROOT).contains(" and ")
                 || raw.toLowerCase(Locale.ROOT).contains(" но ")) {
             return Optional.empty();
@@ -62,9 +94,14 @@ public final class LocalControlIntents {
                 lower = lower.substring(0, lower.length() - name.length()).strip();
             }
         }
+        lower = lower.strip();
+        if (lower.chars().filter(c -> c == '?').count() > 1) return Optional.empty();
+        boolean question = lower.endsWith("?");
+        if (lower.contains("?") && !question) return Optional.empty();
+        if (question) lower = lower.substring(0, lower.length() - 1).strip();
         lower = trimTrailingPunctuation(lower);
         if (lower.contains(",")) return Optional.empty();
-        if (lower.isEmpty() || lower.split("\\s+").length > 4) return Optional.empty();
+        if (lower.isEmpty() || lower.split("\\s+").length > 5) return Optional.empty();
         for (String negation : NEGATIONS) {
             if (lower.equals(negation) || lower.startsWith(negation + " ")) return Optional.empty();
         }
@@ -72,12 +109,17 @@ public final class LocalControlIntents {
         for (String other : OTHER_SUBJECTS) {
             if (words.contains(other)) return Optional.empty();
         }
-        if (STOP.contains(lower)) return Optional.of(Intent.STOP);
-        if (FOLLOW.contains(lower)) return Optional.of(Intent.FOLLOW);
-        if (STAY.contains(lower)) return Optional.of(Intent.STAY);
-        if (COME.contains(lower)) return Optional.of(Intent.COME);
-        if (SLEEP.contains(lower)) return Optional.of(Intent.SLEEP);
-        if (WHERE.contains(lower)) return Optional.of(Intent.WHERE);
+        if (CAPABILITIES.contains(lower)) return Optional.of(Intent.CAPABILITIES);
+        if (STATUS.contains(lower)) return Optional.of(Intent.STATUS);
+        if (GOING.contains(lower)) return Optional.of(Intent.GOING);
+        if (!question) {
+            if (STOP.contains(lower)) return Optional.of(Intent.STOP);
+            if (FOLLOW.contains(lower)) return Optional.of(Intent.FOLLOW);
+            if (STAY.contains(lower)) return Optional.of(Intent.STAY);
+            if (COME.contains(lower)) return Optional.of(Intent.COME);
+            if (SLEEP.contains(lower)) return Optional.of(Intent.SLEEP);
+            if (WHERE.contains(lower)) return Optional.of(Intent.WHERE);
+        }
         return Optional.empty();
     }
 

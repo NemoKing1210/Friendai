@@ -26,7 +26,19 @@ class LocalControlIntentsTest {
         assertEquals(
                 LocalControlIntents.Intent.WHERE,
                 LocalControlIntents.parse("where are you", "Ada", null).orElseThrow());
-        assertEquals(6, LocalControlIntents.intents().size());
+        assertEquals(
+                LocalControlIntents.Intent.CAPABILITIES,
+                LocalControlIntents.parse("what can you do?", "Ada", null).orElseThrow());
+        assertEquals(
+                LocalControlIntents.Intent.STATUS,
+                LocalControlIntents.parse("what are you doing?", "Ada", null).orElseThrow());
+        assertEquals(
+                LocalControlIntents.Intent.GOING,
+                LocalControlIntents.parse("where are you going?", "Ada", null).orElseThrow());
+        assertEquals(
+                LocalControlIntents.Intent.CAPABILITIES,
+                LocalControlIntents.parse("Ada, что ты умеешь?", "Ada", null).orElseThrow());
+        assertEquals(9, LocalControlIntents.intents().size());
     }
 
     @Test
@@ -42,6 +54,15 @@ class LocalControlIntentsTest {
         assertTrue(LocalControlIntents.parse("", "Ada", null).isEmpty());
         assertTrue(LocalControlIntents.parse("where are you?", "Ada", null).isEmpty(), "questions stay with the model");
         assertTrue(LocalControlIntents.parse("what do you think about this build", "Ada", null)
+                .isEmpty());
+        assertTrue(
+                LocalControlIntents.parse("\"what can you do?\"", "Ada", null).isEmpty());
+        assertTrue(LocalControlIntents.parse("what can you do and where are you going", "Ada", null)
+                .isEmpty());
+        assertTrue(LocalControlIntents.parse("what are you doing, then following", "Ada", null)
+                .isEmpty());
+        assertTrue(LocalControlIntents.parse("what are you doing?", "Ada", null).isPresent());
+        assertTrue(LocalControlIntents.parse("what are you doing? stop", "Ada", null)
                 .isEmpty());
     }
 }

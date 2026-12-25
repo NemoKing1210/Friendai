@@ -360,6 +360,74 @@ public class LocalOrderTests {
         });
     }
 
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 400)
+    public void localStatusAndCapabilityQuestionsAnswerWithoutProviderAndRecordExchange(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        config.memory.enabled = false;
+        runtime.applyConfig(config);
+        GameTestSupport.platformAt(h, 66, 16);
+        var owned = GameTestSupport.onlinePlayer(h, "local-status-owner", 2, 67, 2, true);
+        var owner = owned.player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        attach(h, companion, gateway);
+
+        ChatRouter.onChat(runtime, owner, "@ stay");
+        h.runAfterDelay(5, () -> {
+            h.assertValueEqual(currentTask(companion), "stay", "local stay starts");
+            owned.drainSystemMessages();
+            ChatRouter.onChat(runtime, owner, "@ what are you doing?");
+            ChatRouter.onChat(runtime, owner, "@ what can you do?");
+            ChatRouter.onChat(runtime, owner, "@ where are you going?");
+            h.runAfterDelay(5, () -> {
+                var messages = owned.drainSystemMessages();
+                h.assertTrue(
+                        messages.stream().anyMatch(message -> hasKey(message, "friendai.local_order.status_busy")),
+                        "an active task gets a live status reply: " + messages);
+                h.assertTrue(
+                        messages.stream().anyMatch(message -> hasKey(message, "friendai.local_order.capabilities")),
+                        "the capability reply is bounded by enabled tools: " + messages);
+                h.assertFalse(
+                        messages.stream()
+                                .anyMatch(message -> containsKey(message, "friendai.local_order.capability.memory")),
+                        "a disabled memory toolset must not appear in capabilities: " + messages);
+                h.assertTrue(
+                        messages.stream().anyMatch(message -> hasKey(message, "friendai.local_order.going_busy")),
+                        "the travel reply reflects the active task: " + messages);
+                h.assertValueEqual(gateway.requests.size(), 0, "short local answers spend no provider request");
+                ChatRouter.onChat(runtime, owner, "@ why did you choose that?");
+                h.runAfterDelay(10, () -> {
+                    ChatRouter.onChat(runtime, owner, "@ stop");
+                    ChatRouter.onChat(runtime, owner, "@ what are you doing?");
+                    h.runAfterDelay(5, () -> {
+                        var after = owned.drainSystemMessages();
+                        h.assertTrue(
+                                after.stream().anyMatch(message -> hasKey(message, "friendai.local_order.status_idle")),
+                                "the idle status is live after stop: " + after);
+                        synchronized (gateway.requests) {
+                            h.assertTrue(
+                                    gateway.requests.stream()
+                                            .flatMap(List::stream)
+                                            .anyMatch(message -> message.role() == Role.USER
+                                                    && message.text() != null
+                                                    && message.text().contains("what are you doing?")),
+                                    "the next model request includes the recorded owner line: " + gateway.requests);
+                        }
+                        h.succeed();
+                    });
+                });
+            });
+        });
+    }
+
     private static boolean isLocalOrder(Component component) {
         if (component.getContents() instanceof TranslatableContents translatable
                 && translatable.getKey().startsWith("friendai.local_order.")) {
@@ -378,6 +446,19 @@ public class LocalOrderTests {
         }
         for (Component sibling : component.getSiblings()) {
             if (hasKey(sibling, key)) return true;
+        }
+        return false;
+    }
+
+    private static boolean containsKey(Component component, String key) {
+        if (component.getContents() instanceof TranslatableContents translatable) {
+            if (translatable.getKey().equals(key)) return true;
+            for (Object argument : translatable.getArgs()) {
+                if (argument instanceof Component child && containsKey(child, key)) return true;
+            }
+        }
+        for (Component sibling : component.getSiblings()) {
+            if (containsKey(sibling, key)) return true;
         }
         return false;
     }

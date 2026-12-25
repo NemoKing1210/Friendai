@@ -3,15 +3,22 @@ package dev.friendai.server.agent.chat;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.chat.LocalControlIntents;
 import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.tools.ToolGroup;
+import dev.friendai.agent.tools.ToolMeta;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.runtime.ServerRuntime;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -58,7 +65,7 @@ public final class LocalOrderExecutor {
             if (resource.isEmpty()) {
                 return false;
             }
-            return runResourceOrder(runtime, sender, owner, companion, resource.get());
+            return runResourceOrder(runtime, sender, owner, companion, text, resource.get());
         }
         LocalControlIntents.Intent intent = parsed.get();
         runtime.sessions()
@@ -68,21 +75,55 @@ public final class LocalOrderExecutor {
                         LogKind.MANUAL,
                         "local control " + intent.name().toLowerCase(Locale.ROOT) + " for " + companionName);
         if (intent == LocalControlIntents.Intent.WHERE) {
-            sender.sendSystemMessage(where(companion));
-            runtime.sessions().logDirectDelivery(owner, "friendai.local_order.where");
+            Component reply = where(companion);
+            sender.sendSystemMessage(reply);
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.where");
+            return true;
+        }
+        if (intent == LocalControlIntents.Intent.CAPABILITIES) {
+            Component reply = capabilities(runtime);
+            sender.sendSystemMessage(reply);
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.capabilities");
+            return true;
+        }
+        if (intent == LocalControlIntents.Intent.STATUS) {
+            String activity = activity(companion);
+            Component reply = activity.isBlank()
+                    ? Component.translatable("friendai.local_order.status_idle")
+                    : Component.translatable("friendai.local_order.status_busy", activity);
+            sender.sendSystemMessage(reply);
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.status");
+            return true;
+        }
+        if (intent == LocalControlIntents.Intent.GOING) {
+            String activity = activity(companion);
+            Component reply = activity.isBlank()
+                    ? Component.translatable("friendai.local_order.going_idle")
+                    : Component.translatable("friendai.local_order.going_busy", activity);
+            sender.sendSystemMessage(reply);
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.going");
             return true;
         }
         if (intent == LocalControlIntents.Intent.STOP) {
             runtime.sessions().stopOne(companion, "stopped by owner order");
-            sender.sendSystemMessage(Component.translatable("friendai.local_order.stop"));
-            runtime.sessions().logDirectDelivery(owner, "friendai.local_order.stop");
+            Component reply = Component.translatable("friendai.local_order.stop");
+            sender.sendSystemMessage(reply);
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.stop");
             return true;
         }
         ToolCall call = toolFor(intent);
         ToolResult result = runtime.sessions()
                 .runOwnerOrder(companion, call, sender.getName().getString());
-        sender.sendSystemMessage(message(intent, result));
-        runtime.sessions().logDirectDelivery(owner, result.error() ? "friendai.local_order.failed" : keyFor(intent));
+        Component reply = message(intent, result);
+        sender.sendSystemMessage(reply);
+        record(
+                runtime,
+                owner,
+                companion,
+                sender,
+                text,
+                reply,
+                result.error() ? "friendai.local_order.failed" : keyFor(intent));
         return true;
     }
 
@@ -92,6 +133,7 @@ public final class LocalOrderExecutor {
             ServerPlayer sender,
             UUID owner,
             CompanionEntity companion,
+            String ownerText,
             LocalResourceOrders.Order order) {
         runtime.sessions()
                 .debug()
@@ -109,8 +151,9 @@ public final class LocalOrderExecutor {
                         call("obtain_item", obtain, obtain.toString()),
                         sender.getName().getString());
         if (first.error()) {
-            sender.sendSystemMessage(Component.translatable("friendai.local_order.failed", first.content()));
-            runtime.sessions().logDirectDelivery(owner, "friendai.local_order.failed");
+            Component reply = Component.translatable("friendai.local_order.failed", first.content());
+            sender.sendSystemMessage(reply);
+            record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.failed");
             return true;
         }
         if (order.deliver()) {
@@ -125,13 +168,15 @@ public final class LocalOrderExecutor {
                             call("give_items", give, give.toString()),
                             sender.getName().getString());
             if (second.error()) {
-                sender.sendSystemMessage(Component.translatable("friendai.local_order.failed", second.content()));
-                runtime.sessions().logDirectDelivery(owner, "friendai.local_order.failed");
+                Component reply = Component.translatable("friendai.local_order.failed", second.content());
+                sender.sendSystemMessage(reply);
+                record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.failed");
                 return true;
             }
         }
-        sender.sendSystemMessage(Component.translatable("friendai.local_order.result", first.content()));
-        runtime.sessions().logDirectDelivery(owner, "friendai.local_order.result");
+        Component reply = Component.translatable("friendai.local_order.result", first.content());
+        sender.sendSystemMessage(reply);
+        record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.result");
         return true;
     }
 
@@ -145,7 +190,7 @@ public final class LocalOrderExecutor {
                 yield call("go_to", args, "{\"target\":\"owner\"}");
             }
             case SLEEP -> call("sleep", new JsonObject(), "{}");
-            // STOP and WHERE are handled before a tool call is built.
+            // STOP, WHERE and the read-only status intents are handled before a tool call is built.
             default -> throw new IllegalArgumentException("no local tool for intent " + intent);
         };
     }
@@ -169,7 +214,81 @@ public final class LocalOrderExecutor {
             case COME -> "friendai.local_order.come";
             case SLEEP -> "friendai.local_order.sleep";
             case WHERE -> "friendai.local_order.where";
+            case CAPABILITIES -> "friendai.local_order.capabilities";
+            case STATUS -> "friendai.local_order.status";
+            case GOING -> "friendai.local_order.going";
         };
+    }
+
+    private static void record(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionEntity companion,
+            ServerPlayer sender,
+            String ownerText,
+            Component reply,
+            String translationKey) {
+        Caller caller = new Caller(sender.getUUID(), sender.getName().getString(), AccessLevel.OWNER);
+        runtime.sessions().recordLocalExchange(owner, companion, caller, ownerText, reply.getString(), translationKey);
+    }
+
+    private static Component capabilities(ServerRuntime runtime) {
+        Set<String> enabled = new LinkedHashSet<>(runtime.sessions().toolNames(AccessLevel.OWNER));
+        LinkedHashSet<String> keys = new LinkedHashSet<>();
+        boolean memoryToolsEnabled = enabled.contains("remember") || enabled.contains("recall");
+        for (ToolMeta meta : runtime.sessions().toolMetadata()) {
+            if (!enabled.contains(meta.name())) continue;
+            if (meta.group() == ToolGroup.MEMORY && !memoryToolsEnabled) continue;
+            String key = capabilityKey(meta.group());
+            if (key != null) keys.add(key);
+        }
+        if (keys.isEmpty()) return Component.translatable("friendai.local_order.capabilities_none");
+        MutableComponent list = Component.empty();
+        boolean first = true;
+        for (String key : keys) {
+            if (!first) list.append(", ");
+            list.append(Component.translatable(key));
+            first = false;
+        }
+        return Component.translatable("friendai.local_order.capabilities", list);
+    }
+
+    private static String capabilityKey(ToolGroup group) {
+        if (group == null) return null;
+        return switch (group) {
+            case MOVEMENT -> "friendai.local_order.capability.movement";
+            case GATHERING, RESOURCE -> "friendai.local_order.capability.gathering";
+            case INVENTORY -> "friendai.local_order.capability.inventory";
+            case BUILDING, STRUCTURE, BLUEPRINT -> "friendai.local_order.capability.building";
+            case STORAGE -> "friendai.local_order.capability.storage";
+            case CRAFTING -> "friendai.local_order.capability.crafting";
+            case COOKING -> "friendai.local_order.capability.cooking";
+            case ENCHANT -> "friendai.local_order.capability.enchanting";
+            case COMBAT -> "friendai.local_order.capability.combat";
+            case SURVIVAL, FIRE -> "friendai.local_order.capability.survival";
+            case FARMING -> "friendai.local_order.capability.farming";
+            case ANIMALS -> "friendai.local_order.capability.animals";
+            case OBTAIN -> "friendai.local_order.capability.obtaining";
+            case TRADING -> "friendai.local_order.capability.trading";
+            case MEMORY -> "friendai.local_order.capability.memory";
+            case TEAM -> "friendai.local_order.capability.team";
+            case INTERACTION -> "friendai.local_order.capability.interaction";
+            case PLACE -> "friendai.local_order.capability.places";
+            case INFO -> "friendai.local_order.capability.information";
+            case AUTONOMY -> "friendai.local_order.capability.autonomy";
+            case CONTROL -> "friendai.local_order.capability.control";
+            case TRUST -> "friendai.local_order.capability.trust";
+            default -> null;
+        };
+    }
+
+    private static String activity(CompanionEntity companion) {
+        var current = companion.executionCoordinator().current();
+        if (current.isEmpty()) return "";
+        String description = current.get().describe();
+        if (description == null || description.isBlank()) return "";
+        String clean = description.replaceAll("-?\\d+(?:\\s+|,\\s*)-?\\d+(?:\\s+|,\\s*)-?\\d+", "my destination");
+        return clean.length() > 120 ? clean.substring(0, 120) : clean;
     }
 
     private static Component where(CompanionEntity companion) {

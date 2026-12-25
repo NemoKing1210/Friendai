@@ -772,6 +772,36 @@ public final class CompanionBrain {
         applyDeferredConversationClear();
     }
 
+    /**
+     * Records a direct local exchange (a local control/status answer) into the principal's live conversation history,
+     * so the next model request sees what the owner said and what the companion replied without spending a turn now.
+     */
+    public void recordLocalExchange(Caller caller, Audience audience, String ownerText, String replyText) {
+        if (caller == null
+                || caller.uuid() == null
+                || ownerText == null
+                || ownerText.isBlank()
+                || replyText == null
+                || replyText.isBlank()) {
+            return;
+        }
+        boolean privateTurn = audience != null && !audience.broadcast();
+        ConversationKey key = new ConversationKey(caller.uuid(), privateTurn);
+        PrincipalHistory history = histories.get(key);
+        if (history == null) {
+            evictHistorySlot(key);
+            history = new PrincipalHistory(
+                    new ConversationMemory(historyMessageLimit(), historyTokenBudget()), caller.access(), "");
+            histories.put(key, history);
+        } else if (history.access != caller.access()) {
+            history.memory.clear();
+            history.summary = "";
+            history.access = caller.access();
+        }
+        history.memory.add(Message.user(ownerText.strip()));
+        history.memory.add(Message.assistant(replyText.strip(), List.of()));
+    }
+
     /** Applies a transcript clear deferred while a turn was running; safe to call when no clear is pending. */
     private void applyDeferredConversationClear() {
         if (!clearConversationOnTurnEnd) return;

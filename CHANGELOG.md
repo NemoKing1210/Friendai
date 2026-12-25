@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.35] - 2026-12-25
+
+### Added
+- With `chat.localControlIntents` enabled, the owner can ask short capability, current-activity and travel-destination questions ("what can you do?", "what are you doing?", "where are you going?") and get an answer from live enabled tools and active work without spending a model request. Local orders and answers are recorded for the next model turn.
+
 ## [0.488.34] - 2026-12-25
 
 ### Fixed
