@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.40] - 2026-12-25
+
+### Fixed
+- Base milestones now count only verified facilities: a roofed shelter instead of any solid block, exact crafting-table and furnace stations with usable stances, openable storage, a farm with tilled soil, water and a crop, and a mine entrance with a way out.
+
 ## [0.488.39] - 2026-12-25
 
 ### Changed

@@ -1833,6 +1833,17 @@ public class FreeTimeTests {
         h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
         h.setBlock(new BlockPos(4, 2, 5), Blocks.CRAFTING_TABLE);
         h.setBlock(new BlockPos(4, 2, 6), Blocks.FURNACE);
+        h.setBlock(new BlockPos(6, 2, 5), Blocks.CHEST);
+        h.setBlock(new BlockPos(6, 3, 5), Blocks.AIR);
+        // A real roof over the remembered hut makes the shelter fact verifiable.
+        for (int x = 3; x <= 7; x++) {
+            for (int z = 3; z <= 7; z++) {
+                h.setBlock(new BlockPos(x, 4, z), Blocks.OAK_PLANKS);
+                if ((x != 5 || z != 5) && (x < 4 || x > 7 || z < 5 || z > 6)) {
+                    h.setBlock(new BlockPos(x, 3, z), Blocks.AIR);
+                }
+            }
+        }
         h.setBlock(new BlockPos(2, 2, 5), Blocks.AIR);
         BlockPos placeTarget = h.absolutePos(new BlockPos(2, 2, 5));
         c.inventory().addItem(new ItemStack(Items.BREAD, 4));
@@ -2642,6 +2653,84 @@ public class FreeTimeTests {
     }
 
     /** An owner who is online, whose brain never reaches a real model. */
+    /** Facility probes verify a roofed shelter, exact stations, open storage, a farm cycle and a mine way out. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void facilityProbesRequireVerifiedShelterStationsStorageFarmAndMine(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = companion(h);
+        rememberPlace(h, c, "home", PlaceKind.HOUSE, 8, 3, 8, 1);
+        rememberPlace(h, c, "pantry", PlaceKind.STORAGE, 11, 3, 8, 1);
+        rememberPlace(h, c, "farm", PlaceKind.FARM, 5, 3, 11, 2);
+        rememberPlace(h, c, "mine", PlaceKind.MINE, 12, 3, 12, 1);
+        var runtime = GameTestSupport.runtime(h);
+        // One solid block is not a shelter.
+        h.setBlock(new BlockPos(8, 3, 8), Blocks.STONE);
+        var bare = dev.friendai.server.agent.DevelopmentFactsBuilder.probeFacilities(
+                runtime.placeService(), List.of(c), c.ownerUuid());
+        h.assertTrue(bare != null && !bare.sheltered(), "a lone solid block must not qualify as shelter: " + bare);
+        // Floor, headroom and a roof make the house qualify.
+        for (int x = 7; x <= 9; x++) {
+            for (int z = 7; z <= 9; z++) {
+                h.setBlock(new BlockPos(x, 2, z), Blocks.OAK_PLANKS);
+                h.setBlock(new BlockPos(x, 3, z), Blocks.AIR);
+                h.setBlock(new BlockPos(x, 4, z), Blocks.AIR);
+                h.setBlock(new BlockPos(x, 5, z), Blocks.OAK_PLANKS);
+            }
+        }
+        h.setBlock(new BlockPos(8, 3, 8), Blocks.AIR);
+        // Storage is usable only while its top can be opened.
+        h.setBlock(new BlockPos(11, 3, 8), Blocks.CHEST);
+        h.setBlock(new BlockPos(11, 4, 8), Blocks.STONE);
+        // A lone furnace must never set the crafting-table fact too.
+        h.setBlock(new BlockPos(6, 2, 8), Blocks.STONE);
+        h.setBlock(new BlockPos(6, 3, 8), Blocks.FURNACE);
+        for (int x = 7; x <= 8; x++) h.setBlock(new BlockPos(x, 2, 8), Blocks.STONE);
+        h.setBlock(new BlockPos(7, 3, 8), Blocks.AIR);
+        h.setBlock(new BlockPos(7, 4, 8), Blocks.AIR);
+        // Farm needs tilled soil, water and a planted crop.
+        h.setBlock(new BlockPos(5, 3, 11), Blocks.FARMLAND);
+        h.setBlock(new BlockPos(6, 3, 11), Blocks.WATER);
+        h.setBlock(new BlockPos(5, 4, 11), Blocks.WHEAT);
+        // Mine needs a standable shaft cell with a way out.
+        h.setBlock(new BlockPos(12, 2, 12), Blocks.STONE);
+        h.setBlock(new BlockPos(12, 3, 12), Blocks.AIR);
+        h.setBlock(new BlockPos(12, 4, 12), Blocks.AIR);
+        h.setBlock(new BlockPos(13, 2, 12), Blocks.STONE);
+        h.setBlock(new BlockPos(13, 3, 12), Blocks.AIR);
+        h.setBlock(new BlockPos(13, 4, 12), Blocks.AIR);
+
+        var partial = dev.friendai.server.agent.DevelopmentFactsBuilder.probeFacilities(
+                runtime.placeService(), List.of(c), c.ownerUuid());
+        h.assertTrue(partial != null && partial.sheltered(), "the roofed house qualifies: " + partial);
+        h.assertTrue(partial.hasFurnace(), "the furnace is seen: " + partial);
+        h.assertFalse(partial.hasCraftingTable(), "a lone furnace is not a crafting table: " + partial);
+        h.assertFalse(partial.storageUsable(), "a covered chest is not usable storage: " + partial);
+        h.assertTrue(partial.farmUsable(), "tilled soil with water and a crop is a usable farm: " + partial);
+        h.assertTrue(partial.mineReachable(), "a standable mine cell with an outlet is reachable: " + partial);
+
+        h.setBlock(new BlockPos(11, 4, 8), Blocks.AIR);
+        h.setBlock(new BlockPos(5, 3, 8), Blocks.OAK_PLANKS);
+        h.setBlock(new BlockPos(4, 3, 8), Blocks.CRAFTING_TABLE);
+        // Give the crafting table a usable stance on its other side too.
+        for (int x = 3; x <= 4; x++) h.setBlock(new BlockPos(x, 2, 8), Blocks.STONE);
+        h.setBlock(new BlockPos(3, 3, 8), Blocks.AIR);
+        h.setBlock(new BlockPos(3, 4, 8), Blocks.AIR);
+        h.setBlock(new BlockPos(6, 3, 11), Blocks.STONE);
+        for (int x = 11; x <= 13; x++) {
+            for (int z = 11; z <= 13; z++) {
+                if (x != 12 || z != 12) h.setBlock(new BlockPos(x, 3, z), Blocks.STONE);
+            }
+        }
+        var complete = dev.friendai.server.agent.DevelopmentFactsBuilder.probeFacilities(
+                runtime.placeService(), List.of(c), c.ownerUuid());
+        h.assertTrue(complete != null && complete.hasCraftingTable(), "the crafting table is seen: " + complete);
+        h.assertTrue(complete.hasFurnace(), "the furnace is still seen: " + complete);
+        h.assertTrue(complete.storageUsable(), "the opened chest is usable storage: " + complete);
+        h.assertFalse(complete.farmUsable(), "a farm without water is unusable: " + complete);
+        h.assertFalse(complete.mineReachable(), "a blocked mine exit is unusable: " + complete);
+        h.succeed();
+    }
+
     private static CompanionEntity onlineCompanion(GameTestHelper h) {
         var player = mockOwner(h).player();
         var brains = GameTestSupport.runtime(h.getLevel().getServer()).sessions();

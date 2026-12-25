@@ -26,7 +26,36 @@ public final class BaseAgenda {
             int foodServings,
             int lightSources,
             int storageSlots,
-            int craftingStations) {}
+            int craftingStations,
+            boolean hasCraftingTable,
+            boolean hasFurnace,
+            boolean storageUsable,
+            boolean farmUsable,
+            boolean mineReachable) {
+        /** Older callers carry a combined station count; both exact station facts follow that count. */
+        public Facilities(
+                boolean sheltered,
+                int beds,
+                int crewSize,
+                int foodServings,
+                int lightSources,
+                int storageSlots,
+                int craftingStations) {
+            this(
+                    sheltered,
+                    beds,
+                    crewSize,
+                    foodServings,
+                    lightSources,
+                    storageSlots,
+                    craftingStations,
+                    craftingStations > 0,
+                    craftingStations > 0,
+                    storageSlots > 0,
+                    false,
+                    false);
+        }
+    }
 
     public record Step(Milestone milestone, String work, boolean required) {}
 
