@@ -1257,7 +1257,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `SocialOpeningTests` verifies that an idle worker asks an eligible leader once, falls back to asking the owner directly when the leader is unavailable, and that an idle leader asks the owner. A short owner reply in chat or voice reaches the asker. `TeamDelegationTests` verifies that a feasible leader response queues exactly one authorized assignment for the requester. Verify that working, quiet, held or unsafe companions do not ask, and that no-work replies, silence and multiple idle companions respect the shared cooldown without duplicating requests.
 
-- [ ] **931. Craft basic tools automatically when they speed up gathering.**
+- [x] **931. Craft basic tools automatically when they speed up gathering.**
 
   **Problem and observable result.** A companion equips a suitable tool it already carries, and acquisition can craft a tool required for the drop. When the resource can be gathered by hand, ordinary work can continue without preparing the tool that would make it much faster. For example, an empty-handed companion should collect the few starter logs it needs, craft and equip an affordable axe, and then use it to complete a substantial wood order without a separate instruction. Reuse an adequate carried tool. For a small job or when preparation is infeasible, hand gathering remains available wherever it can produce the requested drop.
 

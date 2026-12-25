@@ -165,6 +165,57 @@ class ObtainPlannerTest {
         assertEquals("minecraft:nether_quartz_ore", mine.block(), "the plan targets the real destination block");
     }
 
+    private static FakeRecipeBook toolBook() {
+        Ingredient planks = Ingredient.tag(
+                "minecraft:planks", "minecraft:oak_planks", "minecraft:birch_planks", "minecraft:acacia_planks");
+        return book().add(new Recipe(
+                "minecraft:wooden_axe",
+                "minecraft:wooden_axe",
+                1,
+                List.of(planks, planks, planks, Ingredient.of(STICK), Ingredient.of(STICK)),
+                Station.CRAFTING_TABLE));
+    }
+
+    @Test
+    void aSubstantialLogOrderCraftsAndUsesACheapAxe() {
+        FakeSourceBook sources = FakeSourceBook.vanillaLike();
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(OAK_LOG, 24), false);
+        ObtainPlan plan = ObtainPlanner.plan(OAK_LOG, 16, Map.of(), toolBook(), sources, facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertTrue(hasCraft(plan, "minecraft:wooden_axe"), "an affordable axe is planned: " + plan.steps());
+        int axe = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft craft && craft.item().equals("minecraft:wooden_axe"));
+        int finalMine = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Mine mine && mine.tool().kind() == ToolKind.AXE);
+        assertTrue(axe >= 0 && finalMine > axe, "the axe is crafted before the axe-speed gathering: " + plan.steps());
+    }
+
+    @Test
+    void aShortLogCollectionSkipsUnnecessaryToolCraftingAndReusesACarriedAxe() {
+        FakeSourceBook sources = FakeSourceBook.vanillaLike();
+        WorldFacts shortFacts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(OAK_LOG, 4), false);
+        ObtainPlan shortPlan = ObtainPlanner.plan(OAK_LOG, 2, Map.of(), toolBook(), sources, shortFacts);
+        assertTrue(shortPlan.ok(), shortPlan.missing().toString());
+        assertFalse(
+                hasCraft(shortPlan, "minecraft:wooden_axe"), "a small job stays hand-gathering: " + shortPlan.steps());
+
+        WorldFacts longFacts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(OAK_LOG, 24), false);
+        ObtainPlan carried =
+                ObtainPlanner.plan(OAK_LOG, 16, Map.of("minecraft:wooden_axe", 1), toolBook(), sources, longFacts);
+        assertTrue(carried.ok(), carried.missing().toString());
+        assertFalse(
+                hasCraft(carried, "minecraft:wooden_axe"),
+                "a carried adequate axe is reused, not crafted again: " + carried.steps());
+        assertTrue(
+                carried.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Mine mine
+                                && mine.tool().kind() == ToolKind.AXE),
+                "the carried axe is used for the gathering: " + carried.steps());
+    }
+
     @Test
     void woodenPickaxeFromLogs() {
         ObtainPlan plan = plan(WOODEN_PICKAXE, 1, Map.of(), world(Map.of(OAK_LOG, 6), false));

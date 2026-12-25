@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.16] - 2026-12-25
+
+### Changed
+- Substantial gathering of hand-breakable wood or soft ground now plans an affordable axe or shovel first when the estimated trip is cheaper than bare-hand work, bootstrapping starter logs and reusing any carried tool; a small job still gathers by hand without crafting one.
+
 ## [0.488.15] - 2026-12-25
 
 ### Changed

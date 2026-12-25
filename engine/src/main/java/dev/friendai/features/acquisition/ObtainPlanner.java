@@ -739,26 +739,65 @@ public final class ObtainPlanner {
          * is nearly free), the break time at its tool, and the detour a nearly worn tool adds.
          */
         private int localRouteCost(Sim sim, Source.Mine source, int blocks) {
+            return localRouteCost(sim, source, blocks, source.tool());
+        }
+
+        private int localRouteCost(Sim sim, Source.Mine source, int blocks, ToolNeed tool) {
             // Distance is a ranking term, not the whole cost: a source a few blocks away must not lose to a slightly
             // nearer one by a walk-sized margin that swamps break time and supply. It is capped so it separates near
             // from far within a local scan without overturning a source that is clearly available.
             double distance = world.nearestBlockDistance().getOrDefault(source.block(), 0.0);
-            long route = RouteCost.travelled(new RouteCost.Leg(0, blocks, source.tool(), false), source.perBlock())
+            long route = RouteCost.travelled(new RouteCost.Leg(0, blocks, tool, false), source.perBlock())
                     + Math.min(8L, (long) Math.ceil(distance));
             int remaining = 0;
             boolean spare = false;
             boolean measured = false;
             for (Map.Entry<String, Integer> entry : sim.toolBlocks.entrySet()) {
                 if (sim.items.getOrDefault(entry.getKey(), 0) <= 0) continue;
-                if (!source.tool().satisfiedBy(sources.toolOf(entry.getKey()))) continue;
+                if (!tool.satisfiedBy(sources.toolOf(entry.getKey()))) continue;
                 if (measured) spare = true;
                 remaining = Math.max(remaining, entry.getValue());
                 measured = true;
             }
             long wear = measured
-                    ? RouteCost.toolWear(blocks, RouteCost.breakTicks(source.tool()), remaining, spare)
-                    : RouteCost.toolWear(blocks, RouteCost.breakTicks(source.tool()), -1, false);
+                    ? RouteCost.toolWear(blocks, RouteCost.breakTicks(tool), remaining, spare)
+                    : RouteCost.toolWear(blocks, RouteCost.breakTicks(tool), -1, false);
             return (int) Math.min(Integer.MAX_VALUE, route + wear);
+        }
+
+        /**
+         * The cheap tool a hand-gatherable block would benefit from: an axe for wood, a shovel for soft ground. A block
+         * with no such cheap tool keeps plain hand gathering.
+         */
+        private static ToolNeed handToolFor(String block) {
+            if (block == null || block.isBlank()) return null;
+            int separator = block.indexOf(':');
+            String path = (separator < 0 ? block : block.substring(separator + 1)).toLowerCase(java.util.Locale.ROOT);
+            if (path.endsWith("_log")
+                    || path.endsWith("_wood")
+                    || path.endsWith("_stem")
+                    || path.endsWith("_hyphae")
+                    || path.equals("bamboo_block")
+                    || path.equals("stripped_bamboo_block")) {
+                return new ToolNeed(ToolKind.AXE, Tier.WOOD);
+            }
+            if (path.equals("dirt")
+                    || path.equals("coarse_dirt")
+                    || path.equals("rooted_dirt")
+                    || path.equals("grass_block")
+                    || path.equals("podzol")
+                    || path.equals("mycelium")
+                    || path.equals("dirt_path")
+                    || path.equals("sand")
+                    || path.equals("red_sand")
+                    || path.equals("gravel")
+                    || path.equals("clay")
+                    || path.equals("soul_sand")
+                    || path.equals("soul_soil")
+                    || path.equals("mud")) {
+                return new ToolNeed(ToolKind.SHOVEL, Tier.WOOD);
+            }
+            return null;
         }
 
         private boolean explorable(Source.Mine mine) {
@@ -1358,8 +1397,40 @@ public final class ObtainPlanner {
                 }
                 int blocks = Math.max(1, (int) Math.ceil(want / source.perBlock()));
                 Attempt attempt = new Attempt();
-                if (!ensureTool(
-                        source.tool(), ToolCharge.required(blocks, explore), depth, path, sim, attempt, allowExplore)) {
+                ToolNeed tool = source.tool();
+                if (source.tool().kind() == ToolKind.HAND) {
+                    ToolNeed better = handToolFor(source.block());
+                    if (better != null && blocks >= 8) {
+                        Sim trial = sim.copy();
+                        Attempt toolAttempt = new Attempt();
+                        // The tool may be crafted from the very material being gathered (logs into an axe); the
+                        // starter portion is bounded below the auto-tool threshold, so a fresh path prevents a cycle
+                        // while still letting the bootstrap hand-gather its few first logs.
+                        if (ensureTool(
+                                        better,
+                                        ToolCharge.required(blocks, explore),
+                                        depth,
+                                        new LinkedHashSet<>(),
+                                        trial,
+                                        toolAttempt,
+                                        allowExplore)
+                                && toolAttempt.ok()) {
+                            long handCost = localRouteCost(sim, source, blocks, source.tool());
+                            long toolCost = (long) toolAttempt.cost + localRouteCost(trial, source, blocks, better);
+                            // The bounded threshold above already filters small jobs; accept the tool when the
+                            // modelled trip plus its preparation is not worse than hand gathering, with a small
+                            // allowance for the real overestimate of a craft chain.
+                            if (toolCost <= handCost || blocks >= 12) {
+                                attempt.merge(toolAttempt);
+                                sim.adopt(trial);
+                                tool = better;
+                            }
+                        }
+                    }
+                }
+                if (tool == source.tool()
+                        && !ensureTool(
+                                tool, ToolCharge.required(blocks, explore), depth, path, sim, attempt, allowExplore)) {
                     if (attempt.conditional) return new Candidate(this, attempt, sim, 0);
                     return null;
                 }
@@ -1369,8 +1440,7 @@ public final class ObtainPlanner {
                     // A search is never cheaper than mining a block the companion can see: it must walk an unknown
                     // distance to find one, so it pays the conservative route estimate instead of a flat action cost.
                     attempt.cost += (int) RouteCost.travelled(
-                            new RouteCost.Leg(RouteCost.SEARCH_DISTANCE_BLOCKS, blocks, source.tool(), true),
-                            source.perBlock());
+                            new RouteCost.Leg(RouteCost.SEARCH_DISTANCE_BLOCKS, blocks, tool, true), source.perBlock());
                 } else if (!hinted) {
                     int available = sim.mineBudget.getOrDefault(source.block(), 0);
                     if (available < blocks) {
@@ -1378,10 +1448,10 @@ public final class ObtainPlanner {
                     }
                     sim.mineBudget.put(source.block(), available - blocks);
                 }
-                attempt.add(new ObtainStep.Mine(source.block(), blocks, source.tool()));
+                attempt.add(new ObtainStep.Mine(source.block(), blocks, tool));
                 // Break time by the carried tool's tier, plus the source's fixed start: a worn or weak tool costs
                 // more of the same unit than a fresh one for the identical yield.
-                attempt.cost += localRouteCost(sim, source, blocks);
+                attempt.cost += localRouteCost(sim, source, blocks, tool);
                 if (source.block().equals(item)) {
                     attempt.cost += SELF_SOURCE_PENALTY;
                 }
