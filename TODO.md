@@ -1535,7 +1535,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Let the kept auto-placed station satisfy a following `place_block` of the same station (or stop keeping it when the plan asks to place one); in `CollectStationTask`, use `DropCollector` or record and walk to the drop position, logging the cell on failure.
   **Done when.** A crafting test runs `craft_item wooden_pickaxe` then `place_block crafting_table` without the missing-item failure; a collect-station test with a drop away from the feet either recovers it or reports its cell; existing `CraftingTests` station-lease tests stay green.
 
-- [ ] **960. Bound walk-failed mining retries instead of burning the full 6000-tick budget in place.**
+- [x] **960. Bound walk-failed mining retries instead of burning the full 6000-tick budget in place.**
 
   **Priority:** P1. **Depends on:** none (follow-up to item 805).
   **Problem and observable result.** A `prepare_foundation` mine span spends the full 6000-tick (305 s) budget on repeated `walk-failed` targets while the companion stands in place and gathers almost nothing. Excluding a target decrements `noProgressPlans`, so retries continue until the session cap rather than failing when progress stops.

@@ -79,6 +79,9 @@ public final class MiningSession {
     /** Ticks a fall is waited out before planning from mid-air, so a body that never lands still reports a failure. */
     private static final int MAX_AIRBORNE_TICKS = 40;
 
+    /** How many walk failures may accumulate without breaking a block before the session fails typed. */
+    private static final int MAX_WALK_FAILURES = 6;
+
     /** How much of the typed refusal is carried into a task summary the model reads. */
     private static final int MAX_FAILURE_DETAIL = 220;
 
@@ -120,6 +123,8 @@ public final class MiningSession {
     private BlockPos attemptedTarget;
     /** How many times one target was refused for unsafe support from different stances. */
     private final Map<Pos, Integer> unsafeSupportRefusals = new HashMap<>();
+    /** Consecutive route-walk failures since the last broken block, bounding retries across candidates. */
+    private int walkFailures;
 
     private int airborneTicks;
     private boolean mustRelocateFromSupport;
@@ -232,6 +237,7 @@ public final class MiningSession {
         this.exploration = null;
         this.excludedTargets.clear();
         this.excludedStances.clear();
+        this.walkFailures = 0;
         this.refusedExplorationSteps.clear();
         this.explorationRetryFrom = null;
         this.sealer = null;
@@ -269,6 +275,7 @@ public final class MiningSession {
         this.remainingSteps = List.of();
         this.refusedExplorationSteps.clear();
         this.explorationRetryFrom = null;
+        this.walkFailures = 0;
         this.verifiedReturnRoute.clear();
         this.requiredReturnSupports = 0;
         this.explorationDimension = null;
@@ -790,11 +797,7 @@ public final class MiningSession {
                 }
                 if (attempted != null) {
                     attemptedTarget = blockPos(attempted);
-                    if (excludedTargets.add(attempted)) {
-                        // Excluding another concrete candidate is progress: keep trying remaining candidates instead
-                        // of letting the unchanged-plan retry cap end the session with targets left.
-                        noProgressPlans = Math.max(0, noProgressPlans - 1);
-                    }
+                    excludedTargets.add(attempted);
                 }
                 for (PathStep step : activeSteps) {
                     excludedStances.add(step.to());
@@ -809,7 +812,10 @@ public final class MiningSession {
             search = null;
             exploration = null;
             diagnostic = "walk-failed";
-            return retryPlan(context, walkFailure());
+            walkFailures++;
+            boolean exhausted =
+                    mode == Mode.TARGETS && (walkFailures >= MAX_WALK_FAILURES || remainingTargets(context) == 0);
+            return retryPlan(context, walkFailure(), mode != Mode.TARGETS, exhausted);
         }
         brokenBlocks += executor.brokenBlocks();
         executor.stop(context);
@@ -1119,6 +1125,7 @@ public final class MiningSession {
         if (result == BreakAction.State.BROKEN) {
             brokenBlocks++;
             noProgressPlans = 0;
+            walkFailures = 0;
             diagnostic = "";
             attemptedTarget = null;
             unsafeSupportRefusals.clear();
@@ -1458,6 +1465,10 @@ public final class MiningSession {
     }
 
     private State retryPlan(TaskContext context, UserMessage reason) {
+        return retryPlan(context, reason, true, false);
+    }
+
+    private State retryPlan(TaskContext context, UserMessage reason, boolean countsNoProgress, boolean exhausted) {
         if (!diagnostic.isEmpty()) {
             Map<String, String> facts = new java.util.LinkedHashMap<>();
             facts.put("diagnostic", diagnostic);
@@ -1467,11 +1478,13 @@ public final class MiningSession {
             facts.put("excludedTargets", Integer.toString(excludedTargets.size()));
             facts.put("excludedStances", Integer.toString(excludedStances.size()));
             facts.put("candidates", Integer.toString(targets.size()));
+            facts.put("ticks", Integer.toString(ticks));
+            facts.put("walkFailures", Integer.toString(walkFailures));
             if (!returnRefusal.isEmpty()) facts.put("returnRefusal", returnRefusal);
             if (!returnLeg.isEmpty()) facts.put("returnLeg", returnLeg);
             context.decision(LogEvents.RESOURCE_DECISION, "diagnostic", facts);
         }
-        noProgressPlans++;
+        if (countsNoProgress) noProgressPlans++;
         if (primaryFailure == null) {
             primaryFailure = reason;
             primaryDiagnostic = diagnostic;
@@ -1485,10 +1498,22 @@ public final class MiningSession {
         sealerTarget = null;
         sealerCells = List.of();
         remainingSteps = List.of();
-        if (noProgressPlans >= 3) {
+        if (exhausted || noProgressPlans >= 3) {
             return fail(context, reason);
         }
         return State.WORKING;
+    }
+
+    /** Targets still present and not excluded by a failed walk or refusal. */
+    private int remainingTargets(TaskContext context) {
+        int remaining = 0;
+        for (BlockPos candidate : targets) {
+            if (excludedTargets.contains(plain(candidate))) continue;
+            if (context.level().hasChunkAt(candidate)
+                    && context.level().getBlockState(candidate).isAir()) continue;
+            remaining++;
+        }
+        return remaining;
     }
 
     private State fail(TaskContext context, UserMessage reason) {

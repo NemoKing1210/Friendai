@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.7] - 2026-12-25
+
+### Fixed
+- Mining no longer spends its full session tick budget retrying routes that keep failing to walk: each walk failure counts as a bounded attempt, the session stops with the typed unreachable failure once the remaining candidates are exhausted or the attempt cap is reached, and each attempt records its target and tick.
+
 ## [0.488.6] - 2026-12-25
 
 ### Fixed

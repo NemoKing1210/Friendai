@@ -387,6 +387,76 @@ public class ExcavationTests {
         });
     }
 
+    /** Walk-failed candidates are bounded attempts: the session fails typed well before its long tick budget. */
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 800)
+    public void walkFailuresBoundRetriesBeforeTheSessionTickLimit(GameTestHelper h) {
+        CompanionEntity c = companion(h);
+        List<BlockPos> relative = List.of(
+                new BlockPos(9, 2, 2),
+                new BlockPos(9, 2, 6),
+                new BlockPos(9, 2, 10),
+                new BlockPos(13, 2, 2),
+                new BlockPos(13, 2, 6));
+        List<BlockPos> targets = new ArrayList<>();
+        for (BlockPos pos : relative) {
+            h.setBlock(pos, Blocks.STONE);
+            targets.add(h.absolutePos(pos));
+        }
+        BlockPos start = c.blockPosition();
+        MiningSession session =
+                new MiningSession(c, new MiningBounds(new Node(start.getX(), start.getY(), start.getZ()), 20), 5, 6000);
+        session.setTargets(targets, state -> state.is(Blocks.STONE));
+        BlockPos[] anchors = {
+            h.absolutePos(new BlockPos(2, 2, 20)),
+            h.absolutePos(new BlockPos(20, 2, 20)),
+            h.absolutePos(new BlockPos(20, 2, 2)),
+        };
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new TargetProbe(session, s -> {
+                    if (s.walkTicks() <= 0) return;
+                    long failures = result.diagnostics.stream()
+                            .filter(event -> "diagnostic".equals(event.facts().get("reason")))
+                            .count();
+                    BlockPos anchor = anchors[(int) Math.min(failures, anchors.length - 1)];
+                    if (c.blockPosition().distSqr(anchor) > 4) {
+                        c.teleportTo(anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5);
+                    }
+                }),
+                "mine_block_at");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "the blocked session should fail: " + session.debugReason());
+            h.assertValueEqual(result.status, TaskStatus.FAILED, "all candidates are blocked");
+            h.assertTrue(
+                    session.failure() != null
+                            && "friendai.mining.unreachable"
+                                    .equals(session.failure().key()),
+                    "the failure is typed as unreachable: " + session.failure());
+            List<TaskLogEvent> walks = result.diagnostics.stream()
+                    .filter(event -> "diagnostic".equals(event.facts().get("reason"))
+                            && "walk-failed".equals(event.facts().get("diagnostic")))
+                    .toList();
+            h.assertTrue(
+                    walks.size() >= 2 && walks.size() <= 6,
+                    "walk failures are bounded by attempts and the full pass: " + walks.size());
+            for (TaskLogEvent walk : walks) {
+                h.assertTrue(walk.facts().containsKey("target"), "each attempt names its target: " + walk);
+                h.assertTrue(walk.facts().containsKey("ticks"), "each attempt records its tick: " + walk);
+            }
+            TaskLogEvent last = walks.getLast();
+            int at = Integer.parseInt(last.facts().get("ticks"));
+            h.assertTrue(at < 2000, "the session gave up early instead of reaching the 6000-tick budget: " + at);
+            for (BlockPos pos : relative) {
+                h.assertTrue(h.getBlockState(pos).is(Blocks.STONE), "a blocked target was broken: " + pos);
+            }
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 300)
     public void miningRetriesReportOwnedRefusalFacts(GameTestHelper h) {
         CompanionEntity c = companion(h);
