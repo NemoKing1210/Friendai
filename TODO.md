@@ -1057,7 +1057,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Carry a typed cause through task completion and queue recovery, starting with temporary occupancy, unavailable chunks and policy refusals. Keep the existing text-based fallback for outcomes without a typed cause.
   **Done when.** `ConditionalPlansTests` shows a temporary obstruction clearing and the same step succeeding within its retry budget. A protected target skips retries. A unit case verifies that changing summary wording leaves the typed decision intact.
 
-- [ ] **905. Advance scheduled routines after a missed game-time window.**
+- [x] **905. Advance scheduled routines after a missed game-time window.**
   **Priority.** P1. Follow-up to 841.
   **Problem and observable result.** A phase routine returns early when its window is closed and never reaches the missed check. One missed phase can strand all later occurrences.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/RoutineDriver.java:263,425` and `engine/src/main/java/dev/friendai/agent/routine/RoutineSchedule.java:73,81`.

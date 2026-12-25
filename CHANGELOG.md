@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.457.0] - 2026-12-24
+
+### Fixed
+- Missed phase routine windows now settle before the due check, so a time jump or an occupied worker advances to the next eligible occurrence instead of stranding all later runs.
+
 ## [0.456.0] - 2026-12-24
 
 ### Added

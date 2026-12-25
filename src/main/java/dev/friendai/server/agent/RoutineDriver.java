@@ -260,12 +260,14 @@ public final class RoutineDriver {
         if (companion.executionCoordinator().stoppedByOrder()) {
             return;
         }
-        if (!due(routine, now, dayTime)) {
-            return;
-        }
+        // Settle a missed phase window before checking due(): a day jump makes phaseDue false, yet the stored
+        // occurrence must still advance so later occurrences are not stranded.
         if (missed(routine, now, dayTime)) {
             saveRoutine(
                     owner, routine.skipped(next(routine, now, dayTime), "missed its window while the server was off"));
+            return;
+        }
+        if (!due(routine, now, dayTime)) {
             return;
         }
         if (adoptOrFinishExisting(owner, companion, routine, now, false)) {
