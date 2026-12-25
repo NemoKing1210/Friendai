@@ -2496,7 +2496,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 // A settled plan starts fresh if its id is ever reused, and its budget entry stops growing.
                 session.planReplans().settled(planId);
                 if (session.replacedPlans().remove(planId)
-                        || freeTime.onPlanEnded(owner, companion, planId, disposition, summary)) {
+                        || freeTime.onPlanEnded(owner, companion, planId, disposition, summary, workResult)) {
                     return;
                 }
                 boolean teamPlan = dev.friendai.server.runtime.ServerRuntimeRegistry.find(server)

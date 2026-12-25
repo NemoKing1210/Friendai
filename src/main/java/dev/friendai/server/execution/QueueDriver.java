@@ -26,6 +26,7 @@ import dev.friendai.task.TaskContext;
 import dev.friendai.task.plan.PlanStepFactory;
 import dev.friendai.task.plan.StepFactory;
 import dev.friendai.task.queue.CompanionGuardFacts;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +44,7 @@ public final class QueueDriver {
     private final Map<Long, String> blockedPlans = new HashMap<>();
     private final Set<Long> awaitingDecision = new HashSet<>();
     private final Set<Long> autonomousPlans = new HashSet<>();
+    private final Map<Long, List<TaskWorkResult>> structuredWork = new HashMap<>();
     private long blockedSince = -1;
     private long nextPoll;
     private CompanionGuardFacts sharedFacts;
@@ -461,6 +463,11 @@ public final class QueueDriver {
     }
 
     void advanceStructuredPlan(long planId, PlanInterpreter.ActionResult result) {
+        advanceStructuredPlan(planId, result, Optional.empty());
+    }
+
+    void advanceStructuredPlan(long planId, PlanInterpreter.ActionResult result, Optional<TaskWorkResult> workResult) {
+        if (workResult.isPresent()) throughputRecord(planId, workResult.get());
         PlanRecord plan = queue.plan(planId).orElse(null);
         if (plan == null || plan.cursor() == null) return;
         var transition = advance(plan.definition(), plan.cursor(), coordinator.planFacts(plan), result);
@@ -551,7 +558,8 @@ public final class QueueDriver {
             case SKIP -> {
                 // The plan continues past this step, so its row records an omission rather than leaving a cancelled
                 // action that the archive would report as unfinished work. A row its own retry policy already skipped
-                // keeps the failure text it settled with.
+                // keeps the failure text it settled with. Measured work from the omitted step stays in the plan tally.
+                workResult.ifPresent(result -> throughputRecord(planId, result));
                 queue.job(jobId)
                         .filter(job -> job.state() != JobState.SKIPPED)
                         .ifPresent(job -> queue.skip(jobId, reason));
@@ -615,9 +623,32 @@ public final class QueueDriver {
         // Read the step results before archiving removes the jobs. QueueSave still bounds the persisted archive
         // summary at 200 characters, so a reloaded archive may be shorter than the live event.
         String full = QueueText.finishedSummary(queue, id, summary);
+        List<Job> finishedJobs = queue.jobsOfPlan(id);
+        List<TaskWorkResult> collected = structuredWork.remove(id);
+        TaskWorkResult merged = mergeWork(collected, workResult.orElse(null));
+        if (plan.cursor() != null) {
+            boolean executed = finishedJobs.stream().anyMatch(job -> job.state() == JobState.DONE);
+            if (terminal == TaskDisposition.SUCCESS && !executed) {
+                // A structured plan whose every action was omitted (or whose branch emitted none) ends at the cursor,
+                // but it verified no effect: settle the shift on that fact instead of crediting success.
+                List<TaskWorkResult.Line> lines = merged == null ? List.of() : merged.lines();
+                List<dev.friendai.execution.queue.CommittedEvent> events =
+                        merged == null ? List.of() : merged.committedEvents();
+                merged = new TaskWorkResult(
+                        lines,
+                        "nothing_done",
+                        "the plan finished without running a productive step",
+                        "try another approach",
+                        events);
+            }
+            workResult = Optional.ofNullable(merged);
+        } else if (workResult.isEmpty() && merged != null) {
+            workResult = Optional.of(merged);
+        }
         queue.archivePlan(id, terminal == TaskDisposition.SUCCESS, full);
         factories.entrySet().removeIf(entry -> queue.job(entry.getKey()).isEmpty());
         structuredFactories.remove(id);
+        structuredWork.remove(id);
         blockedPlans.remove(id);
         awaitingDecision.remove(id);
         coordinator.publishPlanFinished(id, goal, terminal, full, workResult == null ? Optional.empty() : workResult);
@@ -672,5 +703,64 @@ public final class QueueDriver {
                 List.of(),
                 job.principal(),
                 job.creativeSensitive());
+    }
+
+    /** Records one step's measured result for a structured plan, keeping the bounded list until settlement. */
+    private void throughputRecord(long planId, TaskWorkResult result) {
+        if (result == null) return;
+        structuredWork
+                .computeIfAbsent(planId, ignored -> new java.util.ArrayList<>())
+                .add(result);
+    }
+
+    /** Sums the verified work of a plan's steps; null when no step produced a work receipt. */
+    private static TaskWorkResult mergeWork(List<TaskWorkResult> collected, TaskWorkResult direct) {
+        java.util.List<TaskWorkResult> all = new java.util.ArrayList<>();
+        if (collected != null) all.addAll(collected);
+        if (direct != null) all.add(direct);
+        if (all.isEmpty()) return null;
+        java.util.Map<String, TaskWorkResult.Line> lines = new java.util.LinkedHashMap<>();
+        java.util.List<dev.friendai.execution.queue.CommittedEvent> events = new java.util.ArrayList<>();
+        String reason = "";
+        String blocker = "";
+        String next = "";
+        for (TaskWorkResult result : all) {
+            for (TaskWorkResult.Line line : result.lines()) {
+                String key = line.itemId() + "\u0000" + line.evidence();
+                TaskWorkResult.Line previous = lines.get(key);
+                if (previous == null) {
+                    lines.put(key, line);
+                } else {
+                    try {
+                        lines.put(
+                                key,
+                                new TaskWorkResult.Line(
+                                        line.itemId(),
+                                        previous.requested() + line.requested(),
+                                        previous.verified() + line.verified(),
+                                        line.evidence()));
+                    } catch (IllegalArgumentException tooLarge) {
+                        // Keep the first bounded line when summing would overflow the record's valid range.
+                    }
+                }
+            }
+            for (var event : result.committedEvents()) {
+                if (events.size() < TaskWorkResult.MAX_COMMITTED_EVENTS) events.add(event);
+            }
+            if (!result.reasonCode().isBlank()) reason = result.reasonCode();
+            if (!result.blocker().isBlank()) blocker = result.blocker();
+            if (!result.nextAction().isBlank()) next = result.nextAction();
+        }
+        List<TaskWorkResult.Line> bounded = new ArrayList<>(lines.values());
+        if (bounded.size() > TaskWorkResult.MAX_LINES) {
+            bounded = new ArrayList<>(bounded.subList(0, TaskWorkResult.MAX_LINES));
+        }
+        if (reason.isBlank()) reason = "completed";
+        if (next.isBlank()) next = "continue";
+        try {
+            return new TaskWorkResult(bounded, reason, blocker, next, events);
+        } catch (IllegalArgumentException invalid) {
+            return all.getLast();
+        }
     }
 }

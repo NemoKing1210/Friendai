@@ -1036,7 +1036,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Share facility observations for solo and team decisions. Count each bed once, verify usable shelter, measure eligible storage capacity, and retain an explicit unknown result for unloaded sites.
   **Done when.** `FreeTimeTests` verifies that two siblings still need one bed after finding a single two-block bed. Removing the known chest or shelter exposes the deficit. An unloaded site stays unknown without loading its chunk or triggering duplicate construction.
 
-- [ ] **902. Credit free-time shifts from verified effects after plan completion.**
+- [x] **902. Credit free-time shifts from verified effects after plan completion.**
   **Priority.** P1.
   **Problem and observable result.** A structured plan can finish after skipping its only productive action. The autonomous shift and teaching record can still report success without a verified gain.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueDriver.java:477,515,574` and `src/main/java/dev/friendai/server/agent/FreeTimeDriver.java:731,759,777,813`.

@@ -4351,6 +4351,33 @@ public class FreeTimeTests {
         });
     }
 
+    /** A structured shift that finishes by skipping its only action reports no verified gain and fails backoff. */
+    @GameTest(maxTicks = 300)
+    public void skippedOnlyActionShiftReportsNoVerifiedGain(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        shiftPlan(
+                h,
+                c,
+                "[{\"tool\":\"stay\",\"when\":[{\"type\":\"has_item\",\"item\":\"minecraft:diamond\","
+                        + "\"count\":1}],\"on_unmet\":\"skip\"}]");
+        var budget = driver(h).budget(owner, c.companionId().orElseThrow());
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            var state = driver(h).state(owner);
+            if (state.history().isEmpty()) return;
+            var record = state.history().getFirst();
+            h.assertFalse(record.success(), "a shift that only skipped its action has no gain: " + record);
+            h.assertTrue(
+                    record.summary().contains("no verified gain"),
+                    "the shift names the missing verified gain: " + record.summary());
+            h.assertTrue(budget.failStreak() > 0, "the no-gain shift charges the director backoff");
+            driver(h).stop(owner, "test over");
+        });
+    }
+
     /** A template the queue refuses records the queue's refusal text in the durable shift end. */
     @GameTest(maxTicks = 200)
     public void refusedTemplateRecordsTheQueueReasonInTheShiftEnd(GameTestHelper h) {

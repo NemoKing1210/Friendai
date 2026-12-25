@@ -2005,7 +2005,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
                 if (!retried) {
                     if (status == TaskStatus.SUCCESS)
                         queueDriver.advanceStructuredPlan(
-                                active.planId(), new PlanInterpreter.ActionResult.Succeeded());
+                                active.planId(), new PlanInterpreter.ActionResult.Succeeded(), workResult);
                     else
                         handleStructuredActionFailure(active.planId(), active.jobId(), result, disposition, workResult);
                 }

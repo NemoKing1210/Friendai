@@ -729,11 +729,40 @@ public final class FreeTimeDriver {
      * told; false for any other plan.
      */
     public boolean onPlanEnded(UUID owner, CompanionEntity companion, long planId, boolean success, String summary) {
+        return onPlanEnded(owner, companion, planId, success, summary, java.util.Optional.empty());
+    }
+
+    public boolean onPlanEnded(
+            UUID owner,
+            CompanionEntity companion,
+            long planId,
+            boolean success,
+            String summary,
+            java.util.Optional<dev.friendai.execution.TaskWorkResult> workResult) {
         if (released.remove(ReleasedPlan.of(companion, planId))) {
             return true;
         }
         if (!ownsPlan(owner, companion, planId)) {
             return false;
+        }
+        boolean settledSuccess = success;
+        String settledSummary = summary;
+        if (success && workResult.isPresent()) {
+            var work = workResult.get();
+            boolean gain = work.lines().stream().anyMatch(line -> line.verified() > 0)
+                    || !work.committedEvents().isEmpty();
+            boolean nothingDone = "nothing_done".equals(work.reasonCode());
+            boolean zeroMeasured = !work.lines().isEmpty() && !gain;
+            if (nothingDone || zeroMeasured) {
+                settledSuccess = false;
+                StringBuilder text =
+                        new StringBuilder(summary == null || summary.isBlank() ? "plan finished" : summary);
+                text.append(": no verified gain");
+                if (!work.blocker().isBlank())
+                    text.append(" (").append(work.blocker()).append(')');
+                if (!work.lines().isEmpty()) text.append("; ").append(work.compact());
+                settledSummary = text.toString();
+            }
         }
         if (companion.executionCoordinator().queue().plan(planId).isPresent()
                 && companion.executionCoordinator().queue().planStatus(planId)
@@ -753,13 +782,14 @@ public final class FreeTimeDriver {
                         .diagnose("", summary == null ? "" : summary, Set.of());
         String diagnosisLine = diagnosis == null ? "" : diagnosis.line();
         // A plan that ended because its own time limit ran out stopped on its budget, not because the work was done.
-        ShiftStopWhen stopWhen = !success && summary != null && summary.contains(ShiftOutcome.TIME_UP)
-                ? ShiftStopWhen.BUDGET_SPENT
-                : ShiftStopWhen.DONE;
+        ShiftStopWhen stopWhen =
+                !settledSuccess && settledSummary != null && settledSummary.contains(ShiftOutcome.TIME_UP)
+                        ? ShiftStopWhen.BUDGET_SPENT
+                        : ShiftStopWhen.DONE;
         ShiftOutcome.Result outcome = ShiftOutcome.of(
                 shift,
-                success,
-                summary,
+                settledSuccess,
+                settledSummary,
                 diagnosisLine,
                 now,
                 config.get().autonomy.toSettings(),
@@ -777,14 +807,14 @@ public final class FreeTimeDriver {
         brains.skillOutcome(
                 owner,
                 "shift:" + planId,
-                success
+                settledSuccess
                         ? dev.friendai.foundation.teaching.TeachingContext.OutcomeKind.SHIFT_SUCCESS
                         : dev.friendai.foundation.teaching.TeachingContext.OutcomeKind.SHIFT_FAILURE,
-                summary);
+                settledSummary);
         outcome.cooldownUntil()
                 .ifPresent(until ->
                         coolDownNeed(owner, companion.companionId().orElse(null), shift.need(), settledFacts, until));
-        if (success && shift.need() == NeedKind.LIGHT && shift.goal().contains("dark spot")) {
+        if (settledSuccess && shift.need() == NeedKind.LIGHT && shift.goal().contains("dark spot")) {
             // One repaired maintenance site is enough for this cycle: move on instead of chaining lamp-by-lamp work.
             coolDownNeed(
                     owner,
@@ -794,10 +824,10 @@ public final class FreeTimeDriver {
                     ShiftOutcome.retryAt(now, config.get().autonomy.toSettings()));
         }
         CompanionId body = companion.companionId().orElse(null);
-        if (success) {
+        if (settledSuccess) {
             // Any finished shift, template included, shows the companion is working: retry the director later.
             budget(owner, body).succeeded();
-        } else if (summary != null && summary.contains(ShiftOutcome.TIME_UP)) {
+        } else if (settledSummary != null && settledSummary.contains(ShiftOutcome.TIME_UP)) {
             // The plan ran; hitting its limit is not an unanswered director either.
             budget(owner, body).succeeded();
         } else if (!shift.reflex() && outcome.cooldownUntil().isPresent()) {
@@ -812,8 +842,18 @@ public final class FreeTimeDriver {
     /** Closes a cancelled free-time shift without diagnosing it as failed or charging the director budget. */
     public boolean onPlanEnded(
             UUID owner, CompanionEntity companion, long planId, TaskDisposition disposition, String summary) {
+        return onPlanEnded(owner, companion, planId, disposition, summary, java.util.Optional.empty());
+    }
+
+    public boolean onPlanEnded(
+            UUID owner,
+            CompanionEntity companion,
+            long planId,
+            TaskDisposition disposition,
+            String summary,
+            java.util.Optional<dev.friendai.execution.TaskWorkResult> workResult) {
         if (disposition != TaskDisposition.CANCELLED)
-            return onPlanEnded(owner, companion, planId, disposition == TaskDisposition.SUCCESS, summary);
+            return onPlanEnded(owner, companion, planId, disposition == TaskDisposition.SUCCESS, summary, workResult);
         if (released.remove(ReleasedPlan.of(companion, planId))) return true;
         if (!ownsPlan(owner, companion, planId)) return false;
         companion.executionCoordinator().unmarkAutonomousPlan(planId);

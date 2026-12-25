@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.10] - 2026-12-25
+
+### Fixed
+- A free-time shift now settles on the verified effects its steps reported rather than only on the plan cursor: a structured plan that finished after skipping its only productive action is recorded as a failed shift with no verified gain (and charges the director backoff), while measured partial work stays in the shift record and a plan whose required effect holds still succeeds.
+
 ## [0.488.9] - 2026-12-25
 
 ### Fixed
