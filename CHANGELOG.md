@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.5] - 2026-12-25
+
+### Fixed
+- A multi-step craft plan is now checked against the companion's carried materials before it is queued: when a craft in the chain would run short, the plan is refused with an actionable request to add an `obtain_item` step for the missing materials. `obtain_item` and `obtain_items` now state that their count is the total amount to hold, not the shortfall.
+
 ## [0.488.4] - 2026-12-25
 
 ### Fixed

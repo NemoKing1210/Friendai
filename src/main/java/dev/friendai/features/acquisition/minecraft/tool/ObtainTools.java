@@ -64,7 +64,11 @@ public final class ObtainTools implements FeatureToolContributor {
                 .string(
                         "item",
                         "Item id like minecraft:iron_pickaxe; tags are not accepted. For a crafting goal, request the finished item so the acquisition planner computes its ingredients.")
-                .integer("count", "How many to get", 1, 64)
+                .integer(
+                        "count",
+                        "Total number to hold in the bag after this step, not the missing shortfall: if the recipe needs 3 and 1 is carried, ask for 3",
+                        1,
+                        64)
                 .bool("use_containers", "Allow taking items from nearby chests and barrels")
                 .bool("explore", EXPLORE)
                 .enumeration("scope", "Search budget", "local", "expedition")
@@ -97,7 +101,11 @@ public final class ObtainTools implements FeatureToolContributor {
         registry.registerTask(obtain);
         JsonObject itemsSchema = SchemaBuilder.object()
                 .string("item", "Item id like minecraft:stone_pickaxe")
-                .integer("count", "How many to get", 1, 64)
+                .integer(
+                        "count",
+                        "Total number of this item to hold after this step, not the missing shortfall: if 3 are needed and 1 is carried, ask for 3",
+                        1,
+                        64)
                 .required("item", "count")
                 .build();
         JsonObject batchSchema = SchemaBuilder.object()

@@ -559,6 +559,14 @@ public final class QueueTools implements FeatureToolContributor {
         } catch (IllegalArgumentException e) {
             return ToolResult.error("Invalid plan: " + e.getMessage());
         }
+        if (c != null && dev.friendai.features.crafting.CraftPreflight.craftStepCount(input) >= 2) {
+            String craftProblem = carriedCraftPreflight(c, input);
+            if (!craftProblem.isEmpty()) {
+                return ToolResult.error("Invalid plan: " + craftProblem
+                        + ". Add an obtain_item step before the craft for the missing materials, with count set to"
+                        + " the total the companion must hold after it (the recipe need, not the shortfall).");
+            }
+        }
         if (containsCreativeSensitive(bound.nodes())
                 && !CreativeModeService.mayStartWorldChangingTask(c, caller.uuid())) {
             return ToolResult.error(
@@ -708,6 +716,37 @@ public final class QueueTools implements FeatureToolContributor {
         }
         return ToolResult.ok("plan #" + id + (goal.isBlank() ? "" : " \"" + goal + "\"") + " added: "
                 + bound.worstCaseActions() + " worst-case actions");
+    }
+
+    /** Bounded craft simulation over the carried bag and reachable stations; empty when the chain fits. */
+    private static String carriedCraftPreflight(CompanionEntity c, JsonArray steps) {
+        if (!(c.level() instanceof net.minecraft.server.level.ServerLevel level)) return "";
+        Map<String, Integer> inventory = new LinkedHashMap<>();
+        for (int slot = 0; slot < c.inventory().getContainerSize(); slot++) {
+            net.minecraft.world.item.ItemStack stack = c.inventory().getItem(slot);
+            if (!stack.isEmpty()) {
+                inventory.merge(
+                        net.minecraft.core.registries.BuiltInRegistries.ITEM
+                                .getKey(stack.getItem())
+                                .toString(),
+                        stack.getCount(),
+                        Integer::sum);
+            }
+        }
+        net.minecraft.world.item.ItemStack hand = c.getMainHandItem();
+        if (!hand.isEmpty()) {
+            inventory.merge(
+                    net.minecraft.core.registries.BuiltInRegistries.ITEM
+                            .getKey(hand.getItem())
+                            .toString(),
+                    hand.getCount(),
+                    Integer::sum);
+        }
+        return dev.friendai.features.crafting.CraftPreflight.check(
+                steps,
+                inventory,
+                dev.friendai.features.crafting.minecraft.RecipeIndex.of(level),
+                dev.friendai.features.crafting.minecraft.Stations.available(level, c));
     }
 
     /**

@@ -499,7 +499,7 @@ plan; there is no second scheduler.
     and owner whose final revision remained unsaved by write failure or shutdown timeout; atomic replacement keeps the
     previous good file intact. GetFoodTask applies the shared spending-floor surplus rule to routine autonomous chest food selection and again
     immediately before withdrawal, skipping protected food and trying another eligible container while explicit and
-    emergency paths keep their existing behavior. FreeTimePlanGate craftPreflight uses a decreasing shared work allowance and evaluates provable repeat stop guards
+    emergency paths keep their existing behavior. FreeTimePlanGate craftPreflight and queue_add's carried-material craft-chain check share the pure engine `CraftPreflight`, which uses a decreasing shared work allowance and evaluates provable repeat stop guards
     before entry and after each iteration, treating unresolved guards or exhausted budgets as uncertainty; simulates bounded executable paths through conditionals (each branch from the same
     incoming stock) and repeats up to their declared iteration bound, instead of concatenating branch bodies and one
     copy of a loop; the simulation is bounded and any plan beyond the budget is left to live execution checks.

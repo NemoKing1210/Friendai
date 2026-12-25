@@ -514,6 +514,38 @@ public final class QueueTests {
         return tools.execute(new ToolCall("queue-test", name, args, json, null), caller);
     }
 
+    /** A model-written craft chain is checked against the carried bag before admission, not on its first tick. */
+    @GameTest(maxTicks = 120)
+    public void queueAddPrefilightsACraftChainAgainstCarriedMaterials(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Caller ownerCaller = new Caller(owner, "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        companion.executionCoordinator().suspend();
+        companion.inventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 2));
+        companion.inventory().setItem(1, new ItemStack(Items.STICK, 4));
+        String chain = "{\"steps\":[{\"tool\":\"craft_item\","
+                + "\"args\":\"{\\\"item\\\":\\\"minecraft:stick\\\",\\\"count\\\":4}\"},"
+                + "{\"tool\":\"craft_item\","
+                + "\"args\":\"{\\\"item\\\":\\\"minecraft:torch\\\",\\\"count\\\":1}\"}]}";
+
+        ToolResult refused = run(tools, "queue_add", chain, ownerCaller);
+        h.assertTrue(refused.error(), "the chain without coal is refused before admission: " + refused.content());
+        h.assertTrue(refused.content().contains("minecraft:torch"), refused.content());
+        h.assertTrue(refused.content().contains("obtain_item"), "the refusal names the repair: " + refused.content());
+        h.assertTrue(
+                refused.content().contains("total"),
+                "the refusal says the obtain count is a total: " + refused.content());
+        h.assertValueEqual(companion.executionCoordinator().queue().planCount(), 0, "nothing was queued");
+
+        companion.inventory().setItem(2, new ItemStack(Items.COAL, 1));
+        ToolResult admitted = run(tools, "queue_add", chain, ownerCaller);
+        h.assertFalse(admitted.error(), "enough carried coal admits the chain: " + admitted.content());
+        h.succeed();
+    }
+
     /** A step naming a non-existent item id is refused at queue_add, so it never queues and blocks later. */
     @GameTest(maxTicks = 120)
     public void queueAddRefusesAnUnknownItemIdInAStepArgument(GameTestHelper h) {

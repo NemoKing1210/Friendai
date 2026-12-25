@@ -1519,7 +1519,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Return a typed applied outcome naming the whole-plan cancellation (or explicitly refuse a step-only cancel), document the effect in the `queue_edit` description, and pass a typed cancellation diagnosis to `finishShift`.
   **Done when.** A `QueueTools`/`FreeTimeTests` case cancelling a structured-plan step yields the agreed non-misleading outcome and a typed shift diagnosis instead of UNKNOWN/unclear; existing cancel tests stay green.
 
-- [ ] **958. Preflight model-written structured craft plans and state `obtain_item` count as a total.**
+- [x] **958. Preflight model-written structured craft plans and state `obtain_item` count as a total.**
 
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** A direct `queue_add` plan with `craft_item wooden_axe` then `craft_item stone_pickaxe` is admitted without checking carried materials, so the stone pickaxe craft fails missing two stone. The recovery planner then asks for `obtain_item cobblestone` reading "missing 2" as additional, while `obtain_item` treats count as the total to carry; it gets total 2 and the next craft fails missing one.

@@ -26,6 +26,7 @@ public final class PlannerPrompt {
                 + "- For an owner order with several finished items, use one obtain_items action for the batch; set each count to the owner share plus the number the companion must retain. Then queue one give_items action per exact item for the authenticated owner, with count, retain and strict=true.\n"
                 + "- Goal criteria cover each requested item, quantity, recipient and retained count. A handover drop is not proof that the owner picked it up.\n"
                 + "- Prefer obtain_item over hand-written gathering chains.\n"
+                + "- obtain_item and obtain_items count is the total amount the companion must hold after the step, not the missing shortfall: if a craft needs 3 cobblestone and 1 is carried, ask obtain_item for 3, not 2.\n"
                 + "- For a standing tree, plan one fell_tree with the tree's log type; never plan mine_blocks or mine_block_at per log.\n"
                 + "- For a stock of wood, omit fell_tree limit so whole trees are felled; never repeat a one-log fell_tree climb. Set a repeat's until on the measured carried count (has_item) and give it enough max_iterations for the remaining logs.\n"
                 + "- fell_tree near is only me or place:<remembered name>; omit it to search around the companion. Never use a block or item id for near.\n"
