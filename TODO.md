@@ -1050,7 +1050,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Use quantity-aware edible surplus in both consumers. Rearm on entry into the combined starving and out-of-usable-food state, using the existing delay, cooldown and stop checks.
   **Done when.** `HungerTests` gives and removes food before it is eaten at unchanged critical hunger, then sees exactly one delayed search. With one reserved loaf and multiple carried loaves, the companion eats a surplus loaf and preserves the reservation.
 
-- [ ] **904. Retry transient task blockers from typed causes.**
+- [x] **904. Retry transient task blockers from typed causes.**
   **Priority.** P1.
   **Problem and observable result.** The retry policy derives its cause from display text. A temporarily occupied build cell can be treated as permanently unreachable even when the obstacle moves.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/execution/QueueDriver.java:68`, `engine/src/main/java/dev/friendai/agent/recover/RecoveryAdvisor.java:47,78`, and `engine/src/main/java/dev/friendai/execution/queue/JobQueue.java:58`.

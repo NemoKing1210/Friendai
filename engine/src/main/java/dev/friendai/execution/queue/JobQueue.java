@@ -59,6 +59,7 @@ public final class JobQueue {
             if (kind == null) return TRANSIENT;
             return switch (kind) {
                 case FORBIDDEN, UNREACHABLE, NO_TOOL -> PERMANENT;
+                case TEMPORARY -> TRANSIENT;
                 default -> TRANSIENT;
             };
         }

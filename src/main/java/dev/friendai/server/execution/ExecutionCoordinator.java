@@ -1968,7 +1968,10 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         if (active.jobId() > 0) {
             boolean retried = false;
             if (status == TaskStatus.SUCCESS) queueDriver.finish(active.jobId(), result);
-            else retried = queueDriver.fail(active.jobId(), result).retried();
+            else
+                retried = queueDriver
+                        .fail(active.jobId(), result, workResult, active.task().failureCause())
+                        .retried();
             // Kept on every failure, retried by the queue or not: a job that settled FAILED can still be retried by the
             // owner, and that retry must deliver the batch this attempt already withdrew.
             if (status != TaskStatus.SUCCESS) rememberRetry(active, crashed);

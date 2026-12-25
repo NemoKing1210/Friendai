@@ -49,6 +49,14 @@ public interface Task {
         return Optional.empty();
     }
 
+    /**
+     * A typed failure cause when this task knows one, so recovery does not have to infer it from display text.
+     * Empty keeps the existing text-based advisor fallback.
+     */
+    default Optional<dev.friendai.agent.recover.FailureKind> failureCause() {
+        return Optional.empty();
+    }
+
     /** Concrete block targets for the debug overlay while this task is running; empty when it has none. */
     default List<DebugTarget> debugTargets() {
         return List.of();

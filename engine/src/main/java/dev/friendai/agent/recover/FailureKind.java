@@ -14,5 +14,7 @@ public enum FailureKind {
     NO_SOURCE,
     /** The world or a protection rule forbids it; only the player can change that. */
     FORBIDDEN,
+    /** A temporary obstruction or unavailable chunk may clear on a later attempt. */
+    TEMPORARY,
     UNKNOWN
 }

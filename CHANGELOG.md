@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.461.0] - 2026-12-24
+
+### Fixed
+- Queue recovery now prefers a task's typed failure kind and typed reason code before falling back to display-text classification, so a temporarily occupied cell or unavailable chunk retries when it clears while protected targets still skip retries.
+
 ## [0.460.0] - 2026-12-24
 
 ### Added

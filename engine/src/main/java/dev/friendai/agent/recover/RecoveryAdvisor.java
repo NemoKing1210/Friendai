@@ -58,7 +58,7 @@ public final class RecoveryAdvisor {
                     false),
             new Rule(
                     Pattern.compile("something is standing at ([0-9 -]+)"),
-                    FailureKind.UNREACHABLE,
+                    FailureKind.TEMPORARY,
                     1,
                     "something stands at ",
                     List.of("wait for it to move, then retry the build", "choose another cell or build site"),
@@ -145,7 +145,7 @@ public final class RecoveryAdvisor {
                     false),
             new Rule(
                     Pattern.compile("is in the way: ([a-z0-9_:./-]+) stands there"),
-                    FailureKind.UNREACHABLE,
+                    FailureKind.TEMPORARY,
                     1,
                     "",
                     List.of("wait for {1} to move, then retry the build", "resume the build at its origin"),

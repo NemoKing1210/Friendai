@@ -66,10 +66,46 @@ public final class QueueDriver {
     }
 
     JobQueue.FailureOutcome fail(long id, String reason) {
-        // The cause is classified from the same failure text the recovery advisor reads, so a permanent refusal is
-        // settled at once instead of consuming its attempts on identical retries.
-        var diagnosis = new dev.friendai.agent.recover.RecoveryAdvisor().diagnose("", reason, java.util.Set.of());
-        return queue.fail(id, reason, JobQueue.RetryCause.of(diagnosis.kind()));
+        return fail(id, reason, java.util.Optional.empty(), java.util.Optional.empty());
+    }
+
+    JobQueue.FailureOutcome fail(
+            long id,
+            String reason,
+            java.util.Optional<dev.friendai.execution.TaskWorkResult> workResult,
+            java.util.Optional<dev.friendai.agent.recover.FailureKind> typedCause) {
+        dev.friendai.agent.recover.FailureKind kind = typedCause
+                .or(() -> workResult.flatMap(result -> causeOfCode(result.reasonCode())))
+                .orElseGet(() -> new dev.friendai.agent.recover.RecoveryAdvisor()
+                        .diagnose("", reason, java.util.Set.of())
+                        .kind());
+        return queue.fail(id, reason, JobQueue.RetryCause.of(kind));
+    }
+
+    /** Typed failure reason codes carried by a TaskWorkResult, before any display-text fallback. */
+    private static java.util.Optional<dev.friendai.agent.recover.FailureKind> causeOfCode(String code) {
+        if (code == null || code.isBlank()) return java.util.Optional.empty();
+        String normalized = code.strip().toLowerCase(java.util.Locale.ROOT);
+        if (normalized.contains("temporary")
+                || normalized.contains("occupied")
+                || normalized.contains("unavailable")
+                || normalized.contains("chunk")
+                || normalized.contains("retry")) {
+            return java.util.Optional.of(dev.friendai.agent.recover.FailureKind.TEMPORARY);
+        }
+        if (normalized.contains("policy")
+                || normalized.contains("protected")
+                || normalized.contains("forbidden")
+                || normalized.contains("denied")) {
+            return java.util.Optional.of(dev.friendai.agent.recover.FailureKind.FORBIDDEN);
+        }
+        if (normalized.contains("unreachable")) {
+            return java.util.Optional.of(dev.friendai.agent.recover.FailureKind.UNREACHABLE);
+        }
+        if (normalized.contains("missing")) {
+            return java.util.Optional.of(dev.friendai.agent.recover.FailureKind.MISSING_ITEM);
+        }
+        return java.util.Optional.empty();
     }
 
     JobQueue.FailureOutcome failPermanently(long id, String reason) {
