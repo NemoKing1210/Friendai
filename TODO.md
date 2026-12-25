@@ -1113,7 +1113,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Observe bounded needs at approved, loaded sites and use existing task templates to restore access, seeds or fuel from verified eligible sources. Respect storage floors and site ownership.
   **Done when.** `FreeTimeTests` covers a full harvest chest with a permitted alternative, a known crop with a seed deficit and a working furnace low on fuel. Each need settles from world evidence, healthy sites cause no duplicate jobs, and inaccessible or foreign sites remain untouched.
 
-- [~] **913. Prepare autonomous expedition kits before leaving base.**
+- [ ] **913. Prepare autonomous expedition kits before leaving base.**
   **Priority.** P2.
   **Problem and observable result.** A resource-search activation can be the first point that reports missing light, tool durability or other supplies. The plan should secure feasible prerequisites and preserve return stock before departure.
   **Evidence and entry points.** `src/main/java/dev/friendai/features/acquisition/minecraft/task/SearchResourceTask.java:249` and `src/main/java/dev/friendai/server/agent/FreeTimePlanGate.java:221`.
