@@ -1227,7 +1227,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** Update `NavigatorStateTests` with a plain dry opening, a usable trapdoor, and a trapdoor that cannot lower the body because it is misplaced or the interaction is denied. Assert that only the usable trapdoor closes over the companion and lets it enter, reach the far side and stand back up. In the other cases, the companion stays upright and takes a legal detour or waits.
 
-- [ ] **928. Gather wheat seeds from nearby grass before searching for crops.**
+- [x] **928. Gather wheat seeds from nearby grass before searching for crops.**
 
   **Problem and observable result.** Rune's order to gather 8 wheat seeds chose a search for the wheat crop block, walked search viewpoints and returned without gathering any seeds. It retried the same source after a timeout; the later short-grass cut job waited behind the restarted acquisition. Where reachable, observed grass can supply seeds, work should begin there and count actual pickups. A failed wheat sweep should not be restarted immediately when a different local source is available.
 

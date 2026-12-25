@@ -56,7 +56,8 @@ public final class DropIndex implements SourceBook {
      * five rolls, which is enough to lose a shard — every class of a GameTest shard builds its own index — and, more
      * importantly, to teach the planner that a cow has no leather. Sixteen rolls make that miss one in forty million.
      */
-    private static final int ROLLS = 16;
+    /** Enough bounded loot samples that a low-probability seed drop (short grass, 1/8) is seen reliably. */
+    private static final int ROLLS = 64;
 
     private static final int PROBE_X = 0;
     private static final int PROBE_Z = 0;

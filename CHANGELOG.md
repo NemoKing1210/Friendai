@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.484.0] - 2026-12-24
+
+### Fixed
+- The drop index now samples low-probability block loot (such as short-grass wheat seeds) with enough bounded rolls that a reachable grass source is reliably indexed and preferred over an unrelated crop expedition for seed orders.
+
 ## [0.483.0] - 2026-12-24
 
 ### Added
