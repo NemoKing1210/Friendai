@@ -1357,7 +1357,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PacePolicyTest` and `PathingTests` verify a walking detour in Walk and crouched modes where Auto or Run can take a sprint-only gap. Changing to Walk during approach must stop the run-up and avoid the leap. The normal running-jump tests still pass.
 
-- [ ] **941. Retarget creative flight without chasing an outdated endpoint.**
+- [x] **941. Retarget creative flight without chasing an outdated endpoint.**
 
   **Problem and observable result.** Creative flight protects a running search from constantly moving targets, but waits until the current route is spent before adopting a new point. It also checks arrival against the old point before requiring proximity to the live point. A flying follower can finish a visibly obsolete leg or declare arrival at a position the owner already left.
 

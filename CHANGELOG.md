@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.475.0] - 2026-12-24
+
+### Fixed
+- Creative flight now retargets a materially moved destination from the current collision-checked position with bounded cooldown instead of flying out an outdated leg, and validates arrival against the live target point.
+
 ## [0.474.0] - 2026-12-24
 
 ### Changed

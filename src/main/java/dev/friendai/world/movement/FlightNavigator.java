@@ -24,6 +24,8 @@ public final class FlightNavigator {
     public static final int EXPANSIONS_PER_TICK = 512;
     public static final int MAX_SEARCH_EXPANSIONS = 16_384;
     private static final int MAX_REPLANS = 3;
+    /** Minimum ticks between mid-route retargets so a constantly moving destination cannot starve the search. */
+    private static final int RETARGET_COOLDOWN_TICKS = 30;
     /** A destination that moved less than this while a route is flown is not worth a new search. */
     private static final double REAIM_DISTANCE = 2.0;
     /** How many bounded legs one flight may chain; the search box is 60 blocks, so this covers a long journey. */
@@ -38,6 +40,7 @@ public final class FlightNavigator {
     private State state = State.SEARCHING;
     private int replans;
     private int blockedTicks;
+    private int sinceSearch;
     private int legs;
     private boolean legChained;
     private boolean targetBlocked;
@@ -60,17 +63,19 @@ public final class FlightNavigator {
         companion.getNavigation().stop();
         companion.setPathing(true);
         companion.setDeltaMovement(Vec3.ZERO);
+        sinceSearch++;
         if (target == null) {
             target = requested;
             beginSearch(companion);
-        } else if (routeSettled() && target.distanceToSqr(requested) > REAIM_DISTANCE * REAIM_DISTANCE) {
-            // A moving destination must not restart the search every tick, or following an owner in flight never gets
-            // past the first batch. The point is adopted only once the current search has answered and its route has
-            // been flown; a small drift is ignored.
+        } else if (target.distanceToSqr(requested) > REAIM_DISTANCE * REAIM_DISTANCE
+                && search == null
+                && (routeSettled() || sinceSearch >= RETARGET_COOLDOWN_TICKS)) {
+            // The live goal materially moved. Keep the already walked prefix and retarget the remaining suffix from
+            // the current checked position, throttled so a continuously moving destination cannot starve progress.
             target = requested;
             beginSearch(companion);
         }
-        if (companion.position().distanceToSqr(target) <= ARRIVAL_TOLERANCE * ARRIVAL_TOLERANCE) {
+        if (companion.position().distanceToSqr(requested) <= ARRIVAL_TOLERANCE * ARRIVAL_TOLERANCE) {
             state = State.ARRIVED;
             stop(context);
             return state;
@@ -116,9 +121,16 @@ public final class FlightNavigator {
             state = State.MOVING;
             return state;
         }
-        if (companion.position().distanceToSqr(target) <= ARRIVAL_TOLERANCE * ARRIVAL_TOLERANCE) {
+        if (companion.position().distanceToSqr(requested) <= ARRIVAL_TOLERANCE * ARRIVAL_TOLERANCE) {
             state = State.ARRIVED;
             stop(context);
+            return state;
+        }
+        if (target.distanceToSqr(requested) > REAIM_DISTANCE * REAIM_DISTANCE) {
+            // The route is spent at an outdated endpoint; retarget from the checked position instead of arriving.
+            target = requested;
+            beginSearch(companion);
+            state = State.MOVING;
             return state;
         }
         // A route that ended at a leg of a longer flight starts the next bounded search from here.
@@ -129,7 +141,9 @@ public final class FlightNavigator {
             return state;
         }
         Vec3 finalCell = route.isEmpty() ? target : feetCenter(route.getLast());
-        Vec3 aim = companion.position().distanceToSqr(target) <= finalCell.distanceToSqr(target) ? target : finalCell;
+        Vec3 aim = companion.position().distanceToSqr(requested) <= finalCell.distanceToSqr(requested)
+                ? requested
+                : finalCell;
         if (companion.position().distanceToSqr(aim) > WAYPOINT_TOLERANCE * WAYPOINT_TOLERANCE) {
             if (!moveToward(context, aim) && ++blockedTicks >= 3) {
                 if (++replans > MAX_REPLANS) return unreachable(context);
@@ -179,6 +193,7 @@ public final class FlightNavigator {
         routeIndex = 0;
         target = null;
         blockedTicks = 0;
+        sinceSearch = 0;
         legs = 0;
         legChained = false;
         context.companion().setPathing(false);
@@ -224,6 +239,7 @@ public final class FlightNavigator {
         route = null;
         routeIndex = 0;
         blockedTicks = 0;
+        sinceSearch = 0;
         state = State.SEARCHING;
         lastSearchStatus = null;
         lastSearchExpanded = 0;
