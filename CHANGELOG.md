@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.460.0] - 2026-12-24
+
+### Added
+- While the primary goal is absent or blocked, the primary companion can select one eligible background goal by owner-order priority, nearest deadline, fewer failed lessons and age, leaving already-met or blocked background goals parked and still yielding to explicit owner work.
+
 ## [0.459.0] - 2026-12-24
 
 ### Fixed

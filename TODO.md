@@ -1092,7 +1092,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend the existing GameTest and measurement paths with a fixed base, two companions, a physical build, an interruption and a next milestone. Track verified work, repeated attempts without new evidence, owner interventions and session-stage tick cost.
   **Done when.** The scenario runs without a provider and produces comparable counters under fixed inputs. It fails on missing material, a wrong build site or duplicate work, and proves physical completion, restart recovery and progression to the next eligible milestone.
 
-- [ ] **910. Select an eligible background goal while the primary goal waits.**
+- [x] **910. Select an eligible background goal while the primary goal waits.**
   **Priority.** P2.
   **Problem and observable result.** The board stores background goals but the idle driver advances only the primary one. Eligible work can stay idle while the primary goal is blocked.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/goal/GoalBoard.java:223` and `src/main/java/dev/friendai/server/agent/AgentIdleTick.java:128,174`.

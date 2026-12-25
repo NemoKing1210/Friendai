@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; ServerCoordination validates a teammate resource request's entries, stock, receiver capacity and permissions before
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; AgentIdleTick selects at most one eligible background goal through GoalBoard.selectBackground while the primary
+    goal is absent or waiting, gated by the same idle, owner-online, combat, turn and interval checks and posted only
+    by the primary body. ServerCoordination validates a teammate resource request's entries, stock, receiver capacity and permissions before
     preempting the donor's autonomous work, only preempts unpaused unstoppable owner-state-free work, and rechecks
     stock and capacity before admission. HungerWatcher and AutoMealReflex share quantity-aware edible-surplus accounting: reserved food is protected by
     count rather than whole stacks, and losing usable food while still starving rearms the delayed emergency search

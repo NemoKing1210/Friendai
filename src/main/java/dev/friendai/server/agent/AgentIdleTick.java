@@ -128,14 +128,63 @@ final class AgentIdleTick {
             var board = goalBoard(owner);
             var primary = board.primary();
             boolean active = primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE;
+            CompanionEntity primaryBody =
+                    CompanionManager.get(server).find(owner).orElse(null);
+            // While the primary goal waits (absent or blocked), the primary body may pick one eligible background
+            // goal; no sibling plans it and an explicit owner order still wins through the idle queue check below.
+            if (!active && primaryBody == companion) {
+                var selectionGuard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+                selectionGuard.refresh();
+                var background = board.selectBackground(selectionGuard, server.getTickCount());
+                if (background.isPresent()) {
+                    var chosen = background.get();
+                    long lastBackground = session.lastGoalTick();
+                    if (lastBackground == 0L) {
+                        lastBackground = now;
+                        session.lastGoalTick(now);
+                    }
+                    boolean idle = queueIdleOrBlocked(companion);
+                    if (!idle) session.resetNudgeStreak();
+                    int streak = session.nudgeStreak();
+                    if (!dev.friendai.agent.tick.NudgeBackoff.exhausted(streak)) {
+                        var backgroundFacts = new dev.friendai.agent.tick.TickFacts(
+                                true,
+                                idle,
+                                companion.owner().isPresent(),
+                                companion.executionCoordinator().paused()
+                                        || companion.executionCoordinator().suspended()
+                                        || companion.executionCoordinator().stoppedByOrder()
+                                        || companion.isSleeping()
+                                        || companion.getTarget() != null,
+                                session.isThinking(),
+                                now,
+                                lastBackground,
+                                autonomy,
+                                dev.friendai.agent.tick.NudgeBackoff.intervalSec(
+                                        config.get().agent.goalTickSec, streak));
+                        if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(backgroundFacts)) {
+                            session.lastGoalTick(now);
+                            session.incrementNudgeStreak();
+                            var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+                            guard.scopeCommittedTo(chosen.id());
+                            guard.refresh();
+                            poster.accept(
+                                    session,
+                                    new BrainEvent.GoalTick(
+                                            chosen.text(),
+                                            board.unmet(chosen.id(), guard).stream()
+                                                    .map(dev.friendai.agent.goal.Criterion::text)
+                                                    .toList(),
+                                            teamBlockers.apply(owner),
+                                            dev.friendai.agent.tick.GoalTickPolicy.checksOwnerPossession(chosen)));
+                        }
+                    }
+                }
+            }
             long linkedPlan = active ? primary.get().planId() : 0L;
-            dev.friendai.foundation.companion.CompanionId planOwner =
-                    active ? primary.get().planOwner() : null;
             // A legacy link (no planOwner) must resolve to the unique loaded holder: with equal plan numbers on two
             // companions, only the holder drives the goal, never both.
             boolean holdsPlan = linkedPlan > 0 && ownerGoalRunsOn(primary.get(), companion);
-            CompanionEntity primaryBody =
-                    CompanionManager.get(server).find(owner).orElse(null);
             if (!dev.friendai.agent.tick.GoalTickPolicy.drivesGoal(primaryBody == companion, linkedPlan, holdsPlan)) {
                 continue;
             }

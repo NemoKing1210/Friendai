@@ -224,6 +224,22 @@ public final class GoalBoard {
         return goals.stream().filter(g -> !g.background()).findFirst();
     }
 
+    /**
+     * Chooses one eligible background goal while the primary goal is absent or waiting: active, not already met, with
+     * owner-order priority first, then the nearest deadline, fewer replan lessons (risk) and oldest creation.
+     */
+    public Optional<Goal> selectBackground(GuardFacts facts, long nowTick) {
+        return goals.stream()
+                .filter(Goal::background)
+                .filter(goal -> goal.status() == GoalStatus.ACTIVE)
+                .filter(goal ->
+                        goal.criteria().isEmpty() || !unmet(goal.id(), facts).isEmpty())
+                .min(java.util.Comparator.comparing((Goal goal) -> goal.order().isBlank())
+                        .thenComparingLong(goal -> goal.deadlineTick() > 0 ? goal.deadlineTick() : Long.MAX_VALUE)
+                        .thenComparingInt(goal -> goal.lessons().size())
+                        .thenComparingLong(Goal::createdTick));
+    }
+
     public List<Goal> background() {
         return goals.stream().filter(Goal::background).toList();
     }
