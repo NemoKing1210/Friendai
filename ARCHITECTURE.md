@@ -443,7 +443,9 @@ plan; there is no second scheduler.
     inside the shared deadline. MoveGenerator skips sensitive farmland/crop jump landings for ordinary routes and PathExecutor rechecks the live
     landing before a jump, keeping gentle walking access to plots. PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
     across a sensitive plot the route detoured around, while farming goals opt out. PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
-    down only inside its final stopping distance. DropIndex uses a larger bounded loot sample count so low-probability surface-plant drops are indexed reliably
+    down only inside its final stopping distance. AutonomyFactsBuilder shares per-tick loaded-site observations (block presence, storage, ready furnaces, home
+    maintenance) across siblings with a bounded cache cleared on tick change or owner invalidation, keeping each
+    body's inventory and conditions separate. DropIndex uses a larger bounded loot sample count so low-probability surface-plant drops are indexed reliably
     and local reachable grass competes ahead of unrelated crop exploration.
     CompanionBrain ends a silent recovery turn locally when its replacement plan was already applied, without extra
     model calls, while failed repairs and owner-facing acknowledgements keep the follow-up path.
@@ -2911,7 +2913,9 @@ most 128 seeded, spaced cells plus 32 sites and 32 roads of the player's current
 open viewer per server tick in rotation, so each menu keeps its ten-tick cadence while several open menus no longer
 rebuild every snapshot in the same tick; each viewer's terrain projection is cached until its grid generation or
 dimension changes or it is a hundred ticks old. `A turn in flight also reports what it waits on:
-`DropIndex uses a larger bounded loot sample count so low-probability surface-plant drops are indexed reliably
+`AutonomyFactsBuilder shares per-tick loaded-site observations (block presence, storage, ready furnaces, home
+    maintenance) across siblings with a bounded cache cleared on tick change or owner invalidation, keeping each
+    body's inventory and conditions separate. DropIndex uses a larger bounded loot sample count so low-probability surface-plant drops are indexed reliably
     and local reachable grass competes ahead of unrelated crop exploration.
     CompanionBrain ends a silent recovery turn locally when its replacement plan was already applied, without extra
     model calls, while failed repairs and owner-facing acknowledgements keep the follow-up path.

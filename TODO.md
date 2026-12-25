@@ -1120,7 +1120,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Reuse the expedition kit policy during plan preparation and before departure. Include only feasible supply actions in the existing plan and keep required return supplies available.
   **Done when.** `FreeTimeTests` scripts a dusk departure with missing torches or insufficient tool durability. The companion replenishes eligible supplies before leaving or reports the blocker and stays put. An already-equipped companion departs without a redundant supply job and preserves the return allocation.
 
-- [ ] **914. Measure and bound repeated base observations across siblings.**
+- [x] **914. Measure and bound repeated base observations across siblings.**
   **Priority.** P2. Use 909's comparison setup.
   **Problem and observable result.** Body-local caches can make siblings repeat the same facility scans around one home. The current tick impact is unmeasured.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/AutonomyFactsBuilder.java:65,225,369` and `src/main/java/dev/friendai/world/block/BlockSearch.java:97`.

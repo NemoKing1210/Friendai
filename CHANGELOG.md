@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.486.0] - 2026-12-24
+
+### Performance
+- Base-facility observations shared across siblings now reuse one per-tick site scan for block presence, storage capacity, ready furnaces and home maintenance while inventories and body conditions stay separate; invalidating the owner's facts clears the shared site cache.
+
 ## [0.485.0] - 2026-12-24
 
 ### Changed

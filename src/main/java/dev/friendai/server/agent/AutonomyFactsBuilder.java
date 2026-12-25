@@ -61,6 +61,13 @@ final class AutonomyFactsBuilder {
 
     /** Keyed by the body, never by the owner: a sibling must never read another body's inventory and health. */
     private final Map<UUID, Cached> cache = new HashMap<>();
+    /** Per-tick shared site observations for siblings; inventories and body conditions stay body-local. */
+    private final Map<String, Object> siteCache = new HashMap<>();
+
+    private long siteCacheTick = Long.MIN_VALUE;
+    private int siteCacheLevel = 0;
+
+    private record CacheKey(String kind, String dimension, int x, int y, int z, int radius, String detail) {}
 
     AutonomyFacts build(CompanionEntity companion, UUID owner, long nowMillis, PlaceService placeService) {
         UUID body = companion.getUUID();
@@ -76,9 +83,11 @@ final class AutonomyFactsBuilder {
     /** Forget this owner's cached facts, so the next decision sees a change made right now. */
     void invalidate(UUID owner) {
         cache.entrySet().removeIf(entry -> entry.getValue().owner().equals(owner));
+        siteCache.clear();
+        siteCacheTick = Long.MIN_VALUE;
     }
 
-    private static AutonomyFacts read(CompanionEntity companion, long nowMillis, PlaceService placeService) {
+    private AutonomyFacts read(CompanionEntity companion, long nowMillis, PlaceService placeService) {
         ServerLevel level = (ServerLevel) companion.level();
         var bag = companion.inventory();
         DropIndex tools = DropIndex.of(level);
@@ -289,10 +298,26 @@ final class AutonomyFactsBuilder {
     }
 
     /** Known dark spots inside the home estate; unloaded or unapproved areas stay uninspected and unrefined. */
-    private static MaintenanceFacts maintenance(
+    private MaintenanceFacts maintenance(
             CompanionEntity companion, ServerLevel level, PlaceQuery.Result home, PlaceService placeService) {
         if (home == null || !home.sameDimension()) return MaintenanceFacts.NONE;
         Place place = home.place();
+        BlockPos anchor = anchor(place);
+        return cached(
+                level,
+                new CacheKey(
+                        "maintenance",
+                        dimension(level),
+                        anchor.getX(),
+                        anchor.getY(),
+                        anchor.getZ(),
+                        Math.min(6, place.radius()),
+                        String.valueOf(companion.serverSettings().autonomy())),
+                () -> maintenanceNow(companion, level, place, placeService));
+    }
+
+    private static MaintenanceFacts maintenanceNow(
+            CompanionEntity companion, ServerLevel level, Place place, PlaceService placeService) {
         var policy = AutonomyBounds.Policy.from(companion.serverSettings().autonomy());
         if (!policy.buildPlaces().isEmpty() && !named(policy.buildPlaces(), place)) {
             return new MaintenanceFacts(java.util.List.of(), true, false);
@@ -367,14 +392,48 @@ final class AutonomyFactsBuilder {
     }
 
     /** Whether a place contains a block matching the id or #tag, within a small radius of its anchor. */
-    private static boolean hasBlock(ServerLevel level, Place place, String idOrTag) {
+    private boolean hasBlock(ServerLevel level, Place place, String idOrTag) {
         Optional<BlockMatcher> matcher = BlockMatcher.parse(idOrTag);
         if (matcher.isEmpty()) {
             return false;
         }
+        BlockPos anchor = anchor(place);
         int radius = Math.min(place.radius(), 12);
-        return !BlockSearch.nearestN(level, anchor(place), radius, matcher.get(), Set.of(), 1)
-                .isEmpty();
+        return cached(
+                level,
+                new CacheKey("block", dimension(level), anchor.getX(), anchor.getY(), anchor.getZ(), radius, idOrTag),
+                () -> !BlockSearch.nearestN(level, anchor, radius, matcher.get(), Set.of(), 1)
+                        .isEmpty());
+    }
+
+    private String dimension(ServerLevel level) {
+        return level.dimension().identifier().toString();
+    }
+
+    private void syncSiteCache(ServerLevel level) {
+        long tick = level.getGameTime();
+        int identity = System.identityHashCode(level);
+        if (siteCacheTick != tick || siteCacheLevel != identity) {
+            siteCache.clear();
+            siteCacheTick = tick;
+            siteCacheLevel = identity;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T cached(ServerLevel level, CacheKey key, java.util.function.Supplier<T> load) {
+        syncSiteCache(level);
+        Object hit = siteCache.get(key.kind() + "|" + key.dimension() + "|" + key.x() + "|" + key.y() + "|" + key.z()
+                + "|" + key.radius() + "|" + key.detail());
+        if (hit != null) return (T) hit;
+        T value = load.get();
+        if (siteCache.size() < 512) {
+            siteCache.put(
+                    key.kind() + "|" + key.dimension() + "|" + key.x() + "|" + key.y() + "|" + key.z() + "|"
+                            + key.radius() + "|" + key.detail(),
+                    value);
+        }
+        return value;
     }
 
     private static Optional<StockKind> stockOf(ItemStack stack) {
@@ -405,7 +464,15 @@ final class AutonomyFactsBuilder {
     }
 
     /** Empty slots in the storage containers inside the place's box, in loaded chunks. */
-    private static int freeSlots(ServerLevel level, Place place) {
+    private int freeSlots(ServerLevel level, Place place) {
+        BlockPos anchor = anchor(place);
+        return cached(
+                level,
+                new CacheKey("free", dimension(level), anchor.getX(), anchor.getY(), anchor.getZ(), place.radius(), ""),
+                () -> freeSlotsNow(level, place));
+    }
+
+    private static int freeSlotsNow(ServerLevel level, Place place) {
         int free = 0;
         for (BlockPos pos : containersIn(level, place)) {
             Optional<Container> container = ContainerAccess.at(level, pos);
@@ -431,7 +498,16 @@ final class AutonomyFactsBuilder {
     }
 
     /** Furnaces inside the place's box whose result slot holds something. */
-    private static int readyFurnaces(ServerLevel level, Place place) {
+    private int readyFurnaces(ServerLevel level, Place place) {
+        BlockPos anchor = anchor(place);
+        return cached(
+                level,
+                new CacheKey(
+                        "furnaces", dimension(level), anchor.getX(), anchor.getY(), anchor.getZ(), place.radius(), ""),
+                () -> readyFurnacesNow(level, place));
+    }
+
+    private static int readyFurnacesNow(ServerLevel level, Place place) {
         BlockPos anchor = anchor(place);
         int r = place.radius();
         int ready = 0;
