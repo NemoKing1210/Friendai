@@ -224,4 +224,47 @@ class RecoveryIncidentBookTest {
         assertEquals(RecoveryIncidentBook.MAX_INCIDENTS, book.size(), "a long session cannot grow this book");
         assertEquals("cannot craft minecraft:item_11", book.detail());
     }
+
+    @Test
+    void unrelatedSuccessDoesNotTeachAdvice() {
+        blockAtStone();
+        book.failed(0, "excavate", "can't reach the ore", "facts: +1 cobblestone");
+        book.succeeded(0, "stay", "facts: +1 cobblestone");
+
+        assertTrue(book.advice().isEmpty(), "a success outside the incident's remedies is not a workaround");
+        assertTrue(book.adviceLine().isEmpty());
+    }
+
+    @Test
+    void aVerifiedWorkaroundIsScopedAndRetiredByAChangedObservation() {
+        book.blocked(7, 12, "go_to", "couldn't reach the target", "facts: route blocked");
+        book.failed(0, "search_resource", "can't reach the ore", "facts: route blocked");
+        book.succeeded(0, "search_resource", "facts: alternate route verified");
+
+        assertEquals(1, book.advice().size(), "the alternate tool that actually succeeded is remembered");
+        RecoveryIncidentBook.Advice learned = book.advice().getFirst();
+        assertEquals(FailureKind.UNREACHABLE, learned.kind());
+        assertEquals("search_resource", learned.remedy());
+        assertTrue(learned.conditionEvidence().contains("route blocked"), learned.toString());
+        assertTrue(learned.outcomeEvidence().contains("alternate route verified"), learned.toString());
+        assertTrue(book.adviceLine().contains("search_resource worked before"), book.adviceLine());
+
+        assertEquals(1, book.observed("facts: route open"), "opening the original route retires the stale detour");
+        assertTrue(book.advice().isEmpty());
+        assertTrue(book.adviceLine().isEmpty());
+    }
+
+    @Test
+    void aNewVerifiedRemedyReplacesTheAdviceForTheSameCondition() {
+        book.blocked(7, 12, "go_to", "couldn't reach the target", "facts: route blocked");
+        book.failed(0, "search_resource", "can't reach", "facts: route blocked");
+        book.succeeded(0, "search_resource", "facts: alternate route verified");
+
+        book.blocked(8, 1, "go_to", "couldn't reach the target", "facts: route blocked");
+        book.failed(0, "excavate", "can't reach", "facts: route blocked");
+        book.succeeded(0, "excavate", "facts: tunnel opened");
+
+        assertEquals(1, book.advice().size());
+        assertEquals("excavate", book.advice().getFirst().remedy());
+    }
 }

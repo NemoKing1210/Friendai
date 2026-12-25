@@ -30,6 +30,7 @@ class CompanionBrainRecoveryIncidentTest {
     private FakeGateway gateway;
     private FakeToolExecutor tools;
     private RecordingSpeaker speaker;
+    private ManualScheduler scheduler;
     private CompanionBrain brain;
 
     @BeforeEach
@@ -37,6 +38,7 @@ class CompanionBrainRecoveryIncidentTest {
         gateway = new FakeGateway();
         tools = new FakeToolExecutor();
         speaker = new RecordingSpeaker();
+        scheduler = new ManualScheduler();
         brain = new CompanionBrain(
                 () -> new Persona("Friendai", "friendly", "auto"),
                 () -> new BrainSettings(8, 30, 0, 0),
@@ -44,7 +46,7 @@ class CompanionBrainRecoveryIncidentTest {
                 tools,
                 () -> "state",
                 speaker,
-                new ManualScheduler(),
+                scheduler,
                 AccessResolver.of(OWNER, new HashSet<UUID>()::contains));
     }
 
@@ -222,5 +224,42 @@ class CompanionBrainRecoveryIncidentTest {
             }
         }
         return "";
+    }
+
+    @Test
+    void aVerifiedWorkaroundIsShownForARepeatAndRetiredWhenTheRouteOpens() {
+        gateway.enqueue(text("Trying another way."));
+        brain.post(new BrainEvent.PlanBlocked(
+                7, "mine stone", 12, "go_to", "couldn't reach the target", 5, "facts: route blocked"));
+        gateway.enqueue(text("That failed."));
+        brain.post(
+                new BrainEvent.TaskFinished(1, 0, 0, "search_resource", false, "can't reach", "facts: route blocked"));
+        gateway.enqueue(text("The detour worked."));
+        brain.post(new BrainEvent.TaskFinished(
+                2, 0, 0, "search_resource", true, "found a route", "facts: alternate route verified"));
+
+        assertEquals(3, gateway.requests.size());
+        assertTrue(
+                lastUserText(gateway.requests.get(2)).contains("[recovery] learned:"),
+                lastUserText(gateway.requests.get(2)));
+        assertTrue(
+                lastUserText(gateway.requests.get(2)).contains("search_resource worked before"),
+                lastUserText(gateway.requests.get(2)));
+
+        scheduler.advance(CompanionSpeechPolicy.AUTHORITY_QUESTION_COOLDOWN_MILLIS + 1);
+        gateway.enqueue(text("Trying the route again."));
+        brain.post(new BrainEvent.PlanBlocked(
+                7, "mine stone", 12, "go_to", "couldn't reach the target", 5, "facts: route blocked"));
+        assertEquals(4, gateway.requests.size());
+        assertTrue(
+                lastUserText(gateway.requests.get(3)).contains("search_resource worked before"),
+                "the repeat blocker sees the verified workaround: " + lastUserText(gateway.requests.get(3)));
+
+        gateway.enqueue(text("The route is open."));
+        brain.post(new BrainEvent.TaskFinished(3, 0, 0, "go_to", true, "arrived", "facts: route open"));
+        assertEquals(5, gateway.requests.size());
+        assertFalse(
+                lastUserText(gateway.requests.get(4)).contains("[recovery] learned:"),
+                "opening the original route retires the stale detour: " + lastUserText(gateway.requests.get(4)));
     }
 }

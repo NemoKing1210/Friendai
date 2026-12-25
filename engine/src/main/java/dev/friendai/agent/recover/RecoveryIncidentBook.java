@@ -29,7 +29,10 @@ public final class RecoveryIncidentBook {
     static final int MAX_INCIDENTS = 8;
     static final int MAX_REMEDIES = 6;
     private static final int MAX_SUGGESTIONS = 6;
+    private static final int MAX_ADVICE = 12;
     private static final int MAX_DETAIL = 120;
+    private static final Set<String> SUBJECT_STOP_WORDS =
+            Set.of("the", "and", "for", "with", "from", "was", "were", "are", "this", "that", "then", "into", "near");
     private static final String FACTS_PREFIX = "facts: ";
 
     /** What the model and the owner line may read about the open incident. */
@@ -48,11 +51,34 @@ public final class RecoveryIncidentBook {
             int failures,
             List<String> remedies) {}
 
+    /**
+     * One verified workaround learned from a recovery episode: the typed cause and evidence that opened it, the tool
+     * that actually succeeded, and the observed outcome that proved the intervention worked. Advice is scoped to the
+     * condition's evidence and is retired when a later observation contradicts that evidence.
+     */
+    public record Advice(
+            FailureKind kind,
+            String detail,
+            Set<String> conditionEvidence,
+            String remedy,
+            Set<String> outcomeEvidence) {
+        public Advice {
+            kind = kind == null ? FailureKind.UNKNOWN : kind;
+            detail = detail == null ? "" : detail;
+            conditionEvidence = Set.copyOf(conditionEvidence == null ? Set.of() : conditionEvidence);
+            remedy = remedy == null ? "" : remedy;
+            outcomeEvidence = Set.copyOf(outcomeEvidence == null ? Set.of() : outcomeEvidence);
+        }
+    }
+
     private final RecoveryAdvisor advisor;
     /** Insertion order is least recently touched first; re-touching an incident moves it to the end. */
     private final LinkedHashMap<String, Incident> incidents = new LinkedHashMap<>();
     /** Model-facing remedies each incident's diagnosis offered; an untried executable one keeps the turn open. */
     private final LinkedHashMap<String, Set<String>> suggestedRemedies = new LinkedHashMap<>();
+
+    /** Bounded verified workarounds, kept across incident settlement and cancellation until contradicted. */
+    private final List<Advice> advice = new ArrayList<>();
 
     private String activeKey;
 
@@ -65,6 +91,7 @@ public final class RecoveryIncidentBook {
      * episode even when the plan's own failure arrived after other work.
      */
     public void blocked(long planId, long jobId, String tool, String reason, String extra) {
+        observed(extra);
         Diagnosis diagnosis = advisor.diagnose(tool, reason, Set.of());
         Incident active = activeIncident();
         // A second plan that blocks while the first one is still stuck is another failed remedy, not a new episode:
@@ -92,6 +119,7 @@ public final class RecoveryIncidentBook {
      * @param planId the queue plan that owned the task, or zero for a stand-alone job
      */
     public void failed(long planId, String tool, String summary, String extra) {
+        observed(extra);
         Diagnosis diagnosis = advisor.diagnose(tool, summary, Set.of());
         Set<String> evidence = evidenceOf(extra);
         Incident active = activeIncident();
@@ -176,9 +204,27 @@ public final class RecoveryIncidentBook {
 
     /** A task succeeded: the incident's own job settles, and progress elsewhere resets its budget. */
     public void succeeded(long planId) {
+        succeeded(planId, "", "");
+    }
+
+    /**
+     * A task succeeded with a known tool and outcome facts. A success of another tool that was actually attempted as
+     * a remedy of the open incident is a verified workaround and records scoped advice; a success of an unrelated
+     * tool only resets the budget, and the incident's own job settling removes it without claiming a detour.
+     */
+    public void succeeded(long planId, String tool, String extra) {
+        observed(extra);
         Incident active = activeIncident();
         if (active == null) {
             return;
+        }
+        boolean attemptedRemedy = tool != null
+                && !tool.isBlank()
+                && active.remedies().size() > 1
+                && active.remedies().contains(tool)
+                && !tool.equals(active.remedies().getFirst());
+        if (attemptedRemedy) {
+            recordAdvice(active, tool, extra);
         }
         if (active.planId() == planId) {
             remove(activeKey);
@@ -196,6 +242,89 @@ public final class RecoveryIncidentBook {
                         0,
                         active.remedies()));
         activeKey = key;
+    }
+
+    /** One model-facing line naming verified workarounds, or empty when none is known. */
+    public String adviceLine() {
+        if (advice.isEmpty()) {
+            return "";
+        }
+        StringBuilder line = new StringBuilder("[recovery] learned: ");
+        int shown = 0;
+        for (Advice entry : advice) {
+            if (shown++ >= 2) break;
+            if (shown > 1) line.append("; ");
+            line.append("when ")
+                    .append(entry.detail().isBlank() ? entry.kind().name().toLowerCase(Locale.ROOT) : entry.detail());
+            if (!entry.conditionEvidence().isEmpty()) {
+                line.append(" (")
+                        .append(String.join(", ", entry.conditionEvidence()))
+                        .append(')');
+            }
+            line.append(", ").append(entry.remedy()).append(" worked before");
+            if (!entry.outcomeEvidence().isEmpty()) {
+                line.append(" (")
+                        .append(String.join(", ", entry.outcomeEvidence()))
+                        .append(')');
+            }
+        }
+        return line.toString();
+    }
+
+    /** Learned advice, bounded and read-only for diagnostics and tests. */
+    public List<Advice> advice() {
+        return List.copyOf(advice);
+    }
+
+    /**
+     * A new world observation: advice whose condition evidence shares a subject word with a different fact is
+     * contradicted and retired, so an opened route or repaired obstacle is not skipped for a stale detour.
+     */
+    public int observed(String extra) {
+        Set<String> labels = evidenceOf(extra);
+        if (labels.isEmpty() || advice.isEmpty()) {
+            return 0;
+        }
+        int before = advice.size();
+        advice.removeIf(entry -> entry.conditionEvidence().stream()
+                .anyMatch(condition -> labels.stream().anyMatch(label -> contradicts(condition, label))));
+        return before - advice.size();
+    }
+
+    private void recordAdvice(Incident active, String tool, String extra) {
+        Set<String> evidence = active.evidence().isEmpty() ? Set.of(normalize(active.detail())) : active.evidence();
+        Set<String> outcome = evidenceOf(extra);
+        Advice entry = new Advice(active.kind(), active.detail(), evidence, tool, outcome);
+        advice.removeIf(existing ->
+                existing.kind() == active.kind() && normalize(existing.detail()).equals(normalize(active.detail())));
+        if (advice.size() >= MAX_ADVICE) {
+            advice.remove(0);
+        }
+        advice.add(entry);
+    }
+
+    private static boolean contradicts(String condition, String observation) {
+        String normalizedCondition = normalize(condition);
+        String normalizedObservation = normalize(observation);
+        if (normalizedCondition.isEmpty()
+                || normalizedObservation.isEmpty()
+                || normalizedCondition.equals(normalizedObservation)) {
+            return false;
+        }
+        Set<String> conditionWords = words(normalizedCondition);
+        Set<String> observationWords = words(normalizedObservation);
+        conditionWords.retainAll(observationWords);
+        return !conditionWords.isEmpty();
+    }
+
+    private static Set<String> words(String normalized) {
+        Set<String> words = new LinkedHashSet<>();
+        for (String word : normalized.split("[^a-z0-9_]+")) {
+            if (word.length() >= 3 && !SUBJECT_STOP_WORDS.contains(word)) {
+                words.add(word);
+            }
+        }
+        return words;
     }
 
     /** The plan that owned the incident ended, however it ended. */

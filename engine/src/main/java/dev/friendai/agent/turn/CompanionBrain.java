@@ -616,7 +616,7 @@ public final class CompanionBrain {
             case BrainEvent.Replan replan -> incidents.repaired(replan.planId());
             case BrainEvent.TaskFinished task -> {
                 if (task.success()) {
-                    incidents.succeeded(task.planId());
+                    incidents.succeeded(task.planId(), task.toolName(), task.extra());
                 } else if (!task.disposition().failure() || FailureHandler.isCancellation(task.summary())) {
                     incidents.cancelled();
                 } else {
@@ -1655,6 +1655,10 @@ public final class CompanionBrain {
             // The blocker line belongs to the same message as the failure it explains: the model reads both, and
             // this turn has no tools to act on either.
             lines = lines + "\n" + incidents.modelLine();
+        }
+        String learned = incidents.adviceLine();
+        if (!learned.isBlank() && (recoveryTurn || incidents.active().isPresent())) {
+            lines = lines + "\n" + learned;
         }
         for (BrainEvent event : batch) {
             observe(o -> o.onEvent(event));

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.21] - 2026-12-25
+
+### Changed
+- Recovery now remembers a tool that actually cleared a blocked condition after it was tried as a remedy and reports that verified workaround on a repeat recovery; an unrelated success teaches nothing, a newer verified remedy replaces the old one, and a changed observation such as an opened route retires the stale advice.
+
 ## [0.488.20] - 2026-12-25
 
 ### Changed

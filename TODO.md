@@ -1162,7 +1162,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Compare a bounded set of ready errands by route overlap, deadline, capacity and reservations in the existing queue. Share travel while retaining separate physical interactions, job IDs and receipts. Break the grouping when a higher-priority order or live change requires it.
   **Done when.** `QueueTests` runs seed pickup and food drop-off at nearby sites with identical starting positions. The combined run travels fewer blocks than the separate baseline and verifies both outcomes independently. A full destination, urgent order or insufficient carrying capacity still leaves eligible independent work runnable.
 
-- [ ] **920. Learn recovery lessons from verified interventions.**
+- [x] **920. Learn recovery lessons from verified interventions.**
   **Priority.** P2. Depends on 904 for typed causes.
   **Problem and observable result.** The incident book already tracks attempted remedies. Durable advice should describe the action that actually cleared an obstacle and the conditions where that advice applies.
   **Evidence and entry points.** `engine/src/main/java/dev/friendai/agent/recover/RecoveryIncidentBook.java:36,88,354` and `engine/src/main/java/dev/friendai/agent/verify/OutcomeChecker.java`.
