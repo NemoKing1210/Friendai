@@ -31,6 +31,11 @@ public final class PathSmoother {
 
     /** A route with each plain run merged into straight legs where the body can walk them; the same instance otherwise. */
     public static Path simplify(Path path, CellView view) {
+        return simplify(path, view, true);
+    }
+
+    /** Simplifies while optionally keeping a farmland-avoiding search's detour across sensitive cells. */
+    public static Path simplify(Path path, CellView view, boolean avoidFarmland) {
         List<PathStep> steps = path.steps();
         if (steps.size() < 2 || steps.size() > MAX_SMOOTHED_STEPS) {
             return path;
@@ -51,7 +56,7 @@ public final class PathSmoother {
                     && MoveGenerator.standable(view, steps.get(runEnd + 1).to())) {
                 runEnd++;
             }
-            int far = farthestStraight(steps, i, runEnd, view);
+            int far = farthestStraight(steps, i, runEnd, view, avoidFarmland);
             if (far < 0) {
                 // The straight line is not clear, so keep the collinear merge: a run that only bends once still walks
                 // as two legs, as it did before short cuts existed.
@@ -88,7 +93,8 @@ public final class PathSmoother {
      * run's end first, then a fixed set of evenly spaced far ends, so the pass stays bounded on a long route. A leg
      * is limited to {@link StraightWalk#MAX_SHORTCUT_LENGTH} blocks and must keep the run's own height.
      */
-    private static int farthestStraight(List<PathStep> steps, int start, int end, CellView view) {
+    private static int farthestStraight(
+            List<PathStep> steps, int start, int end, CellView view, boolean avoidFarmland) {
         Node from = steps.get(start).from();
         int reach = Math.min(end, start + StraightWalk.MAX_SHORTCUT_LENGTH);
         int probes = Math.min(MAX_SHORTCUT_PROBES, reach - start);
@@ -98,7 +104,7 @@ public final class PathSmoother {
                 continue;
             }
             Node to = steps.get(candidate).to();
-            if (to.y() == from.y() && StraightWalk.clear(view, from, to)) {
+            if (to.y() == from.y() && StraightWalk.clear(view, from, to, avoidFarmland)) {
                 return candidate;
             }
         }

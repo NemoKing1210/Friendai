@@ -581,7 +581,7 @@ public final class Navigator {
         }
         Path trimmed = path.afterPosition(node().pos(), TRIM_LOOKAHEAD);
         if (trimmed.steps().size() < path.steps().size()) routeMetrics.trimmed();
-        plan = PathSmoother.simplify(trimmed, searchView(config()));
+        plan = PathSmoother.simplify(trimmed, searchView(config()), goal == null || goal.avoidsFarmland());
         executor = new PathExecutor(plan, materials(config()), config(), PathExecutionGuard.DEFAULT, ledger, breakList);
         state = State.MOVING;
     }

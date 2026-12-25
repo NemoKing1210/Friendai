@@ -427,7 +427,8 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; PathSmoother and StraightWalk honour the search goal's farmland avoidance so a smoothed shortcut cannot cut
+    across a sensitive plot the route detoured around, while farming goals opt out. PathSteering separates terminal braking from corner braking: a clear final approach keeps a natural pace and ramps
     down only inside its final stopping distance. FollowTask disables route placement for quiet default following (MoveHelper mayPlace=false), preserving carried
     materials while explicit follow orders and emergency reflexes keep their placement policy.
     Autonomous shared objectives exclude stopped siblings, recheck allowBuilding and approved travel limits before dispatching

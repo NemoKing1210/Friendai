@@ -1367,7 +1367,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CreativeFlightTests` turns a moving target behind a wall and measures separation and time to start closing on the updated point. The companion must not arrive at the old endpoint, cross the wall or starve an incremental search. Keep stationary and long chained flight coverage.
 
-- [ ] **942. Keep farmland detours when smoothing the walking route.**
+- [x] **942. Keep farmland detours when smoothing the walking route.**
 
   **Problem and observable result.** The walking search already prefers detours around farmland and crops. Smoothing a successful route can replace that detour with a geometrically clear shortcut across a sensitive cell because the shortcut check does not apply the search's farm cost. Flat clear shortcuts should still be used, while shortcuts across a plot the search chose to avoid should retain the detour.
 

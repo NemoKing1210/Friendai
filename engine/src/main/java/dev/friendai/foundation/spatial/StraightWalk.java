@@ -28,11 +28,20 @@ public final class StraightWalk {
 
     /** Whether the body's box clears the straight segment between the centres of {@code from} and {@code to}. */
     public static boolean clear(CellView view, Node from, Node to) {
-        return clear(view, from, to, HALF_WIDTH);
+        return clear(view, from, to, HALF_WIDTH, true);
     }
 
     /** The same check with an explicit half-width, for tests of narrow spaces. */
     public static boolean clear(CellView view, Node from, Node to, double halfWidth) {
+        return clear(view, from, to, halfWidth, true);
+    }
+
+    /** The same check, optionally preserving a farmland-avoiding search's detour across sensitive cells. */
+    public static boolean clear(CellView view, Node from, Node to, boolean avoidFarmland) {
+        return clear(view, from, to, HALF_WIDTH, avoidFarmland);
+    }
+
+    public static boolean clear(CellView view, Node from, Node to, double halfWidth, boolean avoidFarmland) {
         if (from.y() != to.y() || from.equals(to)) {
             return false;
         }
@@ -48,7 +57,7 @@ public final class StraightWalk {
         int samples = Math.max(1, (int) Math.ceil(length / SAMPLE));
         for (int i = 0; i <= samples; i++) {
             double t = (double) i / samples;
-            if (!columnClear(view, x0 + dx * t, z0 + dz * t, from.y(), level, halfWidth)) {
+            if (!columnClear(view, x0 + dx * t, z0 + dz * t, from.y(), level, halfWidth, avoidFarmland)) {
                 return false;
             }
         }
@@ -62,7 +71,8 @@ public final class StraightWalk {
      * <p>The box is widened by half a sample step, so a corner that lies between two samples and would clip the body
      * is still seen; the cost is that a passage the body only just fits is walked as searched steps instead.
      */
-    private static boolean columnClear(CellView view, double x, double z, int feetY, double level, double halfWidth) {
+    private static boolean columnClear(
+            CellView view, double x, double z, int feetY, double level, double halfWidth, boolean avoidFarmland) {
         double reach = halfWidth + SAMPLE / 2.0;
         int minX = (int) Math.floor(x - reach + OVERLAP);
         int maxX = (int) Math.floor(x + reach - OVERLAP);
@@ -82,6 +92,12 @@ public final class StraightWalk {
                 }
                 Cell support = view.at(cx, feetY - 1, cz);
                 if (!support.supports() || Math.abs(feetY - 1 + support.top() - level) > LEVEL) {
+                    return false;
+                }
+                if (avoidFarmland
+                        && (foot.sensitive()
+                                || support.sensitive()
+                                || view.at(cx, feetY + 1, cz).sensitive())) {
                     return false;
                 }
             }
