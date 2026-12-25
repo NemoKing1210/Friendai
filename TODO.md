@@ -1317,7 +1317,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `FarmlandAvoidanceTest` verifies that the shortest jump onto tilled soil loses to a firm landing plus a walking approach. A `PathingTests` fixture checks that the companion reaches a nearby farm target and the farmland and crops stay physically intact. If only a risky landing remains, the normal route waits or fails within its existing budget.
 
-- [ ] **937. Keep a normal walking pace on short, unobstructed approaches.**
+- [x] **937. Keep a normal walking pace on short, unobstructed approaches.**
 
   **Problem and observable result.** The owner reports that the companion creeps toward a nearby target. The last ground path step always uses the same fixed braking curve as a fast arrival. It starts braking 2.3 blocks from the node center and requests 61% speed at 1 block, 46% at half a block, and 40% at 0.3 blocks or closer. A short approach can therefore be slow from its first step. Near a clear target, walk at a natural pace and brake only when required to stop inside the actual arrival allowance.
 

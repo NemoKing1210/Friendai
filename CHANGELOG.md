@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.466.0] - 2026-12-24
+
+### Fixed
+- Short clear approaches now walk at a natural pace and brake only within the final stopping distance instead of using the corner braking curve from the first step; corner braking and clean stops remain unchanged.
+
 ## [0.465.0] - 2026-12-24
 
 ### Fixed

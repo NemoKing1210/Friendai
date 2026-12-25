@@ -31,6 +31,8 @@ public final class PathSteering {
     private static final double BRAKE_FLOOR = 0.3;
     /** The corner speed of the last node, where the body has to stop and not slide on past it. */
     private static final double STOP_SPEED = 0.4;
+    /** The natural terminal pace on a clear final approach before its close stopping ramp. */
+    private static final double TERMINAL_FREE_SPEED = 1.0;
     /** The turn, in degrees, at which a corner takes the body down to {@link #MIN_SPEED}. */
     private static final double FULL_BRAKE_TURN = 120.0;
 
@@ -75,8 +77,9 @@ public final class PathSteering {
         if (cx == 0.0 && cz == 0.0) {
             return 1.0;
         }
-        double corner = STOP_SPEED;
+        double distance = Math.hypot(step.to().x() + 0.5 - x, step.to().z() + 0.5 - z);
         if (index + 1 < steps.size()) {
+            double corner = STOP_SPEED;
             PathStep next = steps.get(index + 1);
             double nx = next.to().x() - next.from().x();
             double nz = next.to().z() - next.from().z();
@@ -85,10 +88,14 @@ public final class PathSteering {
                 corner = Math.max(
                         MIN_SPEED, 1.0 - (1.0 - MIN_SPEED) * Math.min(turn, FULL_BRAKE_TURN) / FULL_BRAKE_TURN);
             }
+            double brake = Math.max(0.0, Math.min(1.0, (distance - BRAKE_FLOOR) / BRAKE_LENGTH));
+            return corner + (1.0 - corner) * brake;
         }
-        double distance = Math.hypot(step.to().x() + 0.5 - x, step.to().z() + 0.5 - z);
-        double brake = Math.max(0.0, Math.min(1.0, (distance - BRAKE_FLOOR) / BRAKE_LENGTH));
-        return corner + (1.0 - corner) * brake;
+        // Terminal braking is separate from corner braking: keep a natural walking pace on a clear short leg and
+        // ramp down only within the final stopping distance, instead of clamping the whole approach to crawl speed.
+        double terminalRamp = Math.max(0.0, Math.min(1.0, (distance - BRAKE_FLOOR) / 0.8));
+        double terminal = STOP_SPEED + (TERMINAL_FREE_SPEED - STOP_SPEED) * terminalRamp;
+        return Math.min(1.0, Math.max(MIN_SPEED, terminal));
     }
 
     /**
