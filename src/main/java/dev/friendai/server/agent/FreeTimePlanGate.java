@@ -18,11 +18,13 @@ import dev.friendai.features.acquisition.WorkAllowance;
 import dev.friendai.features.acquisition.WorldFacts;
 import dev.friendai.features.acquisition.minecraft.search.DropIndex;
 import dev.friendai.features.acquisition.minecraft.search.WorldScan;
+import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
 import dev.friendai.features.crafting.Recipe;
 import dev.friendai.features.crafting.RecipeBook;
 import dev.friendai.features.crafting.Station;
 import dev.friendai.features.crafting.minecraft.RecipeIndex;
 import dev.friendai.features.crafting.minecraft.Stations;
+import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
 import dev.friendai.features.survival.minecraft.task.GetFoodTask;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.task.TaskContext;
@@ -119,6 +121,195 @@ final class FreeTimePlanGate {
         static Outcome refuse(String code, String reason) {
             return new Outcome(null, code == null ? "" : code, reason == null ? "" : reason);
         }
+    }
+
+    private record KitReview(JsonArray steps, String code, String reason) {
+        boolean refused() {
+            return !code.isBlank();
+        }
+
+        static KitReview allow(JsonArray steps) {
+            return new KitReview(steps, "", "");
+        }
+
+        static KitReview refuse(String code, String reason) {
+            return new KitReview(null, code == null ? "" : code, reason == null ? "" : reason);
+        }
+    }
+
+    /**
+     * Checks each search_resource action against the expedition kit policy before the plan is queued. Missing food
+     * and a pickaxe durability gap are prepared as ordinary leading steps when they are required; missing torches at
+     * dusk are added only when a torch obtain plan is feasible locally. A requirement this gate cannot make safe
+     * (full bag, potion effect, unresolved target, cave search without an entrance) refuses the plan instead.
+     */
+    private static KitReview prepareSearchKit(
+            ServerConfig config,
+            CompanionEntity companion,
+            ServerLevel level,
+            JsonArray steps,
+            List<JsonObject> actions) {
+        JsonObject pickaxeStep = null;
+        JsonObject torchStep = null;
+        JsonObject foodStep = null;
+        boolean addedPickaxe = false;
+        boolean addedTorch = false;
+        boolean addedFood = false;
+        for (JsonObject node : actions) {
+            if (!"search_resource".equals(toolOf(node))) continue;
+            JsonObject args = args(node);
+            if (args == null) continue;
+            String resource = optionalString(args, "resource");
+            if (resource.isBlank()) continue;
+            String strategy = optionalString(args, "strategy");
+            String scope = optionalString(args, "scope");
+            if ("expedition".equalsIgnoreCase(scope) && !config.tasks.resources.allowExpeditions) {
+                return KitReview.refuse(
+                        "explore-disabled", "explore is disabled: expedition searches are turned off in the settings");
+            }
+            SearchResourceTask.KitPreflight preflight =
+                    SearchResourceTask.preflightKit(new TaskContext(companion, level), resource, strategy, scope);
+            if (preflight.hasBlocker()) {
+                return KitReview.refuse("search-blocked", preflight.blocker());
+            }
+            List<String> unhandled = new ArrayList<>();
+            for (String problem : preflight.problems()) {
+                if (problem.startsWith("need food:")) {
+                    if (!addedFood && !hasGetFood(actions)) {
+                        JsonObject foodArgs = new JsonObject();
+                        foodArgs.addProperty("count", 4);
+                        foodStep = actionNode("get_food", foodArgs);
+                        addedFood = true;
+                    }
+                } else if (preflight.pickaxe() != null && problem.startsWith("need a suitable")) {
+                    if (!addedPickaxe && pickaxeStep == null) {
+                        String item = targetPickaxeItem(level, preflight.targetBlocks());
+                        int additional = pickaxeCount(item, preflight.pickaxe());
+                        int total = Math.min(64, carriedCount(companion, item) + additional);
+                        if (!hasObtain(actions, item)) {
+                            JsonObject pickArgs = new JsonObject();
+                            pickArgs.addProperty("item", item);
+                            pickArgs.addProperty("count", Math.max(1, total));
+                            pickArgs.addProperty("explore", false);
+                            pickaxeStep = actionNode("obtain_item", pickArgs);
+                        }
+                        addedPickaxe = true;
+                    }
+                } else {
+                    unhandled.add(problem);
+                }
+            }
+            if (!unhandled.isEmpty()) {
+                return KitReview.refuse(
+                        "kit-not-ready", "not ready for resource search: " + ExpeditionKitPolicy.refusal(unhandled));
+            }
+            if (!addedTorch
+                    && torchStep == null
+                    && level.isDarkOutside()
+                    && carriedCount(companion, "minecraft:torch") <= 0
+                    && !hasObtain(actions, "minecraft:torch")
+                    && obtainFeasible(companion, level, "minecraft:torch", 8)) {
+                JsonObject torchArgs = new JsonObject();
+                torchArgs.addProperty("item", "minecraft:torch");
+                torchArgs.addProperty("count", 8);
+                torchArgs.addProperty("explore", false);
+                torchStep = actionNode("obtain_item", torchArgs);
+                addedTorch = true;
+            }
+        }
+        if (pickaxeStep == null && torchStep == null && foodStep == null) {
+            return KitReview.allow(steps);
+        }
+        JsonArray withPrep = new JsonArray();
+        if (pickaxeStep != null) withPrep.add(pickaxeStep);
+        if (torchStep != null) withPrep.add(torchStep);
+        if (foodStep != null) withPrep.add(foodStep);
+        for (JsonElement element : steps) withPrep.add(element.deepCopy());
+        return KitReview.allow(withPrep);
+    }
+
+    private static JsonObject actionNode(String tool, JsonObject args) {
+        JsonObject node = new JsonObject();
+        node.addProperty("tool", tool);
+        node.add("args", args);
+        return node;
+    }
+
+    private static boolean hasGetFood(List<JsonObject> actions) {
+        return actions.stream().anyMatch(node -> "get_food".equals(toolOf(node)));
+    }
+
+    private static boolean hasObtain(List<JsonObject> actions, String item) {
+        for (JsonObject node : actions) {
+            String tool = toolOf(node);
+            if (!"obtain_item".equals(tool) && !"obtain_items".equals(tool)) continue;
+            JsonObject args = args(node);
+            if (args == null) continue;
+            if (item.equals(optionalString(args, "item"))) return true;
+            if (args.has("items") && args.get("items").isJsonArray()) {
+                for (JsonElement element : args.getAsJsonArray("items")) {
+                    if (element.isJsonObject() && item.equals(optionalString(element.getAsJsonObject(), "item")))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String targetPickaxeItem(ServerLevel level, java.util.Set<String> targetBlocks) {
+        if (targetBlocks == null || targetBlocks.isEmpty()) return "minecraft:stone_pickaxe";
+        for (String candidate : List.of(
+                "minecraft:stone_pickaxe",
+                "minecraft:iron_pickaxe",
+                "minecraft:diamond_pickaxe",
+                "minecraft:netherite_pickaxe")) {
+            Identifier key = Identifier.tryParse(candidate);
+            if (key == null || !BuiltInRegistries.ITEM.containsKey(key)) continue;
+            ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.getValue(key));
+            boolean harvests = true;
+            for (String blockId : targetBlocks) {
+                Identifier blockKey = Identifier.tryParse(blockId);
+                if (blockKey == null || !BuiltInRegistries.BLOCK.containsKey(blockKey)) continue;
+                if (!stack.isCorrectToolForDrops(
+                        BuiltInRegistries.BLOCK.getValue(blockKey).defaultBlockState())) {
+                    harvests = false;
+                    break;
+                }
+            }
+            if (harvests) return candidate;
+        }
+        return "minecraft:stone_pickaxe";
+    }
+
+    private static int carriedCount(CompanionEntity companion, String item) {
+        int count = inventory(companion).getOrDefault(item, 0);
+        if (item.equals(BuiltInRegistries.ITEM
+                        .getKey(companion.getOffhandItem().getItem())
+                        .toString())
+                && !companion.getOffhandItem().isEmpty()) {
+            count += companion.getOffhandItem().getCount();
+        }
+        return count;
+    }
+
+    private static int pickaxeCount(String item, ExpeditionKitPolicy.PickaxeShortfall shortfall) {
+        Identifier key = Identifier.tryParse(item);
+        ItemStack stack = key == null || !BuiltInRegistries.ITEM.containsKey(key)
+                ? ItemStack.EMPTY
+                : new ItemStack(BuiltInRegistries.ITEM.getValue(key));
+        int durability = stack.isDamageableItem() ? stack.getMaxDamage() : 0;
+        if (durability <= 0) return shortfall.additionalPickaxes();
+        return Math.max(1, (shortfall.shortfall() + durability - 1) / durability);
+    }
+
+    private static boolean obtainFeasible(CompanionEntity companion, ServerLevel level, String item, int count) {
+        WorldFacts facts = WorldScan.scan(new TaskContext(companion, level), FEASIBILITY_RADIUS, true, false);
+        Map<String, Integer> inventory = autonomousInventory(companion, null);
+        RecipeIndex book = RecipeIndex.of(level);
+        DropIndex drops = DropIndex.of(level);
+        WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
+        ObtainPlan plan = ObtainPlanner.plan(item, count, inventory, book, drops, facts, null, allowance);
+        return feasible(plan);
     }
 
     private record Target(String item, int count) {}
@@ -225,6 +416,15 @@ final class FreeTimePlanGate {
                 normalized, inventory(companion), RecipeIndex.of(level), Stations.available(level, companion));
         if (!craftProblem.isEmpty()) {
             return Outcome.refuse("craft-missing", craftProblem);
+        }
+        KitReview kit = prepareSearchKit(config, companion, level, normalized, actions);
+        if (kit.refused()) {
+            return Outcome.refuse(kit.code(), kit.reason());
+        }
+        if (kit.steps() != normalized) {
+            normalized = kit.steps();
+            actions = new ArrayList<>();
+            collectActions(normalized, actions);
         }
         boolean scouted = false;
         List<JsonObject> foodActions = new ArrayList<>();

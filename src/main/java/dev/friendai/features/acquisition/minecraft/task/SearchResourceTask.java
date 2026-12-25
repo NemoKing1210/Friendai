@@ -10,6 +10,7 @@ import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.knowledge.search.AbandonPolicy;
 import dev.friendai.features.knowledge.search.EscortPolicy;
 import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
+import dev.friendai.features.knowledge.search.ExpeditionKitPolicy.Facts;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.SearchHint;
 import dev.friendai.features.knowledge.search.SearchLedger;
@@ -162,6 +163,118 @@ public final class SearchResourceTask implements Task {
         this.exploreTaskFactory = exploreTaskFactory;
         this.restoreSessionId = restoreSessionId;
         this.restoredCaveEntrance = restoredCaveEntrance;
+    }
+
+    /**
+     * One side-effect-free kit preflight for a planned resource search: the same target resolution, strategy choice,
+     * stage and policy check the task's own start will make, so plan admission can prepare supplies or refuse before
+     * queueing a trip that would fail on its first tick. {@code blocker} names a search-level refusal (unknown target,
+     * unsupported strategy, no cave entrance); {@code problems} carries the departure kit gaps.
+     */
+    public record KitPreflight(
+            ExpeditionKitPolicy.Stage stage,
+            boolean expedition,
+            Set<String> targetBlocks,
+            List<String> problems,
+            ExpeditionKitPolicy.PickaxeShortfall pickaxe,
+            String blocker) {
+        public KitPreflight {
+            targetBlocks = Set.copyOf(targetBlocks == null ? Set.of() : targetBlocks);
+            problems = List.copyOf(problems == null ? List.of() : problems);
+            blocker = blocker == null ? "" : blocker;
+        }
+
+        public boolean hasBlocker() {
+            return !blocker.isBlank();
+        }
+
+        public boolean ready() {
+            return blocker.isBlank() && problems.isEmpty();
+        }
+    }
+
+    /** The kit needs of one planned resource search, computed without equipping, reserving, spending or moving. */
+    public static KitPreflight preflightKit(
+            TaskContext context, String resource, String requestedStrategy, String scope) {
+        String scopeName = scope == null || scope.isBlank() ? "local" : scope.strip();
+        if (!scopeName.equals("local") && !scopeName.equals("expedition")) {
+            return new KitPreflight(null, false, Set.of(), List.of(), null, "scope must be local or expedition");
+        }
+        boolean expedition = scopeName.equals("expedition");
+        SearchTargets.Resolution resolved = SearchTargets.resolve(context, "resource", resource);
+        if (!resolved.ok()) {
+            return new KitPreflight(null, expedition, Set.of(), List.of(), null, resolved.error());
+        }
+        TargetKind target = resolved.kind();
+        String dimension = context.level().dimension().identifier().toString();
+        ResourceSearchProfile profile = profile(target, dimension);
+        if (profile.strategies().isEmpty()) {
+            return new KitPreflight(
+                    null,
+                    expedition,
+                    Set.of(),
+                    List.of(),
+                    null,
+                    "no search strategy for " + target.label() + " in " + dimension);
+        }
+        boolean shallow = profile.shallowStone();
+        String strategyName = requestedStrategy == null || requestedStrategy.isBlank() ? "auto" : requestedStrategy;
+        boolean automatic = strategyName.equalsIgnoreCase("auto");
+        ResourceSearchProfile.Strategy strategy;
+        if (target instanceof TargetKind.BlockFamily && automatic) {
+            strategy = profile.autoStrategy(context.companion().blockPosition().getY());
+        } else if (target instanceof TargetKind.BlockFamily) {
+            try {
+                strategy = ResourceSearchProfile.Strategy.valueOf(strategyName.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException invalid) {
+                return new KitPreflight(
+                        null, expedition, Set.of(), List.of(), null, "unknown search strategy: " + strategyName);
+            }
+        } else {
+            strategy = ResourceSearchProfile.Strategy.SURFACE;
+        }
+        if (!profile.allows(dimension, strategy)) {
+            return new KitPreflight(
+                    null,
+                    expedition,
+                    Set.of(),
+                    List.of(),
+                    null,
+                    "unsupported search strategy " + strategy.name().toLowerCase(Locale.ROOT) + " for "
+                            + target.label());
+        }
+        Set<String> targetBlocks = target instanceof TargetKind.BlockFamily family ? family.blockIds() : Set.of();
+        ExpeditionKit kit = new ExpeditionKit(context.companion(), targetBlocks);
+        CaveEntranceObservation caveEntrance = null;
+        if (automatic && strategy == ResourceSearchProfile.Strategy.MINE) {
+            boolean suitable =
+                    ExpeditionKitPolicy.hasPickaxe(kitStage(context, target, strategy, shallow), kit.facts(expedition));
+            if (!suitable && profile.allows(dimension, ResourceSearchProfile.Strategy.CAVE)) {
+                caveEntrance = context.resources().observedCaveEntrances(context.companion()).stream()
+                        .findFirst()
+                        .orElse(null);
+            }
+            strategy = profile.whenPickaxeMissing(strategy, suitable, caveEntrance != null);
+        }
+        if (strategy == ResourceSearchProfile.Strategy.CAVE && caveEntrance == null) {
+            caveEntrance = context.resources().observedCaveEntrances(context.companion()).stream()
+                    .findFirst()
+                    .orElse(null);
+            if (caveEntrance == null) {
+                return new KitPreflight(
+                        null,
+                        expedition,
+                        targetBlocks,
+                        List.of(),
+                        null,
+                        "no directly observed cave entrance is available for this search");
+            }
+        }
+        ExpeditionKitPolicy.Stage stage = kitStage(context, target, strategy, shallow);
+        Facts facts = kit.facts(expedition);
+        List<String> problems = kit.problems(stage, expedition);
+        ExpeditionKitPolicy.PickaxeShortfall pickaxe = ExpeditionKitPolicy.pickaxeShortfall(stage, facts);
+        return new KitPreflight(stage, expedition, targetBlocks, problems, pickaxe, "");
     }
 
     @Override

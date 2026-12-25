@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.19] - 2026-12-25
+
+### Changed
+- Free-time resource searches now prepare missing food, a replacement pickaxe when the carried one is too worn for the trip, and torches at dusk before leaving when those supplies can be obtained locally; a missing supply that cannot be prepared is reported before the search is queued.
+
 ## [0.488.18] - 2026-12-25
 
 ### Changed

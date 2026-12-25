@@ -4445,4 +4445,105 @@ public class FreeTimeTests {
             driver(h).stop(owner, "test over");
         });
     }
+
+    private static List<dev.friendai.agent.autonomy.ReflexStep> searchStoneSteps() {
+        var args = new com.google.gson.JsonObject();
+        args.addProperty("resource", "minecraft:stone");
+        args.addProperty("strategy", "auto");
+        return List.of(new dev.friendai.agent.autonomy.ReflexStep("search_resource", args));
+    }
+
+    private static ItemStack wornPickaxe(Item item, int remaining) {
+        ItemStack stack = new ItemStack(item);
+        stack.setDamageValue(Math.max(0, stack.getMaxDamage() - remaining));
+        return stack;
+    }
+
+    /** A worn tool is replenished by a leading obtain step before the search plan leaves base. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void searchPlanPreparesMissingPickaxeDurabilityBeforeDeparture(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = onlineCompanion(h);
+        c.inventory().addItem(wornPickaxe(Items.STONE_PICKAXE, 10));
+        c.inventory().addItem(new ItemStack(Items.COBBLESTONE, 3));
+        c.inventory().addItem(new ItemStack(Items.STICK, 2));
+        h.setBlock(new BlockPos(3, 2, 2), Blocks.CRAFTING_TABLE);
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(3, 2, 2))),
+                "the nearby crafting table must be observed");
+        var config = GameTestSupport.runtime(h.getLevel().getServer()).config();
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.EXPLORE, searchStoneSteps()),
+                "",
+                "the search is admitted after the tool can be replaced");
+        var reviewed = FreeTimeTickTestAccess.reviewedSteps(config, c, NeedKind.EXPLORE, searchStoneSteps());
+        h.assertTrue(reviewed.size() == 2, "one supply step precedes the search: " + reviewed);
+        h.assertValueEqual(reviewed.getFirst().tool(), "obtain_item", "the supply step obtains the pickaxe");
+        h.assertValueEqual(reviewed.getFirst().args().get("item").getAsString(), "minecraft:stone_pickaxe", "item");
+        h.assertTrue(
+                reviewed.getFirst().args().get("count").getAsInt() >= 2, "the total held must cover the extra tool");
+        h.assertValueEqual(reviewed.getLast().tool(), "search_resource", "the original search stays last");
+        h.succeed();
+    }
+
+    /** When the missing tool cannot be made here, admission refuses and no search plan starts. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void searchPlanBlocksWhenMissingToolCannotBePrepared(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = onlineCompanion(h);
+        c.inventory().addItem(wornPickaxe(Items.STONE_PICKAXE, 10));
+        var config = GameTestSupport.runtime(h.getLevel().getServer()).config();
+        String code = FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.EXPLORE, searchStoneSteps());
+        h.assertFalse(code.isBlank(), "an unrepairable kit is refused instead of leaving base");
+        h.assertTrue(
+                FreeTimeTickTestAccess.reviewedSteps(config, c, NeedKind.EXPLORE, searchStoneSteps())
+                        .isEmpty(),
+                "a refused plan queues no search step");
+        h.succeed();
+    }
+
+    /** An already equipped companion keeps the single search step with no redundant supply job. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void readySearchKitKeepsOnlyTheOriginalSearchStep(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = onlineCompanion(h);
+        c.inventory().addItem(new ItemStack(Items.STONE_PICKAXE));
+        var config = GameTestSupport.runtime(h.getLevel().getServer()).config();
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.EXPLORE, searchStoneSteps()),
+                "",
+                "a ready kit needs no preparation");
+        var reviewed = FreeTimeTickTestAccess.reviewedSteps(config, c, NeedKind.EXPLORE, searchStoneSteps());
+        h.assertTrue(reviewed.size() == 1, "no redundant supply job is added: " + reviewed);
+        h.assertValueEqual(reviewed.getFirst().tool(), "search_resource", "the search is still the only step");
+        h.succeed();
+    }
+
+    /** At dusk a sheltered search with no torches prepares a feasible torch supply before leaving. */
+    @GameTest(environment = "friendai-gametest:free_time_night", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void duskSearchPreparesMissingTorchesBeforeDeparture(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        CompanionEntity c = onlineCompanion(h);
+        for (int x = 0; x <= 4; x++) {
+            for (int z = 0; z <= 4; z++) h.setBlock(new BlockPos(x, 5, z), Blocks.STONE);
+        }
+        c.inventory().addItem(new ItemStack(Items.STONE_PICKAXE));
+        c.inventory().addItem(new ItemStack(Items.COAL, 2));
+        c.inventory().addItem(new ItemStack(Items.STICK, 2));
+        var config = GameTestSupport.runtime(h.getLevel().getServer()).config();
+        // canSeeSky reads propagated sky light, which the light engine settles after a tick.
+        h.succeedWhen(() -> {
+            h.assertTrue(!h.getLevel().canSeeSky(c.blockPosition()), "fixture companion must be sheltered at dusk");
+            h.assertTrue(h.getLevel().isDarkOutside(), "fixture must be dark");
+            h.assertValueEqual(
+                    FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.EXPLORE, searchStoneSteps()),
+                    "",
+                    "missing torches are prepared when feasible");
+            var reviewed = FreeTimeTickTestAccess.reviewedSteps(config, c, NeedKind.EXPLORE, searchStoneSteps());
+            h.assertTrue(reviewed.size() == 2, "a torch supply step precedes the search: " + reviewed);
+            h.assertValueEqual(reviewed.getFirst().tool(), "obtain_item", "the supply step obtains torches");
+            h.assertValueEqual(reviewed.getFirst().args().get("item").getAsString(), "minecraft:torch", "item");
+            h.assertValueEqual(reviewed.getLast().tool(), "search_resource", "the search stays after the torch supply");
+        });
+    }
 }

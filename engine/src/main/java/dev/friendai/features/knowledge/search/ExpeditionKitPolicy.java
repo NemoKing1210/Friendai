@@ -257,7 +257,21 @@ public final class ExpeditionKitPolicy {
      * swing, the way a player swaps it, so a pickaxe parked there is not lost.
      */
     public static String pickaxeProblem(Stage stage, Facts facts) {
-        if (!stage.mine()) {
+        PickaxeShortfall shortfall = pickaxeShortfall(stage, facts);
+        if (shortfall == null) {
+            return null;
+        }
+        String tool = shortfall.additionalPickaxes() == 1 ? "pickaxe" : "pickaxes";
+        String stageName = stage == Stage.MINE_SHALLOW ? "shallow mining" : "deep mining";
+        String need = stage == Stage.MINE_SHALLOW ? "need a suitable pickaxe" : "need a suitable durable pickaxe";
+        return need + " (carried " + shortfall.carriedCapacity() + " of " + shortfall.requiredDurability()
+                + " durability for " + stageName + ", " + shortfall.shortfall() + " short, bring "
+                + shortfall.additionalPickaxes() + " more " + tool + ", " + shortfall.totalPickaxes() + " in total)";
+    }
+
+    /** How much digging capacity the bag still lacks, or null when the stage needs no pickaxe or has enough. */
+    public static PickaxeShortfall pickaxeShortfall(Stage stage, Facts facts) {
+        if (stage == null || !stage.mine()) {
             return null;
         }
         long capacity = 0L;
@@ -281,13 +295,17 @@ public final class ExpeditionKitPolicy {
         int shortfall = (int) (required - capacity);
         int additional =
                 (int) Math.max(1L, ((long) shortfall + STONE_PICKAXE_DURABILITY - 1) / STONE_PICKAXE_DURABILITY);
-        int total = carriedPickaxes + additional;
-        String tool = additional == 1 ? "pickaxe" : "pickaxes";
-        String stageName = stage == Stage.MINE_SHALLOW ? "shallow mining" : "deep mining";
-        String need = stage == Stage.MINE_SHALLOW ? "need a suitable pickaxe" : "need a suitable durable pickaxe";
-        return need + " (carried " + capacity + " of " + required + " durability for " + stageName + ", " + shortfall
-                + " short, bring " + additional + " more " + tool + ", " + total + " in total)";
+        return new PickaxeShortfall(
+                (int) Math.min(Integer.MAX_VALUE, capacity),
+                required,
+                shortfall,
+                additional,
+                carriedPickaxes + additional);
     }
+
+    /** The pickaxe durability gap for one mining stage, sized so a caller can request the missing tools. */
+    public record PickaxeShortfall(
+            int carriedCapacity, int requiredDurability, int shortfall, int additionalPickaxes, int totalPickaxes) {}
 
     private static boolean eligiblePickaxe(Stack stack) {
         return stack != null && stack.count() > 0 && stack.isTool(PICKAXE_TOOL) && stack.harvestsTarget();

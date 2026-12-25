@@ -43,6 +43,16 @@ public final class FreeTimeTickTestAccess {
         return outcome.allowed() ? "" : outcome.code();
     }
 
+    /** The steps a reviewed template would queue: the original steps with any kit preparation prepended. */
+    public static List<ReflexStep> reviewedSteps(
+            dev.friendai.infrastructure.config.ServerConfig config,
+            CompanionEntity companion,
+            NeedKind need,
+            List<ReflexStep> steps) {
+        FreeTimePlanGate.Outcome outcome = FreeTimePlanGate.reviewSteps(config, companion, need, steps);
+        return outcome.allowed() ? FreeTimePlanGate.stepsOf(outcome.steps()) : List.of();
+    }
+
     /** Queues one deterministic template directly, as a reflex or spent-budget fallback decision would. */
     public static boolean queueTemplate(
             FreeTimeDriver driver, CompanionEntity companion, List<ReflexStep> steps, long now) {

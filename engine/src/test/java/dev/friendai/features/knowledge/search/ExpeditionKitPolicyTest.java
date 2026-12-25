@@ -313,4 +313,17 @@ class ExpeditionKitPolicyTest {
                 .isEmpty());
         assertTrue(ExpeditionKitPolicy.relevantEnchantments(null).isEmpty());
     }
+
+    @Test
+    void pickaxeShortfallIsAStructuredDurabilityDeficit() {
+        var facts = new ExpeditionKitPolicy.Facts(
+                20, 10, List.of(pickaxe("minecraft:stone_pickaxe", 10, true)), Map.of(), 0, Set.of(), false, false);
+        var shortfall = ExpeditionKitPolicy.pickaxeShortfall(ExpeditionKitPolicy.Stage.MINE_DEEP, facts);
+        assertEquals(10, shortfall.carriedCapacity());
+        assertEquals(160, shortfall.requiredDurability());
+        assertEquals(150, shortfall.shortfall());
+        assertEquals(2, shortfall.additionalPickaxes());
+        assertEquals(3, shortfall.totalPickaxes());
+        assertTrue(ExpeditionKitPolicy.pickaxeShortfall(ExpeditionKitPolicy.Stage.SURFACE, facts) == null);
+    }
 }
