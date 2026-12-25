@@ -2963,7 +2963,10 @@ public final class ServerCoordination {
         if (owner == null || worker == null) return false;
         TeamRun run = teamRuns.get(owner);
         JobKey key = new JobKey(worker, jobId);
-        if (run == null && settleSharedObjective(owner, worker, jobId, disposition, workResult)) {
+        // A shared objective and a crew order can run together for one owner. Route the receipt by the run that
+        // actually owns this worker/job pair: the objective settles its own branch even while a TeamRun exists, and
+        // a crew job absent from the objective's map falls through to the crew run below.
+        if (settleSharedObjective(owner, worker, jobId, disposition, workResult)) {
             return true;
         }
         TeamAssignment.AssignmentRef ref = run == null ? null : run.refs.remove(key);

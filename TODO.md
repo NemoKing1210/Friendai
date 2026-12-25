@@ -1008,7 +1008,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Share a decreasing work allowance across all branches and visits. Evaluate guards that can be proven from simulated state before entry and after each iteration. Treat unresolved guards and exhausted budgets as uncertainty under the existing admission policy.
   **Done when.** `FreeTimePlanGateFallbackTest` verifies an exact work ceiling for nested repeats, zero iterations when the guard already holds, acceptance when one craft satisfies the guard, and refusal when a proven path requires unavailable ingredients.
 
-- [ ] **898. Settle shared-objective receipts while another crew order runs.**
+- [x] **898. Settle shared-objective receipts while another crew order runs.**
   **Priority.** P1.
   **Problem and observable result.** A regular team order can prevent a shared objective from receiving a completed branch's receipt. Dependent work should start as soon as its actual prerequisite is verified.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:2928,2937,3649` and `src/main/java/dev/friendai/server/agent/CompanionSessions.java:2438`.

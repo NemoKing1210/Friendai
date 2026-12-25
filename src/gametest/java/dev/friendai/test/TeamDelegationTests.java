@@ -992,6 +992,104 @@ public class TeamDelegationTests {
         });
     }
 
+    /** A shared objective settles its receipts while an overlapping crew order is active for the same owner. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void sharedObjectiveReceiptsSettleWhileACrewOrderRuns(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "team-overlap", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity gatherer =
+                manager.create(owner, "OverlapGatherer").body().orElseThrow();
+        CompanionEntity crafter = manager.create(owner, "OverlapCrafter").body().orElseThrow();
+        CompanionEntity woodcutter = manager.create(owner, "OverlapWood").body().orElseThrow();
+        gatherer.inventory().addItem(new ItemStack(Items.OAK_LOG, 2));
+        crafter.inventory().addItem(new ItemStack(Items.OAK_PLANKS, 2));
+        for (int y = 2; y <= 6; y++) {
+            h.setBlock(new BlockPos(14, y, 14), Blocks.OAK_LOG);
+        }
+        var woodSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(12.0, 2, 12.0));
+        woodcutter.teleportTo(woodSpot.x, woodSpot.y, woodSpot.z);
+        JsonObject planks = new JsonObject();
+        planks.addProperty("item", "minecraft:oak_planks");
+        planks.addProperty("count", 4);
+        JsonObject sticks = new JsonObject();
+        sticks.addProperty("item", "minecraft:stick");
+        sticks.addProperty("count", 4);
+        h.assertTrue(
+                runtime.coordination()
+                        .startCrewOrder(
+                                owner,
+                                List.of(woodcutter),
+                                new dev.friendai.agent.chat.TeamWorkload.Parsed(
+                                        dev.friendai.agent.coordination.TeamAssignment.Workload.TREE_FELLING, "", 1)),
+                "the crew order is active alongside the objective");
+        h.assertTrue(
+                runtime.coordination()
+                        .startSharedObjective(
+                                owner,
+                                "overlapping planks then sticks",
+                                List.of(
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                                                "craft oak planks",
+                                                "OverlapGatherer",
+                                                "craft_item",
+                                                planks,
+                                                -1,
+                                                4),
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                                                "craft sticks after planks",
+                                                "OverlapCrafter",
+                                                "craft_item",
+                                                sticks,
+                                                0,
+                                                4))),
+                "the shared objective is admitted beside the crew order");
+        boolean[] duplicate = {false};
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            gatherer.executionCoordinator().tick();
+            crafter.executionCoordinator().tick();
+            woodcutter.executionCoordinator().tick();
+            var shared = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+            if (!runtime.coordination().sharedObjectiveComplete(owner.getUUID())) return;
+            h.assertTrue(
+                    shared.stream()
+                            .allMatch(branch ->
+                                    branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED),
+                    "both shared branches verified: " + shared);
+            h.assertValueEqual(crafter.inventory().countItem(Items.STICK), 4, "the dependent branch crafted sticks");
+            var crew = runtime.coordination().teamReport(owner.getUUID()).orElse(null);
+            if (!duplicate[0]) {
+                duplicate[0] = true;
+                var first = shared.getFirst();
+                // A repeated callback for the already-settled shared branch must not credit it again.
+                runtime.coordination()
+                        .onTeamJobFinished(
+                                owner.getUUID(),
+                                first.worker(),
+                                first.jobId(),
+                                TaskDisposition.SUCCESS,
+                                java.util.Optional.empty());
+                h.assertTrue(crew != null, "the crew order is still tracked beside the objective");
+            }
+            if (crew == null || !crew.complete()) return;
+            h.assertTrue(crew.workers() >= 1, "the crew order credits its own receipt");
+            h.assertValueEqual(
+                    runtime.coordination().sharedObjectiveBranches(owner.getUUID()).stream()
+                            .filter(branch ->
+                                    branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED)
+                            .count(),
+                    2L,
+                    "the duplicate callback does not reopen or double-credit a shared branch");
+            runtime.coordination().stopSharedObjective(owner.getUUID());
+        });
+    }
+
     /** A crew order larger than one wave issues the left-over target automatically when its worker frees up. */
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
     public void crewOrderIssuesFurtherWavesUntilTheOriginalQuantityIsDone(GameTestHelper h) {

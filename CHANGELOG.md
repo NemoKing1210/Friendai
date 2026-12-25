@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.12] - 2026-12-25
+
+### Fixed
+- A shared objective can now settle its branch receipts while another crew order is active for the same owner: results are routed to the run that owns the worker and job pair, so both orders credit their own work once and a dependent branch still starts on verified progress.
+
 ## [0.488.11] - 2026-12-25
 
 ### Added
