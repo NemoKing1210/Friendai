@@ -54,6 +54,15 @@ public final class TopicBank {
 
     private TopicBank() {}
 
+    /** Stable topic id used when an idle companion asks its leader for a concrete task. */
+    public static final String WORK_REQUEST_ID = "crew:ask_work";
+
+    /** The leader-facing work request topic; the leader may answer with one authorized assignment. */
+    public static final String WORK_REQUEST_TOPIC = "ask for work or a next task";
+
+    /** Owner-facing fallback topic when no leader is available. */
+    public static final String WORK_REQUEST_OWNER_TOPIC = "ask the owner what work to do next";
+
     /** Every structured subject intent the addressed teammate can answer, in rotation order. */
     public static List<Intent> teammateIntents() {
         return TEAMMATE_INTENTS;

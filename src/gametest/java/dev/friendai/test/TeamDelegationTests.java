@@ -3485,4 +3485,69 @@ public class TeamDelegationTests {
         h.assertTrue(reopened.contains(firstSite), "opening the entrance supersedes the stale report: " + reopened);
         h.succeed();
     }
+
+    /** An idle worker's work request reaches its leader, who can queue one authorized task for it. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void workRequestReachesLeaderAndQueuesOneAssignment(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "work-request", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Worker").body().orElseThrow();
+        JsonObject wait = new JsonObject();
+        wait.addProperty("seconds", 30);
+        JsonObject assign = assignArgs("Worker", "wait", wait);
+        assign.addProperty("message", "Worker, wait here a moment.");
+        List<List<dev.friendai.agent.llm.model.Message>> leaderRequests =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        int[] requests = {0};
+        runtime.sessions().setGatewayOverride(leader.companionId().orElseThrow(), (system, messages, tools) -> {
+            leaderRequests.add(new ArrayList<>(messages));
+            requests[0]++;
+            if (requests[0] == 1) {
+                return CompletableFuture.completedFuture(new LlmResponse(
+                        "I have a small task for Worker.",
+                        List.of(new ToolCall("w1", "assign_task", assign, assign.toString(), null)),
+                        StopReason.TOOL_USE,
+                        new Usage(0, 0)));
+            }
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        runtime.sessions()
+                .setGatewayOverride(
+                        worker.companionId().orElseThrow(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("Waiting as asked.", List.of(), StopReason.END, new Usage(0, 0))));
+        runtime.sessions()
+                .post(
+                        owner.getUUID(),
+                        leader.companionId().orElseThrow(),
+                        new BrainEvent.TeammateOpening(
+                                worker.companionId().orElseThrow(),
+                                worker.getName().getString(),
+                                dev.friendai.features.social.TopicBank.WORK_REQUEST_TOPIC));
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            worker.executionCoordinator().tick();
+            synchronized (leaderRequests) {
+                if (leaderRequests.isEmpty()) return;
+                h.assertTrue(
+                        leaderRequests.getFirst().stream()
+                                .anyMatch(message -> message.text() != null
+                                        && message.text().contains("ask for work or a next task")),
+                        "the leader receives the work request event: " + leaderRequests.getFirst());
+            }
+            var jobs = worker.executionCoordinator().queue().jobs().stream()
+                    .filter(job -> "wait".equals(job.tool()) && !JobQueue.terminal(job))
+                    .toList();
+            if (jobs.isEmpty()) return;
+            h.assertValueEqual(jobs.size(), 1, "the leader queued exactly one assignment for the requester");
+            h.assertTrue(
+                    jobs.getFirst().team() != null && !jobs.getFirst().team().isBlank(),
+                    "the assignment is tagged as crew work");
+        });
+    }
 }

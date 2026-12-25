@@ -1092,6 +1092,13 @@ public final class CompanionBrain {
                     + " and expects_reply=false: accept briefly in your own words, or say briefly that you cannot take"
                     + " it. Do not ask questions, do not start other work, and do not promise more than the"
                     + " assignment.";
+        } else if (crewTurn instanceof BrainEvent.TeammateOpening opening
+                && dev.friendai.features.social.TopicBank.WORK_REQUEST_TOPIC.equals(opening.topic())) {
+            directions = "A teammate is asking you for a concrete task. If you are their leader and have a feasible,"
+                    + " authorized task they can take now, use assign_task once with the exact task tool, JSON"
+                    + " arguments and a short message addressed to them; otherwise use tell_teammate once to say no"
+                    + " suitable work is available. Never invent unsafe or unauthorized work, and do not ask the"
+                    + " owner to relay.";
         } else if (crewTurn instanceof BrainEvent.TeammateOpening) {
             directions = "If you have something worth saying, use tell_teammate once to the named teammate. Address"
                     + " that teammate directly: ask one question they can answer from their own knowledge, or say one"
@@ -3251,8 +3258,10 @@ public final class CompanionBrain {
     }
 
     private boolean mayUseCrewTool(String name) {
-        if (crewTurn instanceof BrainEvent.TeammateOpening) {
-            return TELL_TEAMMATE.equals(name) && allowRoutineSpeech.getAsBoolean();
+        if (crewTurn instanceof BrainEvent.TeammateOpening opening) {
+            boolean workRequest = dev.friendai.features.social.TopicBank.WORK_REQUEST_TOPIC.equals(opening.topic());
+            return (TELL_TEAMMATE.equals(name) || (workRequest && "assign_task".equals(name)))
+                    && allowRoutineSpeech.getAsBoolean();
         }
         if (crewTurn instanceof BrainEvent.AssignmentGiven) {
             return TELL_TEAMMATE.equals(name);

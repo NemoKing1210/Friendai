@@ -1247,7 +1247,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CompanionSiblingTests` sets distinct targets for two followers through the menu request, verifies their actual movement toward distinct companions and checks reload, promotion, stay and cycle refusal. `TeamDelegationTests` puts the owner and leader in different directions, completes verified work and confirms the idle worker follows its assigning leader without a second order. The worker finishes other queued work first, keeps an explicit owner choice, and does not auto-regroup after failure, cancellation or an owner stop. A manual menu check shows the selected target and confirms changing it affects only the selected companion.
 
-- [ ] **930. Let idle companions ask their leader or owner for work.**
+- [x] **930. Let idle companions ask their leader or owner for work.**
 
   **Problem and observable result.** Companions can offer chores or casually ask the owner what to do next, and a leader can already delegate concrete queueable work. An idle companion needs a direct request for an assignment when it has no runnable work or active free-time goal. A worker should ask its own leader if they can hear each other, otherwise ask the owner directly if reachable by the normal dialogue rules. The leader should ask the owner when it has nothing to do. A reply such as “collect some oak” should reach the companion who asked and use the normal order path. An authorized leader can hand the requester a feasible task from existing work. With no suitable assignment or reply the companion remains idle and can ask again only after a cooldown.
 

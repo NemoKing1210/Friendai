@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.29] - 2026-12-25
+
+### Changed
+- Idle companions without queued work or a free-time goal can now ask an in-earshot leader for a concrete task, or ask the owner directly when no leader is available; the leader can queue one authorized assignment for the requester, and a shared cooldown prevents duplicate requests.
+
 ## [0.488.28] - 2026-12-25
 
 ### Changed

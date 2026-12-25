@@ -24,6 +24,7 @@ import dev.friendai.features.social.TopicRing;
 import dev.friendai.features.social.TopicTaste;
 import dev.friendai.features.survival.DeathRecord;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.companion.CompanionRoster;
 import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.diagnostics.LogCategory;
 import dev.friendai.foundation.diagnostics.LogEvents;
@@ -99,6 +100,12 @@ public final class SocialDirector {
     private final Map<UUID, OwnerConversation> ownerConversation = new HashMap<>();
     /** The activity state last observed for each owner, so transitions start the quiet window once, not every look. */
     private final Map<UUID, String> seenActivity = new HashMap<>();
+
+    /** One bounded work request per owner, shared by all idle companions, with a cooldown before asking again. */
+    private record WorkRequest(CompanionId speaker, long at) {}
+
+    private static final long WORK_REQUEST_COOLDOWN_TICKS = 1_200L;
+    private final Map<UUID, WorkRequest> workRequests = new HashMap<>();
 
     public SocialDirector(SocialMemoryRepository memory) {
         this.memory = memory;
@@ -360,6 +367,17 @@ public final class SocialDirector {
                 activityOf(owner).line(true);
                 continue;
             }
+            if (allowRoutine
+                    && !freeTimeOn
+                    && runtime.companions().loadedForOwner(owner).size() >= 2
+                    && runtime.memory()
+                            .book(owner)
+                            .facts(new Subject.Player(owner))
+                            .isEmpty()
+                    && runtime.memory().book(owner).facts(Subject.WORLD).isEmpty()
+                    && maybeAskForWork(runtime, owner, companion, companions, hearing, pace, scene, now)) {
+                continue;
+            }
             if (activeJob || freeTimeOn) {
                 // A work break or a free-time shift allows one casual owner-facing line and one local teammate
                 // exchange, alternating on the shared cadence so the two audiences never double up.
@@ -426,6 +444,89 @@ public final class SocialDirector {
             }
             activityOf(owner).line(false);
         }
+    }
+
+    /**
+     * An idle companion with no runnable queue work or active free-time goal asks its leader for concrete work when
+     * that leader can hear it, otherwise asks the owner directly. One shared cooldown per owner prevents duplicate
+     * requests from several idle bodies; an unavailable or unsafe state asks nothing.
+     */
+    boolean maybeAskForWork(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionEntity companion,
+            Iterable<CompanionEntity> companions,
+            int hearing,
+            ConversationCadence pace,
+            ConversationCadence.Scene scene,
+            long now) {
+        if (owner == null || companion == null || !bodySafeForChat(companion)) return false;
+        if (!idleForWork(runtime, companion)) return false;
+        if (!pace.mayOpenTopic((int) now)) return false;
+        WorkRequest previous = workRequests.get(owner);
+        if (previous != null) {
+            if (now - previous.at() < WORK_REQUEST_COOLDOWN_TICKS) return false;
+            workRequests.remove(owner);
+        }
+        CompanionId self = companion.companionId().orElse(null);
+        if (self == null) return false;
+        CompanionRoster roster = runtime.companions().roster().roster();
+        CompanionId leaderId = roster.primaryId(owner).orElse(null);
+        CompanionEntity leader = leaderId == null || leaderId.equals(self)
+                ? null
+                : runtime.companions().findById(leaderId).orElse(null);
+        boolean leaderEligible = leader != null
+                && leader != companion
+                && leader.isAlive()
+                && !leader.isRemoved()
+                && leader.level() == companion.level()
+                && CompanionSpeaker.canHearTeammate(companion, leader, hearing)
+                && leader.getTarget() == null;
+        if (leaderEligible) {
+            String workerName = companion.getName().getString();
+            // The request reaches the leader as a teammate opening addressed back to the idle worker; the leader
+            // can assign one concrete task or say none is available, while the worker's body stays idle.
+            runtime.sessions()
+                    .post(
+                            owner,
+                            leaderId,
+                            new BrainEvent.TeammateOpening(self, workerName, TopicBank.WORK_REQUEST_TOPIC));
+            workRequests.put(owner, new WorkRequest(self, now));
+            topicRing(owner).remember(TopicBank.WORK_REQUEST_ID);
+            persist(owner);
+            pace.recordTopic(ConversationCadence.Scene.FREE, (int) now, false, true);
+            pace.speakerOpened(self);
+            pace.partnerSpoke(leaderId, (int) now);
+            activityOf(owner).line(false);
+            return true;
+        }
+        if (companion.owner().isEmpty()) return false;
+        runtime.sessions()
+                .post(
+                        owner,
+                        self,
+                        new BrainEvent.SocialOpening(
+                                BrainEvent.SocialOpening.Urgency.ORDINARY,
+                                List.of(),
+                                TopicBank.WORK_REQUEST_OWNER_TOPIC,
+                                true));
+        workRequests.put(owner, new WorkRequest(self, now));
+        topicRing(owner).remember(TopicBank.WORK_REQUEST_ID);
+        persist(owner);
+        pendingTopic.put(owner, new PendingTopic(TopicBank.WORK_REQUEST_OWNER_TOPIC, now));
+        pace.recordTopic(scene, (int) now, true, false);
+        pace.speakerOpened(self);
+        activityOf(owner).line(false);
+        return true;
+    }
+
+    private static boolean idleForWork(ServerRuntime runtime, CompanionEntity companion) {
+        var runner = companion.executionCoordinator();
+        if (runner.hasWork() || runner.paused() || runner.suspended()) return false;
+        if (!runner.queue().jobs().isEmpty() || !runner.queue().plans().isEmpty()) return false;
+        var free = runtime.freeTime().state(companion.ownerUuid());
+        if (free.on()) return false;
+        return companion.getTarget() == null;
     }
 
     /**

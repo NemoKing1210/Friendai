@@ -1599,4 +1599,61 @@ public class SocialOpeningTests {
                     .count();
         }
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void idleLeaderAndWorkerAskForWorkThroughTheRightChannel(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        UUID ownerId = owner.getUUID();
+        setOwnerLanguage(runtime, ownerId, "English");
+        runtime.socialDirector().setRoutineSpeech(ownerId, true);
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(ownerId, script);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Worker").body().orElseThrow();
+        long now = h.getLevel().getGameTime() + 2_000;
+        h.assertTrue(
+                dev.friendai.server.agent.social.SocialTickTestAccess.askForWork(runtime, worker, now),
+                "the idle worker asks its eligible leader for work");
+        h.succeedWhen(() -> {
+            List<List<Message>> requests;
+            synchronized (script.requests) {
+                requests = new ArrayList<>(script.requests);
+            }
+            String text = requests.stream().map(List::toString).reduce("", (a, b) -> a + "\n" + b);
+            if (!text.contains("a chance to talk to teammate Worker")) return;
+            h.assertTrue(
+                    text.contains(dev.friendai.features.social.TopicBank.WORK_REQUEST_TOPIC),
+                    "the leader receives the work request topic: " + text);
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void anIdleLeaderAsksTheOwnerForWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 12);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        UUID ownerId = owner.getUUID();
+        setOwnerLanguage(runtime, ownerId, "English");
+        runtime.socialDirector().setRoutineSpeech(ownerId, true);
+        Script script = new Script();
+        runtime.sessions().setGatewayOverride(ownerId, script);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        long now = h.getLevel().getGameTime() + 2_000;
+        h.assertTrue(
+                dev.friendai.server.agent.social.SocialTickTestAccess.askForWork(runtime, leader, now),
+                "the idle leader asks the owner for work");
+        h.succeedWhen(() -> {
+            if (socialOpenings(script).isEmpty()) return;
+            h.assertTrue(
+                    openingsAbout(
+                                    socialOpenings(script),
+                                    dev.friendai.features.social.TopicBank.WORK_REQUEST_OWNER_TOPIC)
+                            == 1,
+                    "the owner gets one work request: " + socialOpenings(script));
+        });
+    }
 }
