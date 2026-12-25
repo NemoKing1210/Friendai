@@ -1,11 +1,14 @@
 package dev.friendai.server.agent;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.friendai.features.acquisition.ObtainPlan;
 import dev.friendai.features.acquisition.ObtainStep;
+import dev.friendai.features.acquisition.Source;
 import dev.friendai.features.acquisition.ToolNeed;
+import dev.friendai.features.acquisition.WorldFacts;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -185,5 +188,74 @@ class FreeTimePlanGateFallbackTest {
                 book,
                 Set.of(dev.friendai.features.crafting.Station.INVENTORY));
         assertTrue(satisfied.isBlank(), "one craft satisfies the guard without a second iteration: " + satisfied);
+    }
+
+    private static WorldFacts facts(Map<String, Integer> blocks) {
+        return new WorldFacts(blocks, Map.of(), Map.of(), Map.of(), Set.of(), true, true);
+    }
+
+    private static Source source(String block) {
+        return new Source.Mine(block, ToolNeed.HAND, 1.0, true, 0, true);
+    }
+
+    private static final Map<String, List<Source>> FOOD_SOURCES = Map.of(
+            "minecraft:apple", List.of(source("minecraft:oak_leaves")),
+            "minecraft:bread", List.of(source("minecraft:wheat")),
+            "minecraft:carrot", List.of(source("minecraft:carrots")),
+            "minecraft:sweet_berries", List.of(source("minecraft:sweet_berry_bush")));
+
+    @Test
+    void snowyTaigaFactsPreferTheFoodSourceThatIsActuallyPresent() {
+        List<String> order = FreeTimePlanGate.foodFallbackOrder(
+                FreeTimePlanGate.FOOD_FALLBACKS,
+                facts(Map.of("minecraft:sweet_berry_bush", 2)),
+                id -> true,
+                FOOD_SOURCES::get,
+                "minecraft:snowy_taiga");
+
+        assertEquals("minecraft:sweet_berries", order.getFirst(), "a present local source wins: " + order);
+        assertFalse(order.contains("minecraft:apple"), "oak leaves are not plausible in a snowy taiga: " + order);
+        assertFalse(order.contains("minecraft:bread"), "wheat is not plausible in a snowy taiga: " + order);
+    }
+
+    @Test
+    void snowyTaigaWithoutPresentFoodOnlyAdmitsThePlausibleExploreFallback() {
+        List<String> order = FreeTimePlanGate.foodFallbackOrder(
+                FreeTimePlanGate.FOOD_FALLBACKS,
+                facts(Map.of()),
+                id -> true,
+                FOOD_SOURCES::get,
+                "minecraft:snowy_taiga");
+
+        assertEquals(List.of("minecraft:sweet_berries"), order, "only the taiga berry search is plausible");
+    }
+
+    @Test
+    void aBiomeWithoutAPlausibleFallbackLeavesNothingToSearch() {
+        List<String> order = FreeTimePlanGate.foodFallbackOrder(
+                FreeTimePlanGate.FOOD_FALLBACKS, facts(Map.of()), id -> true, FOOD_SOURCES::get, "minecraft:desert");
+
+        assertTrue(order.isEmpty(), "nothing locally plausible to search for in a desert: " + order);
+    }
+
+    @Test
+    void aPresentSourceBeatsAPlausibleOneAndSafeFilterApplies() {
+        List<String> order = FreeTimePlanGate.foodFallbackOrder(
+                FreeTimePlanGate.FOOD_FALLBACKS,
+                facts(Map.of("minecraft:oak_leaves", 1)),
+                id -> !id.equals("minecraft:apple"),
+                FOOD_SOURCES::get,
+                "minecraft:plains");
+
+        assertFalse(order.contains("minecraft:apple"), "an unsafe present food is filtered out: " + order);
+        assertTrue(order.contains("minecraft:carrot") || order.contains("minecraft:bread"), order.toString());
+
+        List<String> withApple = FreeTimePlanGate.foodFallbackOrder(
+                FreeTimePlanGate.FOOD_FALLBACKS,
+                facts(Map.of("minecraft:oak_leaves", 1)),
+                id -> true,
+                FOOD_SOURCES::get,
+                "minecraft:plains");
+        assertEquals("minecraft:apple", withApple.getFirst(), "the present source is preferred: " + withApple);
     }
 }

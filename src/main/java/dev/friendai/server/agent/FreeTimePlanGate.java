@@ -87,7 +87,7 @@ final class FreeTimePlanGate {
             "explore");
 
     /** Cooked or ready foods tried when the chosen food cannot be obtained here. */
-    private static final List<String> FOOD_FALLBACKS = List.of(
+    static final List<String> FOOD_FALLBACKS = List.of(
             "minecraft:bread",
             "minecraft:apple",
             "minecraft:carrot",
@@ -321,8 +321,9 @@ final class FreeTimePlanGate {
         boolean stringArgs = action.has("args")
                 && action.get("args").isJsonPrimitive()
                 && action.get("args").getAsJsonPrimitive().isString();
-        for (String candidate : FOOD_FALLBACKS) {
-            if (!isSafeFood(companion, candidate)) continue;
+        String biome = dev.friendai.world.biome.BiomeLookup.idAt(level, companion.blockPosition());
+        for (String candidate :
+                foodFallbackOrder(FOOD_FALLBACKS, facts, id -> isSafeFood(companion, id), drops::sourcesOf, biome)) {
             ObtainPlan plan = ObtainPlanner.plan(candidate, count, inventory, book, drops, facts, null, allowance);
             if (!acceptableFoodPlan(plan, candidate, drops)) continue;
             JsonObject replacement = new JsonObject();
@@ -356,8 +357,10 @@ final class FreeTimePlanGate {
         RecipeIndex book = RecipeIndex.of(level);
         DropIndex drops = DropIndex.of(level);
         WorkAllowance allowance = WorkAllowance.of(4_000, 8_000);
-        for (String candidate : FOOD_FALLBACKS) {
-            if (candidate.equals(target.item) || !isSafeFood(companion, candidate)) continue;
+        String biome = dev.friendai.world.biome.BiomeLookup.idAt(level, companion.blockPosition());
+        for (String candidate :
+                foodFallbackOrder(FOOD_FALLBACKS, facts, id -> isSafeFood(companion, id), drops::sourcesOf, biome)) {
+            if (candidate.equals(target.item)) continue;
             ObtainPlan plan =
                     ObtainPlanner.plan(candidate, target.count, inventory, book, drops, facts, null, allowance);
             if (!acceptableFoodPlan(plan, candidate, drops)) continue;
@@ -668,6 +671,94 @@ final class FreeTimePlanGate {
 
     private static boolean feasible(ObtainPlan plan) {
         return !plan.limited() && (plan.ok() || plan.actionable());
+    }
+
+    /**
+     * Orders food candidates by local evidence so admission never sends a companion to look for a food source the
+     * 24-block scan already shows it cannot find here. Candidates with a source block, crop, mob or loose item present
+     * in {@code facts} come first, in their stable fallback order; candidates whose only source would need exploring
+     * follow only when that source is locally plausible for {@code biomeId}, and are dropped otherwise.
+     */
+    static List<String> foodFallbackOrder(
+            List<String> candidates,
+            WorldFacts facts,
+            java.util.function.Predicate<String> safe,
+            java.util.function.Function<String, List<Source>> sourcesOf,
+            String biomeId) {
+        List<String> present = new ArrayList<>();
+        List<String> plausible = new ArrayList<>();
+        if (candidates == null || facts == null || sourcesOf == null) return List.of();
+        for (String candidate : candidates) {
+            if (candidate == null || (safe != null && !safe.test(candidate))) continue;
+            List<Source> sources = sourcesOf.apply(candidate);
+            if (sources == null) sources = List.of();
+            if (foodSourcePresent(facts, candidate, sources)) {
+                present.add(candidate);
+            } else if (foodSourceLocallyPlausible(sources, biomeId)) {
+                plausible.add(candidate);
+            }
+        }
+        present.addAll(plausible);
+        return List.copyOf(present);
+    }
+
+    /** Whether a candidate's source, or the candidate itself as a loose item, is in the scanned facts now. */
+    static boolean foodSourcePresent(WorldFacts facts, String candidate, List<Source> sources) {
+        if (facts.groundItems().getOrDefault(candidate, 0) > 0
+                || facts.containerItems().getOrDefault(candidate, 0) > 0) {
+            return true;
+        }
+        for (Source source : sources) {
+            switch (source) {
+                case Source.Mine mine -> {
+                    if (nearbyBlock(facts, mine.block())) return true;
+                }
+                case Source.Harvest harvest -> {
+                    if (nearbyBlock(facts, harvest.crop())) return true;
+                }
+                case Source.Hunt hunt -> {
+                    if (facts.mobsNearby().getOrDefault(hunt.mob(), 0) > 0) return true;
+                }
+                case Source.Shear shear -> {
+                    if (facts.mobsNearby().getOrDefault(shear.mob(), 0) > 0) return true;
+                }
+                case Source.Milk milk -> {
+                    if (facts.mobsNearby().getOrDefault(milk.mob(), 0) > 0) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean nearbyBlock(WorldFacts facts, String block) {
+        return block != null
+                && (facts.blocksNearby().getOrDefault(block, 0) > 0
+                        || facts.matureCrops().getOrDefault(block, 0) > 0);
+    }
+
+    /**
+     * Whether an explore search for any block source of this food fits the current biome. Resource affinity is a
+     * hint, never a guarantee, so only a positive match for the block or its family admits the search; unknown biomes
+     * get no hint and no search. Mob-only foods are already covered by {@link #foodSourcePresent} and do not start a
+     * blind exploration.
+     */
+    private static boolean foodSourceLocallyPlausible(List<Source> sources, String biomeId) {
+        if (biomeId == null || biomeId.isBlank()) return false;
+        for (Source source : sources) {
+            String block = switch (source) {
+                case Source.Mine mine -> mine.block();
+                case Source.Harvest harvest -> harvest.crop();
+                default -> null;
+            };
+            if (block == null) continue;
+            double direct = dev.friendai.features.knowledge.search.ResourcePlacePolicy.affinity(block, biomeId);
+            double family = dev.friendai.features.knowledge.search.ResourceFamily.ofBlocks(java.util.Set.of(block))
+                    .map(familyId ->
+                            dev.friendai.features.knowledge.search.ResourcePlacePolicy.affinity(familyId, biomeId))
+                    .orElse(0.0);
+            if (Math.max(direct, family) > 0.0) return true;
+        }
+        return false;
     }
 
     /**

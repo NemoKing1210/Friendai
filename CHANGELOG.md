@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.3] - 2026-12-25
+
+### Fixed
+- Free-time food planning now prefers a food whose source is actually present in the nearby scan, admits a search only where the biome plausibly grows it (sweet berries in taiga instead of oak leaves), and refuses with `no-food-source` when nothing local fits instead of sending the companion on a long failed search.
+
 ## [0.488.2] - 2026-12-25
 
 ### Fixed

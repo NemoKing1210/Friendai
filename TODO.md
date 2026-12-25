@@ -1503,7 +1503,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** On `TRUNCATED`, do not append the cut assistant reply; send one compact single-stage retry (minimal shape/stage, narrowed tools or context) or fail once with the typed reason. Report the real fallback code (`truncated`, `limit`, `parse`, ...) instead of collapsing all non-transport codes to `parse`.
   **Done when.** `LlmPlannerTest` covers truncated first reply, compact repair, exhausted time and cancellation; replay the same goals/profile and compare truncated-repair rate (baseline 8/8 truncating, 1/8 validated), elapsed milliseconds and total output tokens to validated plan; fallback records show the actual code.
 
-- [ ] **956. Choose a food fallback the local biome can actually supply.**
+- [x] **956. Choose a food fallback the local biome can actually supply.**
 
   **Priority:** P1. **Depends on:** none.
   **Problem and observable result.** In the snowy taiga `get_food` has no local source, so `FreeTimePlanGate.rewriteGetFoodToSearch` rewrites it to `obtain_item minecraft:apple` with an oak-leaves explore because apple is early in `FOOD_FALLBACKS` and `acceptableFoodPlan` accepts any Explore step whose block yields the candidate. Both free-time FOOD shifts then spend minutes looking for oak leaves and fail.
