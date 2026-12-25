@@ -879,10 +879,13 @@ public final class QueueTools implements FeatureToolContributor {
     }
 
     /**
-     * The checks queue_add and plan_validate share, phrased the same way so a dry run and a real add agree. A null
-     * means the plan would be admitted.
+     * The live admission checks queue_add, plan_validate and whole-tree repair share, phrased the same way so a dry
+     * run and a real add agree. A null means the plan would be admitted.
      */
-    private static String admissionProblem(CompanionEntity companion, Caller caller, PlanDefinition bound) {
+    public static String admissionProblem(CompanionEntity companion, Caller caller, PlanDefinition bound) {
+        if (bound == null) return "Invalid plan: the replacement tree is empty";
+        String invalidGuard = validatePlanGuards(bound.nodes(), "");
+        if (invalidGuard != null) return "Invalid plan: " + invalidGuard;
         if (containsCreativeSensitive(bound.nodes())
                 && (companion == null || !CreativeModeService.mayStartWorldChangingTask(companion, caller.uuid()))) {
             return "Creative mode is active; only its online operator owner can request world-changing tasks.";

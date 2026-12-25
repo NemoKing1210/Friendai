@@ -599,6 +599,12 @@ final class PlannerFacade {
                     java.util.Map<String, TaskToolDefinition> known = new java.util.HashMap<>(planTools);
                     known.putAll(taskTools);
                     var bound = dev.friendai.server.execution.tools.QueueTools.bindPlan(proposal.plan(), known, actor);
+                    String admissionProblem =
+                            dev.friendai.server.execution.tools.QueueTools.admissionProblem(companion, actor, bound);
+                    if (admissionProblem != null) {
+                        debugLog(owner, "planner disposition=tree repair refused");
+                        return ToolResult.error(admissionProblem);
+                    }
                     var patch = dev.friendai.execution.queue.PlanPatch.apply(
                             companion.executionCoordinator().queue(),
                             planId,

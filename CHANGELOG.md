@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.33] - 2026-12-25
+
+### Fixed
+- Whole-tree planner repairs now pass the same live admission checks as new plans: unknown item or block references and a conditional tree that would skip every productive step immediately are refused before the replacement is installed, leaving the original queue intact.
+
 ## [0.488.32] - 2026-12-25
 
 ### Fixed

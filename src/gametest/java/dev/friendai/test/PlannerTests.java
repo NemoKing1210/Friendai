@@ -15,6 +15,7 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.queue.HoldKey;
 import dev.friendai.execution.queue.PlanOptions;
 import dev.friendai.execution.queue.QueueHold;
+import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
@@ -1850,5 +1851,62 @@ public class PlannerTests {
             if (!work) return;
             h.assertTrue(elapsed <= 200, "work started within ten seconds: " + elapsed + "t");
         });
+    }
+
+    /** Whole-tree repair admission applies the same live registry and idle-branch checks as queue admission. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void wholeTreeRepairAdmissionRejectsInvalidIdsAndIdleBranches(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        ServerRuntime state = GameTestSupport.runtime(h.getLevel().getServer());
+        CompanionEntity c = CompanionManager.get(h.getLevel().getServer()).summon(player);
+        Caller owner = new Caller(player.getUUID(), "Steve", AccessLevel.OWNER);
+        QueuedStep badItem = new QueuedStep(
+                "obtain_item",
+                JsonParser.parseString("{\"item\":\"minecraft:raw_rabbit\",\"count\":1}")
+                        .getAsJsonObject(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                dev.friendai.execution.queue.FailurePolicy.ASK,
+                1,
+                List.of());
+        var badPlan = new dev.friendai.execution.queue.PlanDefinition(
+                List.of(new dev.friendai.execution.queue.PlanNode.Action(badItem)));
+        h.assertTrue(
+                dev.friendai.server.execution.tools.QueueTools.admissionProblem(c, owner, badPlan) != null,
+                "an invalid registry item must be refused");
+        QueuedStep skipped = new QueuedStep(
+                "jump",
+                new JsonObject(),
+                null,
+                List.of(new dev.friendai.execution.queue.Guard.HasItem("minecraft:diamond", 64)),
+                dev.friendai.execution.queue.GuardAction.SKIP,
+                dev.friendai.execution.queue.FailurePolicy.ASK,
+                1,
+                List.of());
+        var idlePlan = new dev.friendai.execution.queue.PlanDefinition(
+                List.of(new dev.friendai.execution.queue.PlanNode.Conditional(
+                        new dev.friendai.execution.queue.Guard.HasItem("minecraft:diamond", 64),
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(skipped)),
+                        List.of())));
+        h.assertTrue(
+                dev.friendai.server.execution.tools.QueueTools.admissionProblem(c, owner, idlePlan) != null,
+                "a tree that skips every step right now must be refused");
+        QueuedStep jump = new QueuedStep(
+                "jump",
+                new JsonObject(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                dev.friendai.execution.queue.FailurePolicy.ASK,
+                1,
+                List.of());
+        var valid = new dev.friendai.execution.queue.PlanDefinition(
+                List.of(new dev.friendai.execution.queue.PlanNode.Action(jump)));
+        h.assertTrue(
+                dev.friendai.server.execution.tools.QueueTools.admissionProblem(c, owner, valid) == null,
+                "a valid repair tree is admitted");
+        h.succeed();
     }
 }
