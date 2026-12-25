@@ -24,7 +24,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 30;
+    public static final int VERSION = 31;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -104,6 +104,19 @@ public class ServerConfig {
         public int contextTokens = 0;
         /** off, low, medium or high: how much the model may think; off sends no reasoning fields. */
         public String reasoningEffort = "off";
+        /**
+         * Optional OpenRouter upstream routing preferences; null keeps the wire body unchanged. Object fields keep
+         * the validator able to reject non-boolean values instead of letting Gson coerce them.
+         */
+        public ProviderPreferencesConfig providerPreferences = null;
+    }
+
+    /** Optional OpenRouter provider routing block for one profile; applies only to the openrouter preset. */
+    public static class ProviderPreferencesConfig {
+        public Object requireParameters = null;
+        public Object allowFallbacks = null;
+        public Object only = null;
+        public Object ignore = null;
     }
 
     public static class CompanionSection {
@@ -459,6 +472,8 @@ public class ServerConfig {
                         + " is not off, low, medium or high, using off");
                 profile.reasoningEffort = "off";
             }
+            validateProviderPreferences(
+                    problems, "profiles." + entry.getKey() + ".providerPreferences", profile.providerPreferences);
         }
         if (companion == null) {
             companion = new CompanionSection();
@@ -808,6 +823,55 @@ public class ServerConfig {
         return clamped;
     }
 
+    private static final int MAX_PROVIDER_SLUGS = 32;
+    private static final int MAX_PROVIDER_SLUG_CHARS = 64;
+    private static final java.util.regex.Pattern PROVIDER_SLUG =
+            java.util.regex.Pattern.compile("[a-z0-9][a-z0-9._-]{0,63}");
+
+    private static void validateProviderPreferences(
+            List<String> problems, String path, ProviderPreferencesConfig prefs) {
+        if (prefs == null) return;
+        prefs.requireParameters =
+                validateOptionalBoolean(problems, path + ".requireParameters", prefs.requireParameters);
+        prefs.allowFallbacks = validateOptionalBoolean(problems, path + ".allowFallbacks", prefs.allowFallbacks);
+        prefs.only = validateProviderList(problems, path + ".only", prefs.only);
+        prefs.ignore = validateProviderList(problems, path + ".ignore", prefs.ignore);
+    }
+
+    private static Object validateOptionalBoolean(List<String> problems, String path, Object value) {
+        if (value == null) return null;
+        if (value instanceof Boolean) return value;
+        problems.add(path + " must be true or false, ignoring the value");
+        return null;
+    }
+
+    private static Object validateProviderList(List<String> problems, String path, Object value) {
+        if (value == null) return null;
+        if (!(value instanceof List<?> list)) {
+            problems.add(path + " must be an array of provider slugs, ignoring the value");
+            return null;
+        }
+        if (list.size() > MAX_PROVIDER_SLUGS) {
+            problems.add(path + " has " + list.size() + " entries, using the first " + MAX_PROVIDER_SLUGS);
+        }
+        List<String> valid = new ArrayList<>();
+        int limit = Math.min(list.size(), MAX_PROVIDER_SLUGS);
+        for (int i = 0; i < limit; i++) {
+            Object raw = list.get(i);
+            if (!(raw instanceof String slug)) {
+                problems.add(path + "[" + i + "] must be a provider slug string, ignoring it");
+                continue;
+            }
+            String normalized = slug == null ? "" : slug.strip().toLowerCase(Locale.ROOT);
+            if (!PROVIDER_SLUG.matcher(normalized).matches() || normalized.length() > MAX_PROVIDER_SLUG_CHARS) {
+                problems.add(path + "[" + i + "] " + slug + " is not a valid provider slug, ignoring it");
+                continue;
+            }
+            if (!valid.contains(normalized)) valid.add(normalized);
+        }
+        return valid.isEmpty() ? null : valid;
+    }
+
     private static long clampLong(List<String> problems, String name, long value, long min, long max) {
         long clamped = Math.max(min, Math.min(max, value));
         if (clamped != value) {
@@ -832,6 +896,16 @@ public class ServerConfig {
         } catch (IllegalArgumentException invalid) {
             effort = ReasoningPolicy.Effort.OFF;
         }
+        dev.friendai.agent.llm.provider.ProviderPreferences preferences =
+                dev.friendai.agent.llm.provider.ProviderPreferences.EMPTY;
+        if (p.providerPreferences != null) {
+            Boolean requireParameters = p.providerPreferences.requireParameters instanceof Boolean value ? value : null;
+            Boolean allowFallbacks = p.providerPreferences.allowFallbacks instanceof Boolean value ? value : null;
+            List<String> only = providerSlugs(p.providerPreferences.only);
+            List<String> ignore = providerSlugs(p.providerPreferences.ignore);
+            preferences = new dev.friendai.agent.llm.provider.ProviderPreferences(
+                    requireParameters, allowFallbacks, only, ignore);
+        }
         return new LlmProfile(
                 p.provider,
                 p.model,
@@ -841,6 +915,19 @@ public class ServerConfig {
                 p.temperature,
                 p.maxTokens,
                 p.contextTokens,
-                effort);
+                effort,
+                preferences);
+    }
+
+    private static List<String> providerSlugs(Object value) {
+        if (!(value instanceof List<?> list)) return List.of();
+        List<String> slugs = new ArrayList<>();
+        for (Object raw : list) {
+            if (raw instanceof String slug) {
+                String normalized = slug.strip().toLowerCase(Locale.ROOT);
+                if (!normalized.isEmpty() && !slugs.contains(normalized)) slugs.add(normalized);
+            }
+        }
+        return List.copyOf(slugs);
     }
 }

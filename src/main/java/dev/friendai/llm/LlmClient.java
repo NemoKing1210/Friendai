@@ -204,7 +204,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     0L,
                     effort,
                     includeReasoning,
-                    protocolKey);
+                    protocolKey,
+                    providerPreferences());
             SseFrames frames = new SseFrames();
             CompletableFuture<LlmResponse> result = new CompletableFuture<>();
             AtomicBoolean streamFinished = new AtomicBoolean();
@@ -558,7 +559,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 deadlineNanos,
                 effort,
                 includeReasoning,
-                protocolKey);
+                protocolKey,
+                providerPreferences());
         CompletableFuture<LlmResponse> exchange;
         try {
             exchange = route.protocol().complete(route.endpoint(), request);
@@ -658,6 +660,15 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
     private String reasoningProtocol(String protocolId) {
         // OpenRouter speaks the OpenAI chat protocol but documents a different reasoning field shape.
         return "openrouter".equalsIgnoreCase(String.valueOf(profile.provider())) ? "openrouter" : protocolId;
+    }
+
+    /** Upstream provider preferences apply only to the OpenRouter preset; every other profile sends no field. */
+    private dev.friendai.agent.llm.provider.ProviderPreferences providerPreferences() {
+        if (!"openrouter".equalsIgnoreCase(String.valueOf(profile.provider()))) {
+            return dev.friendai.agent.llm.provider.ProviderPreferences.EMPTY;
+        }
+        var prefs = profile.providerPreferences();
+        return prefs == null ? dev.friendai.agent.llm.provider.ProviderPreferences.EMPTY : prefs;
     }
 
     private static int multipliedMaxTokens(int maxTokens, int multiplier) {

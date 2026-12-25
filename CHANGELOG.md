@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.36] - 2026-12-25
+
+### Added
+- OpenRouter profiles can optionally set upstream-provider routing preferences (`requireParameters`, `allowFallbacks`, and bounded `only`/`ignore` provider lists); they are validated in the server config and sent only for the OpenRouter preset, while absent preferences leave requests unchanged.
+
 ## [0.488.35] - 2026-12-25
 
 ### Added

@@ -453,4 +453,40 @@ class ServerConfigTest {
         assertNotNull(c.agent);
         assertTrue(problems.contains("agent was missing"), problems.toString());
     }
+
+    @Test
+    void providerPreferencesValidationRejectsBadTypesSlugsAndOversizedLists() {
+        ServerConfig config = ServerConfig.defaults();
+        ServerConfig.ProviderPreferencesConfig prefs = new ServerConfig.ProviderPreferencesConfig();
+        prefs.requireParameters = "yes";
+        prefs.allowFallbacks = 1;
+        prefs.only = List.of("Anthropic", "bad slug!");
+        List<Object> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 40; i++) many.add("provider" + i);
+        prefs.ignore = many;
+        config.profiles.get("main").providerPreferences = prefs;
+
+        List<String> problems = config.validate();
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("requireParameters")), problems.toString());
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("allowFallbacks")), problems.toString());
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("only")), problems.toString());
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("ignore")), problems.toString());
+        assertNull(prefs.requireParameters);
+        assertNull(prefs.allowFallbacks);
+        assertEquals(List.of("anthropic"), prefs.only);
+        assertEquals(32, ((List<?>) prefs.ignore).size());
+
+        prefs.only = "anthropic";
+        assertTrue(config.validate().stream().anyMatch(problem -> problem.contains("only")));
+        assertNull(prefs.only);
+
+        prefs.requireParameters = true;
+        prefs.allowFallbacks = false;
+        prefs.only = List.of("anthropic");
+        prefs.ignore = List.of("deepseek");
+        assertTrue(config.validate().isEmpty());
+        LlmProfile profile = config.toLlmProfile("main", k -> null);
+        assertEquals(Boolean.TRUE, profile.providerPreferences().requireParameters());
+        assertEquals(List.of("anthropic"), profile.providerPreferences().only());
+    }
 }

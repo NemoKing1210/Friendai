@@ -17,6 +17,7 @@ import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
 import dev.friendai.agent.llm.provider.LlmProfile;
+import dev.friendai.agent.llm.provider.ProviderPreferences;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
 import dev.friendai.agent.plan.LlmPlanner;
 import dev.friendai.agent.plan.PlanFailure;
@@ -361,5 +362,71 @@ class LlmClientTest {
         schema.add("properties", new JsonObject());
         return new PlannerInput(
                 goal, "", "", "", Optional.empty(), List.of(), "", Map.of("jump", schema), Set.of("jump"));
+    }
+
+    @Test
+    void openRouterProviderPreferencesReachTheWireOnlyForOpenRouterProfiles() throws Exception {
+        HttpClient http = HttpClient.newHttpClient();
+        ProviderRegistry registry = ProviderRegistry.withBuiltins(
+                new HttpTransport(http, Duration.ofSeconds(5), 0, Duration.ofMillis(100)));
+        ProviderPreferences prefs = new ProviderPreferences(true, false, List.of("anthropic"), List.of("deepseek"));
+
+        server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}");
+        LlmClient openRouter = new LlmClient(
+                registry,
+                new LlmProfile(
+                        "openrouter",
+                        "anthropic/claude-sonnet-4",
+                        "k",
+                        server.baseUrl(),
+                        null,
+                        0.7,
+                        512,
+                        0,
+                        ReasoningPolicy.Effort.OFF,
+                        prefs));
+        assertEquals(
+                "hi",
+                openRouter
+                        .complete("SYS", List.of(Message.user("yo")), List.of())
+                        .get()
+                        .text());
+        JsonObject body =
+                JsonParser.parseString(server.requests().get(0).body()).getAsJsonObject();
+        JsonObject provider = body.getAsJsonObject("provider");
+        assertTrue(provider != null, "the OpenRouter body carries provider preferences: " + body);
+        assertTrue(provider.get("require_parameters").getAsBoolean());
+        assertFalse(provider.get("allow_fallbacks").getAsBoolean());
+        assertEquals("anthropic", provider.getAsJsonArray("only").get(0).getAsString());
+        assertEquals("deepseek", provider.getAsJsonArray("ignore").get(0).getAsString());
+
+        server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}");
+        LlmClient other = new LlmClient(
+                registry,
+                new LlmProfile(
+                        "openai_compat",
+                        "m1",
+                        "k",
+                        server.baseUrl(),
+                        null,
+                        0.7,
+                        512,
+                        0,
+                        ReasoningPolicy.Effort.OFF,
+                        prefs));
+        other.complete("SYS", List.of(Message.user("yo")), List.of()).get();
+        JsonObject otherBody =
+                JsonParser.parseString(server.requests().get(1).body()).getAsJsonObject();
+        assertFalse(
+                otherBody.has("provider"), "a non-OpenRouter profile never sends provider preferences: " + otherBody);
+
+        server.enqueue(200, "{\"choices\":[{\"message\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}");
+        LlmClient unset = new LlmClient(
+                registry,
+                new LlmProfile("openrouter", "anthropic/claude-sonnet-4", "k", server.baseUrl(), null, 0.7, 512));
+        unset.complete("SYS", List.of(Message.user("yo")), List.of()).get();
+        JsonObject unsetBody =
+                JsonParser.parseString(server.requests().get(2).body()).getAsJsonObject();
+        assertFalse(unsetBody.has("provider"), "an unset preference leaves the body unchanged: " + unsetBody);
     }
 }

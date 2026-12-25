@@ -20,6 +20,7 @@ import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.model.Usage;
 import dev.friendai.agent.llm.provider.AuthStyle;
 import dev.friendai.agent.llm.provider.Endpoint;
+import dev.friendai.agent.llm.provider.ProviderPreferences;
 import dev.friendai.agent.llm.stream.SseFrames;
 import dev.friendai.agent.llm.stream.StreamAssembly;
 import dev.friendai.llm.http.HttpTransport;
@@ -298,5 +299,45 @@ class OpenAiChatProtocolTest {
                 .has("reasoning_effort"));
         assertFalse(protocol.toWire(base.withAttempt(1024, ReasoningPolicy.Effort.OFF, true, "openai_chat"))
                 .has("reasoning_effort"));
+    }
+
+    @Test
+    void toWireEmitsProviderPreferencesOnlyWhenPresent() {
+        LlmRequest empty = new LlmRequest(
+                "gpt-x",
+                dev.friendai.agent.llm.model.SystemPrompt.of("SYS"),
+                List.of(Message.user("hi")),
+                List.of(),
+                null,
+                1024,
+                false,
+                dev.friendai.agent.llm.RequestTelemetry.NONE,
+                0L,
+                ReasoningPolicy.Effort.OFF,
+                false,
+                "",
+                ProviderPreferences.EMPTY);
+        assertFalse(protocol.toWire(empty).has("provider"), "no preference adds no provider object");
+
+        LlmRequest routed = new LlmRequest(
+                "gpt-x",
+                dev.friendai.agent.llm.model.SystemPrompt.of("SYS"),
+                List.of(Message.user("hi")),
+                List.of(),
+                null,
+                1024,
+                false,
+                dev.friendai.agent.llm.RequestTelemetry.NONE,
+                0L,
+                ReasoningPolicy.Effort.OFF,
+                false,
+                "",
+                new ProviderPreferences(false, true, List.of("anthropic"), List.of("deepseek")));
+        JsonObject body = protocol.toWire(routed);
+        JsonObject provider = body.getAsJsonObject("provider");
+        assertFalse(provider.get("require_parameters").getAsBoolean());
+        assertTrue(provider.get("allow_fallbacks").getAsBoolean());
+        assertEquals("anthropic", provider.getAsJsonArray("only").get(0).getAsString());
+        assertEquals("deepseek", provider.getAsJsonArray("ignore").get(0).getAsString());
     }
 }

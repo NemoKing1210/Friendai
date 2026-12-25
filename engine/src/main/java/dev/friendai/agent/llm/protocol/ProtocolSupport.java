@@ -64,6 +64,31 @@ public final class ProtocolSupport {
         }
     }
 
+    /**
+     * Adds the optional OpenRouter upstream-provider routing object. An empty preference adds nothing so ordinary
+     * wire bodies stay byte-for-byte unchanged; lists are bounded and only non-empty fields are emitted.
+     */
+    public static void applyProviderPreferences(
+            JsonObject target, dev.friendai.agent.llm.provider.ProviderPreferences prefs) {
+        if (target == null || prefs == null || prefs.isEmpty() || target.has("provider")) {
+            return;
+        }
+        JsonObject provider = new JsonObject();
+        if (prefs.requireParameters() != null) provider.addProperty("require_parameters", prefs.requireParameters());
+        if (prefs.allowFallbacks() != null) provider.addProperty("allow_fallbacks", prefs.allowFallbacks());
+        if (!prefs.only().isEmpty()) {
+            JsonArray only = new JsonArray();
+            for (String slug : prefs.only()) only.add(slug);
+            provider.add("only", only);
+        }
+        if (!prefs.ignore().isEmpty()) {
+            JsonArray ignore = new JsonArray();
+            for (String slug : prefs.ignore()) ignore.add(slug);
+            provider.add("ignore", ignore);
+        }
+        if (provider.size() > 0) target.add("provider", provider);
+    }
+
     private static JsonElement jsonValue(Object value) {
         if (value instanceof Map<?, ?> map) {
             JsonObject object = new JsonObject();

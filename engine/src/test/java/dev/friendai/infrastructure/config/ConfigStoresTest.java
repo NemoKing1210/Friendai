@@ -611,4 +611,20 @@ class ConfigStoresTest {
         assertThrows(UnsupportedStoreVersionException.class, ConfigStores.client(path)::load);
         assertEquals(futureClient, Files.readString(path));
     }
+
+    @Test
+    void schema30GainsNoProviderPreferencesAndKeepsProfileData() throws IOException {
+        Path path = dir.resolve("server-30-provider-prefs.json");
+        Files.writeString(path, """
+                {"version":30,"profiles":{"main":{"provider":"openrouter","model":"anthropic/claude-sonnet-4","apiKey":"k","maxTokens":2048}},
+                 "extension":{"kept":true}}
+                """);
+        ServerConfig config = ConfigStores.server(path).load();
+        assertEquals(ServerConfig.VERSION, config.version);
+        assertNull(config.profiles.get("main").providerPreferences, "the optional block stays absent by default");
+        assertEquals("anthropic/claude-sonnet-4", config.profiles.get("main").model);
+        assertEquals(2048, config.profiles.get("main").maxTokens);
+        assertTrue(config.toLlmProfile(k -> null).providerPreferences().isEmpty());
+        assertTrue(config.validate().isEmpty());
+    }
 }
