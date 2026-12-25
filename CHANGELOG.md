@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.4] - 2026-12-25
+
+### Fixed
+- Cancelling one step of a structured plan now reports the applied whole-plan cancellation as a successful edit instead of an error, and the `queue_edit` description warns about that effect; the ended free-time shift is recorded with a typed `CANCELLED` diagnosis instead of an unclear unknown cause.
+
 ## [0.488.3] - 2026-12-25
 
 ### Fixed

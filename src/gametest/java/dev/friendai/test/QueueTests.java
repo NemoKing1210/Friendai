@@ -288,6 +288,34 @@ public final class QueueTests {
 
         ToolResult again = run(tools, "queue_edit", "{\"action\":\"cancel\",\"job\":" + job + "}", ownerCaller);
         h.assertTrue(again.error(), "cancelling a settled id is an error: " + again.content());
+
+        var structuredStep = new QueuedStep(
+                "stay", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of());
+        long structured = coordinator.enqueuePlan(
+                "structured cancel",
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(structuredStep))),
+                PlanOptions.DEFAULT,
+                Map.of("stay", (context, step) -> new StayTask(40)));
+        for (int i = 0; i < 5 && coordinator.queue().jobsOfPlan(structured).isEmpty(); i++) coordinator.tick();
+        h.assertTrue(
+                !coordinator.queue().jobsOfPlan(structured).isEmpty(), "the structured plan emitted its step as a job");
+        long structuredJob =
+                coordinator.queue().jobsOfPlan(structured).getFirst().id();
+        ToolResult wholePlan =
+                run(tools, "queue_edit", "{\"action\":\"cancel\",\"job\":" + structuredJob + "}", ownerCaller);
+        h.assertFalse(
+                wholePlan.error(),
+                "cancelling a structured-plan step is an applied outcome, not an error: " + wholePlan.content());
+        h.assertTrue(
+                wholePlan.content().contains("applied")
+                        && wholePlan.content().contains("structured plan #" + structured)
+                        && wholePlan.content().contains("whole plan was cancelled"),
+                "the outcome names the whole-plan cancellation: " + wholePlan.content());
+        h.assertTrue(
+                coordinator.queue().plan(structured).isEmpty()
+                        || coordinator.queue().planStatus(structured) != dev.friendai.execution.queue.PlanStatus.ACTIVE,
+                "the structured plan really stopped");
         coordinator.stop("test over");
         h.succeed();
     }

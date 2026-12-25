@@ -827,7 +827,8 @@ public final class FreeTimeDriver {
                     summary == null || summary.isBlank() ? "cancelled" : summary,
                     ShiftStopWhen.OWNER_SPOKE,
                     now(),
-                    false);
+                    false,
+                    "CANCELLED");
         }
         facts.invalidate(owner);
         return true;

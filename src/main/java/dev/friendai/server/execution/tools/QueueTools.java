@@ -148,7 +148,7 @@ public final class QueueTools implements FeatureToolContributor {
         registry.registerTool(
                 callerTool(
                         "queue_edit",
-                        "Move, reprioritize, update, replace, retry, skip or cancel queued work. Update changes arguments only on a pending job; a failed job can be retried or replaced in place, keeping the rest of the plan. An update reaches the step that is already admitted: a later repeat iteration runs the plan as it was written. Check queue_show before adding work; do not queue a duplicate while a plan is active or waiting for a decision.",
+                        "Move, reprioritize, update, replace, retry, skip or cancel queued work. Update changes arguments only on a pending job; a failed job can be retried or replaced in place, keeping the rest of the plan. An update reaches the step that is already admitted: a later repeat iteration runs the plan as it was written. Cancelling a job that is a step of a structured plan cancels that whole plan, not only the step. Check queue_show before adding work; do not queue a duplicate while a plan is active or waiting for a decision.",
                         SchemaBuilder.object()
                                 .enumeration(
                                         "action",
@@ -1075,33 +1075,34 @@ public final class QueueTools implements FeatureToolContributor {
     }
 
     /**
-     * Cancels the named plan or job and reports what was cancelled. An unknown or already-finished id is an error, not
-     * a silent success; cancelling one step of a structured plan cancels that whole plan, and the reply says so.
+     * Cancels the named plan or job and reports the applied outcome. An unknown or already-finished id is an error,
+     * not a silent success; cancelling one step of a structured plan cancels that whole plan, and the applied result
+     * names the whole-plan cancellation instead of reporting the successful edit as a failure.
      */
-    private static String cancel(CompanionEntity c, JsonObject args) {
+    private static ToolResult cancel(CompanionEntity c, JsonObject args) {
         var queue = c.executionCoordinator().queue();
         if (args.has("plan")) {
             long planId = args.get("plan").getAsLong();
-            if (queue.plan(planId).isEmpty()) return "unknown plan #" + planId;
+            if (queue.plan(planId).isEmpty()) return error("unknown plan #" + planId);
             c.executionCoordinator().cancelPlan(planId, "cancelled by the LLM");
-            return null;
+            return ToolResult.ok("cancelled plan #" + planId);
         }
-        if (!args.has("job")) return "queue_edit action=cancel needs a job or plan id";
+        if (!args.has("job")) return error("queue_edit action=cancel needs a job or plan id");
         long jobId = args.get("job").getAsLong();
         var job = queue.job(jobId).orElse(null);
-        if (job == null) return "unknown job #" + jobId;
+        if (job == null) return error("unknown job #" + jobId);
         if (dev.friendai.execution.queue.JobQueue.terminal(job)) {
-            return "job #" + jobId + " already finished ("
+            return error("job #" + jobId + " already finished ("
                     + job.state().name().toLowerCase(java.util.Locale.ROOT)
-                    + "); nothing to cancel";
+                    + "); nothing to cancel");
         }
         boolean wholePlan = job.planId() > 0 && c.executionCoordinator().isStructuredPlan(job.planId());
         c.executionCoordinator().cancelJob(jobId, "cancelled by the LLM");
         if (wholePlan) {
-            return "job #" + jobId + " was a step of structured plan #" + job.planId()
-                    + ", so the whole plan was cancelled";
+            return ToolResult.ok("applied: job #" + jobId + " was a step of structured plan #" + job.planId()
+                    + ", so the whole plan was cancelled");
         }
-        return null;
+        return ToolResult.ok("cancelled job #" + jobId);
     }
 
     private static String findDeniedTool(JsonArray nodes, Set<String> denied) {
@@ -1260,8 +1261,7 @@ public final class QueueTools implements FeatureToolContributor {
                     return ToolResult.ok(runner.clearQueue("cleared by the LLM"));
                 }
                 case "cancel" -> {
-                    String cancelled = cancel(c, args);
-                    if (cancelled != null) return error(cancelled);
+                    return cancel(c, args);
                 }
                 case "retry" -> {
                     long id = required(args, "job");

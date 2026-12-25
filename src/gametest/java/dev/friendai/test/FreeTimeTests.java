@@ -4298,6 +4298,59 @@ public class FreeTimeTests {
         });
     }
 
+    @GameTest(maxTicks = 300)
+    public void cancellingAStructuredShiftPlanRecordsATypedCancellationDiagnosis(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long plan = shiftPlan(
+                h,
+                c,
+                "[{\"when\":{\"type\":\"has_item\",\"item\":\"minecraft:stone\",\"count\":64},"
+                        + "\"then\":[{\"tool\":\"wait\",\"args\":{\"seconds\":2}}],"
+                        + "\"else\":[{\"tool\":\"wait\",\"args\":{\"seconds\":2}}]}]");
+        var runner = c.executionCoordinator();
+        for (int i = 0; i < 5; i++) {
+            runner.tick();
+            if (!runner.queue().jobsOfPlan(plan).isEmpty()) break;
+        }
+        h.assertTrue(!runner.queue().jobsOfPlan(plan).isEmpty(), "the structured shift plan emitted a job");
+        long job = runner.queue().jobsOfPlan(plan).getFirst().id();
+        com.google.gson.JsonObject cancel = new com.google.gson.JsonObject();
+        cancel.addProperty("action", "cancel");
+        cancel.addProperty("job", job);
+        var result = GameTestToolRegistry.create(c, () -> 32)
+                .bind(c)
+                .execute(
+                        new ToolCall("cancel", "queue_edit", cancel, cancel.toString(), null),
+                        new dev.friendai.execution.tool.Caller(
+                                owner, "owner", dev.friendai.execution.tool.AccessLevel.OWNER));
+        h.assertFalse(result.error(), "the structured-plan cancel is applied: " + result.content());
+        h.assertTrue(
+                result.content().contains("whole plan was cancelled"),
+                "the applied outcome names the whole-plan cancellation: " + result.content());
+        h.succeedWhen(() -> {
+            runner.tick();
+            var records = durableRecords(h, runtime, runtime.sessions().logRootFor(owner));
+            var end = records.stream()
+                    .filter(record -> LogEvents.SHIFT_END.equals(record.event()))
+                    .findFirst();
+            h.assertTrue(end.isPresent(), "the cancelled shift closes with an end record: " + records);
+            h.assertValueEqual(
+                    "CANCELLED",
+                    end.get().data().get("diagnosisKind"),
+                    "the cancelled shift has a typed diagnosis: " + end.get().data());
+            h.assertFalse(
+                    "UNKNOWN".equals(end.get().data().get("diagnosisKind"))
+                            || "unclear cause".equalsIgnoreCase(end.get().data().getOrDefault("diagnosisDetail", "")),
+                    "the cancelled shift is not diagnosed as unclear: "
+                            + end.get().data());
+            driver(h).stop(owner, "test over");
+        });
+    }
+
     /** A template the queue refuses records the queue's refusal text in the durable shift end. */
     @GameTest(maxTicks = 200)
     public void refusedTemplateRecordsTheQueueReasonInTheShiftEnd(GameTestHelper h) {

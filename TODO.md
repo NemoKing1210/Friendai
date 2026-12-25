@@ -1511,7 +1511,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Prefer food whose source blocks are present in the 24-block scan; admit an Explore fallback only for a locally plausible source or when no present candidate exists (include taiga foods such as `minecraft:sweet_berries`); otherwise refuse with `no-food-source`.
   **Done when.** A `FreeTimePlanGate` unit test with snowy-taiga facts selects a present source or refuses; a scripted `FreeTimeTests` FOOD scenario gets food or a typed refusal without an oak search; compare active ticks and failed shifts with the baseline (715 active ticks, 2 failed shifts).
 
-- [ ] **957. Report structured-plan cancellation as an applied typed outcome and diagnose the cancelled shift.**
+- [x] **957. Report structured-plan cancellation as an applied typed outcome and diagnose the cancelled shift.**
 
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** Cancelling one job of a structured plan succeeds and cancels the whole plan, but `queue_edit` returns a tool error for an applied action, the tool description does not warn that a step cancel kills the plan, and the free-time shift records `diagnosisKind=UNKNOWN`, detail `unclear cause`.
