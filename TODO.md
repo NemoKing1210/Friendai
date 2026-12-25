@@ -1407,7 +1407,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PlannerTests` verifies a stable failing stage does not relaunch on the next idle check and a meaningful revision can retry. In a delayed-provider fixture a valid equivalent preparation is used once across completion, while a changed goal or owner stop drops the answer. Measure duplicate consultations and idle ticks between stages.
 
-- [ ] **946. Generate repair prompts from the exact shape and guard schema they accept.**
+- [x] **946. Generate repair prompts from the exact shape and guard schema they accept.**
 
   **Problem and observable result.** A started-plan repair accepts flat actions, but its prompt still teaches conditionals and repeats and appends the restriction later. Another reply names a supported guard with unusable arguments. Both cases spend a second provider call on avoidable validation errors.
 

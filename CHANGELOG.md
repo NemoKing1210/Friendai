@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.469.0] - 2026-12-24
+
+### Fixed
+- Started-plan repair prompts now use one flat action-only grammar without tree-node instructions, and condition vocabulary lists every accepted field with its JSON type and required flag instead of bare field names.
+
 ## [0.468.0] - 2026-12-24
 
 ### Fixed

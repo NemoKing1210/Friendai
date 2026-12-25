@@ -12,7 +12,8 @@ public enum PlanShape {
     /** Actions, conditionals and repeats, the full plan grammar. */
     TREE(""),
     /** Flat actions only, the shape {@code queue_edit action=replace} accepts. */
-    ACTIONS("Answer with a flat steps array of actions only: this replacement cannot take a conditional or a repeat.");
+    ACTIONS(
+            "Answer with a flat steps array of actions only: every step must be {tool, args, ...} with no nested nodes.");
 
     private final String promptLine;
 
