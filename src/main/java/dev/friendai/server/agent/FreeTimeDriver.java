@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.AutonomousWork;
+import dev.friendai.agent.autonomy.AutonomyBounds;
 import dev.friendai.agent.autonomy.AutonomyFacts;
 import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.AwaySummary;
@@ -57,6 +58,10 @@ import dev.friendai.features.crafting.minecraft.RecipeIndex;
 import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.foundation.companion.CompanionId;
+import dev.friendai.foundation.places.Place;
+import dev.friendai.foundation.places.PlaceKind;
+import dev.friendai.foundation.places.PlaceProtection;
+import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.places.PlaceStore;
 import dev.friendai.server.configuration.ServerSettings;
@@ -74,9 +79,15 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * Runs free time on the server thread: starts it after an idle spell, queues reflexes and fallbacks, keeps the
@@ -166,8 +177,14 @@ public final class FreeTimeDriver {
     private final Set<UUID> seenOnline = new java.util.HashSet<>();
     /** The last decision per owner, for the status line; in memory only, it is not work state. */
     private final Map<UUID, String> lastDecision = new HashMap<>();
-    /** The last development milestone an autonomous shared objective was started for, keyed by owner. */
-    private final Map<UUID, String> developmentObjectives = new HashMap<>();
+    /** Bounded attempts at one autonomous development objective signature, keyed by owner. */
+    private record DevelopmentObjectiveAttempt(String key, int attempts) {}
+
+    private final Map<UUID, DevelopmentObjectiveAttempt> developmentObjectiveAttempts = new HashMap<>();
+    /** How many explicit approved placements one generated milestone objective may carry. */
+    private static final int MAX_DEVELOPMENT_PLACEMENTS = 6;
+    /** How many times one milestone signature may start an autonomous objective before waiting for a change. */
+    private static final int MAX_DEVELOPMENT_ATTEMPTS = 3;
     /** Per-body waiting intervals for diagnostics: reason, opening wall time, last bounded sample time. */
     private record WaitState(String reason, long sinceMillis, long lastSampleMillis) {}
 
@@ -459,7 +476,7 @@ public final class FreeTimeDriver {
     public FreeTime start(CompanionEntity companion, FreeTime.Origin origin, String wish) {
         UUID owner = companion.ownerUuid();
         if (lookahead != null) lookahead.invalidate(owner);
-        developmentObjectives.remove(owner);
+        developmentObjectiveAttempts.remove(owner);
         long now = now();
         String hint = wish == null ? "" : wish.strip();
         if (origin == FreeTime.Origin.COMMAND) {
@@ -588,7 +605,7 @@ public final class FreeTimeDriver {
     public void stop(UUID owner, String reason, ShiftStopWhen stopWhen) {
         if (lookahead != null) lookahead.invalidate(owner);
         invalidatePlanning(owner);
-        developmentObjectives.remove(owner);
+        developmentObjectiveAttempts.remove(owner);
         ServerRuntimeRegistry.find(server)
                 .ifPresent(runtime -> runtime.coordination().stopAutonomousObjective(owner));
         // The owner's own stop is not news to them: the command, the menu or the dismissal is the answer, so no
@@ -1079,7 +1096,7 @@ public final class FreeTimeDriver {
                     development.blocker(),
                     development.completed()));
         }
-        coordinateDevelopmentObjective(owner, state.developmentFor(bodyId), development);
+        coordinateDevelopmentObjective(owner, companion, state.developmentFor(bodyId), development);
         BodyKey bodyKey = new BodyKey(owner, bodyId);
         Long hungerBlock = hungerBlockedWithoutFood.get(bodyKey);
         if (hungerBlock != null && (hungerBlock <= nowMillis || f.foodPoints() > 0)) {
@@ -1447,12 +1464,16 @@ public final class FreeTimeDriver {
     }
 
     /**
-     * Lets two free siblings advance one shared development milestone as complementary queues: one obtains the real
-     * material target and the other places it once that receipt is verified. Only available companions are picked by
-     * the objective dispatch, permissions and owner work stay ahead, and a milestone is started once per state.
+     * Lets two free siblings advance one shared development milestone as a chain of existing mechanisms: a named
+     * supplier obtains the real material quantity, a verified physical handover delivers it to a distinct named
+     * builder, and the builder places it at explicit approved cells near the remembered base. Progress is read back
+     * from resulting facility blocks, and only the remaining deficit is retried under a bounded attempt count.
      */
     private void coordinateDevelopmentObjective(
-            UUID owner, DevelopmentPlan.State state, DevelopmentPlan.Resolution development) {
+            UUID owner,
+            CompanionEntity companion,
+            DevelopmentPlan.State state,
+            DevelopmentPlan.Resolution development) {
         if (state == null
                 || !state.active()
                 || development == null
@@ -1469,42 +1490,208 @@ public final class FreeTimeDriver {
         }
         var runtime = ServerRuntimeRegistry.find(server).orElse(null);
         if (runtime == null) return;
-        if (runtime.companions().loadedForOwner(owner).size() < 2) return;
+        List<CompanionEntity> crew = runtime.companions().loadedForOwner(owner);
+        if (crew.size() < 2) return;
         if (runtime.coordination().hasRunningSharedObjective(owner)) return;
-        String key = milestoneId + ":" + development.milestone().targetItem() + ":"
-                + development.milestone().targetCount();
-        if (key.equals(developmentObjectives.get(owner))) return;
+        List<BlockPos> spots = developmentPlacementSpots(
+                companion,
+                development.milestone(),
+                Math.min(MAX_DEVELOPMENT_PLACEMENTS, development.milestone().targetCount()));
+        if (spots.isEmpty()) return;
+        int wanted = spots.size();
+        String key = milestoneId + ":" + development.milestone().targetItem() + ":" + wanted;
+        var attemptHistory = developmentObjectiveAttempts.get(owner);
+        int attempts = attemptHistory != null && attemptHistory.key().equals(key) ? attemptHistory.attempts() : 0;
+        if (attempts >= MAX_DEVELOPMENT_ATTEMPTS) return;
+        String itemMatcherLabel = dev.friendai.task.inventory.ItemMatcher.parse(
+                        development.milestone().targetItem())
+                .map(dev.friendai.task.inventory.ItemMatcher::label)
+                .orElse(development.milestone().targetItem());
+        CompanionEntity supplier = null;
+        int bestCarried = -1;
+        for (CompanionEntity body : crew) {
+            int carried = 0;
+            for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
+                ItemStack stack = body.inventory().getItem(slot);
+                if (!stack.isEmpty()
+                        && BuiltInRegistries.ITEM
+                                .getKey(stack.getItem())
+                                .toString()
+                                .equals(itemMatcherLabel)) {
+                    carried += stack.getCount();
+                }
+            }
+            if (carried > bestCarried) {
+                bestCarried = carried;
+                supplier = body;
+            }
+        }
+        CompanionEntity builder = null;
+        for (CompanionEntity body : crew) {
+            if (body != supplier) {
+                builder = body;
+                break;
+            }
+        }
+        if (supplier == null || builder == null) return;
+        String supplierName = supplier.getName().getString();
+        String builderName = builder.getName().getString();
         var craftArgs = new JsonObject();
         craftArgs.addProperty("item", development.milestone().targetItem());
-        craftArgs.addProperty("count", development.milestone().targetCount());
-        var placeArgs = new JsonObject();
-        placeArgs.addProperty("block", development.milestone().targetItem());
-        var branches = List.of(
-                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
-                        dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
-                        "obtain " + development.milestone().targetCount() + " "
-                                + development.milestone().targetItem() + " for " + milestoneId,
-                        "",
-                        "obtain_item",
-                        craftArgs,
-                        -1,
-                        development.milestone().targetCount(),
-                        List.of()),
-                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
-                        dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
-                        "place " + development.milestone().targetItem() + " for " + milestoneId,
-                        "",
-                        "place_block",
-                        placeArgs,
-                        0,
-                        0,
-                        List.of()));
+        craftArgs.addProperty("count", wanted);
+        var handoverArgs = new JsonObject();
+        handoverArgs.addProperty("name", builderName);
+        handoverArgs.addProperty("item", development.milestone().targetItem());
+        handoverArgs.addProperty("count", wanted);
+        List<dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch> branches = new ArrayList<>();
+        branches.add(new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                dev.friendai.agent.coordination.TeamObjective.Role.CRAFT,
+                "obtain " + wanted + " " + development.milestone().targetItem() + " for " + milestoneId,
+                supplierName,
+                "obtain_item",
+                craftArgs,
+                -1,
+                wanted,
+                List.of()));
+        branches.add(new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                dev.friendai.agent.coordination.TeamObjective.Role.DELIVER,
+                "hand " + wanted + " " + development.milestone().targetItem() + " from " + supplierName + " to "
+                        + builderName + " for " + milestoneId,
+                supplierName,
+                "share_items",
+                handoverArgs,
+                0,
+                wanted,
+                List.of()));
+        for (int i = 0; i < spots.size(); i++) {
+            BlockPos spot = spots.get(i);
+            var placeArgs = new JsonObject();
+            placeArgs.addProperty("block", development.milestone().targetItem());
+            placeArgs.addProperty("x", spot.getX());
+            placeArgs.addProperty("y", spot.getY());
+            placeArgs.addProperty("z", spot.getZ());
+            branches.add(new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                    dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                    "place " + development.milestone().targetItem() + " at " + spot.getX() + " " + spot.getY() + " "
+                            + spot.getZ() + " for " + milestoneId,
+                    builderName,
+                    "place_block",
+                    placeArgs,
+                    1,
+                    1,
+                    List.of()));
+        }
+        if (branches.size() > 8) return;
         ToolResult started = runtime.coordination()
                 .startAutonomousObjective(
                         owner,
                         "development milestone: " + development.milestone().goal(),
                         branches);
-        if (!started.error()) developmentObjectives.put(owner, key);
+        if (!started.error()) {
+            developmentObjectiveAttempts.put(owner, new DevelopmentObjectiveAttempt(key, attempts + 1));
+        }
+    }
+
+    /**
+     * Deterministic free, supported, usable cells near the remembered base for one milestone's target block. Cells
+     * inside owner places are skipped unless the owner approved that place for autonomous construction, and every
+     * candidate respects the live autonomy travel and approved-place bounds before the objective is generated.
+     */
+    private List<BlockPos> developmentPlacementSpots(
+            CompanionEntity companion, DevelopmentPlan.Milestone milestone, int wanted) {
+        if (wanted <= 0 || !(companion.level() instanceof ServerLevel level)) return List.of();
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return List.of();
+        List<Place> places = placeService.book(companion).all();
+        String dimension = level.dimension().identifier().toString();
+        Place base = null;
+        for (Place place : places) {
+            if (place.dimension().equals(dimension) && place.kind() == PlaceKind.HOUSE) {
+                base = place;
+                break;
+            }
+        }
+        if (base == null) return List.of();
+        BlockPos anchor =
+                new BlockPos(base.anchor().x(), base.anchor().y(), base.anchor().z());
+        Identifier blockId = Identifier.tryParse(milestone.targetItem());
+        if (blockId == null || !BuiltInRegistries.BLOCK.containsKey(blockId)) return List.of();
+        Block block = BuiltInRegistries.BLOCK.getValue(blockId);
+        boolean station = block == Blocks.CRAFTING_TABLE
+                || block == Blocks.FURNACE
+                || block == Blocks.SMOKER
+                || block == Blocks.BLAST_FURNACE
+                || block == Blocks.STONECUTTER;
+        boolean storage = block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST || block == Blocks.BARREL;
+        var policy = AutonomyBounds.Policy.from(config.get().autonomy.toSettings());
+        var player = server.getPlayerList().getPlayer(owner);
+        List<BlockPos> candidates = new ArrayList<>();
+        for (int dx = -6; dx <= 6; dx++) {
+            for (int dz = -6; dz <= 6; dz++) {
+                int horizontal = dx * dx + dz * dz;
+                if (horizontal == 0 || horizontal > 36) continue;
+                for (int dy = 0; dy <= 3; dy++) {
+                    BlockPos pos = anchor.offset(dx, dy, dz);
+                    candidates.add(pos);
+                }
+            }
+        }
+        candidates.sort(java.util.Comparator.<BlockPos>comparingInt(pos -> {
+                    int dx = pos.getX() - anchor.getX();
+                    int dz = pos.getZ() - anchor.getZ();
+                    return dx * dx + dz * dz;
+                })
+                .thenComparingInt(pos -> pos.getY() - anchor.getY())
+                .thenComparingInt(BlockPos::getX)
+                .thenComparingInt(BlockPos::getZ));
+        List<BlockPos> spots = new ArrayList<>();
+        for (BlockPos pos : candidates) {
+            if (spots.size() >= wanted) break;
+            if (!level.hasChunkAt(pos)) continue;
+            if (dev.friendai.task.interact.PlaceSpot.problem(level, pos, companion)
+                    .isPresent()) continue;
+            BlockPos below = pos.below();
+            if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP)) continue;
+            if (dev.friendai.task.interact.PlaceSpot.spotAt(level, pos).isEmpty()) continue;
+            if (player != null && !level.mayInteract(player, pos)) continue;
+            var point = new Pos(pos.getX(), pos.getY(), pos.getZ());
+            if (AutonomyBounds.refusal(policy, places, dimension, point, "place_block") != null) continue;
+            Place blocker = PlaceProtection.blocker(places, dimension, point, "place_block", true)
+                    .orElse(null);
+            if (blocker != null && !namedPlace(policy.buildPlaces(), blocker)) continue;
+            if (station && !hasUsableStance(level, pos)) continue;
+            if (storage && !passable(level, pos.above())) continue;
+            spots.add(pos.immutable());
+        }
+        return List.copyOf(spots);
+    }
+
+    private static boolean namedPlace(List<String> names, Place place) {
+        if (names == null || names.isEmpty() || place == null) return false;
+        if (names.contains(place.name().strip().toLowerCase(java.util.Locale.ROOT))) return true;
+        for (String alias : place.aliases()) {
+            if (alias != null && names.contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasUsableStance(ServerLevel level, BlockPos station) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockPos side = station.relative(direction);
+            if (passable(level, side) && passable(level, side.above()) && solid(level, side.below())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean passable(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+    }
+
+    private static boolean solid(ServerLevel level, BlockPos pos) {
+        var state = level.getBlockState(pos);
+        return !state.isAir() && !state.getCollisionShape(level, pos).isEmpty();
     }
 
     private record VerifiedTemplate(Need need, List<ReflexStep> steps) {}

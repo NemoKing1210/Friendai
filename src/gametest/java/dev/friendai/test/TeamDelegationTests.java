@@ -3335,6 +3335,208 @@ public class TeamDelegationTests {
         });
     }
 
+    /**
+     * A generated development objective binds a real site and quantity, uses distinct supplier and builder with an
+     * observed physical throw and pickup, verifies the placed blocks and retries only the remaining deficit after a
+     * recoverable blocked placement.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void developmentMilestoneObjectiveUsesRealSuppliesHandoverAndVerifiedPlacement(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "objective-sites", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity supplier = manager.summon(owner);
+        CompanionEntity builder = manager.create(owner, "Builder").body().orElseThrow();
+        supplier.inventory().addItem(new ItemStack(Items.TORCH, 4));
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 2, 8));
+        runtime.placeService()
+                .book(supplier)
+                .remember(
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "hut",
+                                dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                "",
+                                supplier.level().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                2,
+                                java.util.Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        runtime.sessions()
+                .setGatewayOverride(
+                        owner.getUUID(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        var driver = runtime.sessions().freeTime();
+        var free = runtime.freeTime();
+        driver.start(supplier, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        free.setDevelopment(
+                owner.getUUID(),
+                supplier.companionId().orElseThrow(),
+                new dev.friendai.agent.autonomy.DevelopmentPlan.State("LIGHTING", System.currentTimeMillis(), "", ""));
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, supplier, System.currentTimeMillis());
+        h.assertTrue(
+                runtime.coordination().hasRunningSharedObjective(owner.getUUID()),
+                "the generated development objective started");
+        var first = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertValueEqual(first.size(), 4, "obtain, handover and one placement per required torch");
+        List<BlockPos> firstTargets = objectivePlacementTargets(first);
+        h.assertValueEqual(firstTargets.size(), 2, "two torches are needed for the two-person crew");
+        BlockPos blockedTarget = firstTargets.getFirst();
+        h.getLevel().setBlockAndUpdate(blockedTarget, Blocks.STONE.defaultBlockState());
+        List<BlockPos> requiredTargets = new ArrayList<>();
+        boolean[] sawDrop = {false};
+        boolean[] sawPickup = {false};
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            supplier.executionCoordinator().tick();
+            builder.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            if (h.getLevel()
+                            .getEntitiesOfClass(
+                                    ItemEntity.class,
+                                    supplier.getBoundingBox().inflate(8),
+                                    entity -> entity.getItem().is(Items.TORCH))
+                            .size()
+                    > 0) {
+                sawDrop[0] = true;
+            }
+            if (builder.inventory().countItem(Items.TORCH) >= 2) sawPickup[0] = true;
+            for (BlockPos target : firstTargets) {
+                h.assertTrue(
+                        !h.getLevel().getBlockState(target).is(Blocks.TORCH) || sawPickup[0],
+                        "a torch was placed before the physical handover was picked up");
+            }
+            if (phase[0] == 0) {
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+                h.assertTrue(sawDrop[0], "the supplier threw real torch drops");
+                h.assertTrue(sawPickup[0], "the builder picked up the handover");
+                h.assertValueEqual(supplier.inventory().countItem(Items.TORCH), 2, "the supplier handed over two");
+                long placed = firstTargets.stream()
+                        .filter(target -> h.getLevel().getBlockState(target).is(Blocks.TORCH))
+                        .count();
+                h.assertValueEqual(placed, 1L, "the blocked placement failed while the other torch placed");
+                h.assertFalse(
+                        runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
+                        "a partial first attempt cannot close the milestone");
+                for (BlockPos target : firstTargets) {
+                    if (h.getLevel().getBlockState(target).is(Blocks.TORCH)) requiredTargets.add(target);
+                }
+                h.getLevel().setBlockAndUpdate(blockedTarget, Blocks.AIR.defaultBlockState());
+                dev.friendai.server.agent.FreeTimeTickTestAccess.tick(
+                        driver, supplier, System.currentTimeMillis() + 120_000L);
+                h.assertTrue(
+                        runtime.coordination().hasRunningSharedObjective(owner.getUUID()),
+                        "the remaining lighting deficit retried in a new objective");
+                var retried = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+                h.assertValueEqual(retried.size(), 3, "only the remaining torch is obtained, handed over and placed");
+                requiredTargets.addAll(objectivePlacementTargets(retried));
+                phase[0] = 1;
+                return;
+            }
+            if (phase[0] == 1) {
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+                h.assertTrue(
+                        runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
+                        "the remaining torch objective completed");
+                for (BlockPos target : requiredTargets) {
+                    h.assertTrue(
+                            h.getLevel().getBlockState(target).is(Blocks.TORCH),
+                            "every required torch stands at its approved site " + target);
+                }
+                h.assertValueEqual(requiredTargets.size(), 2, "two verified torches satisfy the milestone");
+                dev.friendai.server.agent.FreeTimeTickTestAccess.tick(
+                        driver, supplier, System.currentTimeMillis() + 360_000L);
+                var after = free.state(owner.getUUID())
+                        .developmentFor(supplier.companionId().orElseThrow());
+                h.assertTrue(
+                        after == null || !"LIGHTING".equals(after.milestoneId()),
+                        "verified torches advanced the development milestone: " + after);
+                phase[0] = 2;
+            }
+        });
+    }
+
+    /** A successful placement task outside the approved site or in a protected place cannot verify its branch. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void developmentPlacementOutsideApprovedSiteCannotCloseTheObjective(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "objective-wrong-site", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity worker = manager.summon(owner);
+        worker.inventory().addItem(new ItemStack(Items.TORCH, 1));
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 2, 8));
+        runtime.placeService()
+                .book(worker)
+                .remember(
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "hut",
+                                dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                "",
+                                worker.level().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                2,
+                                java.util.Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        BlockPos insideHouse = anchor.east();
+        var args = new JsonObject();
+        args.addProperty("block", "minecraft:torch");
+        args.addProperty("x", insideHouse.getX());
+        args.addProperty("y", insideHouse.getY());
+        args.addProperty("z", insideHouse.getZ());
+        var branches = List.of(new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                "place a torch inside the protected house",
+                worker.getName().getString(),
+                "place_block",
+                args,
+                -1,
+                1,
+                List.of()));
+        ToolResult started = runtime.coordination()
+                .startAutonomousObjective(owner.getUUID(), "development milestone: wrong site", branches);
+        h.assertFalse(started.error(), started.content());
+        h.succeedWhen(() -> {
+            worker.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+            h.assertFalse(
+                    runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
+                    "a placement in a protected place cannot close the objective");
+            h.getLevel().setBlockAndUpdate(insideHouse, Blocks.AIR.defaultBlockState());
+        });
+    }
+
+    private static List<BlockPos> objectivePlacementTargets(
+            List<dev.friendai.agent.coordination.TeamObjective.Branch> branches) {
+        List<BlockPos> targets = new ArrayList<>();
+        for (var branch : branches) {
+            String description = branch.description();
+            if (!description.startsWith("place ")) continue;
+            String[] parts = description.split(" ");
+            int at = -1;
+            for (int i = 0; i < parts.length; i++) {
+                if ("at".equals(parts[i])) {
+                    at = i;
+                    break;
+                }
+            }
+            if (at < 0 || at + 3 >= parts.length) continue;
+            targets.add(new BlockPos(
+                    Integer.parseInt(parts[at + 1]), Integer.parseInt(parts[at + 2]), Integer.parseInt(parts[at + 3])));
+        }
+        return targets;
+    }
+
     private static JsonObject waitArgs(int seconds) {
         JsonObject args = new JsonObject();
         args.addProperty("seconds", seconds);

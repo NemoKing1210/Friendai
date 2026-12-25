@@ -424,10 +424,14 @@ plan; there is no second scheduler.
     construction, gathering and mining places plus the travel limit from the remembered base, checked at plan
     admission (`FreeTimePlanGate`) and at every autonomous interaction/current position (`PlaceGuard`,
     `ExecutionCoordinator`), while owner orders keep their normal access; autonomous free time may also commission a
-    bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
-    supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
-    picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
+    bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: the named
+    supplier obtains the real material quantity, a verified physical handover (`share_items` branch backed by the
+    existing `HandoffRun`) delivers it to a distinct named builder, and one explicit-coordinate `place_block` branch
+    per approved site cell runs after the receipt verifies; a placement counts only when the live block is present at
+    an allowed site, `TeamObjective.admitExternal` tracks the handover branch, and only the remaining deficit is
+    retried under a bounded attempt count; available siblings are picked once per branch, unavailable workers defer
+    with a concrete blocker and are retried on a bounded tick, and `stopAutonomousObjective` cancels only that
+    autonomous board and its jobs; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
     body plays it through the existing gesture path when free and near the giver, honouring idleGestures and a cooldown.
     Navigator pauses PathExecutor terrain edits when a new goal starts a replacement search, keeping safe walking momentum
     while stopping obsolete uncommitted breaks and placements. EntityApproach tries a bounded ring of reachable contact stances when the direct entity position is blocked and

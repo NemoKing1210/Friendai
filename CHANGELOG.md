@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.491.0] - 2026-12-26
+
+### Fixed
+- Shared development milestones now use a named supplier and builder, hand over the real materials physically before placing them at an approved site near the base, verify the resulting blocks and retry only the remaining deficit.
+
 ## [0.490.0] - 2026-12-26
 
 ### Added

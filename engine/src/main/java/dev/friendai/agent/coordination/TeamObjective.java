@@ -148,6 +148,20 @@ public final class TeamObjective {
         return replace(withWorker(branch, worker, jobId), State.ADMITTED, branch.verified(), "");
     }
 
+    /**
+     * Admits a pending branch to one worker for work that runs outside the local job queue, such as an existing direct
+     * physical handover. The prerequisite rule, state and worker binding are the same as an ordinary admission.
+     */
+    public synchronized Branch admitExternal(UUID branchId, CompanionId worker) {
+        Branch branch = require(branchId);
+        if (stopped || branch.terminal()) return branch;
+        if (!prerequisitesVerified(branch)) {
+            return replace(branch, State.BLOCKED, branch.verified(), "waiting for prerequisite");
+        }
+        if (worker == null) return branch;
+        return replace(withWorker(branch, worker, 0L), State.ADMITTED, branch.verified(), "");
+    }
+
     /** Records verified progress from a real receipt; progress never exceeds the branch demand or advances twice. */
     public synchronized Branch verify(UUID branchId, int verified) {
         Branch branch = require(branchId);

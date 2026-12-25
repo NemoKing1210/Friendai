@@ -35,6 +35,25 @@ class TeamObjectiveTest {
     }
 
     @Test
+    void externalAdmissionWaitsForPrerequisitesAndBindsTheWorker() {
+        TeamObjective objective = new TeamObjective(UUID.randomUUID(), "hand over then place");
+        var obtain = objective.add(TeamObjective.Role.CRAFT, "obtain", null, 2);
+        var handover = objective.add(TeamObjective.Role.DELIVER, "hand over", obtain.id(), 2);
+        CompanionId giver = CompanionId.create();
+        assertEquals(
+                TeamObjective.State.BLOCKED,
+                objective.admitExternal(handover.id(), giver).state());
+        objective.admit(obtain.id(), giver, 7L);
+        objective.verify(obtain.id(), 2);
+        var admitted = objective.admitExternal(handover.id(), giver);
+        assertEquals(TeamObjective.State.ADMITTED, admitted.state());
+        assertEquals(giver, admitted.worker());
+        assertEquals(0L, admitted.jobId(), "an external branch has no local job id");
+        objective.verify(handover.id(), 2);
+        assertEquals(TeamObjective.State.VERIFIED, objective.branches().get(1).state());
+    }
+
+    @Test
     void ownerStopCancelsEveryOpenBranch() {
         TeamObjective objective = new TeamObjective(UUID.randomUUID(), "house");
         objective.add(TeamObjective.Role.BUILD, "build", null, 1);

@@ -399,6 +399,11 @@ public final class ServerCoordination {
 
     /** Admits two physical tasks for an authorized same-owner share, without changing either bag. */
     private ToolResult shareBetween(CompanionEntity source, CompanionEntity target, List<HandoffEntry> rawEntries) {
+        return shareBetween(source, target, rawEntries, null);
+    }
+
+    private ToolResult shareBetween(
+            CompanionEntity source, CompanionEntity target, List<HandoffEntry> rawEntries, HandoffRun[] started) {
         UUID owner = source.ownerUuid();
         if (target == null
                 || source == target
@@ -460,7 +465,9 @@ public final class ServerCoordination {
                 HandoffBundle.summary(entries),
                 HandoffBundle.total(entries),
                 ""));
-        startHandoff(source, target, HandoffRun.forTeammates(owner, entries, source.getUUID(), target.getUUID()));
+        HandoffRun run = HandoffRun.forTeammates(owner, entries, source.getUUID(), target.getUUID());
+        if (started != null) started[0] = run;
+        startHandoff(source, target, run);
         return ToolResult.ok("walking over to share " + HandoffBundle.total(entries) + " "
                 + HandoffBundle.summary(entries) + " with " + target.getName().getString()
                 + "; pickup has not happened yet");
@@ -1091,12 +1098,16 @@ public final class ServerCoordination {
         }
     }
 
+    private record ObjectiveHandoff(
+            UUID branchId, CompanionId giver, CompanionId receiver, HandoffRun run, int requested) {}
+
     private static final class ObjectiveRun {
         private final dev.friendai.agent.coordination.TeamObjective board;
         private final List<ObjectiveBranch> branches;
         private final Map<Integer, UUID> branchIds = new LinkedHashMap<>();
         private final Map<JobKey, Integer> jobs = new LinkedHashMap<>();
         private final Map<Integer, Integer> retries = new LinkedHashMap<>();
+        private final Map<Integer, ObjectiveHandoff> handoffs = new LinkedHashMap<>();
         private final String team;
         private final boolean autonomous;
 
@@ -2780,6 +2791,7 @@ public final class ServerCoordination {
         pruneRecentHandoffs(tick);
         tickSwaps(tick);
         tickRelays(tick);
+        tickObjectiveHandoffs();
         retryAutonomousObjectives(tick);
         if (teamRuns.isEmpty()) {
             return;
@@ -4098,6 +4110,10 @@ public final class ServerCoordination {
                 continue;
             }
             CompanionId workerId = worker.companionId().orElseThrow();
+            if (isObjectiveHandoffTool(spec.tool())) {
+                dispatchObjectiveHandoff(owner, run, index, branch, spec, worker, callerName);
+                continue;
+            }
             JsonObject callArgs = objectiveRemainingArgs(spec.args(), branch);
             ToolCall call = new ToolCall("objective-" + branch.id(), spec.tool(), callArgs, callArgs.toString(), null);
             ToolResult started =
@@ -4146,6 +4162,215 @@ public final class ServerCoordination {
                     spec.requested(),
                     0));
         }
+    }
+
+    private static boolean isObjectiveHandoffTool(String tool) {
+        return "share_items".equals(tool);
+    }
+
+    /**
+     * Starts the existing physical handover for a handover branch: the named giver walks over and throws the exact
+     * items, the named receiver must actually pick them up, and the branch is admitted outside the local job queue so
+     * only a full receipt advances its dependents.
+     */
+    private void dispatchObjectiveHandoff(
+            UUID owner,
+            ObjectiveRun run,
+            int index,
+            dev.friendai.agent.coordination.TeamObjective.Branch branch,
+            ObjectiveBranch spec,
+            CompanionEntity giver,
+            String callerName) {
+        JsonObject args = spec.args();
+        String receiverName = args.has("name") && args.get("name").isJsonPrimitive()
+                ? args.get("name").getAsString().strip()
+                : "";
+        var entry = runtime.companions()
+                .roster()
+                .roster()
+                .findByName(owner, receiverName)
+                .orElse(null);
+        CompanionEntity receiver =
+                entry == null ? null : runtime.companions().findById(entry.id()).orElse(null);
+        String item = dev.friendai.execution.BranchEvidence.expectedItem(args);
+        int requested =
+                spec.requested() > 0 ? spec.requested() : dev.friendai.execution.BranchEvidence.requestedCount(args);
+        String refusal = "";
+        if (receiver == null || receiver == giver || !receiver.isAlive() || receiver.isRemoved()) {
+            refusal = "the receiving teammate is not available";
+        } else if (receiver.level() != giver.level()) {
+            refusal = "the companions are in different dimensions";
+        } else if (item.isBlank() || requested <= 0 || requested > HandoffEntry.MAX_COUNT) {
+            refusal = "the handover needs a named item and a bounded quantity";
+        }
+        HandoffRun[] started = new HandoffRun[1];
+        if (refusal.isEmpty()) {
+            ToolResult result = shareBetween(giver, receiver, List.of(new HandoffEntry(item, requested)), started);
+            if (result.error() || started[0] == null) refusal = result.content();
+        }
+        if (!refusal.isEmpty()) {
+            run.board.block(branch.id(), refusal);
+            emitTeam(TeamLogEvents.assignment(
+                    owner,
+                    giver.getUUID(),
+                    sessionOf(owner),
+                    run.team,
+                    "refused",
+                    branch.id(),
+                    giver.companionId().orElse(null),
+                    0L,
+                    spec.description(),
+                    "handover_refused",
+                    requested,
+                    0));
+            return;
+        }
+        CompanionId giverId = giver.companionId().orElseThrow();
+        CompanionId receiverId = receiver.companionId().orElseThrow();
+        var admitted = run.board.admitExternal(branch.id(), giverId);
+        if (admitted.state() != dev.friendai.agent.coordination.TeamObjective.State.ADMITTED) {
+            run.board.block(branch.id(), "the handover could not be admitted");
+            return;
+        }
+        run.handoffs.put(index, new ObjectiveHandoff(branch.id(), giverId, receiverId, started[0], requested));
+        emitTeam(TeamLogEvents.assignment(
+                owner,
+                giver.getUUID(),
+                sessionOf(owner),
+                run.team,
+                "admitted",
+                admitted.id(),
+                giverId,
+                0L,
+                spec.description(),
+                "",
+                requested,
+                0));
+    }
+
+    /** Settles physical handover branches once their throw and pickup receipt has settled. */
+    private void tickObjectiveHandoffs() {
+        if (sharedObjectives.isEmpty()) return;
+        for (UUID owner : new ArrayList<>(sharedObjectives.keySet())) {
+            ObjectiveRun run = sharedObjectives.get(owner);
+            if (run == null || run.handoffs.isEmpty()) continue;
+            boolean changed = false;
+            for (Integer index : new ArrayList<>(run.handoffs.keySet())) {
+                ObjectiveHandoff handoff = run.handoffs.get(index);
+                if (handoff == null || !handoff.run().settled()) continue;
+                run.handoffs.remove(index);
+                changed = true;
+                var branch = run.board.branches().stream()
+                        .filter(row -> row.id().equals(handoff.branchId()))
+                        .findFirst()
+                        .orElse(null);
+                if (branch == null || branch.terminal()) continue;
+                UUID giverUuid = runtime.companions()
+                        .findById(handoff.giver())
+                        .map(CompanionEntity::getUUID)
+                        .orElse(null);
+                if (handoff.run().fullyReceived()) {
+                    run.board.verify(branch.id(), handoff.requested());
+                    emitTeam(TeamLogEvents.outcome(
+                            owner,
+                            giverUuid,
+                            sessionOf(owner),
+                            run.team,
+                            branch.id(),
+                            handoff.giver(),
+                            0L,
+                            "success",
+                            handoff.requested(),
+                            handoff.requested(),
+                            0,
+                            false));
+                } else {
+                    String reason = "the handed-over items were not fully received";
+                    run.board.cancel(branch.id(), reason);
+                    settleDependentBranches(owner, run, branch.id(), reason);
+                    emitTeam(TeamLogEvents.outcome(
+                            owner,
+                            giverUuid,
+                            sessionOf(owner),
+                            run.team,
+                            branch.id(),
+                            handoff.giver(),
+                            0L,
+                            "failed",
+                            handoff.requested(),
+                            branch.verified(),
+                            Math.max(0, handoff.requested() - branch.verified()),
+                            true));
+                }
+                releaseObjectiveBranchReservation(owner, run, index);
+            }
+            if (changed) {
+                dispatchObjective(owner);
+                finishObjectiveIfSettled(owner, run);
+            }
+        }
+    }
+
+    private static boolean isExplicitPlacementBranch(ObjectiveBranch spec) {
+        if (spec == null || !"place_block".equals(spec.tool()) || spec.args() == null) return false;
+        JsonObject args = spec.args();
+        return args.has("block")
+                && args.get("block").isJsonPrimitive()
+                && args.get("block").getAsJsonPrimitive().isString()
+                && numeric(args, "x")
+                && numeric(args, "y")
+                && numeric(args, "z");
+    }
+
+    private static boolean numeric(JsonObject args, String key) {
+        return args.has(key)
+                && args.get(key).isJsonPrimitive()
+                && args.get(key).getAsJsonPrimitive().isNumber();
+    }
+
+    /**
+     * Whether an explicit placement branch's target cell really holds the requested block inside an allowed site for
+     * this autonomous worker. A task success alone never closes the branch when the block is missing or misplaced.
+     */
+    private boolean placementVerified(CompanionId worker, ObjectiveBranch spec) {
+        CompanionEntity body = runtime.companions().findById(worker).orElse(null);
+        if (body == null || !(body.level() instanceof ServerLevel level)) return false;
+        JsonObject args = spec.args();
+        BlockPos at = new BlockPos(
+                args.get("x").getAsInt(),
+                args.get("y").getAsInt(),
+                args.get("z").getAsInt());
+        String block = args.get("block").getAsString().strip().toLowerCase(java.util.Locale.ROOT);
+        if (!level.hasChunkAt(at)) return false;
+        String actual = BuiltInRegistries.BLOCK
+                .getKey(level.getBlockState(at).getBlock())
+                .toString();
+        if (!actual.equals(block)) return false;
+        UUID owner = body.ownerUuid();
+        if (owner == null) return false;
+        var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(
+                runtime.config().autonomy.toSettings());
+        var places = runtime.placeService().book(body).all();
+        var point = new dev.friendai.foundation.spatial.Pos(at.getX(), at.getY(), at.getZ());
+        String dimension = level.dimension().identifier().toString();
+        if (dev.friendai.agent.autonomy.AutonomyBounds.refusal(policy, places, dimension, point, "place_block")
+                != null) {
+            return false;
+        }
+        var blocked = dev.friendai.foundation.places.PlaceProtection.blocker(
+                        places, dimension, point, "place_block", true)
+                .orElse(null);
+        return blocked == null || namedPlace(policy.buildPlaces(), blocked);
+    }
+
+    private static boolean namedPlace(List<String> names, dev.friendai.foundation.places.Place place) {
+        if (names == null || names.isEmpty() || place == null) return false;
+        String wanted = place.name().strip().toLowerCase(java.util.Locale.ROOT);
+        if (names.contains(wanted)) return true;
+        for (String alias : place.aliases()) {
+            if (alias != null && names.contains(alias.strip().toLowerCase(java.util.Locale.ROOT))) return true;
+        }
+        return false;
     }
 
     /** Autonomous objective branches stay inside the owner's live approved travel limits before dispatch. */
@@ -4213,11 +4438,9 @@ public final class ServerCoordination {
                     .roster()
                     .findByName(owner, workerName)
                     .orElse(null);
-            if (entry != null && !busy.contains(entry.id())) {
-                CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
-                if (eligibleObjectiveWorker(body)
-                        && !body.executionCoordinator().stoppedByOrder()) return body;
-            }
+            if (entry == null || busy.contains(entry.id())) return null;
+            CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
+            return eligibleObjectiveWorker(body) && !body.executionCoordinator().stoppedByOrder() ? body : null;
         }
         List<CompanionEntity> candidates = new ArrayList<>();
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
@@ -4451,10 +4674,15 @@ public final class ServerCoordination {
                 .findFirst()
                 .orElse(null);
         if (branch == null) return true;
+        ObjectiveBranch spec = run.branches.get(index);
         boolean success = disposition == TaskDisposition.SUCCESS;
         String blocker = "";
+        if (success && isExplicitPlacementBranch(spec) && !placementVerified(worker, spec)) {
+            success = false;
+            blocker = "the placed block was not verified at the approved site";
+        }
         if (success) {
-            int requested = run.branches.get(index).requested();
+            int requested = spec.requested();
             int already = branch.verified();
             int outstanding = requested > 0 ? Math.max(1, requested - already) : 0;
             // A finished branch is credited only for what its receipt proves: a zero or absent effect leaves it
@@ -4507,10 +4735,12 @@ public final class ServerCoordination {
             }
             branch = updated;
         } else {
-            blocker = workResult
-                    .map(TaskWorkResult::blocker)
-                    .filter(text -> !text.isBlank())
-                    .orElse("task failed");
+            if (blocker.isBlank()) {
+                blocker = workResult
+                        .map(TaskWorkResult::blocker)
+                        .filter(text -> !text.isBlank())
+                        .orElse("task failed");
+            }
             run.board.cancel(branch.id(), blocker);
             releaseObjectiveBranchReservation(owner, run, index);
             settleDependentBranches(owner, run, branch.id(), blocker);
@@ -4532,21 +4762,24 @@ public final class ServerCoordination {
                 Math.max(0, branch.requested() - branch.verified()),
                 !success));
         dispatchObjective(owner);
-        var currentBranches = run.board.branches();
-        if (run.board.complete() || currentBranches.stream().allMatch(row -> row.terminal())) {
-            // Every branch settled: its stock claim is released and the finished run leaves the live map, so a
-            // later objective is admitted and the per-tick renewal stops rescanning its stock.
-            releaseObjectiveReservations(owner, run);
-            emitTeam(TeamLogEvents.objective(
-                    owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), branches.size(), 0));
-            sharedObjectives.remove(owner);
-            if (run.board.complete()) {
-                completedObjectives.add(owner);
-            } else {
-                completedObjectives.remove(owner);
-            }
-        }
+        finishObjectiveIfSettled(owner, run);
         return true;
+    }
+
+    /** Releases a shared objective and emits its terminal event once every branch is verified or cancelled. */
+    private void finishObjectiveIfSettled(UUID owner, ObjectiveRun run) {
+        if (run == null || !sharedObjectives.containsKey(owner)) return;
+        var currentBranches = run.board.branches();
+        if (!run.board.complete() && currentBranches.stream().anyMatch(row -> !row.terminal())) return;
+        releaseObjectiveReservations(owner, run);
+        emitTeam(TeamLogEvents.objective(
+                owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), run.branches.size(), 0));
+        sharedObjectives.remove(owner);
+        if (run.board.complete()) {
+            completedObjectives.add(owner);
+        } else {
+            completedObjectives.remove(owner);
+        }
     }
 
     /**
