@@ -66,6 +66,9 @@ public final class CompanionPickup {
         if (moved > 0) {
             String kind = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
             companion.noteGift(kind, companion.inventory().countItem(stack.getItem()));
+            if (item.getOwner() instanceof ServerPlayer giver) {
+                companion.body().requestGiftNod(giver.getUUID());
+            }
         }
         return moved;
     }

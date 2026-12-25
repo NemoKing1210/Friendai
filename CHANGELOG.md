@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.473.0] - 2026-12-24
+
+### Added
+- After a confirmed owner gift enters the bag, the receiving companion now briefly looks at the nearby giver and nods when it has a free moment; refused or failed pickups never trigger it, repeated drops are rate-limited, and the idle-gesture setting is respected.
+
 ## [0.472.0] - 2026-12-24
 
 ### Fixed

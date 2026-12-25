@@ -2,6 +2,7 @@ package dev.friendai.entity;
 
 import dev.friendai.features.combat.minecraft.CombatController;
 import dev.friendai.foundation.movement.Emotes;
+import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Pose;
@@ -57,6 +58,15 @@ public final class CompanionBody {
     private int idleGestureTicks;
     private int idleGestureCooldown;
     private float idleGestureYaw;
+    /** A short-lived nod owed to the owner whose real gift just entered the bag. */
+    @Nullable
+    private UUID giftNodGiver;
+
+    private int giftNodTicks;
+    private int giftNodCooldown;
+    private static final int GIFT_NOD_WINDOW_TICKS = 80;
+    private static final int GIFT_NOD_COOLDOWN_TICKS = 80;
+    private static final double GIFT_NOD_RANGE = 8.0;
 
     CompanionBody(CompanionEntity companion) {
         this.companion = companion;
@@ -119,6 +129,17 @@ public final class CompanionBody {
     }
 
     /** Whether the companion makes small gestures on its own while it idles beside its owner. */
+    /** Requests one brief nod toward the nearby giver after a confirmed gift pickup; rate-limited and short-lived. */
+    public void requestGiftNod(UUID giver) {
+        if (giver == null || !idleGestures || giftNodCooldown > 0) return;
+        giftNodGiver = giver;
+        giftNodTicks = GIFT_NOD_WINDOW_TICKS;
+    }
+
+    public boolean giftNodPending() {
+        return giftNodGiver != null;
+    }
+
     public boolean idleGestures() {
         return idleGestures;
     }
@@ -182,6 +203,34 @@ public final class CompanionBody {
      * after a gesture is bounded so it stays occasional. Nothing is allocated on an ordinary tick.
      */
     private void tickIdleGesture() {
+        if (giftNodCooldown > 0) giftNodCooldown--;
+        if (giftNodGiver != null) {
+            giftNodTicks--;
+            net.minecraft.server.level.ServerPlayer giver =
+                    companion.level() instanceof net.minecraft.server.level.ServerLevel level
+                                    && level.getServer() != null
+                            ? level.getServer().getPlayerList().getPlayer(giftNodGiver)
+                            : null;
+            boolean present = giver != null
+                    && giver.level() == companion.level()
+                    && giver.distanceTo(companion) <= GIFT_NOD_RANGE;
+            if (giftNodTicks <= 0 || !present || !idleGestures) {
+                giftNodGiver = null;
+            } else if (idleGestureKind == null) {
+                if (!canIdleGesture()) {
+                    giftNodGiver = null;
+                    giftNodCooldown = GIFT_NOD_COOLDOWN_TICKS;
+                } else {
+                    idleGestureKind = Emotes.Kind.NOD;
+                    idleGestureTicks = 0;
+                    idleGestureYaw = dev.friendai.foundation.movement.Facing.yawToward(
+                            giver.getX() - companion.getX(), giver.getZ() - companion.getZ());
+                    giftNodGiver = null;
+                    giftNodCooldown = GIFT_NOD_COOLDOWN_TICKS;
+                }
+            }
+            if (idleGestureKind == null) return;
+        }
         if (idleGestureKind != null && (!idleGestures || !canIdleGesture())) {
             idleGestureKind = null;
             idleGestureTicks = 0;

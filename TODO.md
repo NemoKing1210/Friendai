@@ -1287,7 +1287,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `PathingTests` follows a grounded owner who begins sneaking while the companion is catching up. Verify that automatic following slows, does not initiate a running jump, and resumes ordinary pace after the owner stands. Check that a separate direct movement task is unaffected.
 
-- [ ] **934. Acknowledge a received gift with a small nod.**
+- [x] **934. Acknowledge a received gift with a small nod.**
 
   **Problem and observable result.** Taking an owner gift can earn a pleased expression through the bond ledger when it awards a point. Existing idle nods are random. After a confirmed gift pickup, the receiving companion should briefly look at the nearby giver and nod when it has a free moment. A refused, unreachable or full-inventory pickup should never trigger the gesture.
 

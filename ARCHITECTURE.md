@@ -427,7 +427,9 @@ plan; there is no second scheduler.
     bounded shared objective (`ServerCoordination.startAutonomousObjective`) for a facility milestone: an independent
     supply branch and a dependent placement branch wait on verified `TeamObjective` readiness, available siblings are
     picked once per branch, unavailable workers defer with a concrete blocker and are retried on a bounded tick, and
-    `stopAutonomousObjective` cancels only that autonomous board and its jobs; FollowTask passes the followed body's crouch to MoveHelper and Pace: automatic following near a sneaking owner
+    `stopAutonomousObjective` cancels only that autonomous board and its jobs; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
+    body plays it through the existing gesture path when free and near the giver, honouring idleGestures and a cooldown.
+    FollowTask passes the followed body's crouch to MoveHelper and Pace: automatic following near a sneaking owner
     uses a slower walk and suppresses running jumps until the owner stands, while explicit work stays independent.
     PacePolicy.canRunUp is shared by route admission, run-up requests and PathExecutor takeoff checks so Walk or
     crouching never plans or performs a sprint-only jump. PlannerPrompt renders one internally consistent grammar per PlanShape (flat action-only for started-plan repairs)
