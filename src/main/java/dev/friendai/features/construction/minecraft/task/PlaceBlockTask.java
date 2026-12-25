@@ -29,6 +29,9 @@ import net.minecraft.world.level.block.Blocks;
 /** Places one block from the inventory at the given coordinates, or at a free spot nearby. */
 public final class PlaceBlockTask implements Task {
     private static final int NEARBY_RADIUS = 4;
+    /** How far a station left out by a previous craft still counts as already placed nearby. */
+    private static final int STANDING_STATION_RADIUS = 16;
+
     private final BlockItem item;
     private final BlockPos target;
     private final ItemMatcher matcher;
@@ -99,6 +102,14 @@ public final class PlaceBlockTask implements Task {
     public TaskStatus tick(TaskContext c) {
         var companion = c.companion();
         if (!prepared) {
+            Optional<BlockPos> alreadyStanding = standingStation(c);
+            if (alreadyStanding.isPresent()) {
+                BlockPos existing = alreadyStanding.get();
+                companion.releaseLeasedStation(existing);
+                placedAt = existing;
+                summary = "placed " + itemId() + " at " + coords(existing) + " (already standing there)";
+                return TaskStatus.SUCCESS;
+            }
             if (!hasItem(companion) && !c.canUseCreativeAction(CreativeAction.FREE_MATERIALS)) {
                 summary = "I don't have " + itemId();
                 return TaskStatus.FAILED;
@@ -199,6 +210,27 @@ public final class PlaceBlockTask implements Task {
     @Override
     public String resultSummary() {
         return summary;
+    }
+
+    /**
+     * A station the companion auto-placed for an earlier craft and kept out answers a following place_block for the
+     * same block at that spot instead of failing for a missing carried copy.
+     */
+    private Optional<BlockPos> standingStation(TaskContext c) {
+        if (!(item instanceof BlockItem blockItem)) return Optional.empty();
+        var companion = c.companion();
+        Optional<BlockPos> leased =
+                companion.leasedStationFor(blockItem.getBlock(), c.level().getGameTime());
+        if (leased.isEmpty()) return Optional.empty();
+        BlockPos pos = leased.get();
+        if (!c.level().getBlockState(pos).is(blockItem.getBlock())) return Optional.empty();
+        if (target != null) {
+            if (!target.equals(pos)) return Optional.empty();
+        } else if (companion.blockPosition().distSqr(pos) > STANDING_STATION_RADIUS * STANDING_STATION_RADIUS) {
+            return Optional.empty();
+        }
+        if (PlaceGuard.protects(c, pos)) return Optional.empty();
+        return Optional.of(pos);
     }
 
     private boolean hasItem(dev.friendai.entity.CompanionEntity companion) {

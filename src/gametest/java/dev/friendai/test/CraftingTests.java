@@ -81,6 +81,7 @@ public class CraftingTests {
     private static final int CANOPY_DECK = -24;
     private static final int UNREACHABLE_DECK = 310;
     private static final int TRIM_DECK = -48;
+    private static final int PLACE_STATION_DECK = 312;
 
     /**
      * Station scenes live on separate stone decks away from the shared test grid, each at its own height, so no
@@ -810,6 +811,42 @@ public class CraftingTests {
             h.assertTrue(hasBlock(h, Blocks.CRAFTING_TABLE, 16, BASE_DECK), "the table should be left at the base");
             h.assertTrue(
                     result.summary.contains("and left it there (looks like a base)"), "summary was " + result.summary);
+        });
+    }
+
+    /** A table auto-placed and kept by a craft answers the plan's following place_block for the same block. */
+    @GameTest(maxTicks = 600)
+    public void keptCraftingStationAnswersAFollowingPlaceBlock(GameTestHelper h) {
+        deck(h, 16, PLACE_STATION_DECK);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, PLACE_STATION_DECK + 1, 2);
+        addLogs(c, Items.JUNGLE_LOG, 3);
+        Result first = new Result();
+        Result place = new Result();
+        ExecutionCoordinator runner = craft(c, first, "minecraft:wooden_pickaxe", 1);
+        boolean[] placeStarted = {false};
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (!placeStarted[0]) {
+                h.assertTrue(first.status == TaskStatus.SUCCESS, "craft: " + first.status + " " + first.summary);
+                h.assertValueEqual(
+                        0, c.inventory().countItem(Items.CRAFTING_TABLE), "the table was kept standing for reuse");
+                h.assertTrue(
+                        stationAt(h, Blocks.CRAFTING_TABLE, 16, PLACE_STATION_DECK) != null,
+                        "the crafted table is standing on the deck");
+                placeStarted[0] = true;
+                runner.setEventSink(place);
+                runner.start(
+                        new dev.friendai.features.construction.minecraft.task.PlaceBlockTask(
+                                (net.minecraft.world.item.BlockItem) Items.CRAFTING_TABLE, null),
+                        "place_block");
+                return;
+            }
+            h.assertTrue(
+                    place.status == TaskStatus.SUCCESS,
+                    "the standing table satisfies place_block: " + place.status + " " + place.summary);
+            h.assertFalse(place.summary.contains("don't have"), place.summary);
+            h.assertTrue(place.summary.contains("already standing"), place.summary);
+            h.succeed();
         });
     }
 

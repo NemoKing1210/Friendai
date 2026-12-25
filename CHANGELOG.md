@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.6] - 2026-12-25
+
+### Fixed
+- A crafting table that `craft_item` placed and kept for reuse now satisfies a following `place_block` for the same table instead of failing as a missing item, and `collect_station` walks to and picks up the broken station's drop instead of failing when it lands away from the companion's feet.
+
 ## [0.488.5] - 2026-12-25
 
 ### Fixed

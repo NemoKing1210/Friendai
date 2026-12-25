@@ -7,12 +7,14 @@ import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
-import dev.friendai.task.inventory.DropSettle;
+import dev.friendai.task.inventory.DropCollector;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.block.BlockBreaker;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 /**
  * Walks back to a station the companion placed for a craft and did not need again, and puts it in the inventory. It
@@ -20,13 +22,15 @@ import net.minecraft.world.level.block.state.BlockState;
  * brain.
  */
 public final class CollectStationTask implements Task {
-    /** How long the companion waits for the station's drop to appear and be picked up after the block breaks. */
-    private static final int SETTLE_TICKS = 20;
+    /** How long the companion walks to and collects the station's drop after the block breaks. */
+    private static final int COLLECT_TICKS = 200;
+    /** How far from the broken station its drop may land and still belong to this errand. */
+    private static final int COLLECT_RADIUS = 6;
 
     private final Station station;
     private final BlockPos pos;
     private BlockBreaker breaker;
-    private DropSettle settle;
+    private DropCollector collector;
     private String summary = "";
 
     public CollectStationTask(Station station, BlockPos pos) {
@@ -46,16 +50,29 @@ public final class CollectStationTask implements Task {
 
     @Override
     public TaskStatus tick(TaskContext c) {
-        if (settle != null) {
-            if (!settle.tick(c)) {
+        if (collector != null) {
+            if (collector.tick(c) != DropCollector.State.DONE) {
                 return TaskStatus.RUNNING;
             }
-            int gathered = settle.collected();
-            settle = null;
-            summary = gathered > 0
-                    ? "put the " + station.noun() + " back"
-                    : "broke the " + station.noun() + " at " + coords() + " but the drop did not reach the bag";
-            return gathered > 0 ? TaskStatus.SUCCESS : TaskStatus.FAILED;
+            int gathered = collector.collected();
+            String dropCell = collector.leftovers().stream()
+                    .map(left -> left.cell().toShortString())
+                    .findFirst()
+                    .orElse(coords());
+            collector.stop(c);
+            collector = null;
+            if (gathered > 0) {
+                summary = "put the " + station.noun() + " back";
+                return TaskStatus.SUCCESS;
+            }
+            java.util.Map<String, String> facts = new java.util.LinkedHashMap<>();
+            facts.put("station", station.noun());
+            facts.put("broken_at", coords());
+            facts.put("drop_cell", dropCell);
+            c.decision(dev.friendai.foundation.diagnostics.LogEvents.INVENTORY_DELTA, "station_drop_missed", facts);
+            summary = "broke the " + station.noun() + " at " + coords()
+                    + " but the drop did not reach the bag (drop cell " + dropCell + ")";
+            return TaskStatus.FAILED;
         }
         Block block = Stations.block(station);
         if (breaker == null) {
@@ -81,10 +98,12 @@ public final class CollectStationTask implements Task {
                 breaker.stop(c);
                 breaker = null;
                 String itemId = BuiltInRegistries.ITEM.getKey(block.asItem()).toString();
-                settle = new DropSettle(
-                        SETTLE_TICKS,
-                        DropSettle.INTERACT_RADIUS,
-                        dev.friendai.task.inventory.ItemMatcher.parse(itemId).orElse(null));
+                collector = new DropCollector(
+                        Vec3.atCenterOf(pos),
+                        COLLECT_RADIUS,
+                        ItemMatcher.parse(itemId).orElse(null),
+                        java.util.Set.of(),
+                        COLLECT_TICKS);
                 yield TaskStatus.RUNNING;
             }
             case GONE -> {
@@ -111,7 +130,10 @@ public final class CollectStationTask implements Task {
 
     @Override
     public void stop(TaskContext c) {
-        settle = null;
+        if (collector != null) {
+            collector.stop(c);
+            collector = null;
+        }
         if (breaker != null) {
             breaker.stop(c);
             breaker = null;
@@ -125,7 +147,7 @@ public final class CollectStationTask implements Task {
 
     @Override
     public java.util.List<DebugTarget> debugTargets() {
-        if (settle != null) {
+        if (collector != null) {
             return java.util.List.of();
         }
         DebugAction action = breaker == null ? DebugAction.COLLECT : DebugAction.BREAK;

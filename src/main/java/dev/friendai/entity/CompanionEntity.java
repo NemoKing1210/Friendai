@@ -655,6 +655,27 @@ public class CompanionEntity extends PathfinderMob {
     public StationLease stationLease() {
         return stationLease;
     }
+
+    /** The position of a still-leased station made of {@code block}, if its lease has not run out. */
+    public Optional<BlockPos> leasedStationFor(net.minecraft.world.level.block.Block block, long now) {
+        for (Station station : Station.values()) {
+            if (station == Station.INVENTORY || Stations.block(station) != block) continue;
+            var held = stationLease.held(station, now);
+            if (held.isPresent()) return Optional.of(BlockPos.of(held.getAsLong()));
+        }
+        return Optional.empty();
+    }
+
+    /** Releases the lease for the station standing at {@code pos}; true when one matched. */
+    public boolean releaseLeasedStation(BlockPos pos) {
+        for (StationLease.Kept kept : stationLease.snapshot()) {
+            if (kept.posKey() == pos.asLong()) {
+                stationLease.release(kept.station());
+                return true;
+            }
+        }
+        return false;
+    }
     /** Hunger stages and the self-starting food quest; ticked every 20 server ticks. Not saved. */
     public HungerWatcher hungerWatcher() {
         return hungerWatcher;

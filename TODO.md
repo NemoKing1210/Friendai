@@ -1527,7 +1527,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Run the bounded craft/material simulation on model-authored structured plans before admission (or repair/refuse with an actionable error), and state in the `obtain_item` schema/prompt that `count` is the total to hold, not the shortfall; repair plans should request `recipe need - carried`.
   **Done when.** A queue/planner test admits, repairs or refuses a craft chain with insufficient materials; replay plan 4 shows no first craft failure and a repair that asks for the total needed; compare craft failures (baseline 2) and extra planner calls.
 
-- [ ] **959. Keep the crafting table lifecycle consistent between `craft_item`, `place_block` and `collect_station`.**
+- [x] **959. Keep the crafting table lifecycle consistent between `craft_item`, `place_block` and `collect_station`.**
 
   **Priority:** P2. **Depends on:** none.
   **Problem and observable result.** `craft_item` auto-places a crafting table and keeps it in the world ("left it there for now"), consuming the carried one. A following `place_block` step for the same table then fails with `I don't have minecraft:crafting_table`, failing the plan and shift. Later `collect_station` breaks that table but the drop does not reach the bag.
