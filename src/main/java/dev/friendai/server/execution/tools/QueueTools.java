@@ -148,7 +148,7 @@ public final class QueueTools implements FeatureToolContributor {
         registry.registerTool(
                 callerTool(
                         "queue_edit",
-                        "Move, reprioritize, update, replace, retry, skip or cancel queued work. Update changes arguments only on a pending job; a failed job can be retried or replaced in place, keeping the rest of the plan. An update reaches the step that is already admitted: a later repeat iteration runs the plan as it was written. Cancelling a job that is a step of a structured plan cancels that whole plan, not only the step. Check queue_show before adding work; do not queue a duplicate while a plan is active or waiting for a decision.",
+                        "Move, reprioritize, update, replace, retry, skip or cancel queued work. Update changes arguments only on a pending job; a failed job can be retried or replaced in place, keeping the rest of the plan. An update reaches the step that is already admitted: a later repeat iteration runs the plan as it was written. retry, skip, update, move and replace need job=<id>; retry also accepts plan=<id> when the structured plan has exactly one failed step. Cancelling a job that is a step of a structured plan cancels that whole plan, not only the step. Check queue_show before adding work; do not queue a duplicate while a plan is active or waiting for a decision.",
                         SchemaBuilder.object()
                                 .enumeration(
                                         "action",
@@ -1303,11 +1303,59 @@ public final class QueueTools implements FeatureToolContributor {
                     return cancel(c, args);
                 }
                 case "retry" -> {
-                    long id = required(args, "job");
+                    long id;
+                    Long retriedPlan = null;
+                    if (!args.has("job") && args.has("plan")) {
+                        long planId = args.get("plan").getAsLong();
+                        if (q.plan(planId).isEmpty()) return error("unknown plan #" + planId);
+                        var planJobs = q.jobsOfPlan(planId);
+                        if (!c.executionCoordinator().isStructuredPlan(planId)) {
+                            String named = planJobs.stream()
+                                    .filter(job -> job.state() == JobState.FAILED)
+                                    .map(job -> "job #" + job.id())
+                                    .findFirst()
+                                    .orElse("no failed job");
+                            return error("plan #" + planId + " is not a structured plan; retry needs job=<id>: " + named
+                                    + ".");
+                        }
+                        var failed = planJobs.stream()
+                                .filter(job -> job.state() == JobState.FAILED)
+                                .toList();
+                        if (failed.isEmpty()) {
+                            var stopped = planJobs.stream()
+                                    .filter(job -> job.state() == JobState.SKIPPED || job.state() == JobState.CANCELLED)
+                                    .toList();
+                            if (!stopped.isEmpty()) {
+                                Job job = stopped.getFirst();
+                                return error("plan #" + planId + " has no failed step to retry; job #" + job.id()
+                                        + " is " + job.state().name().toLowerCase(java.util.Locale.ROOT)
+                                        + " and cannot be retried. Run queue_show plan " + planId
+                                        + " to inspect its steps.");
+                            }
+                            return error("plan #" + planId
+                                    + " has no failed step to retry; run queue_show plan " + planId
+                                    + " to inspect its job ids.");
+                        }
+                        if (failed.size() > 1) {
+                            String ids = failed.stream()
+                                    .map(job -> "#" + job.id())
+                                    .reduce((a, b) -> a + ", " + b)
+                                    .orElse("");
+                            return error("plan #" + planId + " has " + failed.size() + " failed steps (" + ids
+                                    + "); pass job=<id> to retry one.");
+                        }
+                        id = failed.getFirst().id();
+                        retriedPlan = planId;
+                    } else {
+                        id = required(args, "job");
+                    }
                     String refusal = retryRefusal(c, q.job(id).orElse(null), all, caller);
                     if (refusal != null) return error(refusal);
                     var r = q.retry(id);
                     if (!r.ok()) return error(r.text());
+                    if (retriedPlan != null) {
+                        return ToolResult.ok("plan #" + retriedPlan + " step job #" + id + " will retry: " + r.text());
+                    }
                 }
                 case "skip" -> {
                     var r = runner.skipJob(required(args, "job"));
@@ -1538,6 +1586,7 @@ public final class QueueTools implements FeatureToolContributor {
      */
     static String missingJobRefusal(String action, JsonObject args) {
         if (args.has("job") || !JOB_ONLY_ACTIONS.contains(action)) return null;
+        if ("retry".equals(action) && args.has("plan")) return null;
         return "queue_edit action=" + action + " needs job=<id>; name the queued job to change. "
                 + "A whole unstarted structured plan can be replaced with plan_patch; once a plan has started its "
                 + "steps cannot be replaced as a whole, so cancel the rest with queue_edit action=cancel plan=<id> "

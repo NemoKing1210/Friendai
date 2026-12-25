@@ -1543,7 +1543,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Count walk-failed attempts/exclusions as bounded attempts with a short no-progress window or full-pass limit; stop with the typed reason once no candidate makes progress instead of relying on the 6000-tick session cap; log per-attempt target and ticks. Keep item 805's multi-candidate retry.
   **Done when.** A mining unit/GameTest with several walk-failed candidates and one reachable picks the reachable quickly; an all-unreachable set fails typed well before `maxTicks`; compare ticks to failure, blocks broken and excluded targets with the baseline (6001 ticks, 3 blocks).
 
-- [ ] **961. Let a retry of a failed structured-plan step name its job without a `queue_show` loop.**
+- [x] **961. Let a retry of a failed structured-plan step name its job without a `queue_show` loop.**
 
   **Priority:** P3. **Depends on:** none.
   **Problem and observable result.** `queue_edit action=retry` accepts only a job id, so a natural `plan=4` retry is refused; the companion then calls `queue_show` three times with changing limits and hits the step limit without retrying. The plan tree shows steps by tool without job ids and the tool description does not say retry/skip/replace need `job`.

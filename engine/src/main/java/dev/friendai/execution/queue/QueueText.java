@@ -152,7 +152,7 @@ public final class QueueText {
                                 .append(reason)
                                 .append(']'));
             }
-            out.append("\ntree: ").append(planTree(plan));
+            out.append("\ntree: ").append(planTree(plan, q.jobsOfPlan(plan.id())));
         }
         List<Job> jobs = q.jobs().stream()
                 .filter(j -> planId == null || j.planId() == planId)
@@ -296,14 +296,23 @@ public final class QueueText {
         return truncate(out.toString(), MAX_SUMMARY_REASON);
     }
 
-    private static String planTree(PlanRecord plan) {
+    private static String planTree(PlanRecord plan, List<Job> jobs) {
         StringBuilder out = new StringBuilder();
+        java.util.Map<String, java.util.ArrayDeque<Long>> ids = new java.util.LinkedHashMap<>();
+        for (Job job : jobs) {
+            ids.computeIfAbsent(job.tool(), tool -> new java.util.ArrayDeque<>())
+                    .add(job.id());
+        }
         appendNodes(
-                out, plan.definition() == null ? List.of() : plan.definition().nodes(), "step");
+                out, plan.definition() == null ? List.of() : plan.definition().nodes(), "step", ids);
         return truncate(out.toString(), 1400);
     }
 
-    private static void appendNodes(StringBuilder out, List<PlanNode> nodes, String prefix) {
+    private static void appendNodes(
+            StringBuilder out,
+            List<PlanNode> nodes,
+            String prefix,
+            java.util.Map<String, java.util.ArrayDeque<Long>> ids) {
         out.append('[');
         for (int i = 0; i < nodes.size() && out.length() < 1400; i++) {
             if (i > 0) out.append(", ");
@@ -314,16 +323,21 @@ public final class QueueText {
                             : prefix + " → step " + (i + 1);
             PlanNode node = nodes.get(i);
             if (node instanceof PlanNode.Action action) {
-                out.append(path).append(':').append(action.step().tool());
+                String tool = action.step().tool();
+                out.append(path).append(':').append(tool);
+                java.util.ArrayDeque<Long> toolIds = ids.get(tool);
+                if (toolIds != null && !toolIds.isEmpty()) {
+                    out.append(" #").append(toolIds.poll());
+                }
             } else if (node instanceof PlanNode.Conditional conditional) {
                 out.append("if(")
                         .append(path)
                         .append(',')
                         .append(conditional.condition().toJson())
                         .append(") then=");
-                appendNodes(out, conditional.thenNodes(), path + " → then");
+                appendNodes(out, conditional.thenNodes(), path + " → then", ids);
                 out.append(" else=");
-                appendNodes(out, conditional.elseNodes(), path + " → else");
+                appendNodes(out, conditional.elseNodes(), path + " → else", ids);
             } else {
                 PlanNode.Repeat repeat = (PlanNode.Repeat) node;
                 out.append("repeat(")
@@ -333,7 +347,7 @@ public final class QueueText {
                         .append(",cap=")
                         .append(repeat.maxIterations())
                         .append(") body=");
-                appendNodes(out, repeat.body(), path + " → repeat");
+                appendNodes(out, repeat.body(), path + " → repeat", ids);
             }
         }
         out.append(']');

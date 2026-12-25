@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.8] - 2026-12-25
+
+### Changed
+- `queue_edit` now accepts `plan=<id>` to retry the single failed step of a structured plan, names the job id in its result or refusal when there is more than one choice, and the queue plan tree shows the live job id beside each step; the tool description states which actions need `job=<id>`.
+
 ## [0.488.7] - 2026-12-25
 
 ### Fixed

@@ -128,6 +128,9 @@ class QueueToolsTest {
 
         assertNull(QueueTools.missingJobRefusal("replace", jobNamed), "a named job is not refused");
         assertNull(QueueTools.missingJobRefusal("priority", planOnly), "priority changes a whole plan by itself");
+        assertNull(
+                QueueTools.missingJobRefusal("retry", planOnly),
+                "retry with a plan id names the unique failed step itself");
         String refusal = QueueTools.missingJobRefusal("replace", planOnly);
 
         assertTrue(refusal.contains("action=replace"), refusal);

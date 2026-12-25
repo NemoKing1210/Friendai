@@ -514,6 +514,49 @@ public final class QueueTests {
         return tools.execute(new ToolCall("queue-test", name, args, json, null), caller);
     }
 
+    /** A structured plan with one failed step retries by plan id and shows that job id in the plan tree. */
+    @GameTest(maxTicks = 120)
+    public void queueEditRetriesUniqueFailedStructuredPlanStepByPlanId(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Caller ownerCaller = new Caller(owner, "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        var coordinator = companion.executionCoordinator();
+        var step = new QueuedStep(
+                "wait", new JsonObject(), null, List.of(), GuardAction.WAIT, FailurePolicy.ASK, 1, List.of());
+        long structured = coordinator.enqueuePlan(
+                "retry structured",
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
+                PlanOptions.DEFAULT,
+                Map.of("wait", (context, ignored) -> new dev.friendai.features.interaction.minecraft.task.WaitTask(40)));
+        for (int i = 0; i < 5 && coordinator.queue().jobsOfPlan(structured).isEmpty(); i++) coordinator.tick();
+        h.assertTrue(
+                !coordinator.queue().jobsOfPlan(structured).isEmpty(), "the structured plan emitted its step as a job");
+        long jobId = coordinator.queue().jobsOfPlan(structured).getFirst().id();
+        coordinator.queue().failPermanently(jobId, "test failure");
+
+        ToolResult retried =
+                run(tools, "queue_edit", "{\"action\":\"retry\",\"plan\":" + structured + "}", ownerCaller);
+        h.assertFalse(retried.error(), "retrying by plan id succeeds: " + retried.content());
+        h.assertTrue(
+                retried.content().contains("job #" + jobId),
+                "the applied retry names the retried job: " + retried.content());
+        h.assertValueEqual(
+                coordinator.queue().job(jobId).orElseThrow().state(),
+                JobState.PENDING,
+                "the failed step is pending again");
+
+        ToolResult shown = run(tools, "queue_show", "{\"plan\":" + structured + "}", ownerCaller);
+        h.assertFalse(shown.error(), shown.content());
+        h.assertTrue(
+                shown.content().contains("wait #" + jobId), "the plan tree shows the live job id: " + shown.content());
+        coordinator.stop("test over");
+        h.succeed();
+    }
+
     /** A model-written craft chain is checked against the carried bag before admission, not on its first tick. */
     @GameTest(maxTicks = 120)
     public void queueAddPrefilightsACraftChainAgainstCarriedMaterials(GameTestHelper h) {
