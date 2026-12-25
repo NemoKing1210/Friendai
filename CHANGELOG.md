@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.487.0] - 2026-12-24
+
+### Changed
+- Shared-objective branch dispatch now chooses among eligible workers by expected completion and handover cost — distance to the branch target, carried tool condition, demonstrated work experience and stable roster order — instead of taking the first loaded sibling, so a nearer equipped or experienced worker gets the leg and unavailable or worn workers no longer block a feasible alternative.
+
 ## [0.486.0] - 2026-12-24
 
 ### Performance

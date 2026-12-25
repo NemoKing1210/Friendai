@@ -3979,8 +3979,8 @@ public final class ServerCoordination {
                 continue;
             }
             CompanionEntity worker = run.autonomous
-                    ? autonomousObjectiveWorker(owner, spec.workerName(), run)
-                    : objectiveWorker(owner, spec.workerName());
+                    ? autonomousObjectiveWorker(owner, spec.workerName(), run, spec)
+                    : objectiveWorker(owner, spec.workerName(), spec);
             if (worker == null) {
                 boolean alreadyBlocked = branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
                         && OBJECTIVE_WORKER_UNAVAILABLE.equals(branch.blocker());
@@ -4106,7 +4106,8 @@ public final class ServerCoordination {
         return true;
     }
 
-    private CompanionEntity autonomousObjectiveWorker(UUID owner, String workerName, ObjectiveRun run) {
+    private CompanionEntity autonomousObjectiveWorker(
+            UUID owner, String workerName, ObjectiveRun run, ObjectiveBranch spec) {
         // A stopped sibling is never restarted by an autonomous objective; only new owner work releases its stop.
         Set<CompanionId> busy = new HashSet<>();
         for (var branch : run.board.branches()) {
@@ -4127,15 +4128,16 @@ public final class ServerCoordination {
                         && !body.executionCoordinator().stoppedByOrder()) return body;
             }
         }
+        List<CompanionEntity> candidates = new ArrayList<>();
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
             CompanionId id = body.companionId().orElse(null);
             if (id == null || busy.contains(id)) continue;
-            if (eligibleObjectiveWorker(body) && !body.executionCoordinator().stoppedByOrder()) return body;
+            if (eligibleObjectiveWorker(body) && !body.executionCoordinator().stoppedByOrder()) candidates.add(body);
         }
-        return null;
+        return bestObjectiveWorker(owner, spec, candidates);
     }
 
-    private CompanionEntity objectiveWorker(UUID owner, String workerName) {
+    private CompanionEntity objectiveWorker(UUID owner, String workerName, ObjectiveBranch spec) {
         var roster = runtime.companions().roster().roster();
         if (workerName != null && !workerName.isBlank()) {
             var entry = roster.findByName(owner, workerName).orElse(null);
@@ -4143,10 +4145,113 @@ public final class ServerCoordination {
             CompanionEntity body = runtime.companions().findById(entry.id()).orElse(null);
             return eligibleObjectiveWorker(body) ? body : null;
         }
+        List<CompanionEntity> candidates = new ArrayList<>();
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
-            if (eligibleObjectiveWorker(body)) return body;
+            if (eligibleObjectiveWorker(body)) candidates.add(body);
+        }
+        return bestObjectiveWorker(owner, spec, candidates);
+    }
+
+    /**
+     * The eligible worker with the lowest expected completion and handover cost for one branch: distance to the
+     * branch target, carried tool condition, demonstrated experience and roster order as a stable tie-break.
+     */
+    private CompanionEntity bestObjectiveWorker(UUID owner, ObjectiveBranch spec, List<CompanionEntity> candidates) {
+        if (candidates.isEmpty()) return null;
+        CompanionEntity best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (CompanionEntity body : candidates) {
+            double score = objectiveWorkerScore(owner, body, spec);
+            if (best == null || score < bestScore - 1.0e-6) {
+                best = body;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    private double objectiveWorkerScore(UUID owner, CompanionEntity body, ObjectiveBranch spec) {
+        double score = 0.0;
+        if (spec != null) {
+            net.minecraft.world.phys.Vec3 target = objectiveBranchTarget(body, spec);
+            if (target != null) {
+                score += Math.sqrt(body.distanceToSqr(target)) * 0.5;
+            }
+            String tool = spec.tool() == null ? "" : spec.tool().toLowerCase(java.util.Locale.ROOT);
+            var category = WorkExperience.categoryOf(tool);
+            if (category != null && body.companionId().isPresent()) {
+                score -= runtime.memory()
+                                .book(owner)
+                                .companionExperience(body.companionId().get())
+                                .level(category)
+                        * 2.0;
+            }
+            score += objectiveToolPenalty(body, tool);
+        }
+        return score;
+    }
+
+    private net.minecraft.world.phys.Vec3 objectiveBranchTarget(CompanionEntity body, ObjectiveBranch spec) {
+        if (spec == null || spec.args() == null) return null;
+        var args = spec.args();
+        if (args.has("x")
+                && args.has("y")
+                && args.has("z")
+                && args.get("x").isJsonPrimitive()
+                && args.get("y").isJsonPrimitive()
+                && args.get("z").isJsonPrimitive()) {
+            try {
+                return new net.minecraft.world.phys.Vec3(
+                        args.get("x").getAsDouble(),
+                        args.get("y").getAsDouble(),
+                        args.get("z").getAsDouble());
+            } catch (RuntimeException ignored) {
+                return null;
+            }
+        }
+        if (args.has("place") && args.get("place").isJsonPrimitive()) {
+            String name = args.get("place").getAsString();
+            for (var place : runtime.placeService().book(body).all()) {
+                if (place.name().equalsIgnoreCase(name)
+                        || place.aliases().stream().anyMatch(alias -> alias.equalsIgnoreCase(name))) {
+                    return new net.minecraft.world.phys.Vec3(
+                            place.anchor().x() + 0.5,
+                            place.anchor().y(),
+                            place.anchor().z() + 0.5);
+                }
+            }
         }
         return null;
+    }
+
+    private static double objectiveToolPenalty(CompanionEntity body, String tool) {
+        net.minecraft.tags.TagKey<net.minecraft.world.item.Item> needed = null;
+        if (tool.startsWith("mine") || tool.startsWith("dig") || tool.equals("excavate")) {
+            needed = net.minecraft.tags.ItemTags.PICKAXES;
+        } else if (tool.contains("fell")
+                || tool.contains("wood")
+                || tool.equals("chop_tree")
+                || tool.equals("collect_wood")) {
+            needed = net.minecraft.tags.ItemTags.AXES;
+        } else if (tool.startsWith("attack") || tool.equals("defend") || tool.equals("protect")) {
+            needed = net.minecraft.tags.ItemTags.SWORDS;
+        } else if (tool.startsWith("farm") || tool.startsWith("till") || tool.startsWith("harvest")) {
+            needed = net.minecraft.tags.ItemTags.HOES;
+        }
+        if (needed == null) return 0.0;
+        double bestCondition = -1.0;
+        net.minecraft.tags.TagKey<net.minecraft.world.item.Item> wanted = needed;
+        for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
+            var stack = body.inventory().getItem(slot);
+            if (stack.isEmpty() || !stack.is(wanted)) continue;
+            double condition = !stack.isDamageableItem() || stack.getMaxDamage() <= 0
+                    ? 1.0
+                    : (stack.getMaxDamage() - stack.getDamageValue()) / (double) stack.getMaxDamage();
+            bestCondition = Math.max(bestCondition, condition);
+        }
+        if (bestCondition < 0.0) return 5_000.0;
+        if (bestCondition < 0.05) return 2_000.0;
+        return (1.0 - bestCondition) * 40.0;
     }
 
     private static boolean eligibleObjectiveWorker(CompanionEntity body) {
