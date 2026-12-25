@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.31] - 2026-12-25
+
+### Fixed
+- A conditional plan whose productive steps were all skipped is no longer archived as successful, so a dependent plan waiting for its completion does not start without verified work; optional omissions after verified required work still count as success.
+
 ## [0.488.30] - 2026-12-25
 
 ### Fixed

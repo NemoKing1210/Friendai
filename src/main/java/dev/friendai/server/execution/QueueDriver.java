@@ -626,8 +626,10 @@ public final class QueueDriver {
         List<Job> finishedJobs = queue.jobsOfPlan(id);
         List<TaskWorkResult> collected = structuredWork.remove(id);
         TaskWorkResult merged = mergeWork(collected, workResult.orElse(null));
+        boolean productiveStructuredWork = true;
         if (plan.cursor() != null) {
             boolean executed = finishedJobs.stream().anyMatch(job -> job.state() == JobState.DONE);
+            productiveStructuredWork = executed;
             if (terminal == TaskDisposition.SUCCESS && !executed) {
                 // A structured plan whose every action was omitted (or whose branch emitted none) ends at the cursor,
                 // but it verified no effect: settle the shift on that fact instead of crediting success.
@@ -645,7 +647,7 @@ public final class QueueDriver {
         } else if (workResult.isEmpty() && merged != null) {
             workResult = Optional.of(merged);
         }
-        queue.archivePlan(id, terminal == TaskDisposition.SUCCESS, full);
+        queue.archivePlan(id, terminal == TaskDisposition.SUCCESS && productiveStructuredWork, full);
         factories.entrySet().removeIf(entry -> queue.job(entry.getKey()).isEmpty());
         structuredFactories.remove(id);
         structuredWork.remove(id);

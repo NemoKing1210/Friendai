@@ -961,4 +961,90 @@ public final class ConditionalPlansTests {
             }
         };
     }
+
+    /** A structured plan whose productive actions all skipped must not satisfy a dependent plan_done guard. */
+    @GameTest(maxTicks = 120)
+    public void aPlanWithNothingDoneDoesNotReleaseAPlanDoneDependent(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        QueuedStep skipped = new QueuedStep(
+                "needs_diamond",
+                new JsonObject(),
+                null,
+                List.of(new Guard.HasItem("minecraft:diamond", 1)),
+                GuardAction.SKIP,
+                FailurePolicy.ASK,
+                1,
+                List.of());
+        long first = runner.enqueuePlan(
+                "skip everything",
+                new PlanDefinition(List.of(new PlanNode.Action(skipped))),
+                PlanOptions.DEFAULT,
+                Map.of("needs_diamond", (context, when) -> resultTask("needs_diamond", "should not run")));
+        java.util.concurrent.atomic.AtomicInteger dependentStarts = new java.util.concurrent.atomic.AtomicInteger();
+        QueuedStep dependent = new QueuedStep(
+                "after_plan",
+                new JsonObject(),
+                null,
+                List.of(new Guard.PlanDone(first)),
+                GuardAction.WAIT,
+                FailurePolicy.ASK,
+                1,
+                List.of());
+        runner.enqueuePlan(
+                "dependent plan",
+                new PlanDefinition(List.of(new PlanNode.Action(dependent))),
+                PlanOptions.DEFAULT,
+                Map.of("after_plan", (context, when) -> new Task() {
+                    @Override
+                    public String type() {
+                        return "after_plan";
+                    }
+
+                    @Override
+                    public void start(TaskContext context) {
+                        dependentStarts.incrementAndGet();
+                    }
+
+                    @Override
+                    public TaskStatus tick(TaskContext context) {
+                        return TaskStatus.SUCCESS;
+                    }
+
+                    @Override
+                    public void stop(TaskContext context) {}
+
+                    @Override
+                    public String describe() {
+                        return "after_plan";
+                    }
+
+                    @Override
+                    public String resultSummary() {
+                        return "done";
+                    }
+                }));
+        h.succeedWhen(() -> {
+            runner.tick();
+            var archived = runner.queue().archives().stream()
+                    .filter(archive -> archive.id() == first)
+                    .findFirst()
+                    .orElse(null);
+            if (archived == null) return;
+            h.assertFalse(archived.success(), "a plan with nothing done must not be archived as successful");
+            h.assertValueEqual(dependentStarts.get(), 0, "the dependent plan must not start");
+            var saved = QueueSave.decode(QueueSave.encode(runner.queue(), 0), QueueLimits.DEFAULTS)
+                    .orElseThrow();
+            var reloaded = saved.queue().archives().stream()
+                    .filter(archive -> archive.id() == first)
+                    .findFirst()
+                    .orElseThrow();
+            h.assertFalse(reloaded.success(), "the no-work outcome survives a reload");
+            h.assertTrue(
+                    runner.queue().plans().stream().anyMatch(plan -> plan.goal().equals("dependent plan")),
+                    "the dependent plan stays waiting");
+            runner.stop("test cleanup");
+        });
+    }
 }
