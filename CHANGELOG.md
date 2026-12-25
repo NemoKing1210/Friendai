@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.25] - 2026-12-25
+
+### Changed
+- Companions can share bounded, expiring route observations with same-owner siblings; a live blocked entrance hides that remembered site while the sibling chooses an eligible alternative, an opening observation supersedes the old report, and expiry, dimension and owner-book scope stay isolated.
+
 ## [0.488.24] - 2026-12-25
 
 ### Changed

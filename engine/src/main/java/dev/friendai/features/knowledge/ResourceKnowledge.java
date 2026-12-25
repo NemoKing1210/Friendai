@@ -3,6 +3,7 @@ package dev.friendai.features.knowledge;
 import dev.friendai.features.knowledge.search.SearchCoverage;
 import dev.friendai.features.knowledge.search.SearchLedger;
 import dev.friendai.features.knowledge.travel.TrailGraph;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.spatial.Pos;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -30,6 +31,13 @@ public final class ResourceKnowledge {
     private final Map<String, Set<Long>> byBlockId = new HashMap<>();
     private final Set<Long> pinned = new HashSet<>();
     private final Map<ResourceObservation.Location, ContainerObservation> containers = new LinkedHashMap<>();
+
+    /** Runtime, bounded shared route/world observations scoped by owner book, source and expiry. */
+    private static final int MAX_SHARED_OBSERVATIONS = 128;
+
+    private static final int MAX_SHARED_NOTE = 160;
+    private static final int MAX_SHARED_KIND = 32;
+    private final Map<String, SharedObservation> sharedObservations = new LinkedHashMap<>();
     private SearchCoverage searchCoverage = new SearchCoverage();
     private SearchLedger searchLedger = new SearchLedger();
     private TrailGraph trails = new TrailGraph();
@@ -71,6 +79,35 @@ public final class ResourceKnowledge {
         /** A legacy observation whose slot counts were not recorded. */
         public ContainerObservation(ResourceObservation.Location location, Map<String, Integer> items, long tick) {
             this(location, items, tick, "", 0, 0);
+        }
+    }
+
+    /**
+     * One scoped observation a companion shares with the owner's other companions: what was seen, where, in which
+     * dimension, by whom, when it was seen and when it expires. A later observation at the same key supersedes it,
+     * including an opening that clears an earlier blocked report.
+     */
+    public record SharedObservation(
+            String kind,
+            String dimension,
+            Pos location,
+            CompanionId source,
+            long observedTick,
+            long expiresAt,
+            boolean blocked,
+            String note) {
+        public SharedObservation {
+            kind = kind == null || kind.isBlank() ? "route" : kind.strip().toLowerCase(java.util.Locale.ROOT);
+            dimension = dimension == null ? "" : dimension.strip();
+            note = note == null ? "" : note.strip();
+            if (kind.length() > MAX_SHARED_KIND) throw new IllegalArgumentException("shared observation kind too long");
+            if (dimension.isEmpty()) throw new IllegalArgumentException("shared observation dimension");
+            Objects.requireNonNull(location, "location");
+            Objects.requireNonNull(source, "source");
+            if (observedTick < 0 || expiresAt <= observedTick) {
+                throw new IllegalArgumentException("shared observation expiry must be after its observation tick");
+            }
+            if (note.length() > MAX_SHARED_NOTE) throw new IllegalArgumentException("shared observation note too long");
         }
     }
 
@@ -145,6 +182,54 @@ public final class ResourceKnowledge {
 
     public void invalidateContainer(ResourceObservation.Location location) {
         if (containers.remove(location) != null) revision++;
+    }
+
+    /**
+     * Shares one bounded, expiring observation in this owner's book. A newer observation for the same kind,
+     * dimension and position replaces the older report, so opening a blocked route supersedes it; expired rows are
+     * pruned and the table stays bounded.
+     */
+    public void shareObservation(SharedObservation observation) {
+        Objects.requireNonNull(observation, "observation");
+        advance(observation.observedTick());
+        sharedObservations.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= observation.observedTick());
+        String key = sharedKey(observation.kind(), observation.dimension(), observation.location());
+        sharedObservations.remove(key);
+        while (sharedObservations.size() >= MAX_SHARED_OBSERVATIONS) {
+            sharedObservations.remove(sharedObservations.keySet().iterator().next());
+        }
+        sharedObservations.put(key, observation);
+        revision++;
+    }
+
+    /** Live shared observations in one dimension, oldest first; expired rows are not returned. */
+    public List<SharedObservation> sharedObservations(String dimension, long now) {
+        if (dimension == null || dimension.isBlank()) return List.of();
+        List<SharedObservation> live = new ArrayList<>();
+        for (SharedObservation observation : sharedObservations.values()) {
+            if (observation.dimension().equals(dimension) && observation.expiresAt() > now) {
+                live.add(observation);
+            }
+        }
+        return List.copyOf(live);
+    }
+
+    /** Whether a live shared report marks this exact position blocked in the dimension. */
+    public boolean blockedAt(String dimension, Pos location, long now) {
+        if (dimension == null || location == null) return false;
+        for (SharedObservation observation : sharedObservations.values()) {
+            if (observation.blocked()
+                    && observation.expiresAt() > now
+                    && observation.dimension().equals(dimension)
+                    && observation.location().equals(location)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String sharedKey(String kind, String dimension, Pos location) {
+        return kind + "|" + dimension + "|" + location.x() + "," + location.y() + "," + location.z();
     }
 
     /** Records direct evidence only; returns -1 when configured caps defer this observation. */

@@ -1183,7 +1183,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Rank the bounded set of eligible workers in existing dispatch, using readiness, travel, tool condition, availability and transfer effort. Preserve authority and stable tie-breaking. Rerank only uncommitted work when conditions change.
   **Done when.** `TeamDelegationTests` assigns a mine leg to an equipped worker near the mine and a station leg to a worker near base. After varying only the miner's availability or tool condition, the assignment changes to a feasible worker or names the blocker. Verify actual delivered items and elapsed ticks against the same roster-order baseline.
 
-- [ ] **923. Share scoped, expiring world observations across teammates.**
+- [x] **923. Share scoped, expiring world observations across teammates.**
   **Priority.** P2. Depends on 916 for evidence freshness and verification.
   **Problem and observable result.** A useful observation such as a blocked farm entrance should inform the next worker, with enough context to avoid treating stale reports as permanent world state.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/CompanionPerception.java:64,135`, `engine/src/main/java/dev/friendai/features/acquisition/WorldFacts.java`, and `engine/src/main/java/dev/friendai/features/knowledge/ResourceSite.java`.

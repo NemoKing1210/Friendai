@@ -581,6 +581,12 @@ public final class ResourceCandidates {
                 ResourceSite site = found.site();
                 if (!verifiable(site)) continue;
                 Pos approach = site.approach();
+                if (book.blockedAt(dimension, approach, now)
+                        || site.members().stream().anyMatch(pos -> book.blockedAt(dimension, pos, now))) {
+                    // Another sibling's live, scoped report marks this route or site blocked; choose an eligible
+                    // alternative until a newer observation supersedes the report.
+                    continue;
+                }
                 double dx = approach.x() - companion.getX();
                 double dz = approach.z() - companion.getZ();
                 double dy = Math.abs(approach.y() - companion.getY());

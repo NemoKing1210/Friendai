@@ -3408,4 +3408,81 @@ public class TeamDelegationTests {
         h.assertFalse(allowed.error(), "stopping releases exactly the objective's reservation: " + allowed.content());
         h.succeed();
     }
+
+    /** A live sibling route report hides one remembered site until an opening report supersedes it. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void sharedRouteObservationHidesBlockedSiteUntilOpened(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-observations", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(owner);
+        CompanionEntity second = manager.create(owner, "Second").body().orElseThrow();
+        var context = new dev.friendai.task.TaskContext(first, h.getLevel());
+        var book = context.ownerKnowledge();
+        long now = h.getLevel().getServer().overworld().getGameTime();
+        String dimension = h.getLevel().dimension().identifier().toString();
+        BlockPos firstPos = first.blockPosition().offset(5, 0, 5);
+        BlockPos secondPos = first.blockPosition().offset(-5, 0, -5);
+        long firstSite = book.observe(
+                new dev.friendai.features.knowledge.ResourceObservation(
+                        "minecraft:oak_log",
+                        new dev.friendai.features.knowledge.ResourceObservation.Location(
+                                dimension,
+                                new dev.friendai.foundation.spatial.Pos(
+                                        firstPos.getX(), firstPos.getY(), firstPos.getZ())),
+                        new dev.friendai.foundation.spatial.Pos(
+                                second.blockPosition().getX(),
+                                second.blockPosition().getY(),
+                                second.blockPosition().getZ()),
+                        now),
+                "minecraft:oak_log");
+        long secondSite = book.observe(
+                new dev.friendai.features.knowledge.ResourceObservation(
+                        "minecraft:oak_log",
+                        new dev.friendai.features.knowledge.ResourceObservation.Location(
+                                dimension,
+                                new dev.friendai.foundation.spatial.Pos(
+                                        secondPos.getX(), secondPos.getY(), secondPos.getZ())),
+                        new dev.friendai.foundation.spatial.Pos(
+                                second.blockPosition().getX(),
+                                second.blockPosition().getY(),
+                                second.blockPosition().getZ()),
+                        now),
+                "minecraft:oak_log");
+        var before = runtime.resourceCandidates().plannerCandidates(second, 4).stream()
+                .map(dev.friendai.features.acquisition.ResourceCandidate::siteId)
+                .toList();
+        h.assertTrue(before.contains(firstSite) && before.contains(secondSite), "both sites are offered: " + before);
+        h.assertTrue(first.companionId().isPresent() && second.companionId().isPresent(), "both ids exist");
+        book.shareObservation(new dev.friendai.features.knowledge.ResourceKnowledge.SharedObservation(
+                "route",
+                dimension,
+                new dev.friendai.foundation.spatial.Pos(firstPos.getX(), firstPos.getY(), firstPos.getZ()),
+                first.companionId().orElseThrow(),
+                now,
+                now + 600,
+                true,
+                "farm entrance blocked"));
+        var blocked = runtime.resourceCandidates().plannerCandidates(second, 4).stream()
+                .map(dev.friendai.features.acquisition.ResourceCandidate::siteId)
+                .toList();
+        h.assertTrue(blocked.contains(secondSite), "the alternate site stays eligible: " + blocked);
+        h.assertFalse(blocked.contains(firstSite), "the sibling report hides the blocked entrance: " + blocked);
+        book.shareObservation(new dev.friendai.features.knowledge.ResourceKnowledge.SharedObservation(
+                "route",
+                dimension,
+                new dev.friendai.foundation.spatial.Pos(firstPos.getX(), firstPos.getY(), firstPos.getZ()),
+                second.companionId().orElseThrow(),
+                now + 10,
+                now + 700,
+                false,
+                "entrance opened"));
+        var reopened = runtime.resourceCandidates().plannerCandidates(second, 4).stream()
+                .map(dev.friendai.features.acquisition.ResourceCandidate::siteId)
+                .toList();
+        h.assertTrue(reopened.contains(firstSite), "opening the entrance supersedes the stale report: " + reopened);
+        h.succeed();
+    }
 }
