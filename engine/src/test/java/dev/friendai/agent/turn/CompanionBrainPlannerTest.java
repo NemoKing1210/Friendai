@@ -1056,4 +1056,45 @@ class CompanionBrainPlannerTest {
         assertEquals(List.of("Working on the steps.", "Starting it."), speaker.said);
         assertEquals(2, gateway.requests.size(), "the late proposal opens one follow-up turn");
     }
+
+    @Test
+    void anUnrelatedBackgroundFailureDoesNotDiscardAHeldDetachedProposal() {
+        port.answer = new CompletableFuture<>();
+        gateway.enqueue(calls("Let me work that out.", planRequest("p1", false)));
+        gateway.enqueue(text("Noted."));
+        gateway.enqueue(text("Starting on it."));
+        gateway.enqueue(text("Noted."));
+
+        brain.post(said("do something complex"));
+        assertEquals(List.of("Let me work that out."), speaker.said);
+        brain.post(new BrainEvent.TaskFinished(7, 99L, 0L, "mine_tools", false, "unrelated branch failed", ""));
+        port.answer.complete(proposal());
+
+        assertEquals(1, port.appliedFor.size(), "an unrelated failure must not discard the accepted order");
+    }
+
+    @Test
+    void aRelevantFailureStillInvalidatesAHeldDetachedProposalAndReachesTheModel() {
+        port.answer = new CompletableFuture<>();
+        gateway.enqueue(calls("Let me work that out.", planRequest("p1", false)));
+        gateway.enqueue(text("Noted."));
+        gateway.enqueue(text("That work failed, so I will check the queue."));
+        gateway.enqueue(text("Noted."));
+
+        brain.post(said("do something complex"));
+        brain.post(new BrainEvent.TaskFinished(7, 0L, 0L, "go_to", false, "no safe route", ""));
+        port.answer.complete(proposal());
+
+        assertTrue(port.appliedFor.isEmpty(), "a relevant owner-order failure invalidates the stale proposal");
+        assertTrue(
+                speaker.said.contains("That work failed, so I will check the queue."),
+                "the relevant blocker reaches the model through the follow-up: " + speaker.said);
+        assertTrue(
+                gateway.requests.stream()
+                        .flatMap(request -> request.messages().stream())
+                        .anyMatch(message -> message.text() != null
+                                && message.text().contains("relevant task failed")
+                                && message.text().contains("go_to")),
+                "the follow-up carries the relevant failure detail");
+    }
 }

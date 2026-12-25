@@ -194,6 +194,12 @@ public final class CompanionBrain {
     /** Failed execution events seen so far; a detached plan whose request predates one is stale. */
     private long executionFailures;
 
+    /** Bounded recent execution failures with their plan/goal scope, for relevance checks after detachment. */
+    private record FailureRecord(long planId, long goalId, String toolName, String summary) {}
+
+    private long failureSequence;
+    private final Map<Long, FailureRecord> recentFailures = new LinkedHashMap<>();
+
     /** Owner player lines accepted so far; a detached show-only proposal is stale once a newer line arrives. */
     private long ownerPlayerLines;
 
@@ -633,6 +639,13 @@ public final class CompanionBrain {
                     incidents.cancelled();
                 } else {
                     executionFailures++;
+                    failureSequence++;
+                    recentFailures.put(
+                            failureSequence,
+                            new FailureRecord(task.planId(), task.goalId(), task.toolName(), task.summary()));
+                    while (recentFailures.size() > 64) {
+                        recentFailures.remove(recentFailures.keySet().iterator().next());
+                    }
                     incidents.failed(task.planId(), task.toolName(), task.summary(), task.extra());
                 }
             }
@@ -1974,6 +1987,10 @@ public final class CompanionBrain {
         final Runnable withhold;
         final boolean fallbackAck;
         final long failuresAtStart;
+        final long failureSequenceAtStart;
+        final Set<Long> planScope;
+        final Set<Long> goalScope;
+        final boolean ownerOrderTurn;
         final long ownerLinesAtRequest;
         boolean settled;
         boolean detached;
@@ -1987,6 +2004,10 @@ public final class CompanionBrain {
                 Runnable withhold,
                 boolean fallbackAck,
                 long failuresAtStart,
+                long failureSequenceAtStart,
+                Set<Long> planScope,
+                Set<Long> goalScope,
+                boolean ownerOrderTurn,
                 long ownerLinesAtRequest) {
             this.ackText = ackText;
             this.raw = raw;
@@ -1996,6 +2017,10 @@ public final class CompanionBrain {
             this.withhold = withhold;
             this.fallbackAck = fallbackAck;
             this.failuresAtStart = failuresAtStart;
+            this.failureSequenceAtStart = failureSequenceAtStart;
+            this.planScope = planScope == null ? Set.of() : Set.copyOf(planScope);
+            this.goalScope = goalScope == null ? Set.of() : Set.copyOf(goalScope);
+            this.ownerOrderTurn = ownerOrderTurn;
             this.ownerLinesAtRequest = ownerLinesAtRequest;
         }
     }
@@ -2061,6 +2086,10 @@ public final class CompanionBrain {
                         () -> {},
                         false,
                         executionFailures,
+                        failureSequence,
+                        turnPlanIds,
+                        turnGoalIds,
+                        turnKind == TurnKind.PLAYER && !socialTurn,
                         turnOwnerLines);
         future.whenComplete((proposal, error) -> scheduler.execute(() -> {
             boolean detached = heldAck.detached;
@@ -2156,9 +2185,18 @@ public final class CompanionBrain {
                     new PlannerAttempt(subject, 1, "fallback", "proposal-replaced", durationMs, 0L)));
             return;
         }
-        if (executionFailures != ack.failuresAtStart) {
+        FailureRecord relevantFailure = relevantFailureSince(ack);
+        if (relevantFailure != null) {
             observe(o -> o.onPlannerAttempt(
                     new PlannerAttempt(subject, 1, "fallback", "new-execution-outcome", durationMs, 0L)));
+            String blocker = relevantFailure.toolName().isBlank() ? "a relevant task" : relevantFailure.toolName();
+            String detail = relevantFailure.summary().isBlank() ? "" : ": " + relevantFailure.summary();
+            post(new BrainEvent.PlanFollowUp(
+                    "A relevant task failed while the plan for this order was being prepared (" + blocker + detail
+                            + "), so the proposal was not started. Check the current work before acting.",
+                    ack.audience,
+                    ack.playerName,
+                    proposeOnly));
             return;
         }
         String note = applyPlanOutcome(ack.caller, subject, proposeOnly, troubledPlan, durationMs, proposal, error);
@@ -2167,6 +2205,26 @@ public final class CompanionBrain {
             return;
         }
         post(new BrainEvent.PlanFollowUp(note, ack.audience, ack.playerName, proposeOnly));
+    }
+
+    /**
+     * Whether an execution failure since the detached request is relevant to the order/goal/plan it answers. An
+     * unrelated background failure on another plan must not discard a valid proposal; a same-plan or same-goal failure
+     * (or a stand-alone owner-order failure) still invalidates it and reaches the model through the follow-up.
+     */
+    private FailureRecord relevantFailureSince(RequestPlanAck ack) {
+        for (var entry : recentFailures.entrySet()) {
+            if (entry.getKey() <= ack.failureSequenceAtStart) continue;
+            FailureRecord record = entry.getValue();
+            if (record.planId() > 0) {
+                if (ack.planScope.contains(record.planId())
+                        || (record.goalId() > 0 && ack.goalScope.contains(record.goalId()))) return record;
+                continue;
+            }
+            if (record.goalId() > 0 && ack.goalScope.contains(record.goalId())) return record;
+            if (ack.ownerOrderTurn) return record;
+        }
+        return null;
     }
 
     /**
@@ -3206,6 +3264,10 @@ public final class CompanionBrain {
                             withhold,
                             !anyCallFailed && raw.isBlank(),
                             executionFailures,
+                            failureSequence,
+                            turnPlanIds,
+                            turnGoalIds,
+                            turnKind == TurnKind.PLAYER && !socialTurn,
                             turnOwnerLines));
             return;
         }

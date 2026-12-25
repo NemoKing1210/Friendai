@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.34] - 2026-12-25
+
+### Fixed
+- A detached planner proposal is no longer discarded by an unrelated background job failure on the same companion; only failures tied to the consulted order, goal or plan invalidate it, and a relevant blocker now reaches the model once with its concrete detail.
+
 ## [0.488.33] - 2026-12-25
 
 ### Fixed
