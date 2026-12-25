@@ -403,11 +403,28 @@ public final class QueueDriver {
         GuardFacts facts = coordinator.facts();
         skipUnmet(facts);
         Optional<Job> ready = next(facts);
-        PlanRecord plan = nextStructuredPlan().orElse(null);
-        if (plan == null || (ready.isPresent() && plan.priority() <= ready.get().priority())) return ready;
-        advanceStructuredPlan(plan.id(), new PlanInterpreter.ActionResult.None());
-        skipUnmet(facts);
-        return next(facts);
+        java.util.Set<Long> considered = new java.util.HashSet<>();
+        // One dispatch may inspect several structured plans: a higher-priority tree waiting for unknown world
+        // evidence must not starve another runnable tree on every poll. Each tree gets at most one interpreter step
+        // here, priority among executable work stays strict, and a tree whose fact is still unavailable keeps its
+        // cursor and is reconsidered when the evidence changes.
+        while (true) {
+            PlanRecord plan = nextStructuredPlan(considered).orElse(null);
+            if (plan == null
+                    || (ready.isPresent() && plan.priority() <= ready.get().priority())) return ready;
+            considered.add(plan.id());
+            PlanInterpreter.Event event =
+                    advanceStructuredPlanEvent(plan.id(), new PlanInterpreter.ActionResult.None(), Optional.empty());
+            if (event instanceof PlanInterpreter.Event.EmitAction) {
+                skipUnmet(facts);
+                return next(facts);
+            }
+            if (event instanceof PlanInterpreter.Event.Undecided undecided) {
+                noticeUndecided(plan, undecided.reason() + " at " + undecided.path());
+                continue;
+            }
+            ready = next(facts);
+        }
     }
 
     public Job nextGuardSkip(GuardFacts facts) {
@@ -438,10 +455,15 @@ public final class QueueDriver {
     }
 
     public Optional<PlanRecord> nextStructuredPlan() {
+        return nextStructuredPlan(Set.of());
+    }
+
+    private Optional<PlanRecord> nextStructuredPlan(Set<Long> skip) {
         PlanRecord selected = null;
         boolean anyHolds = queue.hasHolds();
         GuardFacts facts = anyHolds ? coordinator.facts() : null;
         for (PlanRecord plan : queue.plans()) {
+            if (skip.contains(plan.id())) continue;
             if (plan.cursor() == null
                     || !plan.cursor().pendingActionPath().isEmpty()
                     || plan.cursor().stack().isEmpty()) continue;
@@ -456,6 +478,15 @@ public final class QueueDriver {
         return Optional.ofNullable(selected);
     }
 
+    private void noticeUndecided(PlanRecord plan, String reason) {
+        String bounded = QueueText.truncate("waiting for " + reason, QueueText.MAX_BLOCKED_REASON);
+        if (bounded.equals(blockedPlans.get(plan.id()))) return;
+        blockedPlans.put(plan.id(), bounded);
+        PlanInterpreter.Remaining remaining = PlanInterpreter.remaining(plan, 0, coordinator.planFacts(plan));
+        coordinator.publishPlanBlocked(
+                plan.id(), plan.goal(), 0L, "", bounded, remaining.actions(), remaining.exact(), Optional.empty());
+    }
+
     boolean isStructuredPlan(long planId) {
         return queue.plan(planId)
                 .map(plan -> plan.definition() != null && plan.cursor() != null)
@@ -467,18 +498,24 @@ public final class QueueDriver {
     }
 
     void advanceStructuredPlan(long planId, PlanInterpreter.ActionResult result, Optional<TaskWorkResult> workResult) {
+        advanceStructuredPlanEvent(planId, result, workResult);
+    }
+
+    private PlanInterpreter.Event advanceStructuredPlanEvent(
+            long planId, PlanInterpreter.ActionResult result, Optional<TaskWorkResult> workResult) {
         if (workResult.isPresent()) throughputRecord(planId, workResult.get());
         PlanRecord plan = queue.plan(planId).orElse(null);
-        if (plan == null || plan.cursor() == null) return;
+        if (plan == null || plan.cursor() == null) return null;
         var transition = advance(plan.definition(), plan.cursor(), coordinator.planFacts(plan), result);
         queue.updatePlanCursor(planId, transition.cursor());
         if (transition.event() instanceof PlanInterpreter.Event.EmitAction emit) {
+            blockedPlans.remove(planId);
             QueuedStep action = emit.step();
             PlanStepFactory factory = planFactory(planId, action.tool());
             if (factory == null) {
                 queue.cancelPlan(planId);
                 finishPlan(planId, "task factory is unavailable for " + action.tool() + " at " + emit.path(), false);
-                return;
+                return transition.event();
             }
             // A step re-emitted from a tree free time drafted may be a building step the switch has since withheld. The
             // interpreter only runs the action once it is emitted, so the plan ends with the refusal instead of
@@ -486,7 +523,7 @@ public final class QueueDriver {
             if (!autonomyAllows(planId, action.tool(), builds(action.tool()))) {
                 String refusal = AutonomousWork.refusal(action.tool());
                 finishPlan(planId, refusal, false);
-                return;
+                return transition.event();
             }
             CreativeActionContext actionContext =
                     coordinator.actionContext(action.principal(), action.creativeSensitive());
@@ -494,7 +531,7 @@ public final class QueueDriver {
             if (!factory.authorized(taskContext, action)) {
                 queue.cancelPlan(planId);
                 finishPlan(planId, "access to " + action.tool() + " was revoked at " + emit.path(), false);
-                return;
+                return transition.event();
             }
             try {
                 coordinator.requireCreativeAuthorization(action.principal(), action.creativeSensitive());
@@ -518,13 +555,16 @@ public final class QueueDriver {
                 finishPlan(planId, "could not emit action at " + emit.path() + ": " + exception.getMessage(), false);
             }
         } else if (transition.event() instanceof PlanInterpreter.Event.Complete) {
+            blockedPlans.remove(planId);
             finishPlan(planId, "conditional plan completed", true);
         } else if (transition.event() instanceof PlanInterpreter.Event.Failed failed) {
+            blockedPlans.remove(planId);
             queue.cancelPlan(planId);
             finishPlan(planId, failed.path() + ": " + failed.reason(), false);
         }
         // An Undecided event keeps the updated cursor and emits nothing: the plan waits until the fact it needs can be
         // read, and the plan row says which one.
+        return transition.event();
     }
 
     void skipUnmet(GuardFacts facts) {

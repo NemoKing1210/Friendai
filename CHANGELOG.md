@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.488.37] - 2026-12-25
+
+### Fixed
+- A runnable conditional plan no longer waits forever behind a higher-priority plan whose condition is still missing world evidence; the waiting plan keeps its place, publishes its missing fact, and resumes once the evidence is known.
+
 ## [0.488.36] - 2026-12-25
 
 ### Added

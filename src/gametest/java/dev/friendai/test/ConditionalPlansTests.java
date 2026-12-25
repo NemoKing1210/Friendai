@@ -765,6 +765,53 @@ public final class ConditionalPlansTests {
         h.succeed();
     }
 
+    @GameTest(maxTicks = 200)
+    public void aWaitingHighPriorityTreeDoesNotStarveAnotherStructuredTree(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ExecutionCoordinator runner = companion.executionCoordinator();
+        List<String> started = new ArrayList<>();
+        var site = companion.blockPosition().offset(2048, 0, 0);
+        long waiting = runner.enqueuePlan(
+                "waits for distant stone",
+                new PlanDefinition(
+                        List.of(new PlanNode.Conditional(stoneAt(site), List.of(action("waiting_action")), List.of()))),
+                new PlanOptions(5, FailurePolicy.ASK, 0),
+                Map.of("waiting_action", recorder("waiting_action", started)));
+        runner.enqueuePlan(
+                "runnable tree",
+                new PlanDefinition(List.of(action("runnable_action"))),
+                new PlanOptions(1, FailurePolicy.ASK, 0),
+                Map.of("runnable_action", recorder("runnable_action", started)));
+        for (int i = 0; i < 8; i++) runner.tick();
+
+        h.assertValueEqual(
+                started,
+                List.of("runnable_action"),
+                "the runnable tree runs while the higher-priority tree awaits evidence: " + started);
+        h.assertTrue(runner.queue().plan(waiting).isPresent(), "the waiting tree keeps its place");
+        h.assertTrue(
+                runner.queue()
+                        .plan(waiting)
+                        .orElseThrow()
+                        .cursor()
+                        .selectedBranches()
+                        .isEmpty(),
+                "neither branch was committed while the fact was unknown");
+        h.assertTrue(
+                QueueText.show(runner.queue(), new CompanionGuardFacts(companion), null, 10, false)
+                        .contains("cannot tell yet whether"),
+                "the waiting plan exposes the missing fact");
+
+        h.getLevel().setBlock(site, Blocks.STONE.defaultBlockState(), 3);
+        for (int i = 0; i < 12; i++) runner.tick();
+        h.assertValueEqual(
+                started,
+                List.of("runnable_action", "waiting_action"),
+                "the waiting tree resumes once the fact is known: " + started);
+        h.succeed();
+    }
+
     private static void enqueueLogBranch(ExecutionCoordinator runner, List<String> started, Guard logNearby) {
         runner.enqueuePlan(
                 "is a log nearby",
