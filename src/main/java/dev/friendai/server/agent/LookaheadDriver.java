@@ -174,6 +174,12 @@ final class LookaheadDriver {
         }
     }
 
+    /** Whether this body has a background lookahead planning request in flight. */
+    boolean planningInFlight(UUID owner, CompanionId companion) {
+        ActiveRequest active = requests.get(owner);
+        return active != null && companion != null && companion.equals(active.companion());
+    }
+
     private void check(UUID owner, CompanionEntity companion, long wallNow, ServerConfig cfg) {
         CompanionSession session = brains.sessionFor(companion).orElse(null);
         var runner = companion.executionCoordinator();

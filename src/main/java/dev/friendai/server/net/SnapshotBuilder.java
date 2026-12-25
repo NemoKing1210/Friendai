@@ -144,6 +144,11 @@ public final class SnapshotBuilder {
         CompanionEntity c = companion.get();
         TurnPhase turnPhase =
                 shownId.flatMap(brains::brainOf).map(CompanionBrain::turnPhase).orElse(TurnPhase.IDLE);
+        if (turnPhase == TurnPhase.IDLE && shownId != null && brains.planningInFlight(owner, shownId.orElse(null))) {
+            // A detached, lookahead or free-time planner consultation is real pending planning even when the body
+            // has no running turn; ready previews remain a separate pendingPlanView.
+            turnPhase = TurnPhase.PLANNING;
+        }
         Feeling feeling = feelingOf(runtime, owner, c);
         return new CompanionSnapshot(
                 true,

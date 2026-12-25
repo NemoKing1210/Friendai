@@ -457,6 +457,13 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 new ConversationExtractionCoordinator(server, memory, gateways, () -> this.config, transcripts::book);
         emitStreamStart(fileLog instanceof dev.friendai.debug.LogWriterService writer ? writer.boot() : "");
     }
+    /** Whether a background planning request for this body (free time or lookahead) is still pending. */
+    public boolean planningInFlight(UUID owner, dev.friendai.foundation.companion.CompanionId companion) {
+        if (owner == null || companion == null) return false;
+        if (freeTime.planningInFlight(owner, companion)) return true;
+        return lookahead != null && lookahead.planningInFlight(owner, companion);
+    }
+
     /** Free time: the companion working on its own. */
     public FreeTimeDriver freeTime() {
         return freeTime;

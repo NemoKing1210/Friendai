@@ -1447,7 +1447,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
 
   **Done when.** `CompanionBrainPlannerTest` covers an already applied silent repair, a repair that still needs a queue action and an explicit owner acknowledgement. Compare post-admission call count, schema characters and time to release the turn. Preserve queue state and stale-result handling.
 
-- [ ] **950. Show a real pending planning request even when the companion is idle.**
+- [x] **950. Show a real pending planning request even when the companion is idle.**
 
   **Problem and observable result.** The companion can stand idle for a long time while a background planner or a detached consultation runs. The menu exposes the single running turn's phase and a ready approval card, so a pending background request may look like an ordinary idle body. Show the real planning status in the companion menu and clear it promptly when the request settles.
 

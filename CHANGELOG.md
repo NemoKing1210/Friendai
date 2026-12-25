@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.482.0] - 2026-12-24
+
+### Changed
+- The companion menu's planning status now reflects real pending background planning even while the body is idle: detached owner consultations, lookahead requests and free-time planner requests show the existing planning phase and clear as soon as the request settles, while ready previews stay distinct and active task status is preserved.
+
 ## [0.481.0] - 2026-12-24
 
 ### Changed

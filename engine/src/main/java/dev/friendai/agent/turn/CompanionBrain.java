@@ -781,7 +781,9 @@ public final class CompanionBrain {
      * cooldown between turns is idle too: it waits on the clock, not on a provider.
      */
     public TurnPhase turnPhase() {
-        return thinking ? turnPhase : TurnPhase.IDLE;
+        if (thinking) return turnPhase;
+        if (!detachedPlanners.isEmpty()) return TurnPhase.PLANNING;
+        return TurnPhase.IDLE;
     }
 
     /** A turn is pending while a request runs, events wait, or the post-turn cooldown has not elapsed. */
