@@ -1909,4 +1909,68 @@ public class PlannerTests {
                 "a valid repair tree is admitted");
         h.succeed();
     }
+
+    /** A fresh build order admits its bounded supplies stage and keeps the original construction obligation. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void aFreshBuildOrderAdmitsItsSuppliesStageAndKeepsTheRemainingGoal(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionSessions brains = state.sessions();
+        AtomicInteger asked = new AtomicInteger();
+        brains.setPlannerOverride(player.getUUID(), input -> {
+            asked.incrementAndGet();
+            JsonArray steps = new JsonArray();
+            JsonObject step = new JsonObject();
+            step.addProperty("tool", "jump");
+            steps.add(step);
+            var action = new dev.friendai.execution.queue.QueuedStep(
+                    "jump",
+                    new JsonObject(),
+                    null,
+                    List.of(),
+                    dev.friendai.execution.queue.GuardAction.WAIT,
+                    null,
+                    1,
+                    List.of());
+            var stage = new dev.friendai.agent.goal.GoalStage(
+                    "gather oak logs for the house",
+                    new dev.friendai.execution.queue.Guard.HasItem("minecraft:oak_log", 4));
+            return CompletableFuture.completedFuture(new PlanProposal(
+                    new dev.friendai.execution.queue.PlanDefinition(
+                            List.of(new dev.friendai.execution.queue.PlanNode.Action(action))),
+                    steps,
+                    "gather the building logs first",
+                    "four oak logs are ready",
+                    0,
+                    "",
+                    null,
+                    stage));
+        });
+        brains.setGatewayOverride(
+                player.getUUID(),
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity c = CompanionManager.get(server).summon(player);
+        brains.post(
+                player.getUUID(),
+                new BrainEvent.PlayerSaid(player.getUUID(), "Steve", "build a house", BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            h.assertTrue(asked.get() == 1, "the planner is asked once for the fresh staged order: " + asked.get());
+            var queue = c.executionCoordinator().queue();
+            h.assertTrue(
+                    !queue.plans().isEmpty() || !queue.archives().isEmpty(),
+                    "the supplies stage's plan is queued or done: " + queue.plans());
+            var goal = state.goals().board(player.getUUID()).primary().orElse(null);
+            h.assertTrue(goal != null, "the remaining construction obligation is kept on a goal");
+            h.assertTrue(
+                    goal.stage() != null && goal.stage().objective().equals("gather oak logs for the house"),
+                    "the bounded supplies stage is recorded: " + goal.stage());
+            h.assertTrue(
+                    goal.order().contains("build a house"),
+                    "the original owner order remains outstanding: " + goal.order());
+        });
+    }
 }

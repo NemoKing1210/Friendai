@@ -1031,4 +1031,27 @@ class GoalCoverageTest {
                 step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":10,\"y\":64,\"z\":-3}");
         assertTrue(GoalCoverage.checkPlan(proposedElsewhere, plan(right)).covered(), "the agreed site passes");
     }
+
+    @Test
+    void aStagedStockFactMustContributeToTheRequestedOrder() {
+        OrderIntent build = OrderIntent.parse("build a house");
+        GoalStage supplies = new GoalStage("gather building logs", new Guard.HasItem("minecraft:oak_log", 4));
+        GoalStage unrelated = new GoalStage("hold a diamond", new Guard.HasItem("minecraft:diamond", 1));
+        PlanDefinition emptyWork = plan(step("jump", "{}"));
+        assertTrue(
+                GoalCoverage.checkPlan(build, emptyWork, supplies).covered(),
+                "logs are valid building materials for the house order");
+        var refused = GoalCoverage.checkPlan(build, emptyWork, unrelated);
+        assertFalse(refused.covered(), "an unrelated diamond stage must not advance a house order");
+        assertTrue(refused.describeMissing().contains("minecraft:diamond"), refused.describeMissing());
+
+        OrderIntent gather = OrderIntent.parse("gather 4 sticks");
+        GoalStage sticks = new GoalStage("have sticks", new Guard.HasItem("minecraft:stick", 4));
+        assertTrue(GoalCoverage.checkPlan(gather, emptyWork, sticks).covered(), "a requested item contributes");
+        assertFalse(
+                GoalCoverage.checkPlan(
+                                gather, emptyWork, new GoalStage("have stone", new Guard.HasItem("minecraft:stone", 4)))
+                        .covered(),
+                "a different item is not part of the sticks order");
+    }
 }

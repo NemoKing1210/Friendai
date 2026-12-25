@@ -137,8 +137,14 @@ public final class GoalCoverage {
             case Guard.Possesses possesses -> requireStageDelivery(plan, possesses.item(), possesses.count(), missing);
             case Guard.OwnerHasAtLeast held -> requireStageDelivery(plan, held.item(), held.count(), missing);
             // Companion stock is a share the stage's live fact confirms at the boundary, like any companion-only
-            // share in an order: the plan is not required to produce it itself.
-            case Guard.HasItem ignored -> {}
+            // share in an order, but the staged item must still contribute to the order: an unrelated stocked item
+            // must not advance a build or delivery order.
+            case Guard.HasItem held -> {
+                if (intent != null && intent.recognised() && !contributesToOrder(intent, held.item())) {
+                    missing.add(new Missing(
+                            held.item(), 0, held.count(), "the staged item is not part of the requested order"));
+                }
+            }
             case Guard.BlockAt ignored -> requireStageBuild(intent, plan, missing);
             case Guard.BlockWithin ignored -> requireStageBuild(intent, plan, missing);
             case Guard.AllOf all -> {
@@ -164,6 +170,56 @@ public final class GoalCoverage {
             // A live fact with no plan-step requirement (dimension, inventory space, negation) is proved at the end.
             default -> {}
         }
+    }
+
+    /** Whether a staged companion-stock fact can plausibly contribute to the requested order. */
+    private static boolean contributesToOrder(OrderIntent intent, String item) {
+        if (item == null || item.isBlank()) return false;
+        String id = item.strip().toLowerCase(java.util.Locale.ROOT);
+        for (OrderIntent.ItemNeed need : intent.items()) {
+            if (need.item().equalsIgnoreCase(id)) return true;
+        }
+        if (intent.builds().isEmpty()) return false;
+        if (id.startsWith("#")) {
+            return id.contains("log")
+                    || id.contains("plank")
+                    || id.contains("stone")
+                    || id.contains("wood")
+                    || id.contains("leaves");
+        }
+        if (id.endsWith("_log")
+                || id.endsWith("_planks")
+                || id.endsWith("_slab")
+                || id.endsWith("_stairs")
+                || id.endsWith("_door")
+                || id.endsWith("_fence")
+                || id.endsWith("_wool")
+                || id.endsWith("_glass")
+                || id.endsWith("_terracotta")) {
+            return true;
+        }
+        return Set.of(
+                        "minecraft:stone",
+                        "minecraft:cobblestone",
+                        "minecraft:deepslate",
+                        "minecraft:cobbled_deepslate",
+                        "minecraft:sand",
+                        "minecraft:gravel",
+                        "minecraft:glass",
+                        "minecraft:glass_pane",
+                        "minecraft:torch",
+                        "minecraft:coal",
+                        "minecraft:charcoal",
+                        "minecraft:stick",
+                        "minecraft:iron_ingot",
+                        "minecraft:chest",
+                        "minecraft:crafting_table",
+                        "minecraft:furnace",
+                        "minecraft:white_bed",
+                        "minecraft:ladder",
+                        "minecraft:scaffolding",
+                        "minecraft:lantern")
+                .contains(id);
     }
 
     /** Owner and companion counts one criterion proves for {@code need}, recursing through composite guards. */

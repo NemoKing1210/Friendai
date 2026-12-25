@@ -680,21 +680,47 @@ final class PlannerFacade {
             boolean ownerOrderPlan = subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder;
             // The stage is recorded inside the enqueue's own prepare step, after the goal link and before the plan's
             // first job can start, so a synchronous first-step failure still belongs to the stage that asked for it.
+            dev.friendai.agent.goal.GoalStage proposalStage = proposal.stage();
             long stageGoalId = activeGoal ? ((dev.friendai.agent.plan.PlanSubject.ActiveGoal) subject).goalId() : 0L;
-            dev.friendai.agent.goal.GoalStage proposalStage = activeGoal ? proposal.stage() : null;
+            if (!activeGoal
+                    && proposalStage != null
+                    && subject instanceof dev.friendai.agent.plan.PlanSubject.OwnerOrder) {
+                // A fresh staged owner order keeps its remaining obligation on an active goal so later stages know
+                // the original order after the first bounded stage verifies. An existing goal with the same order
+                // wins; a preview or plan without a goal link never replaces an unrelated goal.
+                var existing = board.primary().orElse(null);
+                if (existing == null) {
+                    String originalOrder = ((dev.friendai.agent.plan.PlanSubject.OwnerOrder) subject).text();
+                    var created = board.set(
+                            goalText,
+                            java.util.List.of(),
+                            false,
+                            companion.level().getGameTime(),
+                            0L,
+                            originalOrder.isBlank() ? goalText : originalOrder);
+                    if (created.ok()) {
+                        stageGoalId = created.value().id();
+                        goals.save(owner);
+                    }
+                } else if (existing.order().strip().equalsIgnoreCase(goalText.strip())
+                        || existing.text().strip().equalsIgnoreCase(goalText.strip())) {
+                    stageGoalId = existing.id();
+                }
+            }
+            final long recordedGoalId = stageGoalId;
             java.util.function.LongConsumer onQueued = proposalStage == null
                     ? null
                     : planId -> {
-                        var current = board.find(stageGoalId).orElse(null);
+                        var current = board.find(recordedGoalId).orElse(null);
                         if (current == null) return;
                         var live = new dev.friendai.task.queue.CompanionGuardFacts(companion);
-                        live.scopeCommittedTo(stageGoalId);
+                        live.scopeCommittedTo(recordedGoalId);
                         live.refresh();
                         boolean firstStage = current.stage() == null;
-                        boolean previousProven = !firstStage && board.advanceStage(stageGoalId, live);
+                        boolean previousProven = !firstStage && board.advanceStage(recordedGoalId, live);
                         // An unproven stage is kept: a new proposal never replaces a stage the world has not confirmed.
                         if (firstStage || previousProven) {
-                            board.setStage(stageGoalId, proposalStage);
+                            board.setStage(recordedGoalId, proposalStage);
                             goals.save(owner);
                         }
                     };

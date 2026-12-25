@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.489.0] - 2026-12-25
+
+### Added
+- Fresh owner orders can now start a verified bounded first stage (such as gathering materials for a build) while the original order stays outstanding on an active goal; staged stock facts must contribute to the requested order.
+
 ## [0.488.40] - 2026-12-25
 
 ### Fixed
