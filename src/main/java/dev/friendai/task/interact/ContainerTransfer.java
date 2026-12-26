@@ -50,6 +50,7 @@ public final class ContainerTransfer {
             int requested,
             Map<String, Integer> perItemLimit) {
         CompanionEntity companion = context.companion();
+        Map<String, Integer> itemRoom = perItemLimit == null ? null : new java.util.LinkedHashMap<>(perItemLimit);
         String containerId = ContainerAccess.label(context.level(), position);
         String prose = ContainerAccess.shortLabel(context.level(), position);
         if (InventoryOps.count(container, matcher) == 0) {

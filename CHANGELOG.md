@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 - Followers can now select a promoted leader without a false cycle refusal, a dismissed named target no longer leaves a companion waiting in place, and leader-role followers built through different paths regroup together.
+- Autonomous upkeep now keeps the owner's spending floors when loading furnace fuel and when taking a tagged item from a chest, so mixed wood or fuel types each keep their protected stock.
 - A large acquisition order that hits the planning work cap now stops and reports the limit instead of retrying the expensive solve until it times out; a search merely cut by the shared per-tick allowance still resumes on the next tick.
 - A fresh staged order now links its first plan to the remaining goal, so the stage advances on verified work and the next stage plans the real remainder instead of repeating the first stage.
 - A build order with explicit x/y/z coordinates is now accepted when the plan is approved in the companion's own world instead of being refused as if it named another dimension.

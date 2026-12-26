@@ -1862,7 +1862,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Use the same floor-cut condition as `ObtainTask` (`spentEvaluations() > 0` and plan evaluations at or below `MINIMUM_EVALUATIONS`) before deferring; report a default-cap plan as terminal limited failure with the existing summary. Add a capped-planner failure test and a floor-cut defer/resume test.
   **Done when.** `AcquisitionPlanningBudgetTests` proves a default-capped batch reports its limited failure once without looping and a pass cut at the shared minimum allowance resumes on the next tick to the same verified result.
 
-- [ ] **997. Honor autonomous spending floors for maintenance furnace fuel and per-item container keeps.**
+- [x] **997. Honor autonomous spending floors for maintenance furnace fuel and per-item container keeps.**
 
   **Priority.** P1.
   **Problem and observable result.** `UseBlockTask.tickFuel` takes the first matching carried fuel and removes `placed` without checking `c.autonomous()` or `SpendingFloors`, so free-time `MAINTAIN_FUEL` can spend fuel below the owner's floor. `ContainerTakeRun` enforces keep floors with one aggregate `above` surplus over all matching item types, so mixed matching stacks (for example 40 spruce under keep 32 plus 10 oak with a tag matcher) allow `ContainerTransfer.take` to withdraw 18 spruce and leave 22.

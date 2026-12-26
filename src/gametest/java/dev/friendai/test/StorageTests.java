@@ -152,6 +152,39 @@ public class StorageTests {
 
     /** An autonomous tag withdrawal stops at each matching item's own floor instead of draining one species. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void autonomousTagWithdrawalStopsAtEachItemsFloor(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(6, 2, 6, Blocks.CHEST);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(UUID.randomUUID());
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.spendFloors = Map.of("minecraft:spruce_planks", 32);
+        runtime.applyConfig(config);
+        Container chest = mergedAt(h, 6, 2, 6);
+        chest.setItem(0, new ItemStack(Items.SPRUCE_PLANKS, 40));
+        chest.setItem(1, new ItemStack(Items.OAK_PLANKS, 10));
+        chest.setChanged();
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(
+                new TakeItemsTask(matcher("#minecraft:planks"), 18, h.absolutePos(new BlockPos(6, 2, 6))),
+                "take_items",
+                null,
+                false,
+                ExecutionCoordinator.ORIGIN_AUTONOMY);
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null) return;
+            h.assertTrue(result.status == TaskStatus.SUCCESS, result.status + " " + result.summary);
+            h.assertValueEqual(chest.countItem(Items.SPRUCE_PLANKS), 32, "the spruce keep floor stays in the chest");
+            h.assertValueEqual(chest.countItem(Items.OAK_PLANKS), 0, "the unprotected oak species is fully withdrawn");
+            h.assertValueEqual(c.inventory().countItem(Items.SPRUCE_PLANKS), 8, "only spruce above the floor moved");
+            h.assertValueEqual(c.inventory().countItem(Items.OAK_PLANKS), 10, "all oak moved");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aProtectedStorageContainerIsNotOpenedOrConsumed(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         h.setBlock(6, 2, 6, Blocks.CHEST);
