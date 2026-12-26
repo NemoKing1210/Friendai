@@ -1894,7 +1894,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Accept an optional `use` verb after a negation and ensure negated statements never reach the positive scoped path. Require a stated `at ...` clause to parse fully or reject the statement. Normalize spoken dimension aliases to namespaced ids. Extend `MemoryActionsTest` with "Don't use...", comma/parenthesized coordinates, malformed coordinate rejection and nether/overworld statements.
   **Done when.** Negative scoped statements remove the rule, malformed coordinates create no rule, natural dimension names match in their dimension, and existing agreement tests remain green.
 
-- [ ] **1001. Remap repair step dependencies when pruning satisfied acquisition steps.**
+- [x] **1001. Remap repair step dependencies when pruning satisfied acquisition steps.**
 
   **Priority.** P2.
   **Problem and observable result.** `PlanPatchPolicy.withoutSatisfiedStock` removes satisfied `obtain_item`/`obtain_items` steps, but `copyStep` preserves the original 1-based `afterSteps` indices. `JobQueue.replace` then rejects a previously valid dependent step (`after may only name an earlier step`) or binds it to the wrong job.
