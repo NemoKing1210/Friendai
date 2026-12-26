@@ -122,6 +122,38 @@ public final class GhostPlacementRenderer {
         }
     }
 
+    private static List<BaseCell> nearBase(BuildGhostView view, Vec3 eye) {
+        BasePreview base = view.basePreview().orElse(null);
+        if (base == null || base.cells().isEmpty()) return List.of();
+        double maxDistanceSquared = MAX_RENDER_DISTANCE * MAX_RENDER_DISTANCE;
+        List<BaseCell> near = new ArrayList<>();
+        for (BasePreview.Cell cell : base.cells()) {
+            BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
+            if (eye.distanceToSqr(cell.x() + 0.5, cell.y() + 0.5, cell.z() + 0.5) <= maxDistanceSquared) {
+                near.add(new BaseCell(pos, cell.style(), cell.kind()));
+            }
+        }
+        return List.copyOf(near);
+    }
+
+    private static int baseColor(BasePreview.Style style, String kind) {
+        if (style == null) return FALLBACK_RGB;
+        return switch (style) {
+            case ENTRANCE -> 0xFFEE55;
+            case ROUTE -> 0x55DDFF;
+            case BOUNDARY -> 0x5577FF;
+            case EXPANSION -> 0xAA77FF;
+            case SITE ->
+                switch (kind == null ? "" : kind) {
+                    case "HOME" -> 0x66CCFF;
+                    case "FARM" -> 0x66DD66;
+                    case "MINE" -> 0xDDBB66;
+                    case "STORAGE" -> 0xFFCC66;
+                    default -> FALLBACK_RGB;
+                };
+        };
+    }
+
     private static List<Cell> parse(BuildGhostView view) {
         if (view.blocks().isEmpty()) return List.of();
         Map<String, BlockState> states = new HashMap<>();
