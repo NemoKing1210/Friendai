@@ -866,8 +866,18 @@ public final class BatchObtainTask implements Task {
             }
             ObtainPlan plan = search.plan(candidate, need.count(), share);
             if (plan.limited()) {
-                limitedPlan = plan;
-                planningWorkLimited = true;
+                boolean floorCut =
+                        share.spentEvaluations() > 0 && plan.work().evaluations() <= WorkAllowance.MINIMUM_EVALUATIONS;
+                if (floorCut) {
+                    if (!terminalWorkLimit) {
+                        planningWorkLimited = true;
+                        if (limitedPlan == null) limitedPlan = plan;
+                    }
+                } else {
+                    terminalWorkLimit = true;
+                    planningWorkLimited = false;
+                    limitedPlan = plan;
+                }
             }
             return plan;
         });
