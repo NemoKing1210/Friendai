@@ -219,8 +219,8 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `features/fire/minecraft/task` | Extinguish task | `ExtinguishFireTask` |
 | `features/fire/minecraft/tool` | Fire tool contributor | `FireTools` |
 | `features/instructions/minecraft/tool` | Instruction skill tool contributor and access | `SkillTools`, `SkillToolAccess` |
-| `features/interaction` | Pure small-chore and room-entry rules: sapling replant, composter, buckets, eggs, own-log strip, doors/threats | `ChoreRules`, `RoomPolicy`, `DoorClosePolicy` |
-| `features/interaction/minecraft` | Door/room runtime controllers, chore tools and player seat service | `DoorCloseController`, `RoomGuard`, `PlayerSeatService`, `ChoreTools` |
+| `features/interaction` | Pure small-chore, room-entry and building-interior rules: sapling replant, composter, buckets, eggs, own-log strip, doors/threats, interior floors/rooms and furniture layout | `ChoreRules`, `RoomPolicy`, `DoorClosePolicy`, `BuildingInterior`, `InteriorFurnishing` |
+| `features/interaction/minecraft` | Door/room runtime controllers, interior scanner, chore tools and player seat service | `DoorCloseController`, `RoomGuard`, `BuildingInteriorScanner`, `PlayerSeatService`, `ChoreTools` |
 | `features/interaction/minecraft/task` | Interaction, body, bucket and command tasks | `ApproachTask`, `ReachEntityTask`, `UseBlockTask`, `InteractEntityTask`, `ExecuteCommandTask`, `EmoteTask`, `OpenVaultTask` |
 | `features/interaction/minecraft/tool` | Body, interaction and command tool contributors | `BodyTools`, `InteractionTools`, `CommandTools` |
 | `features/inventory/minecraft/storage` | Server-thread storage access and query service | `StorageAccess`, `StorageIndexService` |

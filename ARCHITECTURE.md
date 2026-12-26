@@ -1059,6 +1059,11 @@ loop are kernel code in `world/food/`.
   the doorway is clear and the gate is not powered, scopes inside-vs-outside threats by room bounds and decides
   enter/close/hold/fight/exit from bounded local facts.
 
+- `features/interaction/BuildingInterior` and `InteriorFurnishing` turn a bounded loaded-world interior scan into
+  labelled floors, unions, doorways, stair links and free cells, and choose a deterministic furniture layout that keeps
+  full footprints, a clear chest top, reachable bed halves and workstation access with doorways, stairs and passages
+  open.
+
 - `features/interaction/ChoreRules` covers the small world chores in pure policy: matching a carried sapling to felled
   wood with a safe dirt/air/protection spot and four-sapling dark-oak rule, one-layer composter feeding and bone-meal
   accounting, bounded bucket actions with reach/cost/protection/surface refusals, real egg counts and own-log
@@ -1634,10 +1639,16 @@ is bound to the world it was resolved in and refuses to start anywhere else), `J
 `StayTask`, `TurnTask`, and `TravelThroughPortalTask` (resumable prepare/build/enter/transit/land/outbound phases,
 carried-material portal construction, safe-landing check and a durable `PlaceKind.PORTAL` return anchor); `SneakScope`
 stays beside the movement tasks that use it.
+- `features/navigation/minecraft/task/RideVehicleTask` also runs the interactive owner-steered `cruise_boat` mode on the same launch, boarding, vanilla input steering, docking and owned-boat retrieve path; `engine/.../agent/chat/BoatCruiseIntents` parses the short local steering commands that `LocalOrderExecutor` applies only while that owner cruise is active, while guests and ambiguous lines keep the model path.
 - `features/navigation/minecraft/tool/` — `MovementTools`, `RelativeMovementTools` and `FlightTools` contribute
 navigation-owned tool/task definitions through the server registration API. The approach tool uses a navigation-owned
 task over `EntityApproach`; the server bootstrap collects contributions into the live registry, catalog and restore
 maps.
+- `features/interaction/minecraft/BuildingInteriorScanner` scans one remembered house interior with explicit cell,
+  bounds, chunk-load and roof limits; `features/construction/minecraft/task/FurnishRoomTask` resolves the requested
+  house, floor and room, walks inside with `GoToTask`, places furniture through `PlaceBlockTask` and vanilla hands, and
+  revalidates live geometry before each placement, while `PerceptionBuilder` appends the bounded interior view near a
+  remembered house.
 - `features/interaction/minecraft/task/` — `ApproachTask`, `ReachEntityTask`, `EmoteTask`, `ExecuteCommandTask`,
 `InteractEntityTask`, `MountTask`, `SitTask`, `BucketTask` (fills from one verified water source or pours into one
 contained field cell, with the exact item exchange checked), `UseBlockTask` (a door, trapdoor, gate, lever or button,
