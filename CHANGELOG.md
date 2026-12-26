@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.492.0] - 2026-12-26
+
+### Fixed
+- Active shared objectives now survive a world restart: verified branches, worker attribution, waiting reasons, reservations and the remaining dependent work resume once without repeating a transfer or placement, and the crew plan shows the restored state.
+
 ## [0.491.0] - 2026-12-26
 
 ### Fixed

@@ -3,6 +3,7 @@ package dev.friendai.server.runtime;
 import dev.friendai.FriendaiMod;
 import dev.friendai.infrastructure.persistence.autonomy.FreeTimeStore;
 import dev.friendai.infrastructure.persistence.cartography.TerrainStore;
+import dev.friendai.infrastructure.persistence.coordination.ObjectiveStore;
 import dev.friendai.infrastructure.persistence.goals.GoalStore;
 import dev.friendai.infrastructure.persistence.memory.CompanionProfileStore;
 import dev.friendai.infrastructure.persistence.routines.RoutineStore;
@@ -20,6 +21,7 @@ public final class OwnerRecordFlush {
     private final CompanionProfileStore profiles;
     private final GoalStore goals;
     private final FreeTimeStore freeTime;
+    private final ObjectiveStore objectives;
     private final SocialMemoryStore social;
     private final TerrainStore terrain;
     private final RoutineStore routines;
@@ -38,6 +40,7 @@ public final class OwnerRecordFlush {
             CompanionProfileStore profiles,
             GoalStore goals,
             FreeTimeStore freeTime,
+            ObjectiveStore objectives,
             SocialMemoryStore social,
             TerrainStore terrain,
             RoutineStore routines,
@@ -50,6 +53,7 @@ public final class OwnerRecordFlush {
         this.profiles = profiles;
         this.goals = goals;
         this.freeTime = freeTime;
+        this.objectives = objectives;
         this.social = social;
         this.terrain = terrain;
         this.routines = routines;
@@ -58,6 +62,7 @@ public final class OwnerRecordFlush {
         stores.add(profiles::flushIfDue);
         stores.add(goals::flushIfDue);
         stores.add(freeTime::flushIfDue);
+        stores.add(objectives::flushIfDue);
         stores.add(social::flushIfDue);
         stores.add(terrain::flushIfDue);
         if (routines != null) {

@@ -149,6 +149,30 @@ public final class TeamObjective {
     }
 
     /**
+     * Rebuilds a board persisted across a restart: ids, prerequisite joins, verified counts, worker attribution and
+     * blockers are kept, and every recorded prerequisite must refer to an earlier branch with the same owner.
+     */
+    public static TeamObjective restore(UUID owner, String objective, List<Branch> stored) {
+        TeamObjective restored = new TeamObjective(owner, objective);
+        if (stored == null || stored.isEmpty() || stored.size() > 32) {
+            throw new IllegalArgumentException("an objective needs 1 to 32 branches");
+        }
+        for (Branch branch : stored) {
+            if (branch == null) throw new IllegalArgumentException("a restored branch must not be null");
+            if (restored.branches.containsKey(branch.id())) {
+                throw new IllegalArgumentException("duplicate restored branch id");
+            }
+            for (UUID prerequisite : branch.prerequisites) {
+                if (!restored.branches.containsKey(prerequisite)) {
+                    throw new IllegalArgumentException("a restored prerequisite must name an earlier branch");
+                }
+            }
+            restored.branches.put(branch.id(), branch);
+        }
+        return restored;
+    }
+
+    /**
      * Admits a pending branch to one worker for work that runs outside the local job queue, such as an existing direct
      * physical handover. The prerequisite rule, state and worker binding are the same as an ordinary admission.
      */
@@ -183,6 +207,14 @@ public final class TeamObjective {
         if (branch.requested() <= 0 || branch.verified() <= 0 || branch.verified() >= branch.requested()) {
             return branch;
         }
+        return replace(branch, State.PENDING, branch.verified(), "");
+    }
+
+    /** Returns an interrupted branch to dispatch for its remaining demand under the existing retry bound. */
+    public synchronized Branch requeue(UUID branchId) {
+        Branch branch = require(branchId);
+        if (stopped || branch.terminal()) return branch;
+        if (branch.state() == State.PENDING || branch.state() == State.BLOCKED) return branch;
         return replace(branch, State.PENDING, branch.verified(), "");
     }
 

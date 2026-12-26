@@ -40,6 +40,7 @@ import dev.friendai.infrastructure.persistence.PetBondStore;
 import dev.friendai.infrastructure.persistence.appearance.SkinStore;
 import dev.friendai.infrastructure.persistence.autonomy.FreeTimeStore;
 import dev.friendai.infrastructure.persistence.cartography.TerrainStore;
+import dev.friendai.infrastructure.persistence.coordination.ObjectiveStore;
 import dev.friendai.infrastructure.persistence.goals.GoalStore;
 import dev.friendai.infrastructure.persistence.knowledge.KnowledgeStore;
 import dev.friendai.infrastructure.persistence.memory.CompanionProfileStore;
@@ -84,6 +85,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
     private final CampfireMusicService campfireMusic;
     private final GoalStore goalStore;
     private final FreeTimeStore freeTimeStore;
+    private final ObjectiveStore objectiveStore;
     private final SocialMemoryStore socialMemoryStore;
     private final TerrainStore terrainStore;
     private final TerrainSamplerService terrainSampler;
@@ -192,6 +194,8 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
                 resources.own(new GoalStore(worldPath.resolve("friendai").resolve("goals"), writer));
         this.freeTimeStore =
                 resources.own(new FreeTimeStore(worldPath.resolve("friendai").resolve("free-time"), writer));
+        this.objectiveStore =
+                resources.own(new ObjectiveStore(worldPath.resolve("friendai").resolve("objectives"), writer));
         this.routines = resources.own(new dev.friendai.infrastructure.persistence.routines.RoutineStore(
                 worldPath.resolve("friendai").resolve("routines"), writer));
         this.socialMemoryStore = resources.own(
@@ -362,6 +366,7 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
         sources.put("skills-server", skills.globalStatuses());
         sources.put("goals", goalStore.statuses());
         sources.put("free-time", freeTimeStore.statuses());
+        sources.put("objectives", objectiveStore.statuses());
         sources.put("social", socialMemoryStore.statuses());
         sources.put("terrain", terrainStore.statuses());
         sources.put("routines", routines.statuses());
@@ -380,6 +385,10 @@ final class ServerServiceGraph implements TradingToolAccess, TrustAccess {
 
     public FreeTimeStore freeTimeStore() {
         return freeTimeStore;
+    }
+
+    public ObjectiveStore objectiveStore() {
+        return objectiveStore;
     }
 
     public dev.friendai.infrastructure.persistence.routines.RoutineStore routines() {

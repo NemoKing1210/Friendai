@@ -3537,6 +3537,153 @@ public class TeamDelegationTests {
         return targets;
     }
 
+    /**
+     * A shared objective saved after a verified collection restores its dependency board, worker attribution and
+     * waiting reason; the remaining handover and placement resume once after the restart with no duplicate effect.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1800)
+    public void restoredSharedObjectiveResumesRemainingWorkOnceWithStockAndWorkerIntact(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "objective-restore", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity gatherer = manager.summon(owner);
+        gatherer.inventory().addItem(new ItemStack(Items.OAK_LOG, 2));
+        CompanionEntity builder = manager.create(owner, "Builder").body().orElseThrow();
+        long busy = busyPlan(h, runtime, builder, owner.getUUID(), false);
+        BlockPos site = h.absolutePos(new BlockPos(8, 2, 8));
+        JsonObject gatherArgs = new JsonObject();
+        gatherArgs.addProperty("item", "minecraft:oak_log");
+        gatherArgs.addProperty("count", 2);
+        JsonObject handoverArgs = new JsonObject();
+        handoverArgs.addProperty("name", builder.getName().getString());
+        handoverArgs.addProperty("item", "minecraft:oak_log");
+        handoverArgs.addProperty("count", 2);
+        JsonObject placeArgs = new JsonObject();
+        placeArgs.addProperty("block", "minecraft:oak_log");
+        placeArgs.addProperty("x", site.getX());
+        placeArgs.addProperty("y", site.getY());
+        placeArgs.addProperty("z", site.getZ());
+        var branches = List.of(
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                        "gather two oak logs",
+                        gatherer.getName().getString(),
+                        "obtain_item",
+                        gatherArgs,
+                        -1,
+                        2,
+                        List.of()),
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.DELIVER,
+                        "hand two oak logs to Builder",
+                        gatherer.getName().getString(),
+                        "share_items",
+                        handoverArgs,
+                        0,
+                        0,
+                        List.of()),
+                new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                        dev.friendai.agent.coordination.TeamObjective.Role.BUILD,
+                        "place an oak log at the site",
+                        builder.getName().getString(),
+                        "place_block",
+                        placeArgs,
+                        1,
+                        0,
+                        List.of()));
+        ToolResult started =
+                runtime.coordination().startAutonomousObjective(owner.getUUID(), "gather logs then place", branches);
+        h.assertFalse(started.error(), started.content());
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            gatherer.executionCoordinator().tick();
+            builder.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            if (phase[0] == 0) {
+                var live = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+                if (live.size() != 3
+                        || live.getFirst().state() != dev.friendai.agent.coordination.TeamObjective.State.VERIFIED) {
+                    return;
+                }
+                h.assertTrue(
+                        live.get(1).state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                                && live.get(1).blocker().contains("no eligible worker"),
+                        "the handover waits for the busy builder: " + live);
+                h.assertTrue(
+                        live.get(2).state() == dev.friendai.agent.coordination.TeamObjective.State.PENDING,
+                        "the placement waits for the handover prerequisite: " + live);
+                h.assertValueEqual(gatherer.inventory().countItem(Items.OAK_LOG), 2, "nothing transferred yet");
+                h.assertTrue(h.getLevel().getBlockState(site).isAir(), "nothing placed before the restart");
+
+                // Simulated restart: in-memory objective is dropped and restored from the owner record.
+                dev.friendai.server.agent.coordination.ObjectiveRestoreTestAccess.forgetLoaded(
+                        runtime, owner.getUUID());
+                runtime.coordination().tickTeams();
+                var restored = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+                h.assertValueEqual(restored.size(), 3, "all restored branches return");
+                h.assertValueEqual(
+                        restored.getFirst().state(),
+                        dev.friendai.agent.coordination.TeamObjective.State.VERIFIED,
+                        "verified collection progress survived");
+                h.assertValueEqual(
+                        restored.getFirst().worker(),
+                        gatherer.companionId().orElseThrow(),
+                        "collection worker attribution survived");
+                h.assertValueEqual(restored.getFirst().verified(), 2, "measured collection progress survived");
+                h.assertValueEqual(
+                        restored.get(1).state(),
+                        dev.friendai.agent.coordination.TeamObjective.State.BLOCKED,
+                        "the waiting handover blocker survived");
+                h.assertValueEqual(
+                        restored.get(2).state(),
+                        dev.friendai.agent.coordination.TeamObjective.State.PENDING,
+                        "the dependent placement still waits");
+                var plan = runtime.coordination().teamPlan(owner.getUUID());
+                h.assertTrue(plan.present() && plan.active(), "the restored objective renders in the team plan");
+                h.assertTrue(
+                        plan.rows().stream()
+                                .anyMatch(row ->
+                                        row.worker().equals(gatherer.getName().getString())
+                                                && row.verified() == 2
+                                                && row.requested() == 2
+                                                && row.state().equals("done")
+                                                && row.evidence().equals("verified")),
+                        "the plan shows the verified collection with its worker: " + plan.rows());
+                h.assertTrue(
+                        plan.rows().stream()
+                                .anyMatch(row -> row.state().equals("blocked")
+                                        && row.blocked()
+                                        && row.evidence().contains("no eligible worker")),
+                        "the plan names the waiting worker blocker: " + plan.rows());
+                h.assertTrue(
+                        plan.rows().stream()
+                                .anyMatch(row -> row.state().equals("queued")
+                                        && row.evidence().equals("waiting_for_prerequisite")),
+                        "the plan shows the restored dependency: " + plan.rows());
+                h.assertValueEqual(gatherer.inventory().countItem(Items.OAK_LOG), 2, "stock stayed with its carrier");
+                builder.executionCoordinator().cancelPlan(busy, "test frees the builder");
+                phase[0] = 1;
+                return;
+            }
+            if (phase[0] == 1) {
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+                h.assertTrue(
+                        runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
+                        "the restored objective completed exactly once");
+                h.assertTrue(h.getLevel().getBlockState(site).is(Blocks.OAK_LOG), "the approved site got its block");
+                h.assertValueEqual(gatherer.inventory().countItem(Items.OAK_LOG), 0, "the logs transferred once");
+                h.assertValueEqual(
+                        builder.inventory().countItem(Items.OAK_LOG), 1, "one log placed, one remains carried");
+                h.assertTrue(
+                        runtime.objectives().load(owner.getUUID()).isEmpty(),
+                        "the finished objective is cleared from the owner record");
+                phase[0] = 2;
+            }
+        });
+    }
+
     private static JsonObject waitArgs(int seconds) {
         JsonObject args = new JsonObject();
         args.addProperty("seconds", seconds);

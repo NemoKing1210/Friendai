@@ -1561,7 +1561,7 @@ public final class FreeTimeDriver {
                 "share_items",
                 handoverArgs,
                 0,
-                wanted,
+                0,
                 List.of()));
         for (int i = 0; i < spots.size(); i++) {
             BlockPos spot = spots.get(i);
@@ -1578,7 +1578,7 @@ public final class FreeTimeDriver {
                     "place_block",
                     placeArgs,
                     1,
-                    1,
+                    0,
                     List.of()));
         }
         if (branches.size() > 8) return;

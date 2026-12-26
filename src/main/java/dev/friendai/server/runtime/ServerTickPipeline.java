@@ -31,6 +31,7 @@ public final class ServerTickPipeline {
                 services.profileStore(),
                 services.goalStore(),
                 services.freeTimeStore(),
+                services.objectiveStore(),
                 services.socialMemoryStore(),
                 services.terrainStore(),
                 services.routines(),

@@ -26,6 +26,7 @@ import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.foundation.social.AwayBook;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.infrastructure.persistence.appearance.SkinStore;
+import dev.friendai.infrastructure.persistence.coordination.ObjectiveStore;
 import dev.friendai.infrastructure.persistence.goals.GoalStore;
 import dev.friendai.infrastructure.persistence.knowledge.KnowledgeStore;
 import dev.friendai.infrastructure.persistence.memory.MemoryStore;
@@ -367,6 +368,11 @@ public final class ServerRuntime implements AutoCloseable {
 
     public GoalStore goalStore() {
         return services.goalStore();
+    }
+
+    /** Per-owner active shared objective state, restored after a world reload. */
+    public ObjectiveStore objectives() {
+        return services.objectiveStore();
     }
 
     /** Owner-store health for diagnostics; the same view the periodic flush reports transitions from. */

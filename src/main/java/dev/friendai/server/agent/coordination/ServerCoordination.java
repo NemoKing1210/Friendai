@@ -21,6 +21,7 @@ import dev.friendai.agent.coordination.HandoffSwap;
 import dev.friendai.agent.coordination.HelpRequest;
 import dev.friendai.agent.coordination.HelpRequestBook;
 import dev.friendai.agent.coordination.LeaderPlanSplit;
+import dev.friendai.agent.coordination.ObjectiveSave;
 import dev.friendai.agent.coordination.SiblingClaims;
 import dev.friendai.agent.coordination.TeamAssignment;
 import dev.friendai.agent.coordination.TeamLogEvents;
@@ -1130,6 +1131,8 @@ public final class ServerCoordination {
     private long autonomousObjectiveRetryBucket = Long.MIN_VALUE;
 
     private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
+    /** Owners whose saved objective record has been consulted once since this runtime started. */
+    private final Set<UUID> objectiveOwnersLoaded = new HashSet<>();
     /** Owners whose most recent shared objective finished completely, so a later one is admitted and a query is true. */
     private final Set<UUID> completedObjectives = new HashSet<>();
     /** Bounded, expiring claims on crew stock, so two simultaneous orders cannot promise the same items twice. */
@@ -2786,6 +2789,7 @@ public final class ServerCoordination {
     }
 
     public void tickTeams() {
+        restoreObjectivesForLoadedCompanions();
         renewObjectiveReservations();
         long tick = clock();
         pruneRecentHandoffs(tick);
@@ -2995,6 +2999,7 @@ public final class ServerCoordination {
             TaskDisposition disposition,
             Optional<TaskWorkResult> workResult) {
         if (owner == null || worker == null) return false;
+        ensureObjectiveLoaded(owner);
         TeamRun run = teamRuns.get(owner);
         JobKey key = new JobKey(worker, jobId);
         // A shared objective and a crew order can run together for one owner. Route the receipt by the run that
@@ -3400,9 +3405,12 @@ public final class ServerCoordination {
      */
     public TeamPlanView teamPlan(UUID owner) {
         if (owner == null) return TeamPlanView.EMPTY;
+        ensureObjectiveLoaded(owner);
         TeamRun run = teamRuns.get(owner);
         TeamResult last = run == null ? lastTeamResults.get(owner) : null;
         if (run == null && last == null) {
+            ObjectiveRun objective = sharedObjectives.get(owner);
+            if (objective != null) return objectivePlanView(objective);
             List<PersistedTeamJob> saved = persistedTeamJobs(owner);
             if (saved.isEmpty()) return TeamPlanView.EMPTY;
             List<TeamPlanView.Row> rows = new ArrayList<>();
@@ -3471,7 +3479,12 @@ public final class ServerCoordination {
      */
     public String teamSummary(UUID owner) {
         if (owner == null) return "";
+        ensureObjectiveLoaded(owner);
         TeamRun run = teamRuns.get(owner);
+        if (run == null && lastTeamResults.get(owner) == null) {
+            ObjectiveRun objective = sharedObjectives.get(owner);
+            if (objective != null) return objectiveSummary(objective);
+        }
         TeamAssignment.Report report;
         List<TeamAssignment.Outcome> outcomes;
         boolean active;
@@ -3722,6 +3735,7 @@ public final class ServerCoordination {
         if (branches == null || branches.isEmpty() || branches.size() > 8) {
             return "a shared objective needs 1 to 8 branches";
         }
+        ensureObjectiveLoaded(owner);
         if (sharedObjectives.containsKey(owner)) {
             return "a shared objective is already running for this owner; stop it before starting another";
         }
@@ -3776,6 +3790,7 @@ public final class ServerCoordination {
         reserveObjective(owner, run, null);
         emitTeam(TeamLogEvents.objective(
                 owner, null, sessionOf(owner), run.team, "shared", objective, branches.size(), 0));
+        saveObjective(owner, run);
         dispatchObjective(owner);
         return "";
     }
@@ -3885,22 +3900,26 @@ public final class ServerCoordination {
 
     /** Snapshot of the shared objective's branches for the leader menu and tests. */
     public List<dev.friendai.agent.coordination.TeamObjective.Branch> sharedObjectiveBranches(UUID owner) {
+        ensureObjectiveLoaded(owner);
         ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
         return run == null ? List.of() : run.board.branches();
     }
 
     public boolean sharedObjectiveComplete(UUID owner) {
+        ensureObjectiveLoaded(owner);
         ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
         return run != null ? run.board.complete() : owner != null && completedObjectives.contains(owner);
     }
 
     /** Whether any owner-ordered or autonomous shared objective is still running. */
     public boolean hasRunningSharedObjective(UUID owner) {
+        ensureObjectiveLoaded(owner);
         return owner != null && sharedObjectives.containsKey(owner);
     }
 
     /** Stops only an autonomous shared objective, leaving an owner-commissioned one untouched. */
     public boolean stopAutonomousObjective(UUID owner) {
+        ensureObjectiveLoaded(owner);
         ObjectiveRun run = owner == null ? null : sharedObjectives.get(owner);
         if (run == null || !run.autonomous) return false;
         return stopSharedObjective(owner);
@@ -3908,9 +3927,11 @@ public final class ServerCoordination {
 
     /** Cancels every shared-objective branch and its jobs; owner stop remains terminal. */
     public boolean stopSharedObjective(UUID owner) {
+        ensureObjectiveLoaded(owner);
         ObjectiveRun run = owner == null ? null : sharedObjectives.remove(owner);
         if (owner != null) completedObjectives.remove(owner);
         if (run == null) return false;
+        clearObjective(owner);
         releaseObjectiveReservations(owner, run);
         run.board.stop();
         for (JobKey key : run.jobs.keySet()) {
@@ -4162,6 +4183,7 @@ public final class ServerCoordination {
                     spec.requested(),
                     0));
         }
+        saveObjective(owner, run);
     }
 
     private static boolean isObjectiveHandoffTool(String tool) {
@@ -4196,8 +4218,14 @@ public final class ServerCoordination {
         int requested =
                 spec.requested() > 0 ? spec.requested() : dev.friendai.execution.BranchEvidence.requestedCount(args);
         String refusal = "";
-        if (receiver == null || receiver == giver || !receiver.isAlive() || receiver.isRemoved()) {
-            refusal = "the receiving teammate is not available";
+        boolean waitingWorker = false;
+        if (receiver == null
+                || receiver == giver
+                || !receiver.isAlive()
+                || receiver.isRemoved()
+                || !eligibleObjectiveWorker(receiver)) {
+            refusal = OBJECTIVE_WORKER_UNAVAILABLE;
+            waitingWorker = true;
         } else if (receiver.level() != giver.level()) {
             refusal = "the companions are in different dimensions";
         } else if (item.isBlank() || requested <= 0 || requested > HandoffEntry.MAX_COUNT) {
@@ -4220,7 +4248,7 @@ public final class ServerCoordination {
                     giver.companionId().orElse(null),
                     0L,
                     spec.description(),
-                    "handover_refused",
+                    waitingWorker ? "worker_unavailable" : "handover_refused",
                     requested,
                     0));
             return;
@@ -4772,6 +4800,7 @@ public final class ServerCoordination {
         var currentBranches = run.board.branches();
         if (!run.board.complete() && currentBranches.stream().anyMatch(row -> !row.terminal())) return;
         releaseObjectiveReservations(owner, run);
+        clearObjective(owner);
         emitTeam(TeamLogEvents.objective(
                 owner, null, sessionOf(owner), run.team, "shared", run.board.objective(), run.branches.size(), 0));
         sharedObjectives.remove(owner);
@@ -4993,6 +5022,305 @@ public final class ServerCoordination {
             List<TeamAssignment.WorkTarget> targets) {}
 
     private record TeamResult(TeamAssignment.Report report, List<TeamAssignment.Outcome> outcomes) {}
+
+    /** Test hook: drops in-memory objective state so the next read restores it from the persisted record. */
+    void forgetLoadedObjectiveForRestoreTest(UUID owner) {
+        sharedObjectives.remove(owner);
+        completedObjectives.remove(owner);
+        objectiveOwnersLoaded.remove(owner);
+    }
+
+    private void saveObjective(UUID owner, ObjectiveRun run) {
+        if (owner == null || run == null || runtime.objectives() == null) return;
+        if (sharedObjectives.get(owner) != run) return;
+        try {
+            runtime.objectives().save(owner, objectiveSave(run));
+        } catch (RuntimeException tooLargeOrInvalid) {
+            FriendaiMod.LOGGER.warn("Could not persist shared objective for {}", owner, tooLargeOrInvalid);
+        }
+    }
+
+    private void clearObjective(UUID owner) {
+        if (owner == null || runtime.objectives() == null) return;
+        runtime.objectives().clear(owner);
+    }
+
+    private ObjectiveSave.Objective objectiveSave(ObjectiveRun run) {
+        List<ObjectiveSave.Branch> rows = new ArrayList<>();
+        for (int i = 0; i < run.branches.size(); i++) {
+            ObjectiveBranch spec = run.branches.get(i);
+            UUID id = run.branchIds.get(i);
+            var branch = run.board.branches().stream()
+                    .filter(row -> row.id().equals(id))
+                    .findFirst()
+                    .orElse(null);
+            if (branch == null) continue;
+            rows.add(new ObjectiveSave.Branch(
+                    branch.id(),
+                    branch.role(),
+                    branch.description(),
+                    spec.workerName(),
+                    spec.tool(),
+                    spec.args(),
+                    spec.prerequisites(),
+                    branch.requested(),
+                    branch.verified(),
+                    branch.state(),
+                    branch.blocker(),
+                    branch.worker(),
+                    branch.jobId()));
+        }
+        return new ObjectiveSave.Objective(run.board.objective(), run.team, run.autonomous, rows, run.retries);
+    }
+
+    private void restoreObjectivesForLoadedCompanions() {
+        if (runtime.companions() == null || runtime.objectives() == null) return;
+        for (CompanionEntity body : runtime.companions().all()) {
+            UUID owner = body.ownerUuid();
+            if (owner != null) ensureObjectiveLoaded(owner);
+        }
+    }
+
+    /**
+     * Loads one owner's saved shared objective once per runtime, rebuilds its dependency board, reattaches restored
+     * non-terminal jobs and reissues only work that was not verified before the restart.
+     */
+    private void ensureObjectiveLoaded(UUID owner) {
+        if (owner == null || !objectiveOwnersLoaded.add(owner)) return;
+        if (runtime.objectives() == null || sharedObjectives.containsKey(owner)) return;
+        Optional<ObjectiveSave.Objective> saved = runtime.objectives().load(owner);
+        if (saved.isEmpty()) return;
+        ObjectiveRun run;
+        try {
+            run = restoreObjectiveRun(owner, saved.get());
+        } catch (RuntimeException invalid) {
+            clearObjective(owner);
+            return;
+        }
+        sharedObjectives.put(owner, run);
+        reconcileObjectiveRun(owner, run);
+        reserveObjective(owner, run, null);
+        boolean active = run.board.branches().stream().anyMatch(row -> !row.terminal());
+        if (!active) {
+            finishObjectiveIfSettled(owner, run);
+            return;
+        }
+        saveObjective(owner, run);
+        dispatchObjective(owner);
+        finishObjectiveIfSettled(owner, run);
+    }
+
+    private ObjectiveRun restoreObjectiveRun(UUID owner, ObjectiveSave.Objective saved) {
+        List<ObjectiveBranch> specs = new ArrayList<>();
+        List<dev.friendai.agent.coordination.TeamObjective.Branch> branches = new ArrayList<>();
+        Map<Integer, UUID> ids = new LinkedHashMap<>();
+        for (int i = 0; i < saved.branches().size(); i++) {
+            ObjectiveSave.Branch row = saved.branches().get(i);
+            ids.put(i, row.id());
+            List<UUID> prerequisiteIds = new ArrayList<>();
+            for (int prerequisite : row.prerequisites()) {
+                UUID resolved = ids.get(prerequisite);
+                if (resolved == null) throw new IllegalArgumentException("unknown restored prerequisite");
+                prerequisiteIds.add(resolved);
+            }
+            specs.add(new ObjectiveBranch(
+                    row.role(),
+                    row.description(),
+                    row.workerName(),
+                    row.tool(),
+                    row.args(),
+                    -1,
+                    row.requested(),
+                    row.prerequisites()));
+            branches.add(new dev.friendai.agent.coordination.TeamObjective.Branch(
+                    row.id(),
+                    row.role(),
+                    row.description(),
+                    prerequisiteIds.isEmpty() ? null : prerequisiteIds.getFirst(),
+                    row.worker(),
+                    row.jobId(),
+                    row.state(),
+                    row.requested(),
+                    row.verified(),
+                    row.blocker(),
+                    prerequisiteIds));
+        }
+        var board = dev.friendai.agent.coordination.TeamObjective.restore(owner, saved.objective(), branches);
+        ObjectiveRun run = new ObjectiveRun(board, List.copyOf(specs), saved.team(), saved.autonomous());
+        run.branchIds.putAll(ids);
+        run.retries.putAll(saved.retries());
+        return run;
+    }
+
+    /**
+     * Reconciles one restored objective with the restored local queues: a live job is reattached once with its
+     * worker attribution, an interrupted branch is reissued under the existing retry bound, and a direct handover
+     * that cannot survive memory loss settles honestly so dependents do not wait forever.
+     */
+    private void reconcileObjectiveRun(UUID owner, ObjectiveRun run) {
+        boolean changed = false;
+        for (int i = 0; i < run.branches.size(); i++) {
+            UUID id = run.branchIds.get(i);
+            ObjectiveBranch spec = run.branches.get(i);
+            var branch = run.board.branches().stream()
+                    .filter(row -> row.id().equals(id))
+                    .findFirst()
+                    .orElse(null);
+            if (branch == null || branch.state() != dev.friendai.agent.coordination.TeamObjective.State.ADMITTED)
+                continue;
+            if (branch.worker() == null) {
+                if (requeueRestoredBranch(owner, run, i, branch, "the restored branch lost its worker")) changed = true;
+                continue;
+            }
+            if (isObjectiveHandoffTool(spec.tool())) {
+                String reason = "the handover was interrupted by a restart";
+                run.board.cancel(id, reason);
+                releaseObjectiveBranchReservation(owner, run, i);
+                settleDependentBranches(owner, run, id, reason);
+                changed = true;
+                continue;
+            }
+            CompanionEntity body =
+                    runtime.companions().findById(branch.worker()).orElse(null);
+            Job job = body == null
+                    ? null
+                    : body.executionCoordinator().queue().job(branch.jobId()).orElse(null);
+            if (job != null && !JobQueue.terminal(job)) {
+                if (job.team().isBlank()) body.executionCoordinator().queue().tagTeam(job.id(), run.team);
+                run.jobs.put(new JobKey(branch.worker(), job.id()), i);
+                continue;
+            }
+            if (requeueRestoredBranch(owner, run, i, branch, "the restored job ended before its receipt settled")) {
+                changed = true;
+            }
+        }
+        if (changed) reserveObjective(owner, run, null);
+    }
+
+    private boolean requeueRestoredBranch(
+            UUID owner,
+            ObjectiveRun run,
+            int index,
+            dev.friendai.agent.coordination.TeamObjective.Branch branch,
+            String cancelReason) {
+        int tries = run.retries.merge(index, 1, Integer::sum);
+        if (tries > MAX_OBJECTIVE_BRANCH_RETRIES) {
+            run.board.cancel(branch.id(), cancelReason);
+            releaseObjectiveBranchReservation(owner, run, index);
+            settleDependentBranches(owner, run, branch.id(), cancelReason);
+        } else {
+            run.board.requeue(branch.id());
+            releaseObjectiveBranchReservation(owner, run, index);
+        }
+        return true;
+    }
+
+    private TeamPlanView objectivePlanView(ObjectiveRun run) {
+        List<TeamPlanView.Row> rows = new ArrayList<>();
+        Set<CompanionId> workers = new HashSet<>();
+        int requested = 0;
+        int verified = 0;
+        int blocked = 0;
+        boolean active = false;
+        for (int i = 0; i < run.branches.size(); i++) {
+            UUID id = run.branchIds.get(i);
+            ObjectiveBranch spec = run.branches.get(i);
+            var branch = run.board.branches().stream()
+                    .filter(row -> row.id().equals(id))
+                    .findFirst()
+                    .orElse(null);
+            if (branch == null) continue;
+            requested += branch.requested();
+            verified += Math.min(branch.requested(), branch.verified());
+            boolean isBlocked = branch.state() == dev.friendai.agent.coordination.TeamObjective.State.BLOCKED
+                    || branch.state() == dev.friendai.agent.coordination.TeamObjective.State.CANCELLED;
+            if (isBlocked) blocked++;
+            if (!branch.terminal()) active = true;
+            if (rows.size() >= MAX_STATUS_ROWS) continue;
+            if (branch.worker() != null) workers.add(branch.worker());
+            String state = switch (branch.state()) {
+                case ADMITTED -> "running";
+                case VERIFIED -> "done";
+                case BLOCKED, CANCELLED -> "blocked";
+                default -> "queued";
+            };
+            String evidence;
+            if (branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED) {
+                evidence = "verified";
+            } else if (branch.state() == dev.friendai.agent.coordination.TeamObjective.State.PENDING
+                    && waitingForPrerequisite(run, branch)) {
+                evidence = "waiting_for_prerequisite";
+            } else {
+                evidence = boundedEvidence(branch.blocker());
+            }
+            String item = dev.friendai.execution.BranchEvidence.expectedItem(spec.args());
+            if (item.isBlank()) item = branch.role().name().toLowerCase(java.util.Locale.ROOT);
+            rows.add(new TeamPlanView.Row(
+                    branch.worker() == null ? "unassigned" : nameOf(branch.worker()),
+                    item,
+                    branch.requested(),
+                    branch.verified(),
+                    isBlocked,
+                    evidence,
+                    state));
+        }
+        return new TeamPlanView(
+                true,
+                active,
+                run.board.complete(),
+                workers.size(),
+                requested,
+                verified,
+                Math.max(0, requested - verified),
+                blocked,
+                rows);
+    }
+
+    private static boolean waitingForPrerequisite(
+            ObjectiveRun run, dev.friendai.agent.coordination.TeamObjective.Branch branch) {
+        for (UUID prerequisite : branch.joinPrerequisites()) {
+            var source = run.board.branches().stream()
+                    .filter(row -> row.id().equals(prerequisite))
+                    .findFirst()
+                    .orElse(null);
+            if (source == null || source.state() != dev.friendai.agent.coordination.TeamObjective.State.VERIFIED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String boundedEvidence(String text) {
+        if (text == null || text.isBlank()) return "";
+        String clean = text.strip().replaceAll("\s+", " ");
+        return clean.length() <= 32 ? clean : clean.substring(0, 32);
+    }
+
+    private String objectiveSummary(ObjectiveRun run) {
+        StringBuilder text = new StringBuilder();
+        text.append("\nShared objective: ")
+                .append(run.board.objective())
+                .append(run.board.complete() ? " (complete)" : " (active)");
+        int rows = 0;
+        for (int i = 0; i < run.branches.size() && rows < MAX_STATUS_ROWS; i++) {
+            UUID id = run.branchIds.get(i);
+            var branch = run.board.branches().stream()
+                    .filter(row -> row.id().equals(id))
+                    .findFirst()
+                    .orElse(null);
+            if (branch == null) continue;
+            rows++;
+            text.append("\n- ")
+                    .append(branch.worker() == null ? "unassigned" : nameOf(branch.worker()))
+                    .append(": ")
+                    .append(branch.description())
+                    .append(" ")
+                    .append(branch.state().name().toLowerCase(java.util.Locale.ROOT));
+            if (!branch.blocker().isBlank())
+                text.append(" (").append(branch.blocker()).append(')');
+        }
+        return text.toString();
+    }
 
     private record PersistedTeamJob(CompanionId worker, Job job) {}
 

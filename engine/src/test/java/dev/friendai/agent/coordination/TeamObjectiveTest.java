@@ -35,6 +35,41 @@ class TeamObjectiveTest {
     }
 
     @Test
+    void restoredBoardKeepsDependenciesProgressAndWorkers() {
+        UUID owner = UUID.randomUUID();
+        TeamObjective first = new TeamObjective(owner, "planks then build");
+        var gather = first.add(TeamObjective.Role.GATHER, "gather logs", null, 2);
+        var build = first.add(TeamObjective.Role.BUILD, "build", gather.id(), 1);
+        CompanionId worker = CompanionId.create();
+        first.admit(build.id(), worker, 9L);
+        first.admit(gather.id(), CompanionId.create(), 8L);
+        first.verify(gather.id(), 2);
+        first.admit(build.id(), worker, 9L);
+
+        TeamObjective restored = TeamObjective.restore(owner, "planks then build", first.branches());
+
+        assertEquals(owner, restored.owner());
+        assertEquals(2, restored.branches().size());
+        var restoredGather = restored.branches().getFirst();
+        var restoredBuild = restored.branches().get(1);
+        assertEquals(TeamObjective.State.VERIFIED, restoredGather.state());
+        assertEquals(2, restoredGather.verified());
+        assertEquals(gather.id(), restoredBuild.prerequisite());
+        assertEquals(worker, restoredBuild.worker());
+        assertEquals(TeamObjective.State.ADMITTED, restoredBuild.state());
+        assertFalse(restored.ready().stream().anyMatch(branch -> branch.id().equals(build.id())));
+        assertEquals(
+                TeamObjective.State.PENDING,
+                restored.requeue(build.id()).state(),
+                "an interrupted admitted branch returns to dispatch");
+        assertTrue(restored.ready().stream().anyMatch(branch -> branch.id().equals(build.id())));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> TeamObjective.restore(owner, "broken", java.util.List.of(restoredBuild)),
+                "a restored prerequisite must exist earlier on the board");
+    }
+
+    @Test
     void externalAdmissionWaitsForPrerequisitesAndBindsTheWorker() {
         TeamObjective objective = new TeamObjective(UUID.randomUUID(), "hand over then place");
         var obtain = objective.add(TeamObjective.Role.CRAFT, "obtain", null, 2);

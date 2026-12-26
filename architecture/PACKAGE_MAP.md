@@ -50,7 +50,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 |---|---|---|
 | `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder, durable development milestone | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder`, `DevelopmentPlan`, `FreeTimePriority`, `AutonomyBounds`, `SpendingFloors`, `MaintenanceFacts` |
 | `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
-| `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims and crew formation | `TeamAssignment`, `TeamAdmission`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
+| `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims, crew formation and shared-objective save shape | `TeamAssignment`, `TeamAdmission`, `TeamObjective`, `ObjectiveSave`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
 | `agent/llm` | HTTP transport ports and request telemetry types | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry` |
 | `agent/llm/model` | Provider-neutral messages, tool calls, requests/responses, usage, system prompts | `Message`, `ToolCall`, `LlmRequest`, `LlmResponse`, `SystemPrompt`, `Usage` |
@@ -141,6 +141,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `infrastructure/persistence/appearance` | Skin file store | `SkinStore` |
 | `infrastructure/persistence/autonomy` | Free-time file store | `FreeTimeStore` |
 | `infrastructure/persistence/cartography` | Terrain map file store | `TerrainStore` |
+| `infrastructure/persistence/coordination` | Shared-objective file store | `ObjectiveStore` |
 | `infrastructure/persistence/goals` | Goal file store | `GoalStore` |
 | `infrastructure/persistence/instructions` | Instruction skill file store | `SkillStore` |
 | `infrastructure/persistence/knowledge` | Resource knowledge file store | `KnowledgeStore` |
