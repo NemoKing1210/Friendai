@@ -267,6 +267,7 @@ final class AutonomyFactsBuilder {
                 .map(r -> readyFurnaces(level, r.place()))
                 .orElse(0);
         MaintenanceFacts maintenance = maintenance(companion, level, homeHere.orElse(null), placeService);
+        String homeBuildBlocker = homeBuildBlocker(companion, level, homeHere, placeService);
 
         return new AutonomyFacts(
                 free,
@@ -297,7 +298,32 @@ final class AutonomyFactsBuilder {
                 tradeRefs,
                 portalKnown,
                 nowMillis,
-                maintenance);
+                maintenance,
+                homeBuildBlocker);
+    }
+
+    /**
+     * Why free time may not place blocks at home: the home anchor is inside a protected place and that place is not
+     * an owner-approved build place. Owner orders are unaffected; resolving the place here keeps both the free-time
+     * agenda and the development milestone from asking the planner for an impossible placement.
+     */
+    private static String homeBuildBlocker(
+            CompanionEntity companion,
+            ServerLevel level,
+            Optional<PlaceQuery.Result> homeHere,
+            PlaceService placeService) {
+        if (homeHere.isEmpty()) return "";
+        var settings = companion.serverSettings().autonomy();
+        if (!settings.protectPlaces()) return "";
+        Place home = homeHere.get().place();
+        List<Place> places = placeService.book(companion).all();
+        String dimension = level.dimension().identifier().toString();
+        Pos anchor = new Pos(home.anchor().x(), home.anchor().y(), home.anchor().z());
+        Place blocker = PlaceProtection.blocker(places, dimension, anchor, "place_block", true)
+                .orElse(null);
+        if (blocker == null) return "";
+        if (AutonomyBounds.approvedPlace(AutonomyBounds.Policy.from(settings), blocker, "place_block")) return "";
+        return "home is inside the protected place \"" + blocker.name() + "\"; autonomous placement there is refused";
     }
 
     /** Known dark spots inside the home estate; unloaded or unapproved areas stay uninspected and unrefined. */

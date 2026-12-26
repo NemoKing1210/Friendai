@@ -41,6 +41,48 @@ class DevelopmentPlanTest {
     }
 
     @Test
+    void protectedHomeDefersStorageAndWorkshopWithANonRetryingBlocker() {
+        var onlyStorage = new BaseAgenda.Facilities(true, 2, 2, 6, 2, 0, 2);
+        String blocker = "home is inside the protected place \"home\"; autonomous placement there is refused";
+        var blocked = new DevelopmentPlan.Facts(
+                onlyStorage, 2, "DIAMOND", List.of(), true, true, true, 1000L, FreeTimePriority.NONE, blocker);
+        var stored = new DevelopmentPlan.State("STORAGE", 500L, "craft and place a chest at home", "");
+        var resolution = DevelopmentPlan.resolve(blocked, stored, Set.of(), Set.of());
+        assertEquals("STORAGE", resolution.state().milestoneId());
+        assertEquals(500L, resolution.state().startedMillis());
+        assertTrue(resolution.state().nextStep().isEmpty());
+        assertEquals(blocker, resolution.blocker());
+        assertTrue(resolution.nextStep().isEmpty());
+        assertEquals(
+                blocker,
+                DevelopmentPlan.resolve(blocked, resolution.state(), Set.of(), Set.of())
+                        .blocker());
+
+        var fresh = DevelopmentPlan.resolve(blocked, null, Set.of(), Set.of());
+        assertNotNull(fresh.milestone());
+        assertEquals("STORAGE", fresh.state().milestoneId());
+        assertEquals(1000L, fresh.state().startedMillis());
+        assertEquals(blocker, fresh.blocker());
+        assertTrue(fresh.state().active());
+        var freshAgain = DevelopmentPlan.resolve(blocked, fresh.state(), Set.of(), Set.of());
+        assertEquals("STORAGE", freshAgain.state().milestoneId());
+        assertEquals(1000L, freshAgain.state().startedMillis());
+        assertEquals(blocker, freshAgain.blocker());
+
+        var workshop = new BaseAgenda.Facilities(true, 2, 2, 6, 2, 12, 0);
+        var blockedWorkshop = new DevelopmentPlan.Facts(
+                workshop, 2, "DIAMOND", List.of(), true, false, false, 1000L, FreeTimePriority.NONE, blocker);
+        var workshopResolution = DevelopmentPlan.resolve(blockedWorkshop, null, Set.of(), Set.of());
+        assertEquals(blocker, workshopResolution.blocker());
+
+        var permitted = new DevelopmentPlan.Facts(
+                onlyStorage, 2, "DIAMOND", List.of(), true, true, true, 1000L, FreeTimePriority.NONE, "");
+        var resumed = DevelopmentPlan.resolve(permitted, resolution.state(), Set.of(), Set.of());
+        assertEquals("STORAGE", resumed.state().milestoneId());
+        assertTrue(resumed.nextStep().contains("place a chest at home"), resumed.nextStep());
+    }
+
+    @Test
     void anAlreadyEquippedCompanionWithACompleteBaseHasNoMilestoneLeft() {
         var facts = facts(completeBase(), 2, "DIAMOND", List.of(), true);
         var result = DevelopmentPlan.resolve(facts, null, Set.of(), Set.of());

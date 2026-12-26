@@ -85,7 +85,8 @@ public final class DevelopmentFactsBuilder {
                 (facilities != null && facilities.hasCraftingTable()) || f.craftingTable(),
                 (facilities != null && facilities.hasFurnace()) || f.furnace(),
                 f.nowMillis(),
-                priority);
+                priority,
+                f.homeBuildBlocker());
     }
 
     /**

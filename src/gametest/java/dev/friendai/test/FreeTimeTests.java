@@ -1950,6 +1950,79 @@ public class FreeTimeTests {
         });
     }
 
+    /**
+     * A protected home place defers the storage milestone with one concrete blocker instead of queueing an impossible
+     * place_block; approving the home as a build place resumes the same milestone.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void protectedHomeDefersStorageWithABlockerAndApprovedBuildPlaceResumes(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.protectPlaces = true;
+        config.autonomy.allowBuilding = true;
+        config.autonomy.approvedBuildPlaces = List.of();
+        runtime.applyConfig(config);
+        rememberPlace(h, c, "home", PlaceKind.HOUSE, 5, 2, 5, 4);
+        h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
+        h.setBlock(new BlockPos(4, 2, 5), Blocks.CRAFTING_TABLE);
+        runtime.sessions()
+                .setGatewayOverride(
+                        owner,
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        var driver = driver(h);
+        var body = c.companionId().orElseThrow();
+        runtime.freeTime()
+                .setDevelopment(
+                        owner,
+                        body,
+                        new dev.friendai.agent.autonomy.DevelopmentPlan.State(
+                                "STORAGE", 500L, "craft and place a chest at home", ""));
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long now = System.currentTimeMillis() + 120_000L;
+        FreeTimeTickTestAccess.tick(driver, c, now);
+        var blocked = driver.state(owner).developmentFor(body);
+        h.assertTrue(
+                blocked != null && "STORAGE".equals(blocked.milestoneId()),
+                "the storage milestone stays pending: " + blocked);
+        h.assertTrue(
+                blocked.blocker().contains("protected place")
+                        && blocked.blocker().contains("home"),
+                "the blocker names the protected home: " + blocked);
+        h.assertTrue(blocked.nextStep().isEmpty(), "no impossible placement next step: " + blocked);
+        h.assertTrue(
+                c.executionCoordinator().queue().jobs().stream().noneMatch(job -> "place_block".equals(job.tool())),
+                "no place_block was queued inside the protected home: "
+                        + c.executionCoordinator().queue().jobs());
+        var inside =
+                new dev.friendai.agent.autonomy.ReflexStep("place_block", placeArgs(h, "minecraft:chest", 5, 2, 5));
+        var outside =
+                new dev.friendai.agent.autonomy.ReflexStep("place_block", placeArgs(h, "minecraft:chest", 12, 2, 12));
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.STORAGE, List.of(inside)),
+                "place-protected",
+                "a free-time place_block inside the protected home is refused before queueing");
+        h.assertValueEqual(
+                FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.STORAGE, List.of(outside)),
+                "",
+                "a place_block outside every protected place is admitted");
+        config.autonomy.approvedBuildPlaces = List.of("home");
+        runtime.applyConfig(config);
+        FreeTimeTickTestAccess.tick(driver, c, now + 240_000L);
+        var resumed = driver.state(owner).developmentFor(body);
+        h.assertTrue(
+                resumed != null && "STORAGE".equals(resumed.milestoneId()),
+                "the approved home resumes the storage milestone: " + resumed);
+        h.assertTrue(
+                resumed.blocker().isEmpty(), "the blocker clears once home is an approved build place: " + resumed);
+        h.assertTrue(resumed.nextStep().contains("chest"), "the storage next step returns: " + resumed);
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
     /** A lasting owner priority survives reloads and orders, while urgent needs and permissions stay ahead. */
     @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 600)
     public void aLastingFreeTimePrioritySurvivesReloadAndYieldsToUrgentNeedsAndOwnerOrders(GameTestHelper h) {

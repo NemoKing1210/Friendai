@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Free time no longer plans a storage chest or workshop station inside a protected home place: the goal waits with a concrete blocker unless the home is an approved build place, and free-time placement inside a protected place is refused before queueing.
 - An autonomous search inside a protected place now stops once with a place-protection reason instead of planning digs it cannot make and retrying them as unreachable.
 - A companion that confirmed a remembered resource site now gathers from it instead of revisiting the same site and aborting the order.
 - Followers can now select a promoted leader without a false cycle refusal, a dismissed named target no longer leaves a companion waiting in place, and leader-role followers built through different paths regroup together.

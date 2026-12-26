@@ -21,6 +21,16 @@ class NeedsAssessorTest {
     }
 
     @Test
+    void protectedHomeDoesNotEmitAStoragePlacementNeed() {
+        assertTrue(kinds(needs(Facts.base().home("home", 3))).contains(NeedKind.STORAGE));
+        assertFalse(kinds(needs(Facts.base()
+                        .home("home", 3)
+                        .homeBuildBlocker(
+                                "home is inside the protected place \"home\"; autonomous placement there is refused")))
+                .contains(NeedKind.STORAGE));
+    }
+
+    @Test
     void fullBagWithStorageIsUnloadReflex() {
         List<Need> needs =
                 needs(Facts.base().freeSlots(2).storage("storage", 30).storageFreeSlots(27));

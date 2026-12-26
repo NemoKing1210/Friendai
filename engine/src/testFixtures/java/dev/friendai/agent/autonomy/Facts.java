@@ -54,6 +54,7 @@ final class Facts {
     private int dirt;
     private final List<TradeRef> trades = new ArrayList<>();
     private boolean portalKnown;
+    private String homeBuildBlocker = "";
     private long now = NOW;
     private long nextId = 1;
     private Runnable lastPlace = () -> {};
@@ -310,6 +311,11 @@ final class Facts {
         return this;
     }
 
+    Facts homeBuildBlocker(String value) {
+        homeBuildBlocker = value;
+        return this;
+    }
+
     AutonomyFacts build() {
         return new AutonomyFacts(
                 freeSlots,
@@ -357,6 +363,7 @@ final class Facts {
                 trades,
                 portalKnown,
                 now,
-                maintenance);
+                maintenance,
+                homeBuildBlocker);
     }
 }

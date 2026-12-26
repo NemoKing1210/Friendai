@@ -201,7 +201,10 @@ public final class NeedsAssessor {
                     "only " + f.count(StockKind.TORCHES) + " torches; craft more from coal"));
         }
         boolean storageLacking = f.storageHere().isEmpty() || f.storageFreeSlots() == 0;
-        if (s.allowBuilding() && home.isPresent() && storageLacking) {
+        if (s.allowBuilding()
+                && home.isPresent()
+                && storageLacking
+                && f.homeBuildBlocker().isEmpty()) {
             needs.add(new Need(
                     NeedKind.STORAGE,
                     37,

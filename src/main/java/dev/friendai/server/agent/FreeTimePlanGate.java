@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -384,6 +385,58 @@ final class FreeTimePlanGate {
         return "";
     }
 
+    /**
+     * Refuses a plan whose explicit placement target is inside a protected place, unless the owner approved that place
+     * for autonomous building. A targetless placement is judged at the companion's own position because that is where
+     * the nearby spot search starts.
+     */
+    private static String placementProtectionProblem(
+            ServerConfig config, CompanionEntity companion, ServerLevel level, List<JsonObject> actions) {
+        if (!config.autonomy.protectPlaces) return "";
+        AutonomyBounds.Policy policy = AutonomyBounds.Policy.from(config.autonomy.toSettings());
+        TaskContext context = new TaskContext(companion, level);
+        List<dev.friendai.foundation.places.Place> places =
+                context.placeService().book(companion).all();
+        String dimension = level.dimension().identifier().toString();
+        for (JsonObject node : actions) {
+            String tool = toolOf(node);
+            if (!"place_block".equals(tool)) continue;
+            JsonObject args = args(node);
+            dev.friendai.foundation.spatial.Pos target = placementTarget(args, companion);
+            if (target == null) continue;
+            dev.friendai.foundation.places.Place blocker = dev.friendai.foundation.places.PlaceProtection.blocker(
+                            places, dimension, target, tool, true)
+                    .orElse(null);
+            if (blocker == null || AutonomyBounds.approvedPlace(policy, blocker, tool)) continue;
+            return "placing " + tool + " at " + target.x() + " " + target.y() + " " + target.z()
+                    + " is inside the protected place \"" + blocker.name()
+                    + "\"; choose a spot outside it or an approved build place";
+        }
+        return "";
+    }
+
+    private static dev.friendai.foundation.spatial.Pos placementTarget(JsonObject args, CompanionEntity companion) {
+        if (args != null
+                && args.has("x")
+                && args.has("y")
+                && args.has("z")
+                && args.get("x").isJsonPrimitive()
+                && args.get("y").isJsonPrimitive()
+                && args.get("z").isJsonPrimitive()) {
+            try {
+                return new dev.friendai.foundation.spatial.Pos(
+                        args.get("x").getAsInt(),
+                        args.get("y").getAsInt(),
+                        args.get("z").getAsInt());
+            } catch (RuntimeException ignoredCoordinates) {
+                // Non-numeric coordinates are handled by the ordinary argument validation.
+                return null;
+            }
+        }
+        BlockPos here = companion.blockPosition();
+        return new dev.friendai.foundation.spatial.Pos(here.getX(), here.getY(), here.getZ());
+    }
+
     private static Map<String, Integer> autonomousInventory(CompanionEntity companion, ServerConfig config) {
         var autonomy = config == null ? companion.serverSettings().autonomy() : config.autonomy.toSettings();
         return SpendingFloors.usableInventory(
@@ -411,6 +464,10 @@ final class FreeTimePlanGate {
         String boundsProblem = boundsProblem(config, companion, level, actions);
         if (!boundsProblem.isEmpty()) {
             return Outcome.refuse("outside-bounds", boundsProblem);
+        }
+        String placementProblem = placementProtectionProblem(config, companion, level, actions);
+        if (!placementProblem.isEmpty()) {
+            return Outcome.refuse("place-protected", placementProblem);
         }
         String craftProblem = craftPreflight(
                 normalized, inventory(companion), RecipeIndex.of(level), Stations.available(level, companion));

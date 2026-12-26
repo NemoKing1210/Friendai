@@ -116,6 +116,12 @@ public final class AutonomyBounds {
         return WorkKind.NONE;
     }
 
+    /** Whether the place is named (by its name or an alias) in the owner's approved list for this tool's work kind. */
+    public static boolean approvedPlace(Policy policy, Place place, String tool) {
+        if (policy == null || place == null) return false;
+        return named(place, Set.copyOf(policy.placesFor(workKind(tool))));
+    }
+
     /**
      * Why the autonomous interaction at {@code target} is outside the owner's approved work places, or {@code null}
      * when it is allowed (or no place bound applies to this tool).
