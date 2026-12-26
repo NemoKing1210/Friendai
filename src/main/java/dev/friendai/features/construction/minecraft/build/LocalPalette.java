@@ -156,6 +156,37 @@ public final class LocalPalette {
         return spec;
     }
 
+    private static String baseWood(CompanionEntity companion, JsonObject spec) {
+        return basePlan(companion, spec).map(BasePlan::wood).orElse("");
+    }
+
+    private static java.util.Optional<BasePlan> basePlan(CompanionEntity companion, JsonObject spec) {
+        if (companion == null || companion.ownerUuid() == null || companion.level() == null)
+            return java.util.Optional.empty();
+        var server = companion.level().getServer();
+        if (server == null) return java.util.Optional.empty();
+        var runtime =
+                dev.friendai.server.runtime.ServerRuntimeRegistry.find(server).orElse(null);
+        if (runtime == null) return java.util.Optional.empty();
+        var book = runtime.placeService().book(companion);
+        String dimension = companion.level().dimension().identifier().toString();
+        String project = text(spec, "name");
+        if (project.isBlank()) project = text(spec, "type");
+        var direct = book.base(project, dimension);
+        if (direct.isPresent()) return direct;
+        String key = project.toLowerCase(Locale.ROOT);
+        var inDimension = book.bases().stream()
+                .filter(b -> b.dimension().equals(dimension))
+                .toList();
+        var matched = inDimension.stream()
+                .filter(b -> !key.isBlank()
+                        && (key.contains(b.name().toLowerCase(Locale.ROOT))
+                                || b.name().toLowerCase(Locale.ROOT).contains(key)))
+                .max(java.util.Comparator.comparingInt(b -> b.name().length()));
+        if (matched.isPresent()) return matched;
+        return inDimension.size() == 1 ? java.util.Optional.of(inDimension.getFirst()) : java.util.Optional.empty();
+    }
+
     /** A standing owner material agreement for this building name, or a scoped exception, when one exists. */
     private static String agreedWood(CompanionEntity companion, JsonObject spec) {
         if (companion == null || companion.ownerUuid() == null || companion.level() == null) return "";
