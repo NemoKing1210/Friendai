@@ -58,6 +58,15 @@ public final class LocalOrderExecutor {
             return false;
         }
         String companionName = companion.getName().getString();
+        if (companion.executionCoordinator().current().orElse(null)
+                        instanceof dev.friendai.features.navigation.minecraft.task.RideVehicleTask ride
+                && ride.cruise()) {
+            Optional<dev.friendai.agent.chat.BoatCruiseIntents.Command> cruiseCommand =
+                    dev.friendai.agent.chat.BoatCruiseIntents.parse(text, companionName, cfg.chat.prefix);
+            if (cruiseCommand.isPresent()) {
+                return runCruiseCommand(runtime, sender, owner, companion, text, ride, cruiseCommand.get());
+            }
+        }
         Optional<LocalControlIntents.Intent> parsed = LocalControlIntents.parse(text, companionName, cfg.chat.prefix);
         if (parsed.isEmpty()) {
             Optional<LocalResourceOrders.Order> resource =
@@ -124,6 +133,77 @@ public final class LocalOrderExecutor {
                 text,
                 reply,
                 result.error() ? "friendai.local_order.failed" : keyFor(intent));
+        return true;
+    }
+
+    private static boolean runCruiseCommand(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            CompanionEntity companion,
+            String ownerText,
+            dev.friendai.features.navigation.minecraft.task.RideVehicleTask ride,
+            dev.friendai.agent.chat.BoatCruiseIntents.Command command) {
+        boolean applied = switch (command.type()) {
+            case LEFT -> ride.turnCruise(true, command.value());
+            case HARD_LEFT -> ride.turnCruise(true, 45);
+            case RIGHT -> ride.turnCruise(false, command.value());
+            case HARD_RIGHT -> ride.turnCruise(false, 45);
+            case FOLLOW_COAST -> ride.followCruiseCoast(command.value());
+            case PAUSE -> ride.pauseCruise();
+            case CONTINUE -> ride.resumeCruise();
+            case DOCK -> ride.dockCruise();
+        };
+        String typeKey = switch (command.type()) {
+            case LEFT, HARD_LEFT -> "friendai.local_order.cruise.left";
+            case RIGHT, HARD_RIGHT -> "friendai.local_order.cruise.right";
+            case FOLLOW_COAST -> "friendai.local_order.cruise.coast";
+            case PAUSE -> "friendai.local_order.cruise.pause";
+            case CONTINUE -> "friendai.local_order.cruise.continue";
+            case DOCK -> "friendai.local_order.cruise.dock";
+        };
+        Component reply;
+        if (!applied) {
+            reply = Component.translatable("friendai.local_order.cruise.refused");
+        } else {
+            reply = switch (command.type()) {
+                case LEFT, RIGHT, HARD_LEFT, HARD_RIGHT ->
+                    Component.translatable(
+                            command.type() == dev.friendai.agent.chat.BoatCruiseIntents.Type.LEFT
+                                            || command.type()
+                                                    == dev.friendai.agent.chat.BoatCruiseIntents.Type.HARD_LEFT
+                                    ? "friendai.local_order.cruise.left"
+                                    : "friendai.local_order.cruise.right",
+                            Integer.toString((int) Math.round(
+                                    command.type() == dev.friendai.agent.chat.BoatCruiseIntents.Type.HARD_LEFT
+                                                    || command.type()
+                                                            == dev.friendai.agent.chat.BoatCruiseIntents.Type.HARD_RIGHT
+                                            ? 45
+                                            : command.value())));
+                case FOLLOW_COAST ->
+                    Component.translatable(
+                            "friendai.local_order.cruise.coast", Integer.toString((int) Math.round(command.value())));
+                case PAUSE -> Component.translatable("friendai.local_order.cruise.pause");
+                case CONTINUE -> Component.translatable("friendai.local_order.cruise.continue");
+                case DOCK -> Component.translatable("friendai.local_order.cruise.dock");
+            };
+        }
+        runtime.sessions()
+                .debug()
+                .logOf(owner)
+                .add(
+                        LogKind.MANUAL,
+                        "local boat cruise " + command.type().name().toLowerCase(Locale.ROOT) + " for "
+                                + companion.getName().getString());
+        sender.sendSystemMessage(reply);
+        record(
+                runtime,
+                owner,
+                companion,
+                sender,
+                ownerText,
+                reply,
+                applied ? typeKey : "friendai.local_order.cruise.refused");
         return true;
     }
 

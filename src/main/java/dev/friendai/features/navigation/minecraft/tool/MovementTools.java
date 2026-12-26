@@ -150,6 +150,20 @@ public final class MovementTools implements FeatureToolContributor {
                         RIDE_HINT)
                 .withCheckpoint("ride_to", NavigationCheckpoints::rideTo));
         registry.registerTask(task(
+                        "cruise_boat",
+                        "Take the helm of a free two-seat boat or launch a carried boat on nearby water, wait for the owner to board and start an interactive cruise. The owner steers it with short local commands (left, right, hard left, hard right, follow this coast at offset N, pause, continue, dock); stop cancels and releases controls. Uses the same launch, boarding, docking and owned-boat retrieve path as ride_to and refuses a landlocked or occupied boat. Set coast_offset to start while already following a coast at that distance.",
+                        SchemaBuilder.object()
+                                .number(
+                                        "coast_offset",
+                                        "Optional coast distance to hold from land while cruising, 1 to 8 blocks")
+                                .build(),
+                        MovementTools::cruiseBoat,
+                        false,
+                        new TaskToolDefinition.QueueTraits(true, null),
+                        "- Use cruise_boat when the owner wants to ride together and steer a boat by short spoken commands; use ride_to for one fixed destination.",
+                        AccessLevel.OWNER)
+                .withCheckpoint("cruise_boat", NavigationCheckpoints::cruiseBoat));
+        registry.registerTask(task(
                         "jump",
                         "Jump once from the ground. Use it when the player asks you to jump or hop; for several jumps in a row, put several jump steps in one plan.",
                         SchemaBuilder.object().build(),
@@ -323,6 +337,21 @@ public final class MovementTools implements FeatureToolContributor {
         }
         return new RideVehicleTask(
                 point(args, companion.level().getMinY(), companion.level().getMaxY()), kind, role);
+    }
+
+    static Task cruiseBoat(CompanionEntity companion, JsonObject args) {
+        double coastOffset = 0.0;
+        if (args.has("coast_offset") && !args.get("coast_offset").isJsonNull()) {
+            JsonElement value = args.get("coast_offset");
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+                throw new IllegalArgumentException("coast_offset must be a finite number");
+            }
+            coastOffset = value.getAsDouble();
+            if (!Double.isFinite(coastOffset) || coastOffset < 0 || coastOffset > 8) {
+                throw new IllegalArgumentException("coast_offset must be between 0 and 8");
+            }
+        }
+        return RideVehicleTask.cruise(RideVehicleTask.Kind.BOAT, coastOffset);
     }
 
     static Task goTo(CompanionEntity companion, JsonObject args) {

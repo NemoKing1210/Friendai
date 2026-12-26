@@ -472,4 +472,123 @@ public class BoatTests {
             h.assertTrue(speed <= 0.02, "the stopped boat coasts to rest without an active control override: " + speed);
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void interactiveCruiseSteersCoastsPausesAndDocks(GameTestHelper h) {
+        waterArena(h, false);
+        var online = GameTestSupport.onlinePlayer(h, "cruise-owner", 1, 4, 5, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        c.setOwner(online.id());
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask task = RideVehicleTask.cruise(RideVehicleTask.Kind.BOAT, 0);
+        task.start(context);
+        int[] stage = {0};
+        int[] waited = {0};
+        float[] yawBefore = {0};
+        double[] leftYaw = {0};
+        AbstractBoat[] boatRef = {null};
+        TaskStatus[] finalStatus = {null};
+        String[] finalSummary = {""};
+        h.succeedWhen(() -> {
+            if (stage[0] == 0) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.RUNNING, "cruise ended before boarding: " + task.resultSummary());
+                if (c.getVehicle() instanceof AbstractBoat boat) {
+                    boatRef[0] = boat;
+                    if (online.player().getVehicle() != boat) {
+                        online.player().startRiding(boat);
+                    }
+                    if (online.player().getVehicle() == boat) stage[0] = 1;
+                }
+                h.assertTrue(stage[0] >= 1, "owner and companion boarded the boat");
+                return;
+            }
+            if (stage[0] == 1) {
+                TaskStatus status = task.tick(context);
+                h.assertTrue(status == TaskStatus.RUNNING, "cruise ended before steering: " + task.resultSummary());
+                if (boatRef[0].getDeltaMovement().horizontalDistance() > 0.05) {
+                    yawBefore[0] = boatRef[0].getYRot();
+                    h.assertTrue(task.turnCruise(true, 15), "left command applies to the active cruise");
+                    stage[0] = 2;
+                    waited[0] = 0;
+                }
+                return;
+            }
+            if (stage[0] == 2) {
+                task.tick(context);
+                if (++waited[0] >= 15) {
+                    double turned =
+                            Math.toDegrees(net.minecraft.util.Mth.wrapDegrees(boatRef[0].getYRot() - yawBefore[0]));
+                    leftYaw[0] = turned;
+                    h.assertTrue(turned < -0.5, "the boat turns left with real input, turned " + turned);
+                    h.assertTrue(task.followCruiseCoast(2), "coast offset applies");
+                    stage[0] = 3;
+                    waited[0] = 0;
+                }
+                return;
+            }
+            if (stage[0] == 3) {
+                task.tick(context);
+                if (++waited[0] >= 20) {
+                    h.assertTrue(task.pauseCruise(), "pause applies");
+                    h.assertTrue(task.cruisePaused(), "cruise is paused");
+                    double before = boatRef[0].getDeltaMovement().horizontalDistance();
+                    stage[0] = 4;
+                }
+                return;
+            }
+            if (stage[0] == 4) {
+                task.tick(context);
+                if (++waited[0] >= 15) {
+                    h.assertTrue(task.resumeCruise(), "resume applies");
+                    h.assertTrue(!task.cruisePaused(), "cruise resumes");
+                    h.assertTrue(task.dockCruise(), "dock applies");
+                    online.player().stopRiding();
+                    stage[0] = 5;
+                }
+                return;
+            }
+            TaskStatus status = task.tick(context);
+            if (status != TaskStatus.RUNNING) {
+                finalStatus[0] = status;
+                finalSummary[0] = task.resultSummary();
+            }
+            h.assertTrue(finalStatus[0] != null, "waiting for the cruise to dock: " + task.resultSummary());
+            h.assertTrue(finalStatus[0] == TaskStatus.SUCCESS, "cruise docking failed: " + finalSummary[0]);
+            h.assertTrue(finalSummary[0].contains("docked"), finalSummary[0]);
+            h.assertValueEqual(InventoryOps.count(c.inventory(), OAK_BOAT), 1, "owned boat came back once");
+            h.assertTrue(!c.isInWater() && !c.isInLava(), "companion landed safely after docking");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void cruiseRefusesLandlockedWaterAndOccupiedBoat(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity dry = boatOwner(h, 2, 2);
+        var owner = GameTestSupport.onlinePlayer(h, "cruise-dry-owner", 2, 2, 2, true);
+        dry.setOwner(owner.id());
+        TaskContext dryContext = new TaskContext(dry, h.getLevel());
+        RideVehicleTask dryCruise = RideVehicleTask.cruise(RideVehicleTask.Kind.BOAT, 0);
+        dryCruise.start(dryContext);
+        TaskStatus dryStatus = dryCruise.tick(dryContext);
+        h.assertTrue(dryStatus == TaskStatus.FAILED, "a landlocked cruise is refused: " + dryCruise.resultSummary());
+        h.assertTrue(dryCruise.resultSummary().contains("water"), dryCruise.resultSummary());
+
+        waterArena(h, false);
+        var second = GameTestSupport.onlinePlayer(h, "cruise-occupied-owner", 1, 4, 4, true);
+        CompanionEntity c = boatOwner(h, 1, 5);
+        c.setOwner(second.id());
+        var occupied = h.spawn(EntityTypes.OAK_BOAT, 2, 4, 5);
+        occupied.setPos(h.absoluteVec(new Vec3(2.5, 4.0, 5.5)));
+        Cow cow = h.spawn(EntityTypes.COW, 2, 5, 5);
+        h.assertTrue(cow.startRiding(occupied), "precondition: the nearby boat is occupied");
+        TaskContext context = new TaskContext(c, h.getLevel());
+        RideVehicleTask cruise = RideVehicleTask.cruise(RideVehicleTask.Kind.BOAT, 0);
+        cruise.start(context);
+        TaskStatus status = cruise.tick(context);
+        h.assertTrue(status == TaskStatus.FAILED, "an occupied nearby boat is refused: " + cruise.resultSummary());
+        h.assertTrue(cruise.resultSummary().contains("occupied"), cruise.resultSummary());
+        h.assertTrue(c.getVehicle() == null, "the companion did not board the occupied boat");
+        h.succeed();
+    }
 }

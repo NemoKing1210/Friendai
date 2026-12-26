@@ -368,6 +368,7 @@ public class ToolTests {
                 "stay",
                 "go_to",
                 "ride_to",
+                "cruise_boat",
                 "glide_to",
                 "jump",
                 "set_pace",

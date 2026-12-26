@@ -89,6 +89,9 @@ public final class RideVehicleTask implements Task {
     private static final double MAX_BOAT_SPEED = 0.32;
     private static final double DOCK_DISTANCE = 1.15;
     private static final double DOCK_SPEED = 0.06;
+    private static final int CRUISE_WAIT_OWNER_TICKS = 200;
+    private static final int CRUISE_MAX_TICKS = 12_000;
+    private static final double COAST_SCAN = 8.0;
 
     private static final ItemMatcher BOAT_ITEM = new ItemMatcher() {
         @Override
@@ -112,6 +115,14 @@ public final class RideVehicleTask implements Task {
      * else, and retrieves only the hull it launched itself.
      */
     private final boolean carriedOnly;
+
+    private final boolean cruise;
+    private final double coastOffset;
+    private double cruiseHeading;
+    private boolean cruisePaused;
+    private boolean dockRequested;
+    private boolean ownerBoarded;
+    private int cruiseWaitOwnerTicks;
 
     private boolean ownBoat;
     private @Nullable BlockPos launchWater;
@@ -164,20 +175,55 @@ public final class RideVehicleTask implements Task {
 
     public RideVehicleTask(
             Vec3 destination, Kind kind, Role role, boolean ownBoat, @Nullable UUID vehicleId, boolean carriedOnly) {
+        this(destination, kind, role, ownBoat, vehicleId, carriedOnly, false, 0.0);
+    }
+
+    private RideVehicleTask(
+            Vec3 destination,
+            Kind kind,
+            Role role,
+            boolean ownBoat,
+            @Nullable UUID vehicleId,
+            boolean carriedOnly,
+            boolean cruise,
+            double coastOffset) {
         this.destination = destination;
         this.kind = kind == null ? Kind.ANY : kind;
         this.role = role == null ? Role.HELM : role;
         this.carriedOnly = carriedOnly;
+        this.cruise = cruise;
+        this.coastOffset = Double.isFinite(coastOffset) ? Math.max(0.0, Math.min(8.0, coastOffset)) : 0.0;
         this.ownBoat = ownBoat || carriedOnly;
         this.vehicleId = vehicleId;
         if (this.role == Role.PASSENGER && this.kind == Kind.MINECART) {
             throw new IllegalArgumentException("the passenger role only applies to boats");
         }
+        if (cruise && this.kind == Kind.MINECART) {
+            throw new IllegalArgumentException("a boat cruise needs a boat, not a minecart");
+        }
+    }
+
+    /** Starts an interactive owner-steered boat cruise using the same launch, boarding, docking and retrieve path. */
+    public static RideVehicleTask cruise(Kind kind, double coastOffset) {
+        return new RideVehicleTask(Vec3.ZERO, kind, Role.HELM, false, null, false, true, coastOffset);
+    }
+
+    @Override
+    public boolean ownsDropCollection() {
+        return true;
     }
 
     @Override
     public String type() {
-        return "ride_to";
+        return cruise ? "cruise_boat" : "ride_to";
+    }
+
+    public boolean cruise() {
+        return cruise;
+    }
+
+    public boolean cruisePaused() {
+        return cruisePaused;
     }
 
     @Override
@@ -195,8 +241,11 @@ public final class RideVehicleTask implements Task {
         if (role == Role.PASSENGER) {
             return tickPassenger(c, companion);
         }
-        if (++ticks > MAX_TICKS) {
-            return fail("I could not reach the destination by " + kindName() + " in time");
+        if (++ticks > (cruise ? CRUISE_MAX_TICKS : MAX_TICKS)) {
+            return fail(
+                    cruise
+                            ? "I could not finish the boat cruise in time"
+                            : "I could not reach the destination by " + kindName() + " in time");
         }
         if (retrieving) {
             return tickRetrieve(c, companion);
@@ -240,6 +289,7 @@ public final class RideVehicleTask implements Task {
     }
 
     private TaskStatus tickBoat(TaskContext c, CompanionEntity companion, AbstractBoat boat) {
+        if (cruise) return tickCruise(c, companion, boat);
         if (!routeResolved) {
             WaterRoute.Result result = resolveBoatRoute(c, boat.blockPosition());
             routeResolved = true;
@@ -267,6 +317,224 @@ public final class RideVehicleTask implements Task {
         docking = true;
         dockTicks = 0;
         return finishDock(c, companion, boat);
+    }
+
+    private TaskStatus tickCruise(TaskContext c, CompanionEntity companion, AbstractBoat boat) {
+        if (docking) return finishDock(c, companion, boat);
+        var owner = companion.owner().orElse(null);
+        if (owner == null) return fail("I don't see the owner to cruise with");
+        if (owner.level() != c.level()) return fail("the owner is in another dimension");
+        if (!ownerBoarded) {
+            if (owner.getVehicle() == boat) {
+                ownerBoarded = true;
+                cruiseHeading = boat.getYRot();
+            } else {
+                if (owner.getVehicle() != null) return fail("the owner is in another vehicle");
+                releaseControls(boat);
+                if (++cruiseWaitOwnerTicks > CRUISE_WAIT_OWNER_TICKS) {
+                    return fail("the owner did not board the boat");
+                }
+                return TaskStatus.RUNNING;
+            }
+        }
+        if (owner.getVehicle() != boat && !dockRequested) {
+            return fail("the owner left the boat during the cruise");
+        }
+        if (cruisePaused) {
+            releaseControls(boat);
+            return TaskStatus.RUNNING;
+        }
+        if (dockRequested) {
+            WaterRoute.Cell dock = nearestDock(c, boat.blockPosition());
+            if (dock == null) return fail("there is no land nearby to dock");
+            if (steerCruise(c, boat, new Vec3(dock.x() + 0.5, boat.getY(), dock.z() + 0.5), true)) {
+                docking = true;
+                dockTicks = 0;
+                return finishDock(c, companion, boat);
+            }
+            return TaskStatus.RUNNING;
+        }
+        WaterRoute.Surface surface = surface(c.level(), boat.blockPosition().getY());
+        if (!anyWaterAhead(surface, boat)) return fail("there is no open water ahead to cruise");
+        steerCruise(c, boat, null, false);
+        return TaskStatus.RUNNING;
+    }
+
+    private boolean steerCruise(TaskContext c, AbstractBoat boat, @Nullable Vec3 target, boolean allowDock) {
+        double desiredYaw = target == null ? cruiseHeading : yawTo(boat.position(), target);
+        double distance = target == null ? Double.POSITIVE_INFINITY : horizontalTo(boat.position(), target);
+        double speed = boat.getDeltaMovement().horizontalDistance();
+        if (allowDock && distance <= DOCK_DISTANCE && speed <= DOCK_SPEED) {
+            releaseControls(boat);
+            return true;
+        }
+        if (target == null) {
+            desiredYaw = coastAdjustedYaw(c, boat, cruiseHeading);
+            WaterRoute.Surface surface = surface(c.level(), boat.blockPosition().getY());
+            if (!waterAhead(surface, boat, desiredYaw, 2.2)) {
+                boolean turned = false;
+                for (double offset : new double[] {-30, 30, -60, 60, 90, -90}) {
+                    double candidate = cruiseHeading + offset;
+                    if (waterAhead(surface, boat, candidate, 2.2)) {
+                        desiredYaw = candidate;
+                        cruiseHeading = candidate;
+                        turned = true;
+                        break;
+                    }
+                }
+                if (!turned) {
+                    releaseControls(boat);
+                    return false;
+                }
+            }
+        } else if (!waterAhead(surface(c.level(), boat.blockPosition().getY()), boat, desiredYaw, 1.4)) {
+            desiredYaw = coastAdjustedYaw(c, boat, desiredYaw);
+        }
+        float diff = Mth.wrapDegrees((float) desiredYaw - boat.getYRot());
+        float turn = Mth.clamp(diff, -MAX_TURN_DEGREES, MAX_TURN_DEGREES);
+        float yaw = boat.getYRot() + turn;
+        boat.setYRot(yaw);
+        boat.setYHeadRot(yaw);
+        double targetSpeed =
+                allowDock ? Math.min(MAX_BOAT_SPEED, Math.max(0.0, (distance - 0.32) / 10.0)) : MAX_BOAT_SPEED;
+        boolean forward =
+                Math.abs(diff) < 70.0F && speed < targetSpeed && (!allowDock || distance > DOCK_DISTANCE * 0.7);
+        boolean left = diff < -0.5F;
+        boolean right = diff > 0.5F;
+        boat.setInput(left, right, forward, false);
+        boat.setPaddleState(forward || left || right, forward || left || right);
+        double accel = 0.0;
+        if (forward) {
+            accel = FORWARD_ACCELERATION * Math.max(0.35, Math.cos(Math.toRadians(diff)));
+        } else if (Math.abs(diff) > 5.0F) {
+            accel = TURN_ACCELERATION;
+        }
+        if (accel > 0.0) {
+            double radians = Math.toRadians(yaw);
+            boat.setDeltaMovement(
+                    boat.getDeltaMovement().add(-Math.sin(radians) * accel, 0.0, Math.cos(radians) * accel));
+        }
+        return false;
+    }
+
+    private double coastAdjustedYaw(TaskContext c, AbstractBoat boat, double heading) {
+        double wanted = coastOverride > 0 ? coastOverride : coastOffset;
+        if (wanted <= 0.0) return heading;
+        WaterRoute.Surface surface = surface(c.level(), boat.blockPosition().getY());
+        double right = landDistance(surface, boat.position(), heading, true);
+        double left = landDistance(surface, boat.position(), heading, false);
+        if (Double.isInfinite(right) && Double.isInfinite(left)) return heading;
+        boolean useRight = right <= left;
+        double distance = useRight ? right : left;
+        if (Double.isInfinite(distance)) return heading;
+        if (distance < wanted - 0.25) {
+            return useRight ? heading - MAX_TURN_DEGREES : heading + MAX_TURN_DEGREES;
+        }
+        if (distance > wanted + 0.75) {
+            return useRight ? heading + MAX_TURN_DEGREES : heading - MAX_TURN_DEGREES;
+        }
+        return heading;
+    }
+
+    private static double landDistance(WaterRoute.Surface surface, Vec3 from, double yaw, boolean right) {
+        double radians = Math.toRadians(yaw);
+        double dx = right ? -Math.cos(radians) : Math.cos(radians);
+        double dz = right ? -Math.sin(radians) : Math.sin(radians);
+        double limit = coastOffsetLimit();
+        for (double d = 0.5; d <= limit; d += 0.5) {
+            int x = (int) Math.floor(from.x + dx * d);
+            int z = (int) Math.floor(from.z + dz * d);
+            if (surface.land(x, z)) return d;
+        }
+        return Double.POSITIVE_INFINITY;
+    }
+
+    private static double coastOffsetLimit() {
+        return COAST_SCAN + 8.0;
+    }
+
+    private boolean anyWaterAhead(WaterRoute.Surface surface, AbstractBoat boat) {
+        for (double yaw = -180; yaw < 180; yaw += 45) {
+            if (waterAhead(surface, boat, yaw, 1.6)) return true;
+        }
+        return false;
+    }
+
+    private boolean waterAhead(WaterRoute.Surface surface, AbstractBoat boat, double yaw, double distance) {
+        double radians = Math.toRadians(yaw);
+        for (double d = 0.8; d <= distance; d += 0.7) {
+            int x = (int) Math.floor(boat.getX() - Math.sin(radians) * d);
+            int z = (int) Math.floor(boat.getZ() + Math.cos(radians) * d);
+            if (!surface.water(x, z)) return false;
+        }
+        return true;
+    }
+
+    private @Nullable WaterRoute.Cell nearestDock(TaskContext c, BlockPos origin) {
+        WaterRoute.Surface surface = surface(c.level(), origin.getY());
+        WaterRoute.Cell best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                int x = origin.getX() + dx;
+                int z = origin.getZ() + dz;
+                if (!surface.water(x, z) || !besideLand(surface, x, z)) continue;
+                double distance = dx * dx + dz * dz;
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = new WaterRoute.Cell(x, z);
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean besideLand(WaterRoute.Surface surface, int x, int z) {
+        return surface.land(x + 1, z) || surface.land(x - 1, z) || surface.land(x, z + 1) || surface.land(x, z - 1);
+    }
+
+    private static double yawTo(Vec3 from, Vec3 to) {
+        return Math.toDegrees(Math.atan2(-(to.x - from.x), to.z - from.z));
+    }
+
+    public boolean turnCruise(boolean left, double degrees) {
+        if (!cruise || cruisePaused) return false;
+        double delta = Math.max(1.0, Math.min(90.0, degrees));
+        cruiseHeading = wrapYaw(cruiseHeading + (left ? -delta : delta));
+        return true;
+    }
+
+    public boolean followCruiseCoast(double offset) {
+        if (!cruise || cruisePaused || offset < 1 || offset > 8) return false;
+        coastOverride = offset;
+        return true;
+    }
+
+    private double coastOverride = -1.0;
+
+    public boolean pauseCruise() {
+        if (!cruise || cruisePaused) return false;
+        cruisePaused = true;
+        return true;
+    }
+
+    public boolean resumeCruise() {
+        if (!cruise || !cruisePaused) return false;
+        cruisePaused = false;
+        return true;
+    }
+
+    public boolean dockCruise() {
+        if (!cruise || cruisePaused) return false;
+        dockRequested = true;
+        return true;
+    }
+
+    private static double wrapYaw(double yaw) {
+        double wrapped = yaw % 360.0;
+        if (wrapped >= 180.0) wrapped -= 360.0;
+        if (wrapped < -180.0) wrapped += 360.0;
+        return wrapped;
     }
 
     private TaskStatus finishDock(TaskContext c, CompanionEntity companion, AbstractBoat boat) {
@@ -368,6 +636,9 @@ public final class RideVehicleTask implements Task {
     }
 
     private String arrivedText() {
+        if (cruise) {
+            return ownBoat ? "docked after the boat cruise and retrieved the boat" : "docked after the boat cruise";
+        }
         return "arrived by " + containerLabel() + " at " + Math.round(destination.x) + " " + Math.round(destination.y)
                 + " " + Math.round(destination.z);
     }
@@ -535,22 +806,24 @@ public final class RideVehicleTask implements Task {
                 summary = "there is no water nearby to launch the boat";
                 return Resolve.FAILED;
             }
-            WaterRoute.Result result = WaterRoute.search(
-                    surface(c.level(), site.water().getY() + 1),
-                    new WaterRoute.Cell(site.water().getX(), site.water().getZ()),
-                    new WaterRoute.Cell((int) Math.floor(destination.x), (int) Math.floor(destination.z)),
-                    1_200);
-            if (result instanceof WaterRoute.Refused refused) {
-                summary = noWaterRoute(refused.reason());
-                return Resolve.FAILED;
-            }
-            WaterRoute.Found found = (WaterRoute.Found) result;
             launchWater = site.water();
             launchAim = site.aim();
             launchStand = site.stand();
-            route = found.path();
-            dockCell = found.dock();
-            waypoint = Math.min(1, Math.max(0, route.size() - 1));
+            if (!cruise) {
+                WaterRoute.Result result = WaterRoute.search(
+                        surface(c.level(), site.water().getY() + 1),
+                        new WaterRoute.Cell(site.water().getX(), site.water().getZ()),
+                        new WaterRoute.Cell((int) Math.floor(destination.x), (int) Math.floor(destination.z)),
+                        1_200);
+                if (result instanceof WaterRoute.Refused refused) {
+                    summary = noWaterRoute(refused.reason());
+                    return Resolve.FAILED;
+                }
+                WaterRoute.Found found = (WaterRoute.Found) result;
+                route = found.path();
+                dockCell = found.dock();
+                waypoint = Math.min(1, Math.max(0, route.size() - 1));
+            }
             routeResolved = true;
         }
         Vec3 standCenter = new Vec3(launchStand.getX() + 0.5, launchStand.getY(), launchStand.getZ() + 0.5);
@@ -1027,6 +1300,11 @@ public final class RideVehicleTask implements Task {
 
     @Override
     public String saveData() {
+        if (cruise) {
+            return "v2|" + kind.name() + "|" + coastOffset + "|" + (ownBoat || launchedFromStock) + "|"
+                    + (vehicleId == null ? "" : vehicleId.toString()) + "|" + cruisePaused + "|" + cruiseHeading + "|"
+                    + ownerBoarded + "|" + (coastOverride > 0 ? coastOverride : 0.0);
+        }
         if (!Double.isFinite(destination.x) || !Double.isFinite(destination.y) || !Double.isFinite(destination.z)) {
             return null;
         }
@@ -1035,8 +1313,36 @@ public final class RideVehicleTask implements Task {
                 + (vehicleId == null ? "" : vehicleId.toString());
     }
 
+    static Optional<RideVehicleTask> restoreCruise(String data) {
+        if (data == null || data.isBlank()) return Optional.empty();
+        try {
+            String[] p = data.split("\\|", -1);
+            if (p.length < 9 || !"v2".equals(p[0])) return Optional.empty();
+            Kind kind = Kind.parse(p[1]);
+            double offset = Double.parseDouble(p[2]);
+            boolean own = Boolean.parseBoolean(p[3]);
+            UUID id = p[4].isBlank() ? null : UUID.fromString(p[4]);
+            boolean paused = Boolean.parseBoolean(p[5]);
+            double heading = Double.parseDouble(p[6]);
+            boolean boarded = Boolean.parseBoolean(p[7]);
+            double override = Double.parseDouble(p[8]);
+            if (!Double.isFinite(offset) || !Double.isFinite(heading) || !Double.isFinite(override)) {
+                return Optional.empty();
+            }
+            RideVehicleTask task = new RideVehicleTask(Vec3.ZERO, kind, Role.HELM, own, id, false, true, offset);
+            task.cruisePaused = paused;
+            task.cruiseHeading = heading;
+            task.ownerBoarded = boarded;
+            if (override > 0) task.coastOverride = override;
+            return Optional.of(task);
+        } catch (RuntimeException invalid) {
+            return Optional.empty();
+        }
+    }
+
     @Override
     public String describe() {
+        if (cruise) return cruisePaused ? "waiting at the helm of the boat" : "cruising in a boat";
         return role == Role.PASSENGER
                 ? "riding with the owner in their boat"
                 : "riding a " + kindName() + " to " + Math.round(destination.x) + " " + Math.round(destination.y) + " "

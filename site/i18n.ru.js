@@ -7,6 +7,7 @@ const RU_PLURALS = {
 };
 
 const RU = {
+  "Take the helm of a free two-seat boat or launch a carried boat, wait for the owner to board and cruise under short local commands: left/right, follow coast at an offset, pause, continue and dock.": "Взять штурвал свободной двухместной лодки или спустить на воду принесённую лодку, дождаться посадки владельца и провести прогулку по коротким локальным командам: влево/вправо, держаться берега на заданном расстоянии, пауза, продолжение и причаливание.",
   "Follow the owner at a chosen distance, or follow a named same-owner teammate or the leader.": "Следовать за владельцем на выбранной дистанции либо за названным союзником или лидером.",
   "As the leader, tell one named teammate or every in-earshot teammate to follow you; refused outside the leader role or out of hearing.": "Как лидер, вели названному союзнику или всем союзникам в пределах слышимости следовать за вами; отказ вне роли лидера или вне слышимости.",
   "Ride a saddled pig or strider, or another rideable animal, to coordinates with vanilla motion.": "Проехать на осёдланной свинье или страйдере либо другом ездовом животном до координат обычным движением.",

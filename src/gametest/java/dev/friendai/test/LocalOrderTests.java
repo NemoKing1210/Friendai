@@ -481,4 +481,54 @@ public class LocalOrderTests {
                 .map(task -> task.type())
                 .orElse("");
     }
+
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void localCruiseCommandsRunLocallyWhileGuestsAndAmbiguityReachTheModel(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        GameTestSupport.platformAt(h, 66, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "local-cruise-owner", 2, 67, 2, true);
+        var guestOnline = GameTestSupport.onlinePlayer(h, "local-cruise-guest", 3, 67, 3, true);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(ownerOnline.player());
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        attach(h, companion, gateway);
+        var cruise = dev.friendai.features.navigation.minecraft.task.RideVehicleTask.cruise(
+                dev.friendai.features.navigation.minecraft.task.RideVehicleTask.Kind.BOAT, 0);
+        companion.executionCoordinator().start(cruise, "cruise_boat");
+        var target = companion.companionId().orElseThrow();
+        h.assertTrue(
+                companion.executionCoordinator().current().orElse(null)
+                        instanceof dev.friendai.features.navigation.minecraft.task.RideVehicleTask,
+                "precondition: the cruise task is active");
+        h.assertTrue(
+                dev.friendai.server.agent.chat.LocalOrderExecutor.tryRun(
+                        runtime, ownerOnline.player(), ownerOnline.id(), "left 30", target),
+                "owner steering runs locally during the active cruise");
+        h.assertTrue(
+                dev.friendai.server.agent.chat.LocalOrderExecutor.tryRun(
+                        runtime, ownerOnline.player(), ownerOnline.id(), "pause", target),
+                "pause runs locally during the active cruise");
+        h.assertTrue(
+                ownerOnline.drainSystemMessages().stream()
+                        .anyMatch(message -> hasKey(message, "friendai.local_order.cruise.left")),
+                "the owner gets the localized left reply");
+        h.assertValueEqual(gateway.requests.size(), 0, "short cruise commands spend no provider request");
+        h.assertFalse(
+                dev.friendai.server.agent.chat.LocalOrderExecutor.tryRun(
+                        runtime, guestOnline.player(), ownerOnline.id(), "right", target),
+                "a guest line reaches the model");
+        h.assertFalse(
+                dev.friendai.server.agent.chat.LocalOrderExecutor.tryRun(
+                        runtime, ownerOnline.player(), ownerOnline.id(), "left or right, maybe dock", target),
+                "an ambiguous line reaches the model");
+        h.succeed();
+    }
 }

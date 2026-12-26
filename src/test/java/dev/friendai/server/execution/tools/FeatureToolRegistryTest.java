@@ -49,6 +49,7 @@ class FeatureToolRegistryTest {
                 "go_to",
                 "travel_through_portal",
                 "ride_to",
+                "cruise_boat",
                 "jump",
                 "set_pace",
                 "step",

@@ -59,6 +59,11 @@ public final class NavigationCheckpoints {
         return RideVehicleTask.restore(state.data(), false).map(task -> (Task) task);
     }
 
+    public static Optional<Task> cruiseBoat(TaskState state, TaskContext context) {
+        if (state == null || state.data() == null || state.data().isBlank()) return Optional.empty();
+        return RideVehicleTask.restoreCruise(state.data()).map(task -> (Task) task);
+    }
+
     public static Optional<Task> travelThroughPortal(TaskState state, TaskContext context) {
         // An empty or garbled destination must not restore: the task would only fail its first tick.
         return TravelThroughPortalTask.isSupportedDestination(state.data())
