@@ -1902,7 +1902,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Build an old-index-to-new-index map while pruning, remap surviving `afterSteps`, and drop or refuse dependencies that named a pruned step. Add a `PlanPatchPolicyTest` and a `QueueTests` repair case where a later step names a satisfied acquisition step.
   **Done when.** A repair that prunes a satisfied acquisition step validates and keeps the dependent step ordered correctly; an unresolvable dangling dependency is refused with a clear reason; existing queue repair tests stay green.
 
-- [ ] **1002. Keep errand trips from reordering ahead of same-priority non-errand work.**
+- [x] **1002. Keep errand trips from reordering ahead of same-priority non-errand work.**
 
   **Priority.** P2.
   **Problem and observable result.** `errandTripHead` only rejects when the queue head is a same-priority non-errand; if the head is an errand, `ErrandTripPolicy.plan` may choose a later errand as the trip's first job. With E1 (order 1), a non-errand N (order 2) and E2 (order 3) at the same priority, E2 can be dispatched ahead of N despite the stated invariant that errands never displace a non-errand of the same priority.
@@ -1910,7 +1910,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Limit reordering so no chosen errand precedes the earliest ready same-priority non-errand, or only permute errands whose order is earlier than that non-errand. Add a `QueueTests` mixed errand/non-errand scenario.
   **Done when.** The same-priority non-errand N starts before E2 while compatible errands behind N can still be combined among themselves; existing `ErrandTripPolicyTest` and `QueueTests` remain green.
 
-- [ ] **1003. Take objective restore off the per-tick path and save objectives only on change.**
+- [x] **1003. Take objective restore off the per-tick path and save objectives only on change.**
 
   **Priority.** P2.
   **Problem and observable result.** `tickTeams` calls `restoreObjectivesForLoadedCompanions` every server tick, which allocates `CompanionManager.all()` (stream + list) before the already-loaded owner guard, violating the cheap per-tick rule. Separately, `dispatchObjective` saves the objective unconditionally at its end, and `retryAutonomousObjectives` calls it once a second while nothing changed, bumping the revision and triggering repeated owner-file writes.
