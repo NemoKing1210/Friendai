@@ -653,6 +653,12 @@ step; every progress guard
     the combined count fits the limit the tool declares beside its mergeable argument (`brew_potion` admits three
     bottles, so two two-bottle steps stay separate); one pass plans a whole run from a single snapshot, and the
     replacement is applied through `JobQueue.merge`, which repoints dependents and drops the removed job's hold,
+    `ErrandTripPolicy` is the pure bounded policy for nearby ready `pickup_items` and `store_items` errands: it
+    compares at most four sites of one priority and principal by route overlap, walking estimates, deadlines and live
+    capacity or reservation eligibility, chooses a shared visiting order only when it saves at least a block, and
+    leaves the separate jobs and receipts untouched; `QueueDriver.errandTripHead` applies the chosen next job only
+    while no higher-priority or same-priority non-errand ready work wins, so a full destination, busy bag or urgent
+    order leaves independent eligible work runnable,
     `FailurePolicy` decides retries, `PlanRecord`/`PlanArchive`/`PlanStatus` (a finished plan leaves
 the active list but keeps a bounded archive, and a trim never drops an archive a live job guard or plan definition
 still names, so `plan_done` keeps its answer; a plan that waits for its own completion is refused when it is added or

@@ -1,10 +1,12 @@
 package dev.friendai.server.execution;
 
+import com.google.gson.JsonObject;
 import dev.friendai.agent.autonomy.AutonomousWork;
 import dev.friendai.agent.plan.PlannerScope;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.TaskDisposition;
 import dev.friendai.execution.TaskWorkResult;
+import dev.friendai.execution.queue.ErrandTripPolicy;
 import dev.friendai.execution.queue.FailurePolicy;
 import dev.friendai.execution.queue.GuardFacts;
 import dev.friendai.execution.queue.Job;
@@ -20,9 +22,12 @@ import dev.friendai.execution.queue.QueuePolicy;
 import dev.friendai.execution.queue.QueueSave;
 import dev.friendai.execution.queue.QueueText;
 import dev.friendai.execution.queue.QueuedStep;
+import dev.friendai.features.coordination.minecraft.tool.HandoffValidation;
 import dev.friendai.features.creative.CreativeActionContext;
 import dev.friendai.server.configuration.ServerSettings;
 import dev.friendai.task.TaskContext;
+import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.task.plan.PlanStepFactory;
 import dev.friendai.task.plan.StepFactory;
 import dev.friendai.task.queue.CompanionGuardFacts;
@@ -33,6 +38,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Owns queued jobs, plan progression, guard results and task factories for one execution coordinator. */
 public final class QueueDriver {
@@ -403,6 +415,8 @@ public final class QueueDriver {
         GuardFacts facts = coordinator.facts();
         skipUnmet(facts);
         Optional<Job> ready = next(facts);
+        Optional<Job> errandTrip = errandTripHead(facts, ready);
+        if (errandTrip.isPresent()) ready = errandTrip;
         java.util.Set<Long> considered = new java.util.HashSet<>();
         // One dispatch may inspect several structured plans: a higher-priority tree waiting for unknown world
         // evidence must not starve another runnable tree on every poll. Each tree gets at most one interpreter step
@@ -425,6 +439,171 @@ public final class QueueDriver {
             }
             ready = next(facts);
         }
+    }
+
+    private static boolean isErrandTool(String tool) {
+        return "pickup_items".equals(tool) || "store_items".equals(tool);
+    }
+
+    /**
+     * A compatible nearby errand trip may reorder ready errands of the same priority and principal toward a shorter
+     * shared route. It never displaces a higher-priority order or a non-errand ready job of the same priority, and an
+     * errand that fails its live capacity, destination, reservation or route check simply stays independent work.
+     */
+    private Optional<Job> errandTripHead(GuardFacts facts, Optional<Job> ready) {
+        CompanionEntity companion = coordinator.companion();
+        if (companion == null || !(companion.level() instanceof ServerLevel level)) return Optional.empty();
+        if (queue.jobs().size() < 2) return Optional.empty();
+        List<Job> errands = new ArrayList<>();
+        for (Job job : queue.jobs()) {
+            if (!isErrandTool(job.tool())) continue;
+            if (!QueuePolicy.ready(queue, job, facts)) continue;
+            errands.add(job);
+            if (errands.size() >= 8) break;
+        }
+        if (errands.size() < 2) return Optional.empty();
+        int bestPriority = Integer.MIN_VALUE;
+        for (Job errand : errands) bestPriority = Math.max(bestPriority, errand.priority());
+        if (ready.isPresent()) {
+            Job head = ready.get();
+            if (head.priority() > bestPriority) return Optional.empty();
+            if (head.priority() == bestPriority && !isErrandTool(head.tool())) return Optional.empty();
+        }
+        java.util.UUID principal = ready.map(Job::principal).orElse(null);
+        List<Job> group = new ArrayList<>();
+        for (Job errand : errands) {
+            if (errand.priority() != bestPriority) continue;
+            if (principal != null && !java.util.Objects.equals(principal, errand.principal())) continue;
+            group.add(errand);
+        }
+        if (principal == null && !group.isEmpty()) {
+            java.util.UUID firstPrincipal = group.getFirst().principal();
+            group.removeIf(errand -> !java.util.Objects.equals(firstPrincipal, errand.principal()));
+        }
+        if (group.size() < 2) return Optional.empty();
+        List<ErrandTripPolicy.Errand> entries = new ArrayList<>();
+        for (Job errand : group) {
+            resolveErrand(errand, level, companion).ifPresent(entries::add);
+        }
+        if (entries.size() < 2) return Optional.empty();
+        ErrandTripPolicy.Trip trip = ErrandTripPolicy.plan(
+                        companion.getX(), companion.getY(), companion.getZ(), entries, queue.clock())
+                .orElse(null);
+        if (trip == null) return Optional.empty();
+        Job chosen = queue.job(trip.firstJobId()).orElse(null);
+        return Optional.ofNullable(chosen);
+    }
+
+    private Optional<ErrandTripPolicy.Errand> resolveErrand(Job job, ServerLevel level, CompanionEntity companion) {
+        JsonObject args = job.args();
+        long deadline = queue.plan(job.planId()).map(PlanRecord::deadlineTick).orElse(0L);
+        if ("pickup_items".equals(job.tool())) {
+            if (args.has("placed")
+                    && args.get("placed").isJsonPrimitive()
+                    && args.get("placed").getAsBoolean()) {
+                return Optional.empty();
+            }
+            int radius = args.has("radius") && args.get("radius").isJsonPrimitive()
+                    ? Math.max(1, Math.min(16, args.get("radius").getAsInt()))
+                    : 8;
+            ItemMatcher filter = null;
+            if (args.has("item") && args.get("item").isJsonPrimitive()) {
+                filter = ItemMatcher.parse(args.get("item").getAsString()).orElse(null);
+                if (filter == null) return Optional.empty();
+            }
+            Vec3 origin = companion.position();
+            AABB box = new AABB(origin, origin).inflate(radius);
+            ItemMatcher wanted = filter;
+            ItemEntity nearest = null;
+            double nearestDistance = Double.MAX_VALUE;
+            for (ItemEntity drop : level.getEntitiesOfClass(
+                    ItemEntity.class,
+                    box,
+                    entity -> entity.isAlive()
+                            && !entity.getItem().isEmpty()
+                            && companion.canCollect(entity)
+                            && (wanted == null || wanted.test(entity.getItem())))) {
+                if (!companion.inventory().canAddItem(drop.getItem())) continue;
+                double distance = drop.distanceToSqr(origin);
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = drop;
+                }
+            }
+            if (nearest == null) return Optional.empty();
+            return Optional.of(new ErrandTripPolicy.Errand(
+                    job.id(),
+                    ErrandTripPolicy.Kind.PICKUP,
+                    nearest.getX(),
+                    nearest.getY(),
+                    nearest.getZ(),
+                    job.priority(),
+                    job.order(),
+                    deadline,
+                    true));
+        }
+        if ("store_items".equals(job.tool())) {
+            if (!numeric(args, "x") || !numeric(args, "y") || !numeric(args, "z")) return Optional.empty();
+            BlockPos target = new BlockPos(
+                    args.get("x").getAsInt(),
+                    args.get("y").getAsInt(),
+                    args.get("z").getAsInt());
+            if (!level.hasChunkAt(target)) return Optional.empty();
+            Container container = ContainerAccess.at(level, target).orElse(null);
+            if (container == null) return Optional.empty();
+            ItemMatcher matcher = null;
+            if (args.has("item") && args.get("item").isJsonPrimitive()) {
+                matcher = ItemMatcher.parse(args.get("item").getAsString()).orElse(null);
+                if (matcher == null) return Optional.empty();
+            }
+            int requested = args.has("count") && args.get("count").isJsonPrimitive()
+                    ? Math.max(1, args.get("count").getAsInt())
+                    : Integer.MAX_VALUE;
+            int held = 0;
+            boolean room = false;
+            for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+                ItemStack stack = companion.inventory().getItem(slot);
+                if (stack.isEmpty() || (matcher != null && !matcher.test(stack))) continue;
+                held += stack.getCount();
+                if (!room) room = hasContainerRoom(container, stack);
+            }
+            int reserved = 0;
+            if (matcher != null && !matcher.isWildcard() && !matcher.label().startsWith("#")) {
+                reserved = HandoffValidation.reservedFor(companion, matcher.label());
+            }
+            if (held - reserved <= 0 || !room) return Optional.empty();
+            if (requested < 1) return Optional.empty();
+            return Optional.of(new ErrandTripPolicy.Errand(
+                    job.id(),
+                    ErrandTripPolicy.Kind.DROP_OFF,
+                    target.getX() + 0.5,
+                    target.getY(),
+                    target.getZ() + 0.5,
+                    job.priority(),
+                    job.order(),
+                    deadline,
+                    true));
+        }
+        return Optional.empty();
+    }
+
+    private static boolean hasContainerRoom(Container container, ItemStack stack) {
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            if (!container.canPlaceItem(slot, stack)) continue;
+            ItemStack existing = container.getItem(slot);
+            if (existing.isEmpty()) return true;
+            if (existing.is(stack.getItem())
+                    && existing.getCount() < Math.min(existing.getMaxStackSize(), container.getMaxStackSize())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean numeric(JsonObject args, String key) {
+        return args.has(key)
+                && args.get(key).isJsonPrimitive()
+                && args.get(key).getAsJsonPrimitive().isNumber();
     }
 
     public Job nextGuardSkip(GuardFacts facts) {

@@ -70,7 +70,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `execution` | Shared task disposition and work-result types | `TaskDisposition`, `TaskWorkResult` |
 | `execution/history` | Bounded task history records | `TaskHistory`, `TaskRecord` |
 | `execution/log` | Correlated task log events, spans and timing | `TaskLogEvent`, `TaskLogCorrelation`, `ExecutionTiming`, `TaskDiagnosticEpisode` |
-| `execution/queue` | Plan/job queue, guards, hold keys, plan trees, snapshots, block survey, optimizer | `JobQueue`, `Job`, `Guard`, `GuardFacts`, `HoldKey`, `PlanDefinition`, `PlanInterpreter`, `QueueSave`, `BlockSurvey`, `QueueOptimizer` |
+| `execution/queue` | Plan/job queue, guards, hold keys, plan trees, snapshots, block survey, optimizer, errand trips | `JobQueue`, `Job`, `Guard`, `GuardFacts`, `HoldKey`, `PlanDefinition`, `PlanInterpreter`, `QueueSave`, `BlockSurvey`, `QueueOptimizer`, `ErrandTripPolicy` |
 | `execution/settings` | Immutable task and resource-search runtime settings | `TaskRuntimeSettings`, `ResourceSearchSettings` |
 | `execution/tool` | Tool contract, registry, argument validation/coercion, caller access, plan parsing | `Tool`, `ToolRegistry`, `ToolExecutor`, `ArgValidator`, `ArgCoercion`, `SchemaBuilder`, `AccessLevel`, `Caller`, `QueueParser` |
 | `features/acquisition` | Acquisition planning: obtain steps, recipe chains, candidates, work budgets | `ObtainPlanner`, `ObtainStep`, `RecipeChain`, `SourceBook`, `WorldFacts`, `CandidateWindow`, `SearchScope`, `NeedAllocation` |

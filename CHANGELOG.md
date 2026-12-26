@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.493.0] - 2026-12-26
+
+### Added
+- Companions now combine compatible nearby pickup and drop-off errands into one shorter walking trip while keeping each errand's own job and verified outcome; full destinations, urgent orders and a full bag leave the independent work runnable.
+
 ## [0.492.1] - 2026-12-26
 
 ### Fixed

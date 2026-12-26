@@ -32,6 +32,8 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.inventory.minecraft.task.PickupItemsTask;
+import dev.friendai.features.inventory.minecraft.task.StoreItemsTask;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.presentation.companion.QueueRow;
@@ -44,6 +46,8 @@ import dev.friendai.server.runtime.ServerRuntime;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
+import dev.friendai.task.interact.ContainerAccess;
+import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.task.queue.CompanionGuardFacts;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -53,11 +57,15 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.Vec3;
@@ -1335,6 +1343,345 @@ public final class QueueTests {
     }
 
     /** Automatic item repair asks for the guard total, acquires only the shortfall and activates the original job. */
+    private static QueuedStep errandStep(
+            String tool, JsonObject args, UUID principal, Integer priority, FailurePolicy failure) {
+        return new QueuedStep(
+                tool, args, priority, List.of(), GuardAction.WAIT, failure, 1, List.of(), principal, false);
+    }
+
+    private static void dropSeedPile(GameTestHelper h, Vec3 at) {
+        ItemEntity drop = new ItemEntity(h.getLevel(), at.x, at.y, at.z, new ItemStack(Items.WHEAT_SEEDS, 8));
+        drop.setDeltaMovement(0, 0, 0);
+        drop.setPickUpDelay(0);
+        h.getLevel().addFreshEntity(drop);
+    }
+
+    private static void clearSeedDrops(GameTestHelper h, Vec3 at) {
+        h.getLevel()
+                .getEntitiesOfClass(
+                        ItemEntity.class,
+                        new net.minecraft.world.phys.AABB(at, at).inflate(2),
+                        entity -> entity.getItem().is(Items.WHEAT_SEEDS))
+                .forEach(net.minecraft.world.entity.Entity::discard);
+    }
+
+    private static void clearChest(GameTestHelper h, BlockPos absolute) {
+        Container chest = ContainerAccess.at(h.getLevel(), absolute).orElseThrow();
+        for (int slot = 0; slot < chest.getContainerSize(); slot++) chest.setItem(slot, ItemStack.EMPTY);
+        chest.setChanged();
+    }
+
+    private static int countChest(BlockPos absolute, GameTestHelper h, net.minecraft.world.item.Item item) {
+        Container chest = ContainerAccess.at(h.getLevel(), absolute).orElseThrow();
+        int count = 0;
+        for (int slot = 0; slot < chest.getContainerSize(); slot++) {
+            ItemStack stack = chest.getItem(slot);
+            if (stack.is(item)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    /**
+     * Two ready errands at nearby sites share one shorter walking route while keeping two separate jobs and their
+     * independent outcomes. The baseline is the same two errands run one at a time from the identical start.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void nearbySeedPickupAndFoodDropOffCombineIntoOneShorterTrip(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(12, 2, 8, Blocks.CHEST);
+        BlockPos chest = h.absolutePos(new BlockPos(12, 2, 8));
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 2, 8);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Vec3 start = h.absoluteVec(new Vec3(4.5, 2.0, 8.5));
+        companion.setPos(start.x, start.y, start.z);
+        Vec3 seedSite = h.absoluteVec(new Vec3(8.5, 2.1, 8.5));
+        ItemMatcher seeds = ItemMatcher.parse("minecraft:wheat_seeds").orElseThrow();
+        ItemMatcher food = ItemMatcher.parse("minecraft:cooked_beef").orElseThrow();
+        var coordinator = new ExecutionCoordinator(companion, () -> 1200, () -> false);
+        RecordingSink sink = new RecordingSink();
+        coordinator.setEventSink(sink);
+        double[] travel = {0};
+        double[] last = {start.x, start.y, start.z};
+        double[] baseline = {0};
+        boolean[] sawPickupTravel = {false};
+        Runnable measureTick = () -> {
+            coordinator.tick();
+            double dx = companion.getX() - last[0];
+            double dy = companion.getY() - last[1];
+            double dz = companion.getZ() - last[2];
+            travel[0] += Math.sqrt(dx * dx + dy * dy + dz * dz);
+            last[0] = companion.getX();
+            last[1] = companion.getY();
+            last[2] = companion.getZ();
+        };
+        java.util.function.Consumer<Vec3> resetToStart = position -> {
+            companion.setPos(position.x, position.y, position.z);
+            companion.setDeltaMovement(0, 0, 0);
+            last[0] = position.x;
+            last[1] = position.y;
+            last[2] = position.z;
+            travel[0] = 0;
+        };
+
+        companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+        dropSeedPile(h, seedSite);
+        JsonObject pickupArgs = new JsonObject();
+        pickupArgs.addProperty("radius", 6);
+        pickupArgs.addProperty("item", "minecraft:wheat_seeds");
+        long baselinePickup = coordinator.enqueue(
+                errandStep("pickup_items", pickupArgs, owner, null, FailurePolicy.SKIP),
+                context -> new PickupItemsTask(6, seeds));
+        int[] phase = {0};
+        double[] separatePickup = {0};
+        long[] combinedIds = new long[2];
+        h.succeedWhen(() -> {
+            measureTick.run();
+            if (phase[0] == 0) {
+                if (!sink.finished.contains("pickup_items:SUCCESS")) {
+                    h.assertTrue(false, "waiting for the baseline seed pickup");
+                    return;
+                }
+                h.assertTrue(baselinePickup > 0, "the baseline pickup has its own queue job");
+                h.assertValueEqual(companion.inventory().countItem(Items.WHEAT_SEEDS), 8, "the seeds were picked up");
+                separatePickup[0] = travel[0];
+                h.assertTrue(separatePickup[0] > 1.0, "the pickup travel is measured: " + separatePickup[0]);
+                // Reset to the identical starting position for the independent store baseline.
+                companion.inventory().clearContent();
+                resetToStart.accept(start);
+                JsonObject storeArgs = new JsonObject();
+                storeArgs.addProperty("item", "minecraft:cooked_beef");
+                storeArgs.addProperty("count", 1);
+                storeArgs.addProperty("x", chest.getX());
+                storeArgs.addProperty("y", chest.getY());
+                storeArgs.addProperty("z", chest.getZ());
+                coordinator.enqueue(
+                        errandStep("store_items", storeArgs, owner, null, FailurePolicy.SKIP),
+                        context -> new StoreItemsTask(food, 1, chest));
+                companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for the baseline food drop-off");
+                return;
+            }
+            if (phase[0] == 1) {
+                if (!sink.finished.contains("store_items:SUCCESS")) {
+                    h.assertTrue(false, "waiting for the baseline food drop-off");
+                    return;
+                }
+                h.assertValueEqual(countChest(chest, h, Items.COOKED_BEEF), 1, "the baseline stored the food");
+                baseline[0] = separatePickup[0] + travel[0];
+                h.assertTrue(travel[0] > 1.0, "the store baseline travel is measured");
+                // Combined run: same start, same nearby sites, store queued first and pickup second.
+                clearChest(h, chest);
+                clearSeedDrops(h, seedSite);
+                companion.inventory().clearContent();
+                companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+                resetToStart.accept(start);
+                dropSeedPile(h, seedSite);
+                sink.finished.clear();
+                JsonObject storeArgs = new JsonObject();
+                storeArgs.addProperty("item", "minecraft:cooked_beef");
+                storeArgs.addProperty("count", 1);
+                storeArgs.addProperty("x", chest.getX());
+                storeArgs.addProperty("y", chest.getY());
+                storeArgs.addProperty("z", chest.getZ());
+                coordinator.suspend();
+                combinedIds[0] = coordinator.enqueue(
+                        errandStep("store_items", storeArgs, owner, null, FailurePolicy.SKIP),
+                        context -> new StoreItemsTask(food, 1, chest));
+                combinedIds[1] = coordinator.enqueue(
+                        errandStep("pickup_items", pickupArgs, owner, null, FailurePolicy.SKIP),
+                        context -> new PickupItemsTask(6, seeds));
+                coordinator.resume();
+                phase[0] = 2;
+                h.assertTrue(false, "waiting for the combined errand trip");
+                return;
+            }
+            if (phase[0] == 2) {
+                if (!sink.finished.contains("store_items:SUCCESS") || !sink.finished.contains("pickup_items:SUCCESS")) {
+                    h.assertTrue(false, "waiting for both combined errands: " + sink.finished);
+                    return;
+                }
+                h.assertTrue(
+                        combinedIds[0] > 0 && combinedIds[1] > 0 && combinedIds[0] != combinedIds[1],
+                        "the two errands keep separate job identities");
+                h.assertValueEqual(sink.finished.getFirst(), "pickup_items:SUCCESS", "the on-route pickup runs first");
+                h.assertValueEqual(
+                        countChest(chest, h, Items.COOKED_BEEF), 1, "the food drop-off verified its outcome");
+                h.assertValueEqual(
+                        companion.inventory().countItem(Items.WHEAT_SEEDS), 8, "the seed pickup verified its outcome");
+                double combined = travel[0];
+                h.assertTrue(
+                        combined + 1.0 < baseline[0],
+                        "the combined trip travels fewer blocks than the separate baseline: combined=" + combined
+                                + ", baseline=" + baseline[0]);
+                phase[0] = 3;
+            }
+        });
+    }
+
+    /**
+     * A full destination, a higher-priority order and a full bag each keep the eligible independent errand runnable;
+     * grouping never blocks or merges away work that cannot share the trip.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void errandTripKeepsEligibleWorkRunnableForFullDestinationUrgentOrderAndCapacity(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(12, 2, 8, Blocks.CHEST);
+        BlockPos chest = h.absolutePos(new BlockPos(12, 2, 8));
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 2, 8);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Vec3 start = h.absoluteVec(new Vec3(4.5, 2.0, 8.5));
+        companion.setPos(start.x, start.y, start.z);
+        Vec3 seedSite = h.absoluteVec(new Vec3(8.5, 2.1, 8.5));
+        ItemMatcher seeds = ItemMatcher.parse("minecraft:wheat_seeds").orElseThrow();
+        ItemMatcher food = ItemMatcher.parse("minecraft:cooked_beef").orElseThrow();
+        var coordinator = new ExecutionCoordinator(companion, () -> 1200, () -> false);
+        RecordingSink sink = new RecordingSink();
+        coordinator.setEventSink(sink);
+        JsonObject pickupArgs = new JsonObject();
+        pickupArgs.addProperty("radius", 6);
+        pickupArgs.addProperty("item", "minecraft:wheat_seeds");
+        JsonObject storeArgs = new JsonObject();
+        storeArgs.addProperty("item", "minecraft:cooked_beef");
+        storeArgs.addProperty("count", 1);
+        storeArgs.addProperty("x", chest.getX());
+        storeArgs.addProperty("y", chest.getY());
+        storeArgs.addProperty("z", chest.getZ());
+        Runnable reset = () -> {
+            companion.inventory().clearContent();
+            companion.setPos(start.x, start.y, start.z);
+            companion.setDeltaMovement(0, 0, 0);
+            clearSeedDrops(h, seedSite);
+            clearChest(h, chest);
+            sink.finished.clear();
+        };
+
+        // Phase 0: full destination. The store errand cannot take the food, but the pickup errand still runs.
+        Container fullChest = ContainerAccess.at(h.getLevel(), chest).orElseThrow();
+        for (int slot = 0; slot < fullChest.getContainerSize(); slot++) {
+            fullChest.setItem(slot, new ItemStack(Items.STONE, 64));
+        }
+        fullChest.setChanged();
+        companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+        dropSeedPile(h, seedSite);
+        coordinator.suspend();
+        coordinator.enqueue(
+                errandStep("store_items", storeArgs, owner, 1, FailurePolicy.SKIP),
+                context -> new StoreItemsTask(food, 1, chest));
+        coordinator.enqueue(
+                errandStep("pickup_items", pickupArgs, owner, 1, FailurePolicy.SKIP),
+                context -> new PickupItemsTask(6, seeds));
+        coordinator.resume();
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            coordinator.tick();
+            if (phase[0] == 0) {
+                if (!sink.finished.contains("pickup_items:SUCCESS")) {
+                    h.assertTrue(
+                            false, "waiting for the independent pickup beside a full destination: " + sink.finished);
+                    return;
+                }
+                h.assertFalse(sink.finished.contains("store_items:SUCCESS"), "the full chest stored nothing");
+                h.assertValueEqual(
+                        companion.inventory().countItem(Items.WHEAT_SEEDS), 8, "the pickup outcome is verified");
+                reset.run();
+                companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+                dropSeedPile(h, seedSite);
+                coordinator.suspend();
+                coordinator.enqueue(
+                        errandStep("pickup_items", pickupArgs, owner, 1, FailurePolicy.SKIP),
+                        context -> new PickupItemsTask(6, seeds));
+                coordinator.enqueue(
+                        errandStep("store_items", storeArgs, owner, 1, FailurePolicy.SKIP),
+                        context -> new StoreItemsTask(food, 1, chest));
+                coordinator.enqueue(
+                        new QueuedStep(
+                                "urgent_work",
+                                new JsonObject(),
+                                5,
+                                List.of(),
+                                GuardAction.WAIT,
+                                FailurePolicy.SKIP,
+                                1,
+                                List.of(),
+                                owner,
+                                false),
+                        context -> new Task() {
+                            @Override
+                            public String type() {
+                                return "urgent_work";
+                            }
+
+                            @Override
+                            public void start(TaskContext context) {}
+
+                            @Override
+                            public TaskStatus tick(TaskContext context) {
+                                return TaskStatus.SUCCESS;
+                            }
+
+                            @Override
+                            public void stop(TaskContext context) {}
+
+                            @Override
+                            public String describe() {
+                                return "urgent owner work";
+                            }
+
+                            @Override
+                            public String resultSummary() {
+                                return "urgent work done";
+                            }
+                        });
+                coordinator.resume();
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for urgent work and the errands after it");
+                return;
+            }
+            if (phase[0] == 1) {
+                if (!sink.finished.contains("pickup_items:SUCCESS")
+                        || !sink.finished.contains("store_items:SUCCESS")
+                        || !sink.finished.contains("urgent_work:SUCCESS")) {
+                    h.assertTrue(false, "waiting for urgent work and both errands: " + sink.finished);
+                    return;
+                }
+                h.assertValueEqual(sink.finished.getFirst(), "urgent_work:SUCCESS", "the urgent order runs first");
+                h.assertValueEqual(companion.inventory().countItem(Items.WHEAT_SEEDS), 8, "pickup still verified");
+                h.assertValueEqual(countChest(chest, h, Items.COOKED_BEEF), 1, "drop-off still verified");
+                reset.run();
+                // Complete bag: no room for seeds, so pickup cannot join a trip, while the store errand stays runnable.
+                companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+                for (int slot = 0; slot < 26; slot++) {
+                    companion.inventory().addItem(new ItemStack(Items.STONE, 64));
+                }
+                dropSeedPile(h, seedSite);
+                coordinator.suspend();
+                coordinator.enqueue(
+                        errandStep("pickup_items", pickupArgs, owner, 1, FailurePolicy.SKIP),
+                        context -> new PickupItemsTask(6, seeds));
+                coordinator.enqueue(
+                        errandStep("store_items", storeArgs, owner, 1, FailurePolicy.SKIP),
+                        context -> new StoreItemsTask(food, 1, chest));
+                coordinator.resume();
+                phase[0] = 2;
+                h.assertTrue(false, "waiting for the independent store with a full bag");
+                return;
+            }
+            if (phase[0] == 2) {
+                if (!sink.finished.contains("store_items:SUCCESS")) {
+                    h.assertTrue(false, "waiting for the independent store with a full bag");
+                    return;
+                }
+                h.assertValueEqual(countChest(chest, h, Items.COOKED_BEEF), 1, "the eligible store still ran");
+                h.assertValueEqual(
+                        companion.inventory().countItem(Items.WHEAT_SEEDS), 0, "a full bag kept the seeds unpicked");
+                phase[0] = 3;
+            }
+        });
+    }
+
     @GameTest(maxTicks = 120)
     public void idleRepairUsesRequiredTotalAndActivatesTheOriginalJob(GameTestHelper h) {
         GameTestSupport.platform(h, 8);
