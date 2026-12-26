@@ -54,6 +54,11 @@ public final class HoneyTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "harvest_honey";
     }

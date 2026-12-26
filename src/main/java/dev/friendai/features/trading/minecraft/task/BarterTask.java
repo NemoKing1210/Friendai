@@ -51,6 +51,11 @@ public final class BarterTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "barter";
     }

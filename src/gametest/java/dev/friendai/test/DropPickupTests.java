@@ -504,6 +504,73 @@ public class DropPickupTests {
         });
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void touchedDropIsPickedUpLikeAPlayer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 1));
+        ItemEntity near = drop(h, 2.5, 2.0, 2.5, new ItemStack(Items.COBBLESTONE, 3));
+        ItemEntity far = drop(h, 6.5, 2.0, 2.5, new ItemStack(Items.COBBLESTONE, 4));
+        h.succeedWhen(() -> {
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.COBBLESTONE),
+                    3,
+                    "a drop touching the companion was not collected");
+            h.assertTrue(near.isRemoved(), "the collected item entity is still in the world");
+            h.assertTrue(!far.isRemoved(), "a drop outside the player pickup box was collected");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 120)
+    public void touchedPickupWaitsForVanillaDelayAndKeepsForeignTarget(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        ItemEntity delayed = drop(h, 2.5, 2.0, 2.5, new ItemStack(Items.COBBLESTONE, 3));
+        delayed.setDefaultPickUpDelay();
+        ItemEntity targeted = drop(h, 2.5, 2.0, 2.5, new ItemStack(Items.DIRT, 2));
+        targeted.setNoPickUpDelay();
+        targeted.setTarget(java.util.UUID.randomUUID());
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            ticks[0]++;
+            if (ticks[0] <= 8) {
+                h.assertValueEqual(
+                        companion.inventory().countItem(Items.COBBLESTONE),
+                        0,
+                        "the companion took the drop before the vanilla pickup delay expired");
+            }
+            h.assertTrue(ticks[0] > 20, "waiting for the pickup delay to expire");
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.COBBLESTONE),
+                    3,
+                    "the delayed drop was not collected after its pickup delay");
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.DIRT),
+                    0,
+                    "the companion took a drop targeted at another entity");
+            h.assertTrue(!targeted.isRemoved(), "the foreign-target drop left the world");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void touchedPickupLeavesWhatDoesNotFit(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            companion.inventory().setItem(i, new ItemStack(Items.STONE, 64));
+        }
+        companion.inventory().setItem(0, new ItemStack(Items.COBBLESTONE, 60));
+        ItemEntity stack = drop(h, 2.5, 2.0, 2.5, new ItemStack(Items.COBBLESTONE, 10));
+        h.succeedWhen(() -> {
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.COBBLESTONE),
+                    64,
+                    "the companion did not take exactly the free stack space");
+            h.assertTrue(!stack.isRemoved(), "the partial pickup discarded the leftover entity");
+            h.assertValueEqual(stack.getItem().getCount(), 6, "the leftover count changed");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void collectorRoundClockPausesWhileAHostileIsNear(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

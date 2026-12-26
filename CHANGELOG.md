@@ -6,6 +6,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+- Companions now automatically pick up ground items they touch like a player: the vanilla pickup delay and targeted-drop rules apply, partial stacks leave the remainder on the ground, and the companion's own thrown drops still stay for you.
+
 ## [0.494.0] - 2026-12-26
 
 ### Added

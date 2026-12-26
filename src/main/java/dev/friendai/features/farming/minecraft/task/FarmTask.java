@@ -80,6 +80,11 @@ public final class FarmTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "farm";
     }

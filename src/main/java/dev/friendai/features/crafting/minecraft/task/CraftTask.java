@@ -154,6 +154,11 @@ public final class CraftTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "craft_item";
     }

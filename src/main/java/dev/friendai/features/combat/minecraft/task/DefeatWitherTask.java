@@ -29,6 +29,11 @@ public final class DefeatWitherTask implements Task {
     private boolean done;
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "defeat_wither";
     }

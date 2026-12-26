@@ -124,6 +124,11 @@ public final class ExcavateTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "excavate";
     }

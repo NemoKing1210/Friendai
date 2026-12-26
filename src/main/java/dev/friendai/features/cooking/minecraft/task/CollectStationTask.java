@@ -39,6 +39,11 @@ public final class CollectStationTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "collect_station";
     }

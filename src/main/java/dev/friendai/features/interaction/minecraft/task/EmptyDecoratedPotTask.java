@@ -34,6 +34,11 @@ public final class EmptyDecoratedPotTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "empty_decorated_pot";
     }

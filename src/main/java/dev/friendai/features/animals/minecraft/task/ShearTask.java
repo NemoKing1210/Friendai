@@ -66,6 +66,11 @@ public final class ShearTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "shear";
     }

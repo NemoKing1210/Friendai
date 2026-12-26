@@ -252,6 +252,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             DiagnosticClock clock,
             java.util.function.LongUnaryOperator pauseWatch) {
         this.companion = companion;
+        if (companion != null) companion.registerRunner(this);
         this.timeoutSec = timeoutSec;
         this.defaultFollow = defaultFollow;
         this.mayFollowOwner = mayFollowOwner;
@@ -730,6 +731,12 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     public boolean idleCurrent() {
         ActiveTask active = activeTask();
         return active == null || active.task() == null || active.task() instanceof FollowTask;
+    }
+
+    /** True when the active task owns ground-drop collection and automatic contact pickup must stay out of its way. */
+    public boolean ownsDropCollectionCurrent() {
+        ActiveTask active = activeTask();
+        return active != null && active.task() != null && active.task().ownsDropCollection();
     }
 
     public boolean currentCreativeActionAllowed(CreativeAction action) {

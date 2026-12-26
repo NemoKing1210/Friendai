@@ -1,6 +1,7 @@
 package dev.friendai.server.companion;
 
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.mixin.ItemEntityTargetAccessor;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
@@ -11,6 +12,41 @@ import net.minecraft.world.entity.item.ItemEntity;
 /** Applies item pickup policy and transfers eligible drops into the companion inventory. */
 public final class CompanionPickup {
     private CompanionPickup() {}
+
+    /**
+     * Picks up the drops the companion touches this tick, the way a player does: the same inflated bounding box,
+     * the vanilla pickup delay and target check, and only what the bag accepts. The companion's own throws stay
+     * out through {@link CompanionEntity#canCollect}.
+     */
+    public static int collectTouched(CompanionEntity companion) {
+        var pickupArea = companion.getBoundingBox();
+        if (companion.isPassenger()
+                && companion.getVehicle() != null
+                && !companion.getVehicle().isRemoved()) {
+            pickupArea =
+                    pickupArea.minmax(companion.getVehicle().getBoundingBox()).inflate(1.0, 0.0, 1.0);
+        } else {
+            pickupArea = pickupArea.inflate(1.0, 0.5, 1.0);
+        }
+        List<ItemEntity> items =
+                companion.level().getEntitiesOfClass(ItemEntity.class, pickupArea, item -> touchable(companion, item));
+        int moved = 0;
+        for (ItemEntity item : items) {
+            moved += companion.storeTouched(item);
+        }
+        return moved;
+    }
+
+    private static boolean touchable(CompanionEntity companion, ItemEntity item) {
+        if (item.hasPickUpDelay()
+                || !item.isAlive()
+                || !companion.canCollect(item)
+                || !companion.inventory().canAddItem(item.getItem())) {
+            return false;
+        }
+        UUID target = ((ItemEntityTargetAccessor) item).friendai$target();
+        return target == null || target.equals(companion.getUUID());
+    }
 
     public static int collect(CompanionEntity companion, double radius, Predicate<ItemEntity> filter) {
         int moved = 0;

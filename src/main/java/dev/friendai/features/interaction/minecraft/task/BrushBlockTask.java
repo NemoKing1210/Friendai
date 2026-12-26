@@ -46,6 +46,11 @@ public final class BrushBlockTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "brush_block";
     }

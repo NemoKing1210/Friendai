@@ -262,6 +262,11 @@ public final class SmeltTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "smelt_items";
     }

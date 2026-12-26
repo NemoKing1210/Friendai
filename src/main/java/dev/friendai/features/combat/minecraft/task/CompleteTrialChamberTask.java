@@ -38,6 +38,11 @@ public final class CompleteTrialChamberTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "complete_trial_chamber";
     }

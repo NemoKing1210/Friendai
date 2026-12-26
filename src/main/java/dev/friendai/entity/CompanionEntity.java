@@ -238,6 +238,9 @@ public class CompanionEntity extends PathfinderMob {
     /** Transient automatic regroup target set after a delegated job succeeded; never an owner choice. */
     private dev.friendai.foundation.companion.CompanionId autoRegroupLeader;
 
+    /** The runners attached to this body; normally one, and tests may drive a task through a separate runner. */
+    private final List<ExecutionCoordinator> runners = new java.util.ArrayList<>();
+
     private long creativeModeRevision;
     private final SimpleContainer inventory = new SimpleContainer(27);
     private final HungerModel hunger = new HungerModel();
@@ -895,6 +898,9 @@ public class CompanionEntity extends PathfinderMob {
             // The cooldown advances before the tasks tick, so an interval of one still places on the very next tick.
             placement.tick();
             CompanionExecution.tick(this);
+            if (!anyRunnerOwnsDropCollection()) {
+                CompanionPickup.collectTouched(this);
+            }
             passageYield.tick();
             sleepTogether.tick();
             tickAutomaticBedRest((ServerLevel) level());
@@ -1135,6 +1141,21 @@ public class CompanionEntity extends PathfinderMob {
      */
     public boolean idle() {
         return executionCoordinator.idleCurrent();
+    }
+
+    /** Registers a runner so automatic contact pickup sees a task owned drop sweep in every attached runner. */
+    public void registerRunner(ExecutionCoordinator runner) {
+        if (runner != null && !runners.contains(runner)) {
+            runners.add(runner);
+        }
+    }
+
+    /** True while any attached runner's active task owns ground-drop collection. */
+    public boolean anyRunnerOwnsDropCollection() {
+        for (ExecutionCoordinator runner : runners) {
+            if (runner.ownsDropCollectionCurrent()) return true;
+        }
+        return false;
     }
     /** The companion's food, saturation and exhaustion; ticked every server tick by {@link #tick()}. */
     public HungerModel hunger() {
@@ -2214,6 +2235,20 @@ public class CompanionEntity extends PathfinderMob {
      */
     public int takeOwnerGift(ItemEntity entity) {
         return CompanionPickup.takeOwnerGift(this, entity);
+    }
+
+    /**
+     * Moves one touched item into the bag. An owner's throw goes through the gift path so its bond tracking and nod
+     * still apply; anything else is an ordinary player-like pickup.
+     */
+    public int storeTouched(ItemEntity entity) {
+        UUID owner = ownerUuid();
+        if (owner != null && CompanionPickup.isOwnerGift(this, entity, owner)) {
+            int moved = takeOwnerGift(entity);
+            if (moved > 0) forgetOwnerGiftFailure(entity.getUUID());
+            return moved;
+        }
+        return storeItem(entity);
     }
 
     /** Moves one item entity's stack into the inventory; the leftover stays on the ground. */

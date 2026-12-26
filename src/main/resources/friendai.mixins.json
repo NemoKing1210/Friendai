@@ -12,7 +12,8 @@
 		"EnderDragonFightMixin",
 		"EnderDragonFightAccessor",
 		"FishingHookAccessor",
-		"ItemEntityPickupMixin"
+		"ItemEntityPickupMixin",
+		"ItemEntityTargetAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -52,6 +52,11 @@ public final class ComposterTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "feed_composter";
     }

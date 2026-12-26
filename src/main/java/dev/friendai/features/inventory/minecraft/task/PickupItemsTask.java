@@ -5,6 +5,7 @@ import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.task.inventory.DropCollector;
+import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import java.util.Set;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -28,6 +29,7 @@ public final class PickupItemsTask implements Task {
 
     private DropCollector collector;
     private Vec3 origin;
+    private int startCount;
     private String summary = "";
     private String failure = "";
 
@@ -52,6 +54,11 @@ public final class PickupItemsTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public void start(TaskContext c) {
         origin = c.companion().position();
         if (nearPlaced) {
@@ -64,6 +71,7 @@ public final class PickupItemsTask implements Task {
         }
         collector = new DropCollector(
                 origin, radius, filter, Set.of(), Math.max(MIN_ROUND_TICKS, radius * TICKS_PER_RADIUS));
+        startCount = collectedCount(c.companion());
     }
 
     @Override
@@ -76,14 +84,20 @@ public final class PickupItemsTask implements Task {
             return TaskStatus.RUNNING;
         }
         boolean full = remainsBecauseFull(c);
+        int picked = Math.max(collector.collected(), Math.max(0, collectedCount(c.companion()) - startCount));
         int left = collector.leftovers().size() + collector.delayedLeft();
         if (left > 0 && !full) {
             // Eligible drops are still on the ground and the bag has room: this round did not finish the job.
-            summary = "picked up " + collector.collected() + " items; " + left
+            summary = "picked up " + picked + " items; " + left
                     + " left on the ground where I could not reach them in time";
             return TaskStatus.FAILED;
         }
-        if (collector.collected() == 0 && filter != null) {
+        if (picked == 0 && filter != null) {
+            int carried = InventoryOps.count(c.companion().inventory(), filter);
+            if (carried > 0) {
+                summary = "already carrying " + carried + " " + filter.label();
+                return TaskStatus.SUCCESS;
+            }
             // A selected pickup step that promised this item and collected none changed nothing: report a failed
             // attempt so the acquisition replans to another source instead of repeating an empty pickup.
             summary = full
@@ -91,8 +105,20 @@ public final class PickupItemsTask implements Task {
                     : "picked up 0 items; no " + filter.label() + " drop was left to collect";
             return TaskStatus.FAILED;
         }
-        summary = (full ? "inventory full, picked up " : "picked up ") + collector.collected() + " items";
+        summary = (full ? "inventory full, picked up " : "picked up ") + picked + " items";
         return TaskStatus.SUCCESS;
+    }
+
+    /** What the bag gained while this task ran, counting contact pickups the task's collector did not make. */
+    private int collectedCount(CompanionEntity companion) {
+        if (filter != null) {
+            return InventoryOps.count(companion.inventory(), filter);
+        }
+        int total = 0;
+        for (int i = 0; i < companion.inventory().getContainerSize(); i++) {
+            total += companion.inventory().getItem(i).getCount();
+        }
+        return total;
     }
 
     @Override

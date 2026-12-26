@@ -101,6 +101,11 @@ public final class CollectSmeltedTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "collect_smelted";
     }

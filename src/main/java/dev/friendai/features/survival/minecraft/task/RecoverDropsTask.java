@@ -74,6 +74,11 @@ public final class RecoverDropsTask implements Task {
     private String summary = "no drops to recover";
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "recover_drops";
     }

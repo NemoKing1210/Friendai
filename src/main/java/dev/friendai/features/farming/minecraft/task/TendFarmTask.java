@@ -64,6 +64,11 @@ public final class TendFarmTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "tend_farm";
     }

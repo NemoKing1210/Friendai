@@ -86,6 +86,11 @@ public final class FishTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return TYPE;
     }

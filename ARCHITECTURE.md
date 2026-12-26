@@ -1482,7 +1482,8 @@ the vanilla search it also considers a `CompanionEntity` under the same conditio
 `TargetGoalAccessor`, `PlayerAdvancementsMixin` (feeds the happenings journal because Fabric has no advancement
 event), `FishingHookAccessor` (the fishing task reads and deterministically triggers the hook nibble state),
 `ItemEntityPickupMixin` (vanilla has no pickup event, so a successful owner inventory add attributes the exact taken
-quantity to the delivered drop), and `EnderDragonFightMixin`/`EnderDragonFightAccessor` (adds an approved End
+quantity to the delivered drop), `ItemEntityTargetAccessor` (reads the vanilla target UUID a player pickup must
+honour), and `EnderDragonFightMixin`/`EnderDragonFightAccessor` (adds an approved End
 expedition's bounded synthetic participant to vanilla's boss event after each player scan so the real dragon fight
 progresses with no real player in the End, and reads the live boss event and exit portal location).
 - `server/runtime/` — `ServerRuntime` owns one server's lifecycle and delegates event work; package-private
@@ -1585,7 +1586,8 @@ is dropped, so a large save neither stalls the tick nor flaps its tickets), `Com
 dimension + chunk, `SavedData`), `CompanionTicketSet` (pure reference-counted ticket bookkeeping), `BoundedRotation`
 (the pure fair, allowance-capped visit order the loader uses), `FriendaiEntities`.
 - `server/companion/` — `CompanionExecution` preserves the ordered combat, fire reflex, self-care reflex and execution
-tick bridge; `CompanionPickup` owns item collection policy. `server/companion/persistence/` — `CompanionBodyCodec`
+tick bridge; `CompanionPickup` owns item collection policy, including the every-tick player-box contact pickup
+(`collectTouched`) and owner-gift errands. `server/companion/persistence/` — `CompanionBodyCodec`
 writes/reads persistent body state and `CompanionCarryCodec` adds equipment for death carry.
 - `task/` — `Task` (`type/start/tick/stop/describe/saveData/cleanupAfterCancel`), `TaskState` (bounded checkpoint
 payload paired with a stable task key), `TaskContext` (carries an explicitly named execution reference and one
@@ -2739,6 +2741,8 @@ Settings tab or the **Companion outline** key. The decision itself is the pure
 leader selection is mirrored to the client as `DATA_LEADER` (`CompanionEntity.syncedLeader`); `CompanionRenderer`
 puts a star before the leader's name tag and `CompanionManager` refreshes the flag when a body registers, is promoted
 or leaves the roster.
+
+Every server tick a living companion picks up the drops it touches the way a player does: `CompanionPickup.collectTouched` scans the player pickup box (the body's bounding box inflated by 1.0, 0.5, 1.0), honours the vanilla pickup delay and target UUID, keeps the companion's own throws out, and moves only what the bag accepts, leaving any partial remainder on the item entity. A task whose own drop sweep must stay authoritative declares `Task.ownsDropCollection()` and suppresses contact pickup while any attached runner runs it, so receipt-attributed handoffs and filtered pickups keep their exact counts; an owner's throw taken at contact uses the gift path so gift tracking and the nod still happen.
 
 The owner's gift is a physical errand, not an inventory write: `CompanionPickup.ownerGifts` finds the owner's own
 throws that are on the ground, past the vanilla pickup delay and not the companion's own drops; when the companion is

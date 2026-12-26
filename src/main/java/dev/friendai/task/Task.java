@@ -92,6 +92,14 @@ public interface Task {
         return "";
     }
 
+    /**
+     * True when this task's own ground-drop sweeps decide what the companion takes. Automatic contact pickup stays
+     * out of its way so exact collector receipts and filtered pickups remain authoritative.
+     */
+    default boolean ownsDropCollection() {
+        return false;
+    }
+
     /** Whether a {@code stop} aimed at this tool name means this task; the runner also matches the name it started it under. */
     default boolean matches(String name) {
         return type().equals(name);

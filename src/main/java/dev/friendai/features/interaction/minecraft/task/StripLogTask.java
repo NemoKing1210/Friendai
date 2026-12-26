@@ -67,6 +67,11 @@ public final class StripLogTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "strip_log";
     }

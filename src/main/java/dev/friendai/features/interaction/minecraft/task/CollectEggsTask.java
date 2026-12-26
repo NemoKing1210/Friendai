@@ -33,6 +33,11 @@ public final class CollectEggsTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "collect_eggs";
     }

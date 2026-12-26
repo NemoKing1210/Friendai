@@ -127,6 +127,11 @@ public final class MineBlockAtTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return "mine_block_at";
     }

@@ -122,6 +122,11 @@ public final class CobbleGenTask implements Task {
     }
 
     @Override
+    public boolean ownsDropCollection() {
+        return true;
+    }
+
+    @Override
     public String type() {
         return TYPE;
     }
