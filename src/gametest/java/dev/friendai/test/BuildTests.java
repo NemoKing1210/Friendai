@@ -3911,6 +3911,308 @@ public class BuildTests {
                 "the valid generator really builds"));
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void renovationRefusesAFullReplacementBeforeRemovingItsSource(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "renovation-full-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var runtime = GameTestSupport.runtime(h);
+        var level = h.getLevel();
+        var book = runtime.placeService().book(companion);
+        int groundY = h.absolutePos(new BlockPos(0, 1, 0)).getY();
+        BlockPos center = new BlockPos(
+                h.absolutePos(new BlockPos(8, 0, 8)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(8, 0, 8)).getZ());
+        BlockPos workshopAnchor = new BlockPos(
+                h.absolutePos(new BlockPos(2, 0, 5)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(2, 0, 5)).getZ());
+        var workshop = new dev.friendai.features.construction.base.BasePlan.Facility(
+                "workshop",
+                dev.friendai.features.construction.base.BasePlan.FacilityKind.WORKSHOP,
+                new dev.friendai.foundation.spatial.Pos(
+                        workshopAnchor.getX(), workshopAnchor.getY(), workshopAnchor.getZ()),
+                5,
+                5,
+                5,
+                "south",
+                dev.friendai.features.construction.base.BasePlan.Stage.BUILT,
+                "house",
+                "occupied workshop");
+        book.rememberBase(
+                new dev.friendai.features.construction.base.BasePlan(
+                        0,
+                        "Riverside",
+                        "minecraft:overworld",
+                        new dev.friendai.foundation.spatial.Pos(center.getX(), center.getY(), center.getZ()),
+                        8,
+                        2,
+                        8,
+                        "oak",
+                        "minecraft:oak_stairs",
+                        "minecraft:oak_log",
+                        List.of(workshop),
+                        List.of(),
+                        0),
+                level.getGameTime());
+        BlockPos source = h.absolutePos(new BlockPos(2, 2, 7));
+        placeDoubleChest(h, new BlockPos(2, 2, 7), Direction.NORTH);
+        var sourceContainer =
+                dev.friendai.task.interact.ContainerAccess.at(level, source).orElseThrow();
+        sourceContainer.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        sourceContainer.setChanged();
+        BlockPos destination = h.absolutePos(new BlockPos(9, 2, 7));
+        placeDoubleChest(h, new BlockPos(9, 2, 7), Direction.NORTH);
+        var destinationContainer = dev.friendai.task.interact.ContainerAccess.at(level, destination)
+                .orElseThrow();
+        for (int slot = 0; slot < destinationContainer.getContainerSize(); slot++) {
+            destinationContainer.setItem(slot, new ItemStack(Items.DIRT, 64));
+        }
+        destinationContainer.setChanged();
+        var registry = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        var caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), owner.getName().getString(), dev.friendai.execution.tool.AccessLevel.OWNER);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Riverside");
+        args.addProperty("facility", "workshop");
+        args.addProperty("width", 7);
+        args.addProperty("depth", 5);
+        args.addProperty("shiftX", 2);
+        ToolResult preview =
+                registry.execute(new ToolCall("preview", "preview_renovation", args, args.toString(), null), caller);
+        check(preview.error(), "a full replacement refuses the renovation preview");
+        check(
+                preview.content().contains("no eligible replacement storage"),
+                "the preview gives an actionable storage blocker: " + preview.content());
+        check(level.getBlockState(source).is(Blocks.CHEST), "the source remains untouched after the refusal");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
+    public void renovationTaskLeavesSourceWhenDestinationChangesBeforeTransfer(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "renovation-changed-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var runtime = GameTestSupport.runtime(h);
+        var level = h.getLevel();
+        var book = runtime.placeService().book(companion);
+        int groundY = h.absolutePos(new BlockPos(0, 1, 0)).getY();
+        BlockPos center = new BlockPos(
+                h.absolutePos(new BlockPos(8, 0, 8)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(8, 0, 8)).getZ());
+        BlockPos workshopAnchor = new BlockPos(
+                h.absolutePos(new BlockPos(2, 0, 5)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(2, 0, 5)).getZ());
+        var workshop = new dev.friendai.features.construction.base.BasePlan.Facility(
+                "workshop",
+                dev.friendai.features.construction.base.BasePlan.FacilityKind.WORKSHOP,
+                new dev.friendai.foundation.spatial.Pos(
+                        workshopAnchor.getX(), workshopAnchor.getY(), workshopAnchor.getZ()),
+                5,
+                5,
+                5,
+                "south",
+                dev.friendai.features.construction.base.BasePlan.Stage.BUILT,
+                "house",
+                "occupied workshop");
+        book.rememberBase(
+                new dev.friendai.features.construction.base.BasePlan(
+                        0,
+                        "Riverside",
+                        "minecraft:overworld",
+                        new dev.friendai.foundation.spatial.Pos(center.getX(), center.getY(), center.getZ()),
+                        8,
+                        2,
+                        8,
+                        "oak",
+                        "minecraft:oak_stairs",
+                        "minecraft:oak_log",
+                        List.of(workshop),
+                        List.of(),
+                        0),
+                level.getGameTime());
+        BlockPos source = h.absolutePos(new BlockPos(2, 2, 7));
+        placeDoubleChest(h, new BlockPos(2, 2, 7), Direction.NORTH);
+        var sourceContainer =
+                dev.friendai.task.interact.ContainerAccess.at(level, source).orElseThrow();
+        sourceContainer.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        sourceContainer.setChanged();
+        BlockPos destination = h.absolutePos(new BlockPos(9, 2, 7));
+        placeDoubleChest(h, new BlockPos(9, 2, 7), Direction.NORTH);
+        var destinationContainer = dev.friendai.task.interact.ContainerAccess.at(level, destination)
+                .orElseThrow();
+        var registry = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        var caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), owner.getName().getString(), dev.friendai.execution.tool.AccessLevel.OWNER);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Riverside");
+        args.addProperty("facility", "workshop");
+        args.addProperty("width", 7);
+        args.addProperty("depth", 5);
+        args.addProperty("shiftX", 2);
+        var result = new Result();
+        companion.executionCoordinator().setEventSink(result);
+        ToolResult applied =
+                registry.execute(new ToolCall("renovate", "renovate_base", args, args.toString(), null), caller);
+        check(!applied.error(), "renovation should be admitted: " + applied.content());
+        for (int slot = 0; slot < destinationContainer.getContainerSize(); slot++) {
+            destinationContainer.setItem(slot, new ItemStack(Items.DIRT, 64));
+        }
+        destinationContainer.setChanged();
+        h.succeedWhen(() -> {
+            companion.executionCoordinator().tick();
+            h.assertTrue(result.status != null, "waiting for the changed destination to fail the renovation");
+            h.assertValueEqual(
+                    TaskStatus.FAILED, result.status, "a changed full destination fails without removing the source");
+            h.assertTrue(level.getBlockState(source).is(Blocks.CHEST), "the source remains after the failed transfer");
+            h.assertValueEqual(
+                    64,
+                    dev.friendai.task.inventory.InventoryOps.count(
+                            dev.friendai.task.interact.ContainerAccess.at(level, source)
+                                    .orElseThrow(),
+                            dev.friendai.task.inventory.ItemMatcher.any()),
+                    "the source keeps its items after the failed transfer");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
+    public void renovationMovesFilledDoubleChestAndRemovesOnlyVerifiedSource(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "renovation-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var runtime = GameTestSupport.runtime(h);
+        var level = h.getLevel();
+        var book = runtime.placeService().book(companion);
+        int groundY = h.absolutePos(new BlockPos(0, 1, 0)).getY();
+        BlockPos center = new BlockPos(
+                h.absolutePos(new BlockPos(8, 0, 8)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(8, 0, 8)).getZ());
+        BlockPos workshopAnchor = new BlockPos(
+                h.absolutePos(new BlockPos(2, 0, 5)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(2, 0, 5)).getZ());
+        var workshop = new dev.friendai.features.construction.base.BasePlan.Facility(
+                "workshop",
+                dev.friendai.features.construction.base.BasePlan.FacilityKind.WORKSHOP,
+                new dev.friendai.foundation.spatial.Pos(
+                        workshopAnchor.getX(), workshopAnchor.getY(), workshopAnchor.getZ()),
+                5,
+                5,
+                5,
+                "south",
+                dev.friendai.features.construction.base.BasePlan.Stage.BUILT,
+                "house",
+                "occupied workshop");
+        var base = new dev.friendai.features.construction.base.BasePlan(
+                0,
+                "Riverside",
+                "minecraft:overworld",
+                new dev.friendai.foundation.spatial.Pos(center.getX(), center.getY(), center.getZ()),
+                8,
+                2,
+                8,
+                "oak",
+                "minecraft:oak_stairs",
+                "minecraft:oak_log",
+                List.of(workshop),
+                List.of(),
+                0);
+        book.rememberBase(base, level.getGameTime());
+        BlockPos source = h.absolutePos(new BlockPos(2, 2, 7));
+        BlockPos sourceRight = source.east();
+        placeDoubleChest(h, new BlockPos(2, 2, 7), Direction.NORTH);
+        var sourceContainer =
+                dev.friendai.task.interact.ContainerAccess.at(level, source).orElseThrow();
+        check(sourceContainer.getContainerSize() == 54, "the source is a filled double chest");
+        sourceContainer.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        sourceContainer.setItem(1, new ItemStack(Items.OAK_LOG, 32));
+        sourceContainer.setItem(2, new ItemStack(Items.IRON_INGOT, 12));
+        sourceContainer.setChanged();
+        BlockPos destination = h.absolutePos(new BlockPos(9, 2, 7));
+        placeDoubleChest(h, new BlockPos(9, 2, 7), Direction.NORTH);
+        var destinationContainer = dev.friendai.task.interact.ContainerAccess.at(level, destination)
+                .orElseThrow();
+        check(destinationContainer.getContainerSize() == 54, "the replacement is a double chest");
+        var registry = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        var caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), owner.getName().getString(), dev.friendai.execution.tool.AccessLevel.OWNER);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", "Riverside");
+        args.addProperty("facility", "workshop");
+        args.addProperty("width", 7);
+        args.addProperty("depth", 5);
+        args.addProperty("shiftX", 2);
+        ToolResult preview =
+                registry.execute(new ToolCall("preview", "preview_renovation", args, args.toString(), null), caller);
+        check(!preview.error(), "renovation preview should succeed: " + preview.content());
+        check(preview.content().contains("removals:"), "preview lists removals: " + preview.content());
+        check(preview.content().contains("move:"), "preview lists the required container move: " + preview.content());
+        check(preview.content().contains("route:"), "preview keeps the usable route: " + preview.content());
+        check(level.getBlockState(source).is(Blocks.CHEST), "preview alone does not remove the occupied source");
+        ToolResult applied =
+                registry.execute(new ToolCall("renovate", "renovate_base", args, args.toString(), null), caller);
+        check(!applied.error(), "renovation should be admitted: " + applied.content());
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            companion.executionCoordinator().tick();
+            ticks[0]++;
+            if (ticks[0] % 200 == 0) {
+                h.assertTrue(
+                        ticks[0] < 4000,
+                        "renovation did not finish; current="
+                                + companion
+                                        .executionCoordinator()
+                                        .current()
+                                        .map(Task::describe)
+                                        .orElse("none"));
+            }
+            var sourceNow = dev.friendai.task.interact.ContainerAccess.at(level, source);
+            var destinationNow = dev.friendai.task.interact.ContainerAccess.at(level, destination);
+            if (sourceNow.isPresent() || destinationNow.isEmpty()) return;
+            int destinationCount = dev.friendai.task.inventory.InventoryOps.count(
+                    destinationNow.get(), dev.friendai.task.inventory.ItemMatcher.any());
+            h.assertValueEqual(108, destinationCount, "all source items arrive once in the replacement");
+            h.assertFalse(level.getBlockState(source).is(Blocks.CHEST), "the verified empty source chest is removed");
+            var stored = book.base("Riverside", "minecraft:overworld").orElseThrow();
+            check(
+                    stored.facility(dev.friendai.features.construction.base.BasePlan.FacilityKind.WORKSHOP)
+                                    .orElseThrow()
+                                    .width()
+                            == 7,
+                    "the renovated footprint is saved on the base");
+        });
+        // Keep the right-hand source symbol referenced so a double chest split cannot silently shrink the fixture.
+        check(sourceRight.getX() == source.getX() + 1, "the source double chest stays adjacent");
+    }
+
+    private static void placeDoubleChest(GameTestHelper h, BlockPos relativeLeft, Direction facing) {
+        var leftState = Blocks.CHEST
+                .defaultBlockState()
+                .setValue(net.minecraft.world.level.block.ChestBlock.FACING, facing)
+                .setValue(
+                        net.minecraft.world.level.block.ChestBlock.TYPE,
+                        net.minecraft.world.level.block.state.properties.ChestType.LEFT);
+        var rightState = Blocks.CHEST
+                .defaultBlockState()
+                .setValue(net.minecraft.world.level.block.ChestBlock.FACING, facing)
+                .setValue(
+                        net.minecraft.world.level.block.ChestBlock.TYPE,
+                        net.minecraft.world.level.block.state.properties.ChestType.RIGHT);
+        BlockPos left = h.absolutePos(relativeLeft);
+        h.getLevel().setBlockAndUpdate(left, leftState);
+        h.getLevel().setBlockAndUpdate(left.east(), rightState);
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
     public void basePreviewSwitchesVariantCancelsCleanlyAndRefusesStaleRevision(GameTestHelper h) {
         GameTestSupport.platform(h, 16);

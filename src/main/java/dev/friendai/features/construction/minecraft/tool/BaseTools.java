@@ -5,6 +5,7 @@ import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.construction.minecraft.base.BaseService;
+import dev.friendai.features.construction.minecraft.base.RenovationService;
 import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
@@ -13,9 +14,11 @@ import dev.friendai.server.execution.tools.FeatureToolRegistry;
 /** Base planning: propose a coherent site, inspect its stages and build one stage at a time. */
 public final class BaseTools implements FeatureToolContributor {
     private final BaseService service;
+    private final RenovationService renovations;
 
     public BaseTools(PlaceService places, BuildTask.ObtainFactory obtainFactory) {
         this.service = new BaseService(places, obtainFactory);
+        this.renovations = new RenovationService(places);
     }
 
     @Override
@@ -49,6 +52,15 @@ public final class BaseTools implements FeatureToolContributor {
                 nameSchema(),
                 (companion, args) -> ToolResult.ok(
                         service.find(companion, args).map(service::summary).orElse("no base plan found")));
+        ConstructionToolSupport.registerTool(
+                registry,
+                ToolGroup.BLUEPRINT,
+                "preview_renovation",
+                "Preview expanding an occupied base workshop or storage room: list removed cells, containers that "
+                        + "must move and their eligible replacement destinations, and the route that stays usable "
+                        + "before anything is changed.",
+                renovationSchema(),
+                (companion, args) -> ToolResult.ok(renovations.previewText(renovations.prepare(companion, args))));
         ConstructionToolSupport.registerTask(
                 registry,
                 ToolGroup.BLUEPRINT,
@@ -59,6 +71,18 @@ public final class BaseTools implements FeatureToolContributor {
                 buildSchema(),
                 (companion, args) -> service.build(companion, args),
                 true);
+        ConstructionToolSupport.registerTask(
+                registry,
+                ToolGroup.BLUEPRINT,
+                "renovate_base",
+                "Expand an occupied base workshop or storage room while preserving belongings and access: move "
+                        + "every required container through ordinary container interactions, verify each source is "
+                        + "empty, then remove only the verified empty sources.",
+                renovationSchema(),
+                (companion, args) -> renovations.apply(companion, args),
+                true,
+                "renovate_base",
+                (state, context) -> RenovationTask.restore(state.data(), context));
     }
 
     private static JsonObject planSchema() {
@@ -83,6 +107,18 @@ public final class BaseTools implements FeatureToolContributor {
     private static JsonObject nameSchema() {
         return SchemaBuilder.object()
                 .string("name", "Base name; omit for the current base")
+                .build();
+    }
+
+    private static JsonObject renovationSchema() {
+        return SchemaBuilder.object()
+                .string("name", "Base name; omit for the current base")
+                .string("facility", "Facility name or kind (workshop or storage); omit for the workshop")
+                .integer("width", "New facility width; omit to expand the current width", 1, 64)
+                .integer("depth", "New facility depth; omit to expand the current depth", 1, 64)
+                .integer("expand", "Blocks added to both width and depth when width/depth are omitted", 1, 16)
+                .integer("shiftX", "Shift the proposed footprint along x", -16, 16)
+                .integer("shiftZ", "Shift the proposed footprint along z", -16, 16)
                 .build();
     }
 

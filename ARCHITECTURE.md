@@ -1000,7 +1000,8 @@ skill session; the server service beside it owns persistence and prompt assembly
 ### Feature policies: construction, fire, farming and survival
 
 - `engine/.../features/construction/base/` — `BasePreview` (bounded facility, entrance, route, boundary and expansion
-  outline), `BasePlan` (owner-scoped territory, style, facilities and corridors),
+  outline), `RenovationPlan` (occupied-facility removals, approved moves and retained route), `BasePlan` (owner-scoped
+  territory, style, facilities and corridors),
   `BasePlanner` (bounded terrain-aware layout and geometry/access validation), `BaseStages` (usable outcome stages and
   material estimates) and `BaseBlueprints` (facility generator specs).
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
@@ -1873,6 +1874,7 @@ the world disagrees), `Harvestable`, `CropIndex` (registries → `CropBook`), `F
 ### Shared task helpers
 
 - `task/interact/` — `CompanionHands` (one Fabric fake player per companion: vanilla placement/right-click, protection
+  `RenovationTask` composes ordinary container moves and verified-empty source removal for base renovations.
 checks, and `openStorage`, which asks the block's menu provider whether the block may be opened at all — a blocked lid
 or a lock refuses there, both halves of a double chest are checked — before the session touches the merged container),
 `ContainerAccess` (including `withdrawals`, the ranked bounded candidate view for a take), `ContainerSession`

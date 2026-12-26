@@ -82,7 +82,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/companion` | Bounded rotation helper for roster views | `BoundedRotation` |
 | `features/companion/view` | Roster and team-plan menu views | `RosterPageView`, `TeamPlanView` |
 | `features/construction` | Placement pacing and generator payload validation | `PlacementPace`, `CobbleGenPlan`, `GeneratorArg` |
-| `features/construction/base` | Base plan model, terrain-aware layout, validation, stages, facility specs and bounded world outlines | `BasePlan`, `BasePlanner`, `BaseStages`, `BaseBlueprints`, `BasePreview` |
+| `features/construction/base` | Base plan model, terrain-aware layout, validation, stages, facility specs, world outlines and renovation scope | `BasePlan`, `BasePlanner`, `BaseStages`, `BaseBlueprints`, `BasePreview`, `RenovationPlan` |
 | `features/construction/blueprint` | Blueprint model, parser, build order, generators, palette, site search, clear plan | `Blueprint`, `BlueprintParser`, `BuildOrder`, `Generators`, `ConstructionPalette`, `SiteSearch`, `ClearPlan`, `PlacementRefusal` |
 | `features/construction/clear` | Clear skip reasons and outcome counts | `ClearSkip`, `ClearOutcome` |
 | `features/construction/foundation` | Bounded foundation spec, probes, plan and typed refusals | `FoundationSpec`, `FoundationPlan`, `FoundationRefusal` |
@@ -279,7 +279,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `server/trading` | Idle trader refresh service | `TraderRefreshService` |
 | `task` | Task contract, context, state and ports | `Task`, `TaskContext`, `TaskState`, `TaskStatus`, `TaskExecutionPort`, `BlockSearchTaskFactory`, `PlaceLookup`, `EndPresence`, `PortalTrips` |
 | `task/autonomy` | Place guard and protection text | `PlaceGuard`, `ProtectionText` |
-| `task/interact` | Fake-player hands and melee hooks, container sessions/transfers, menu-block and placement helpers | `CompanionHands`, `ContainerSession`, `ContainerTransfer`, `ContainerAccess`, `ContainerTour`, `MenuBlockTask`, `PlaceSpot`, `MakeRoomTask` |
+| `task/interact` | Fake-player hands and melee hooks, container sessions/transfers, menu-block and placement helpers | `CompanionHands`, `ContainerSession`, `ContainerTransfer`, `ContainerAccess`, `ContainerTour`, `MenuBlockTask`, `PlaceSpot`, `MakeRoomTask`, `RenovationTask` |
 | `task/inventory` | Inventory operations, drop collection, item matching | `InventoryOps`, `ItemMatcher`, `DropCollector`, `DropSettle`, `KeepPolicy`, `CreativeItemLease` |
 | `task/plan` | Sequential plans and step factories | `SequenceTask`, `PlanSave`, `PlanEntry`, `StepFactory`, `PlanStepFactory` |
 | `task/queue` | Queue guard facts from the world | `CompanionGuardFacts` |

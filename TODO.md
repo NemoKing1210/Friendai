@@ -1596,7 +1596,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
     **Mini-plan.** Group existing build and furnishing actions by verified usable outcome. Preflight each group's remaining materials, route and dependencies, keep optional work within the owner's budget, and report which facilities work and what the next stage needs. Resume from verified world progress and existing checkpoints.
     **Done when.** A scripted `BuildTests` and `FreeTimeTests` fixture gives the crew enough materials for the first stage only. After pause and reload, the owner can reach and use the bed, chest and crafting table in the lit shelter, and optional work has consumed no stock. Adding the missing materials resumes the next stage without rebuilding the verified first stage.
 
-- [ ] **965. Renovate occupied buildings while preserving access and belongings.**
+- [x] **965. Renovate occupied buildings while preserving access and belongings.**
 
   **Priority:** P2. **Depends on:** #963 for verified room access and #964 for tracking base facilities and renovations.
   **Problem and observable result.** An order such as "expand the workshop and move the storage wall" should preserve the owner's belongings and leave the occupied base usable while work proceeds. Show what will be added or removed, which furniture or containers must move, where their contents will go, and which route stays usable. Permanent removals and storage moves must stay within the owner's authorization for the renovation.
