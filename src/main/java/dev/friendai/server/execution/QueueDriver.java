@@ -469,10 +469,17 @@ public final class QueueDriver {
             if (head.priority() > bestPriority) return Optional.empty();
             if (head.priority() == bestPriority && !isErrandTool(head.tool())) return Optional.empty();
         }
+        long earliestNonErrand = Long.MAX_VALUE;
+        for (Job job : queue.jobs()) {
+            if (job.priority() != bestPriority || isErrandTool(job.tool())) continue;
+            if (!QueuePolicy.ready(queue, job, facts)) continue;
+            earliestNonErrand = Math.min(earliestNonErrand, job.order());
+        }
         java.util.UUID principal = ready.map(Job::principal).orElse(null);
         List<Job> group = new ArrayList<>();
         for (Job errand : errands) {
             if (errand.priority() != bestPriority) continue;
+            if (errand.order() >= earliestNonErrand) continue;
             if (principal != null && !java.util.Objects.equals(principal, errand.principal())) continue;
             group.add(errand);
         }

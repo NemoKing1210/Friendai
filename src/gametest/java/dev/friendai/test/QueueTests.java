@@ -1557,6 +1557,102 @@ public final class QueueTests {
     }
 
     /**
+     * A same-priority non-errand between two compatible errands keeps its place: the earlier errand runs first, then
+     * the non-errand, then the later errand, instead of the trip reordering the later errand ahead of the non-errand.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void errandTripDoesNotReorderAheadOfSamePriorityNonErrand(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        h.setBlock(12, 2, 8, Blocks.CHEST);
+        BlockPos chest = h.absolutePos(new BlockPos(12, 2, 8));
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 2, 8);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Vec3 start = h.absoluteVec(new Vec3(4.5, 2.0, 8.5));
+        companion.setPos(start.x, start.y, start.z);
+        Vec3 seedSite = h.absoluteVec(new Vec3(8.5, 2.1, 8.5));
+        ItemMatcher seeds = ItemMatcher.parse("minecraft:wheat_seeds").orElseThrow();
+        ItemMatcher food = ItemMatcher.parse("minecraft:cooked_beef").orElseThrow();
+        var coordinator = new ExecutionCoordinator(companion, () -> 1200, () -> false);
+        RecordingSink sink = new RecordingSink();
+        coordinator.setEventSink(sink);
+        companion.inventory().addItem(new ItemStack(Items.COOKED_BEEF, 1));
+        dropSeedPile(h, seedSite);
+        JsonObject storeArgs = new JsonObject();
+        storeArgs.addProperty("item", "minecraft:cooked_beef");
+        storeArgs.addProperty("count", 1);
+        storeArgs.addProperty("x", chest.getX());
+        storeArgs.addProperty("y", chest.getY());
+        storeArgs.addProperty("z", chest.getZ());
+        JsonObject pickupArgs = new JsonObject();
+        pickupArgs.addProperty("radius", 6);
+        pickupArgs.addProperty("item", "minecraft:wheat_seeds");
+        coordinator.suspend();
+        coordinator.enqueue(
+                errandStep("store_items", storeArgs, owner, 1, FailurePolicy.SKIP),
+                context -> new StoreItemsTask(food, 1, chest));
+        coordinator.enqueue(
+                new QueuedStep(
+                        "mixed_work",
+                        new JsonObject(),
+                        1,
+                        List.of(),
+                        GuardAction.WAIT,
+                        FailurePolicy.SKIP,
+                        1,
+                        List.of(),
+                        owner,
+                        false),
+                context -> new Task() {
+                    @Override
+                    public String type() {
+                        return "mixed_work";
+                    }
+
+                    @Override
+                    public void start(TaskContext context) {}
+
+                    @Override
+                    public TaskStatus tick(TaskContext context) {
+                        return TaskStatus.SUCCESS;
+                    }
+
+                    @Override
+                    public void stop(TaskContext context) {}
+
+                    @Override
+                    public String describe() {
+                        return "mixed priority work";
+                    }
+
+                    @Override
+                    public String resultSummary() {
+                        return "mixed work done";
+                    }
+                });
+        coordinator.enqueue(
+                errandStep("pickup_items", pickupArgs, owner, 1, FailurePolicy.SKIP),
+                context -> new PickupItemsTask(6, seeds));
+        coordinator.resume();
+        h.succeedWhen(() -> {
+            coordinator.tick();
+            if (!sink.finished.contains("store_items:SUCCESS")
+                    || !sink.finished.contains("mixed_work:SUCCESS")
+                    || !sink.finished.contains("pickup_items:SUCCESS")) {
+                h.assertTrue(false, "waiting for the mixed errand and non-errand work: " + sink.finished);
+                return;
+            }
+            h.assertValueEqual(
+                    sink.finished.subList(0, 3),
+                    List.of("store_items:SUCCESS", "mixed_work:SUCCESS", "pickup_items:SUCCESS"),
+                    "the non-errand keeps its place between the two errands");
+            h.assertValueEqual(countChest(chest, h, Items.COOKED_BEEF), 1, "the first errand stored the food");
+            h.assertValueEqual(
+                    companion.inventory().countItem(Items.WHEAT_SEEDS), 8, "the later errand picked up seeds");
+        });
+    }
+
+    /**
      * A full destination, a higher-priority order and a full bag each keep the eligible independent errand runnable;
      * grouping never blocks or merges away work that cannot share the trip.
      */

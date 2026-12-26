@@ -11,6 +11,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Stopping a shared objective now cancels its in-flight handovers without moving any items, and a restored owner-ordered objective dispatches once its owner joins.
 - Owner agreements now understand negated project wood choices, comma or parenthesized chest coordinates, and spoken dimensions such as the Nether.
 - Repairing a plan now remaps step dependencies after already-satisfied acquisition steps are pruned, and refuses a dangling dependency with a clear reason.
+- Errand trips no longer reorder a later errand ahead of a same-priority non-errand order.
 - Siblings now evaluate base upkeep needs from their own carried seeds, fuel and storage access instead of reusing another sibling's same-tick facts.
 - Autonomous upkeep now keeps the owner's spending floors when loading furnace fuel and when taking a tagged item from a chest, so mixed wood or fuel types each keep their protected stock.
 - A large acquisition order that hits the planning work cap now stops and reports the limit instead of retrying the expensive solve until it times out; a search merely cut by the shared per-tick allowance still resumes on the next tick.
