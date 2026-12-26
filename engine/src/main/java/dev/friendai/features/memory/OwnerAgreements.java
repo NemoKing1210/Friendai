@@ -51,13 +51,13 @@ public final class OwnerAgreements {
     private static final Pattern SCOPED_USE =
             Pattern.compile("(?i)\\buse\\s+([a-z_]+)(?:\\s+(?:planks?|wood|logs?))?\\s+for\\s+(?:the\\s+)?([^.;]+)");
     private static final Pattern STOP_SCOPE = Pattern.compile(
-            "(?i)\\b(?:stop|don't|do\\s+not)\\s+(?:using\\s+)?[a-z_]+(?:\\s+(?:planks?|wood|logs?))?\\s+for\\s+(?:the\\s+)?([^.;]+)");
+            "(?i)\\b(?:stop|don't|do\\s+not)\\s+(?:(?:using|use)\\s+)?[a-z_]+(?:\\s+(?:planks?|wood|logs?))?\\s+for\\s+(?:the\\s+)?([^.;]+)");
     private static final Pattern STOP_DEFAULT = Pattern.compile(
             "(?i)\\b(?:stop|clear|forget|remove)\\s+(?:using\\s+)?(?:the\\s+)?default\\s+(?:wood|material)\\b|(?i)\\bno\\s+default\\s+(?:wood|material)\\b");
     private static final Pattern STOCK_KEEP = Pattern.compile(
-            "(?i)\\bkeep\\s+(\\d{1,5})\\s+(?:of\\s+)?([a-z0-9_:\\s-]+?)\\s+in\\s+(?:the\\s+)?(?:([a-z0-9_:]+)\\s+)?(?:chest|container|storage)(?:\\s+at\\s+(-?\\d{1,7})\\s+(-?\\d{1,7})\\s+(-?\\d{1,7}))?");
+            "(?i)\\bkeep\\s+(\\d{1,5})\\s+(?:of\\s+)?([a-z0-9_:\\s-]+?)\\s+in\\s+(?:the\\s+)?(?:([a-z0-9_:]+)\\s+)?(?:chest|container|storage)(?:\\s+at\\s+\\(?\\s*(-?\\d{1,7})\\s*[,\\s]+\\s*(-?\\d{1,7})\\s*[,\\s]+\\s*(-?\\d{1,7})\\s*\\)?)?\\s*[.!]?\\s*$");
     private static final Pattern STOCK_STOP = Pattern.compile(
-            "(?i)\\b(?:stop|clear|forget|remove)\\s+(?:keeping|protecting|protection\\s+of)?\\s*(?:the\\s+)?([a-z0-9_:\\s-]+?)\\s+in\\s+(?:the\\s+)?(?:([a-z0-9_:]+)\\s+)?(?:chest|container|storage)(?:\\s+at\\s+(-?\\d{1,7})\\s+(-?\\d{1,7})\\s+(-?\\d{1,7}))?");
+            "(?i)\\b(?:stop|clear|forget|remove)\\s+(?:keeping|protecting|protection\\s+of)?\\s*(?:the\\s+)?([a-z0-9_:\\s-]+?)\\s+in\\s+(?:the\\s+)?(?:([a-z0-9_:]+)\\s+)?(?:chest|container|storage)(?:\\s+at\\s+\\(?\\s*(-?\\d{1,7})\\s*[,\\s]+\\s*(-?\\d{1,7})\\s*[,\\s]+\\s*(-?\\d{1,7})\\s*\\)?)?\\s*[.!]?\\s*$");
 
     private OwnerAgreements() {}
 
@@ -176,8 +176,19 @@ public final class OwnerAgreements {
                 return null;
             }
         }
-        return new StockRule(
-                item, floor, dimension == null || dimension.isBlank() ? "minecraft:overworld" : dimension, px, py, pz);
+        return new StockRule(item, floor, normalizeDimension(dimension), px, py, pz);
+    }
+
+    private static String normalizeDimension(String raw) {
+        if (raw == null || raw.isBlank()) return "minecraft:overworld";
+        String value = raw.strip().toLowerCase(Locale.ROOT);
+        if (value.startsWith("the ")) value = value.substring(4).strip();
+        return switch (value) {
+            case "nether", "the_nether" -> "minecraft:the_nether";
+            case "overworld" -> "minecraft:overworld";
+            case "end", "the_end" -> "minecraft:the_end";
+            default -> value.contains(":") ? value : "minecraft:" + value;
+        };
     }
 
     private static String stockKey(StockRule rule) {

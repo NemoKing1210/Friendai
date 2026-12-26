@@ -1886,7 +1886,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** In `stopSharedObjective`, abandon every `run.handoffs` entry and cancel its active handoff tasks before clearing the run. Re-dispatch restored non-autonomous objectives once the owner is online (track pending restore or check on owner join). Add a stop-mid-handoff GameTest asserting unchanged bags and a restore-with-owner-absent-then-present GameTest.
   **Done when.** A stopped objective changes no inventory; a restored owner-ordered objective dispatches its pending branches exactly once after the owner joins; the existing restored-objective test remains green.
 
-- [ ] **1000. Normalize owner agreement parsing for negation, stock coordinates and dimensions.**
+- [x] **1000. Normalize owner agreement parsing for negation, stock coordinates and dimensions.**
 
   **Priority.** P2.
   **Problem and observable result.** `STOP_SCOPE` consumes `use` as its verb and cannot match "Don't use birch for the shed", after which `SCOPED_USE` matches the positive substring and stores a birch rule. `STOCK_KEEP` uses unanchored `find()` with an optional coordinate suffix, so "Keep 32 spruce logs in the chest at 4, 64, 5" stores an unscoped rule matching every chest. Spoken dimensions (`nether`, `overworld`) are stored raw while rules compare against namespaced ids (`minecraft:the_nether`, `minecraft:overworld`), so dimension-scoped rules never apply.

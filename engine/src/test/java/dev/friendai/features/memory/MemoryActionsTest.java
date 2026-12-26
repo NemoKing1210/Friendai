@@ -255,6 +255,42 @@ class MemoryActionsTest {
                 Optional.of("spruce"),
                 OwnerAgreements.woodFor(book, "shed"),
                 "removed exception falls back to default");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Don't use birch for the shed");
+        assertEquals(
+                Optional.of("spruce"),
+                OwnerAgreements.woodFor(book, "shed"),
+                "a negated scoped statement removes the exception instead of storing it");
+
+        actions(ownerCaller).remember("world", "PREFERENCE", "Keep 24 spruce logs in the chest at 4, 64, 5");
+        assertEquals(
+                24,
+                OwnerAgreements.floorFor(
+                        OwnerAgreements.stockRules(book), "minecraft:overworld", 4, 64, 5, "minecraft:spruce_log"),
+                "comma-separated coordinates scope the rule to the exact chest");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Keep 20 spruce logs in the chest at (7, 64, 9)");
+        assertEquals(
+                20,
+                OwnerAgreements.floorFor(
+                        OwnerAgreements.stockRules(book), "minecraft:overworld", 7, 64, 9, "minecraft:spruce_log"),
+                "parenthesized coordinates scope the rule to the exact chest");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Keep 40 spruce logs in the chest at 4, sixty, 5");
+        assertEquals(
+                0,
+                OwnerAgreements.floorFor(
+                        OwnerAgreements.stockRules(book), "minecraft:overworld", 4, 60, 5, "minecraft:spruce_log"),
+                "malformed coordinates create no rule");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Keep 16 spruce logs in the nether chest at 4, 64, 5");
+        assertEquals(
+                16,
+                OwnerAgreements.floorFor(
+                        OwnerAgreements.stockRules(book), "minecraft:the_nether", 4, 64, 5, "minecraft:spruce_log"),
+                "a spoken nether dimension matches the namespaced dimension");
+        assertEquals(
+                24,
+                OwnerAgreements.floorFor(
+                        OwnerAgreements.stockRules(book), "minecraft:overworld", 4, 64, 5, "minecraft:spruce_log"),
+                "the nether rule does not apply in the overworld");
+
         actions(ownerCaller).remember("world", "PREFERENCE", "Clear default wood");
         actions(ownerCaller).remember("world", "PREFERENCE", "Stop keeping spruce logs in the chest at 4 64 5");
         assertEquals(Optional.empty(), OwnerAgreements.woodFor(book, "house"), "the default was cleared");
