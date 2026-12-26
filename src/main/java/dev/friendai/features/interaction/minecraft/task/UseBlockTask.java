@@ -1,5 +1,6 @@
 package dev.friendai.features.interaction.minecraft.task;
 
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.debug.DebugAction;
 import dev.friendai.debug.DebugTarget;
 import dev.friendai.features.cooking.minecraft.FuelPolicy;
@@ -13,6 +14,7 @@ import dev.friendai.task.inventory.InventoryOps;
 import dev.friendai.task.inventory.ItemMatcher;
 import dev.friendai.world.movement.Approach;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -215,18 +217,46 @@ public final class UseBlockTask implements Task {
             summary = "unknown fuel " + fuelItem;
             return TaskStatus.FAILED;
         }
-        ItemStack fuel = ItemStack.EMPTY;
+        ItemStack prototype = ItemStack.EMPTY;
+        boolean carriedFuel = false;
         for (int slot = 0; slot < c.companion().inventory().getContainerSize(); slot++) {
             ItemStack stack = c.companion().inventory().getItem(slot);
             if (!stack.isEmpty() && matcher.test(stack) && FuelPolicy.isFuel(stack)) {
-                fuel = stack.copy();
+                carriedFuel = true;
+                prototype = stack.copyWithCount(1);
                 break;
             }
         }
-        if (fuel.isEmpty() || !FuelPolicy.isFuel(fuel)) {
+        if (!carriedFuel || prototype.isEmpty()) {
             summary = "I don't carry usable fuel " + fuelItem;
             return TaskStatus.FAILED;
         }
+        Map<String, Integer> floors = c.autonomous()
+                ? SpendingFloors.of(c.companion().serverSettings().autonomy())
+                : Map.of();
+        int perItem = FuelPolicy.burnTicks(level, pos, prototype);
+        long wantedTicks = (long) prototype.getMaxStackSize() * Math.max(1, perItem);
+        FuelPolicy.FuelPick pick = FuelPolicy.pick(
+                c.companion(),
+                level,
+                pos,
+                (int) Math.min(Integer.MAX_VALUE / 4L, wantedTicks),
+                matcher,
+                List.of(),
+                floors);
+        if (pick.stacks().isEmpty()) {
+            if (!floors.isEmpty()) {
+                summary = "the owner's spending floor protects the carried " + fuelItem + " from being loaded";
+            } else {
+                summary = "I don't carry usable fuel " + fuelItem;
+            }
+            return TaskStatus.FAILED;
+        }
+        int picked = 0;
+        for (ItemStack stack : pick.stacks()) {
+            picked += stack.getCount();
+        }
+        ItemStack fuel = prototype.copyWithCount(picked);
         ItemStack beforeSlot = furnace.getItem(1).copy();
         int placed = FurnaceSlots.loadFuel(furnace, fuel);
         if (placed <= 0) {

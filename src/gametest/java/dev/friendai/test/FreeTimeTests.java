@@ -4717,6 +4717,45 @@ public class FreeTimeTests {
         });
     }
 
+    /** Autonomous maintenance fuel loading keeps the owner's spending floor and refuses when only protected fuel remains. */
+    @GameTest(environment = "friendai-gametest:free_time_floors", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void autonomousMaintenanceFuelRespectsOwnerSpendingFloor(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.autonomy.spendFloors = java.util.Map.of("minecraft:coal", 5);
+        runtime.applyConfig(config);
+        BlockPos pos = h.absolutePos(new BlockPos(4, 2, 4));
+        h.getLevel().setBlockAndUpdate(pos, Blocks.FURNACE.defaultBlockState());
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(pos);
+        furnace.setItem(0, new ItemStack(Items.RAW_IRON, 2));
+        furnace.setChanged();
+        c.inventory().addItem(new ItemStack(Items.COAL, 8));
+        String step = "[{\"tool\":\"use_block\",\"args\":{\"x\":" + pos.getX() + ",\"y\":" + pos.getY() + ",\"z\":"
+                + pos.getZ() + ",\"fuel\":\"minecraft:coal\"}}]";
+        long first = shiftPlan(h, c, step);
+        long[] phase = {0, 0};
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            if (phase[0] == 0) {
+                if (!c.executionCoordinator().queue().archives().stream().anyMatch(record -> record.id() == first))
+                    return;
+                h.assertValueEqual(c.inventory().countItem(Items.COAL), 5, "the owner's coal floor is preserved");
+                h.assertValueEqual(furnace.getItem(1).getCount(), 3, "only coal above the floor was loaded");
+                phase[0] = 1;
+                phase[1] = shiftPlan(h, c, step);
+                return;
+            }
+            if (!c.executionCoordinator().queue().archives().stream().anyMatch(record -> record.id() == phase[1]))
+                return;
+            h.assertValueEqual(c.inventory().countItem(Items.COAL), 5, "the protected coal stays in the bag");
+            h.assertValueEqual(furnace.getItem(1).getCount(), 3, "the furnace received no protected coal");
+            phase[0] = 2;
+        });
+    }
+
     /** Standing owner material agreements pick a default wood and keep a scoped exception for one shed. */
     @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
     public void standingAgreementsPickDefaultWoodAndScopedException(GameTestHelper h) {

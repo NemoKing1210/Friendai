@@ -216,14 +216,23 @@ public final class ContainerTakeRun {
                                     Integer::sum);
                         }
                         int above = 0;
+                        java.util.Map<String, Integer> perItemRoom = new LinkedHashMap<>();
                         for (Map.Entry<String, Integer> entry : counts.entrySet()) {
                             int keep = Math.max(
                                     SpendingFloors.floor(floors, entry.getKey()),
                                     dev.friendai.features.memory.OwnerAgreements.floorFor(
                                             agreements, dimension, at.getX(), at.getY(), at.getZ(), entry.getKey()));
-                            above += Math.max(0, entry.getValue() - keep);
+                            int room = Math.max(0, entry.getValue() - keep);
+                            if (room > 0) perItemRoom.put(entry.getKey(), room);
+                            above += room;
                         }
                         allowed = Math.min(allowed, above);
+                        if (above > 0) {
+                            ContainerTransfer.Result result =
+                                    ContainerTransfer.take(context, at, container, matcher, allowed, perItemRoom);
+                            lastResult = result;
+                            return result.status();
+                        }
                     }
                 }
                 if (allowed <= 0) {

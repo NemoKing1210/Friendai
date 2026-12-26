@@ -35,6 +35,20 @@ public final class ContainerTransfer {
 
     public static Result take(
             TaskContext context, BlockPos position, Container container, ItemMatcher matcher, int requested) {
+        return take(context, position, container, matcher, requested, null);
+    }
+
+    /**
+     * The same bounded withdrawal, never taking more than {@code perItemLimit} of each exact item id (a null map
+     * leaves each item's only bound the total request). Used by autonomous withdrawals to keep every item's own floor.
+     */
+    public static Result take(
+            TaskContext context,
+            BlockPos position,
+            Container container,
+            ItemMatcher matcher,
+            int requested,
+            Map<String, Integer> perItemLimit) {
         CompanionEntity companion = context.companion();
         String containerId = ContainerAccess.label(context.level(), position);
         String prose = ContainerAccess.shortLabel(context.level(), position);
@@ -51,14 +65,26 @@ public final class ContainerTransfer {
         for (int slot = 0; slot < container.getContainerSize() && taken < requested; slot++) {
             ItemStack stack = container.getItem(slot);
             if (stack.isEmpty() || !matcher.test(stack)) continue;
-            int take = Math.min(requested - taken, stack.getCount());
+            String id = null;
+            int allowed = requested - taken;
+            if (itemRoom != null) {
+                id = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                        .getKey(stack.getItem())
+                        .toString();
+                allowed = Math.min(allowed, itemRoom.getOrDefault(id, 0));
+                if (allowed <= 0) continue;
+            }
+            int take = Math.min(allowed, stack.getCount());
             ItemStack removed = container.removeItem(slot, take);
             ItemStack identity = removed.copyWithCount(1);
             int before = removed.getCount();
             ItemStack leftover = companion.inventory().addItem(removed);
             int accepted = before - leftover.getCount();
             taken += accepted;
-            if (accepted > 0) record(withdrawn, identity, accepted);
+            if (accepted > 0) {
+                record(withdrawn, identity, accepted);
+                if (itemRoom != null && id != null) itemRoom.merge(id, -accepted, Integer::sum);
+            }
             if (!leftover.isEmpty()) {
                 ItemStack current = container.getItem(slot);
                 if (current.isEmpty()) container.setItem(slot, leftover);

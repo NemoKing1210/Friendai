@@ -150,6 +150,7 @@ public class StorageTests {
         h.succeed();
     }
 
+    /** An autonomous tag withdrawal stops at each matching item's own floor instead of draining one species. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void aProtectedStorageContainerIsNotOpenedOrConsumed(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
