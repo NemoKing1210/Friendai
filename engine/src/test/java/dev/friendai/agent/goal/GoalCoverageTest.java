@@ -347,6 +347,27 @@ class GoalCoverageTest {
                 "an unknown companion world leaves the site unbound rather than inventing one");
     }
 
+    @Test
+    void anExplicitCoordinateBuildInTheCompanionsWorldMatchesTheBoundSite() {
+        PlanDefinition build = plan(
+                step("build_structure", "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":10,\"y\":64,\"z\":-3}"));
+        OrderIntent order = OrderIntent.parse("build a house")
+                .withBuildSites(GoalCoverage.sitesInWorld(build, "minecraft:overworld"));
+
+        assertTrue(order.builds().getFirst().bindsDimension(), "the order site is bound to the companion's world");
+        var accepted = GoalCoverage.checkPlan(order, build);
+        assertTrue(
+                accepted.covered(),
+                "an explicit-coordinate build step matches its bound world: " + accepted.describeMissing());
+
+        PlanDefinition otherWorld = plan(step(
+                "build_structure",
+                "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":10,\"y\":64,\"z\":-3,"
+                        + "\"dimension\":\"minecraft:the_nether\"}"));
+        var refused = GoalCoverage.checkPlan(order, otherWorld);
+        assertFalse(refused.covered(), "a step explicitly bound to another dimension cannot answer this site");
+    }
+
     /** A generator step names no structure, so the one build an order names takes the one site the plan has. */
     @Test
     void anUnnamedBuildStepPlacesTheOrdersOneStructure() {

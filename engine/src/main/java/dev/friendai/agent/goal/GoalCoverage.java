@@ -391,9 +391,11 @@ public final class GoalCoverage {
                 if (actionSite.x() != target.x() || actionSite.y() != target.y() || actionSite.z() != target.z()) {
                     return false;
                 }
+                // The build tool names a dimension only when the step explicitly binds one; an unbound step builds
+                // in the companion's own world, which is the world sitesInWorld already bound the target to.
                 if (target.bindsDimension()
-                        && (!actionSite.bindsDimension()
-                                || !actionSite.dimension().equals(target.dimension()))) {
+                        && actionSite.bindsDimension()
+                        && !actionSite.dimension().equals(target.dimension())) {
                     return false;
                 }
             }

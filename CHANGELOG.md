@@ -8,6 +8,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Fixed
 - Followers can now select a promoted leader without a false cycle refusal, a dismissed named target no longer leaves a companion waiting in place, and leader-role followers built through different paths regroup together.
+- A build order with explicit x/y/z coordinates is now accepted when the plan is approved in the companion's own world instead of being refused as if it named another dimension.
 - Short local voice commands and replies are now recorded in the private conversation only, so a private local exchange no longer appears in public chat history and the next private turn remembers it.
 - Building an item sorter now takes its two matching test items and one overflow test item from the companion's carried stock instead of creating them, failing before feeding when the stock is short.
 - Choosing a per-companion follow target in the companion menu now reaches the server and takes effect, and changing the follow switch on one companion no longer clears the follow targets of its siblings.

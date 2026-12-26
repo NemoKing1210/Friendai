@@ -100,6 +100,26 @@ public class PlannerTests {
         };
     }
 
+    /** A plan that answers a build order at explicit coordinates, as an LLM proposal commonly does. */
+    private static PlanProposal buildProposalAt(int x, int y, int z) {
+        JsonArray steps = new JsonArray();
+        JsonObject build = new JsonObject();
+        build.addProperty("tool", "build_structure");
+        build.addProperty(
+                "args",
+                "{\"generator\":\"{\\\"type\\\":\\\"house\\\"}\",\"x\":" + x + ",\"y\":" + y + ",\"z\":" + z + "}");
+        steps.add(build);
+        var plan = dev.friendai.execution.tool.QueueParser.parsePlan(
+                        steps,
+                        java.util.Map.of("build_structure", new JsonObject()),
+                        java.util.Set.of("build_structure"),
+                        16,
+                        8192,
+                        49152)
+                .plan();
+        return new PlanProposal(plan, steps, "build the house", "the house stands", 0, "", null);
+    }
+
     /** A plan that answers a build order: the one structure step the order asks for. */
     private static PlanProposal buildProposal() {
         JsonArray steps = new JsonArray();

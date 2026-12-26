@@ -1838,7 +1838,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Thread the source/audience from both callers through `tryRun`, `record` and `recordLocalExchange`; use `Audience.PRIVATE` for private voice and preserve the existing public behavior for public chat; record both transcript rows and the brain exchange with that same audience.
   **Done when.** `LocalOrderTests` (and unit coverage of the recorder) shows a private voice local exchange is visible only to private queries/history, a public chat local exchange remains public, and no private line leaks into public transcript or history.
 
-- [ ] **994. Admit explicit-coordinate builds under the bound plan dimension.**
+- [x] **994. Admit explicit-coordinate builds under the bound plan dimension.**
 
   **Priority.** P1.
   **Problem and observable result.** `GoalCoverage.matchesBuild` rejects a placed build step when the target site binds a dimension and the action site does not, but `OrderIntent.siteOf` reads the action dimension only from `args.get("dimension")`, an argument `build_structure` does not accept. `sitesInWorld` binds every plan site to the companion's dimension, so an ordinary explicit-coordinate `build_structure` plan fails coverage and is refused at admission as "no build step plans it".
