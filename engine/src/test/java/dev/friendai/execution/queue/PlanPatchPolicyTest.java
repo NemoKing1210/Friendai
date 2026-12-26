@@ -161,6 +161,42 @@ class PlanPatchPolicyTest {
     }
 
     @Test
+    void aRepairPrerequisiteKeepsTheFailedSupplyBeforeItsDependent() {
+        JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
+        JsonObject obtainArgs = new JsonObject();
+        obtainArgs.addProperty("item", "minecraft:raw_iron");
+        obtainArgs.addProperty("count", 2);
+        JsonObject giveArgs = new JsonObject();
+        giveArgs.addProperty("item", "minecraft:raw_iron");
+        giveArgs.addProperty("count", 2);
+        QueuedStep obtain =
+                new QueuedStep("obtain_item", obtainArgs, null, List.of(), GuardAction.WAIT, null, 1, List.of());
+        QueuedStep give = new QueuedStep("give_items", giveArgs, null, List.of(), GuardAction.WAIT, null, 1, List.of());
+        PlanDefinition definition = new PlanDefinition(List.of(new PlanNode.Action(obtain), new PlanNode.Action(give)));
+        long plan = queue.addStructuredPlan("p", definition, PlanOptions.DEFAULT);
+        PlanInterpreter.Transition emitted = PlanInterpreter.advance(
+                definition, queue.plan(plan).orElseThrow().cursor(), facts(), new PlanInterpreter.ActionResult.None());
+        PlanInterpreter.Event.EmitAction emit =
+                assertInstanceOf(PlanInterpreter.Event.EmitAction.class, emitted.event());
+        queue.updatePlanCursor(plan, emitted.cursor());
+        Job failed = queue.addJob(plan, emit.step());
+        queue.updatePlanCursor(plan, queue.plan(plan).orElseThrow().cursor().withPendingJob(failed.id()));
+        queue.fail(failed.id(), "pickaxe durability is too low");
+
+        var replaced = queue.replace(failed.id(), List.of(step("craft_item")));
+        assertTrue(replaced.ok(), replaced.text());
+        var nodes = queue.plan(plan).orElseThrow().definition().nodes();
+        assertEquals(3, nodes.size(), "the prerequisite and the failed supply are both kept: " + nodes);
+        assertEquals("craft_item", ((PlanNode.Action) nodes.get(0)).step().tool());
+        assertEquals("obtain_item", ((PlanNode.Action) nodes.get(1)).step().tool());
+        assertEquals("give_items", ((PlanNode.Action) nodes.get(2)).step().tool());
+        assertEquals(
+                "minecraft:raw_iron",
+                ((PlanNode.Action) nodes.get(1)).step().argsView().get("item").getAsString(),
+                "the kept step is the original supply step");
+    }
+
+    @Test
     void aFlatFailedStepIsReplacedWithoutLosingItsPendingSibling() {
         JobQueue queue = new JobQueue(QueueLimits.DEFAULTS);
         long plan = queue.addPlan("p", List.of(step("craft_item"), step("jump")), PlanOptions.DEFAULT)

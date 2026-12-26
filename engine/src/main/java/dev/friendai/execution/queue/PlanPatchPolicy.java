@@ -4,9 +4,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Safety rule for editing a queued job. A flat plan's pending step can be replaced by the existing queue edit; a
@@ -133,6 +135,86 @@ public final class PlanPatchPolicy {
             if (job.state() == JobState.PENDING && reject(queue, job.id()).isEmpty()) return Optional.of(job);
         }
         return Optional.empty();
+    }
+
+    /**
+     * A repair for a failed supply step often inserts its prerequisite (for example crafting a pickaxe before mining
+     * ore) without repeating the failed step. When later steps still need what that failed step supplies, keep it
+     * after the inserted steps so the dependent work cannot run before the supply is available again.
+     */
+    public static List<QueuedStep> stabilizedReplacement(
+            QueuedStep failed, List<QueuedStep> replacement, List<QueuedStep> remaining) {
+        if (failed == null || replacement == null || replacement.isEmpty()) {
+            return replacement == null ? List.of() : List.copyOf(replacement);
+        }
+        Set<String> supplied = suppliedItems(failed);
+        if (supplied.isEmpty()) return List.copyOf(replacement);
+        List<QueuedStep> later = remaining == null ? List.of() : remaining;
+        boolean neededLater = later.stream().anyMatch(step -> mentionsAny(step.argsView(), supplied));
+        if (!neededLater) return List.copyOf(replacement);
+        if (replacement.stream().anyMatch(step -> !java.util.Collections.disjoint(suppliedItems(step), supplied))) {
+            return List.copyOf(replacement);
+        }
+        List<QueuedStep> out = new ArrayList<>(replacement);
+        out.add(failed);
+        return List.copyOf(out);
+    }
+
+    /** Concrete item ids a step promises to put in the companion's bag, read from its tool arguments. */
+    public static Set<String> suppliedItems(QueuedStep step) {
+        if (step == null || step.tool() == null) return Set.of();
+        JsonObject args = step.argsView();
+        if (args == null) return Set.of();
+        Set<String> items = new LinkedHashSet<>();
+        switch (step.tool()) {
+            case "obtain_item", "craft_item", "smelt_items", "take_items", "pickup_items" ->
+                addText(items, args.get("item"));
+            case "obtain_items" -> {
+                JsonElement rows = args.get("items");
+                if (rows != null && rows.isJsonArray()) {
+                    for (JsonElement row : rows.getAsJsonArray()) {
+                        if (row != null && row.isJsonObject()) {
+                            addText(items, row.getAsJsonObject().get("item"));
+                        }
+                    }
+                }
+            }
+            default -> {}
+        }
+        return Set.copyOf(items);
+    }
+
+    private static void addText(Set<String> items, JsonElement value) {
+        if (value == null
+                || !value.isJsonPrimitive()
+                || !value.getAsJsonPrimitive().isString()) return;
+        String item = value.getAsString().strip();
+        if (!item.isEmpty()) items.add(item);
+    }
+
+    private static boolean mentionsAny(JsonObject args, Set<String> items) {
+        if (args == null || items.isEmpty()) return false;
+        for (var entry : args.entrySet()) {
+            if (mentions(entry.getValue(), items)) return true;
+        }
+        return false;
+    }
+
+    private static boolean mentions(JsonElement value, Set<String> items) {
+        if (value == null) return false;
+        if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+            return items.contains(value.getAsString().strip());
+        }
+        if (value.isJsonArray()) {
+            for (JsonElement child : value.getAsJsonArray()) {
+                if (mentions(child, items)) return true;
+            }
+        } else if (value.isJsonObject()) {
+            for (var entry : value.getAsJsonObject().entrySet()) {
+                if (mentions(entry.getValue(), items)) return true;
+            }
+        }
+        return false;
     }
 
     /**
