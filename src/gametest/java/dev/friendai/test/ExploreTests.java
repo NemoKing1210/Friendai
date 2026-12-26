@@ -2,15 +2,27 @@ package dev.friendai.test;
 
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
+import dev.friendai.execution.log.TaskLogEvent;
+import dev.friendai.execution.queue.FailurePolicy;
+import dev.friendai.execution.queue.GuardAction;
+import dev.friendai.execution.queue.PlanOptions;
+import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.features.acquisition.WorldFacts;
 import dev.friendai.features.acquisition.minecraft.search.WorldScan;
 import dev.friendai.features.exploration.minecraft.task.ExploreTask;
 import dev.friendai.features.knowledge.ResourceObservation;
+import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.foundation.places.PlaceKind;
+import dev.friendai.foundation.places.PlaceSource;
+import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -177,6 +189,12 @@ public final class ExploreTests {
         TaskStatus status;
         String summary;
         String debug;
+        final List<TaskLogEvent> diagnostics = new ArrayList<>();
+
+        @Override
+        public void onDiagnostic(TaskLogEvent event) {
+            diagnostics.add(event);
+        }
 
         @Override
         public void onFinished(int id, String toolName, TaskStatus status, String summary) {

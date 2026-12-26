@@ -56,9 +56,7 @@ public final class ExcavationGuard implements PathExecutionGuard {
                 || !companion.hands().canInteract(blockPos)) {
             return false;
         }
-        if (protectBuilds) {
-            if (MiningRefusal.buildRefusal(context, blockPos) != null) return false;
-        }
+        if (MiningRefusal.check(context, blockPos, false, protectBuilds) != null) return false;
         BlockState state = context.level().getBlockState(blockPos);
         if (state.isAir()
                 || state.getDestroySpeed(context.level(), blockPos) < 0
@@ -178,7 +176,10 @@ public final class ExcavationGuard implements PathExecutionGuard {
             if (!level.hasChunkAt(pos)) {
                 return cell;
             }
-            if (protectBuilds && cell.breakable() && MiningRefusal.buildRefusal(context, pos) != null) {
+            // A cell refused by the position-independent break rules (server protection, a protected place, a
+            // recorded build, an unbreakable block or a missing tool) is a wall to the planner. The support-under-feet
+            // check is relative to the companion's current stance, so a static planning view leaves it to execution.
+            if (cell.breakable() && planningRefused(context, pos, protectBuilds)) {
                 return new Cell(cell.kind(), -1, cell.falls(), cell.placeable(), cell.top(), cell.sensitive());
             }
             BlockState state = level.getBlockState(pos);
@@ -187,6 +188,11 @@ public final class ExcavationGuard implements PathExecutionGuard {
             }
             return cell;
         };
+    }
+
+    private static boolean planningRefused(TaskContext context, BlockPos pos, boolean protectBuilds) {
+        MiningRefusal refusal = MiningRefusal.check(context, pos, true, protectBuilds);
+        return refusal != null && !(refusal instanceof MiningRefusal.OwnSupport);
     }
 
     /**

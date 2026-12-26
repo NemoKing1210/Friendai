@@ -10,6 +10,7 @@ import dev.friendai.features.mining.ReturnAssessment;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.foundation.mining.DropRisk;
 import dev.friendai.foundation.mining.FluidSeal;
+import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
@@ -719,6 +720,11 @@ public final class MiningSession {
         String currentDimension = context.level().dimension().identifier().toString();
         if (explorationDimension == null) explorationDimension = currentDimension;
         if (verifiedReturnRoute.isEmpty()) verifiedReturnRoute.add(node());
+        MiningRefusal.PlaceProtected protectedExplore = exploreBoundsPlaceRefusal(context);
+        if (protectedExplore != null) {
+            diagnostic = "refused-place_protected";
+            return retryPlan(context, ownerMessage(protectedExplore), true, true);
+        }
         if (exploration == null) {
             Node current = node();
             if (!current.equals(explorationRetryFrom)) {
@@ -746,6 +752,11 @@ public final class MiningSession {
         }
         if (result == ExplorationPlanner.Status.NO_ROUTE) {
             exploration = null;
+            MiningRefusal.PlaceProtected placeRefusal = placeRefusalAt(context);
+            if (placeRefusal != null) {
+                diagnostic = "refused-place_protected";
+                return retryPlan(context, ownerMessage(placeRefusal), true, true);
+            }
             diagnostic = "no-route";
             return retryPlan(context, "friendai.mining.unreachable");
         }
@@ -1453,6 +1464,42 @@ public final class MiningSession {
         }
         setPhase("settle");
         return true;
+    }
+
+    /**
+     * When the local exploration bounds sit inside a place the owner protects, no first dig can succeed. Report that
+     * once instead of walking around or retrying a route the planner can never find. A partly covered area is left to
+     * the planner so it can still route around the protected cells and dig outside them.
+     */
+    private MiningRefusal.PlaceProtected exploreBoundsPlaceRefusal(TaskContext context) {
+        BlockPos at = blockPos(node().pos());
+        Place place = PlaceGuard.protecting(context, at);
+        if (place == null) return null;
+        int radius = bounds.radius();
+        for (int x : new int[] {at.getX() - radius, at.getX(), at.getX() + radius}) {
+            for (int z : new int[] {at.getZ() - radius, at.getZ(), at.getZ() + radius}) {
+                if (!place.contains(new Pos(x, at.getY(), z)) || !place.contains(new Pos(x, at.getY() - 1, z))) {
+                    return null;
+                }
+            }
+        }
+        return placeRefusal(place, at);
+    }
+
+    private MiningRefusal.PlaceProtected placeRefusalAt(TaskContext context) {
+        BlockPos at = blockPos(node().pos());
+        Place place = PlaceGuard.protecting(context, at);
+        return place == null ? null : placeRefusal(place, at);
+    }
+
+    private static MiningRefusal.PlaceProtected placeRefusal(Place place, BlockPos at) {
+        return new MiningRefusal.PlaceProtected(
+                at,
+                place.name(),
+                place.kind(),
+                place.radius(),
+                place.anchor().x(),
+                place.anchor().z());
     }
 
     private State retryPlan(TaskContext context, String key) {
