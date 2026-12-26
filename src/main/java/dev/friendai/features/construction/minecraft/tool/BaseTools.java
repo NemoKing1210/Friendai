@@ -10,6 +10,7 @@ import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.features.places.minecraft.PlaceService;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
+import dev.friendai.task.interact.RenovationTask;
 
 /** Base planning: propose a coherent site, inspect its stages and build one stage at a time. */
 public final class BaseTools implements FeatureToolContributor {
