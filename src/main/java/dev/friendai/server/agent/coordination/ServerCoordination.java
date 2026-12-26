@@ -3952,6 +3952,24 @@ public final class ServerCoordination {
      * reduces that body's free stock, or shared storage when the stock is only observed there. This keeps carried and
      * storage accounting distinct (a carried claim no longer falsely reduces container stock).
      */
+    /**
+     * Whether a branch itself claims the stock it names. A physical handover that carries the same item a prerequisite
+     * already produced consumes that reservation instead of booking the same physical stack a second time; otherwise
+     * the donor's own transfer would be refused as reserved for the objective that ordered it.
+     */
+    private static boolean branchOwnsReservation(ObjectiveRun run, int index, String item) {
+        if (run == null || index < 0 || index >= run.branches.size()) return true;
+        ObjectiveBranch spec = run.branches.get(index);
+        if (spec == null || !isObjectiveHandoffTool(spec.tool())) return true;
+        for (int prerequisite : spec.prerequisites()) {
+            if (prerequisite < 0 || prerequisite >= run.branches.size()) continue;
+            String produced = dev.friendai.execution.BranchEvidence.expectedItem(
+                    run.branches.get(prerequisite).args());
+            if (item.equalsIgnoreCase(produced)) return false;
+        }
+        return true;
+    }
+
     private String objectiveSource(UUID owner, String item) {
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
             CompanionId id = body.companionId().orElse(null);
@@ -4041,7 +4059,7 @@ public final class ServerCoordination {
                 }
                 if (remaining <= 0) continue;
                 String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
-                if (item.isBlank()) continue;
+                if (item.isBlank() || !branchOwnsReservation(run, index, item)) continue;
                 reserveObjectiveStock(owner, run, index, item, remaining, now, expiresAt);
             }
         }
@@ -4067,7 +4085,7 @@ public final class ServerCoordination {
             }
             if (remaining <= 0) continue;
             String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
-            if (item.isBlank()) continue;
+            if (item.isBlank() || !branchOwnsReservation(run, index, item)) continue;
             // Allocate the claim across the real stock carriers and storage so each body's free stock shrinks by
             // exactly what it promised; the ordinary handover path still performs the transfer.
             reserveObjectiveStock(owner, run, index, item, remaining, now, expiresAt);
@@ -4620,7 +4638,7 @@ public final class ServerCoordination {
             return;
         }
         String item = dev.friendai.execution.BranchEvidence.expectedItem(branch.args());
-        if (item.isBlank()) return;
+        if (item.isBlank() || !branchOwnsReservation(run, index, item)) return;
         reserveObjectiveStock(owner, run, index, item, remaining, now, now + OBJECTIVE_RESERVATION_TICKS);
     }
 

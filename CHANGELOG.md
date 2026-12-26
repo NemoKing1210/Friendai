@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.492.1] - 2026-12-26
+
+### Fixed
+- A team handover that carries supplies produced by another branch of the same shared objective is no longer refused as reserved by that same objective.
+
 ## [0.492.0] - 2026-12-26
 
 ### Fixed

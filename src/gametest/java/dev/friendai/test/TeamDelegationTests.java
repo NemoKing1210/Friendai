@@ -3412,7 +3412,22 @@ public class TeamDelegationTests {
                         "a torch was placed before the physical handover was picked up");
             }
             if (phase[0] == 0) {
-                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) {
+                    h.assertTrue(
+                            false,
+                            "waiting for the first lighting attempt to settle; branches="
+                                    + runtime.coordination().sharedObjectiveBranches(owner.getUUID())
+                                    + " supplierTorches=" + supplier.inventory().countItem(Items.TORCH)
+                                    + " builderTorches=" + builder.inventory().countItem(Items.TORCH)
+                                    + " targets="
+                                    + firstTargets.stream()
+                                            .map(target -> target + "="
+                                                    + h.getLevel()
+                                                            .getBlockState(target)
+                                                            .getBlock())
+                                            .toList());
+                    return;
+                }
                 h.assertTrue(sawDrop[0], "the supplier threw real torch drops");
                 h.assertTrue(sawPickup[0], "the builder picked up the handover");
                 h.assertValueEqual(supplier.inventory().countItem(Items.TORCH), 2, "the supplier handed over two");
@@ -3436,10 +3451,14 @@ public class TeamDelegationTests {
                 h.assertValueEqual(retried.size(), 3, "only the remaining torch is obtained, handed over and placed");
                 requiredTargets.addAll(objectivePlacementTargets(retried));
                 phase[0] = 1;
+                h.assertTrue(false, "waiting for the remaining torch objective to finish");
                 return;
             }
             if (phase[0] == 1) {
-                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) {
+                    h.assertTrue(false, "waiting for the remaining torch objective to settle");
+                    return;
+                }
                 h.assertTrue(
                         runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
                         "the remaining torch objective completed");
@@ -3508,7 +3527,10 @@ public class TeamDelegationTests {
         h.succeedWhen(() -> {
             worker.executionCoordinator().tick();
             runtime.coordination().tickTeams();
-            if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+            if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) {
+                h.assertTrue(false, "waiting for the protected placement branch to settle");
+                return;
+            }
             h.assertFalse(
                     runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
                     "a placement in a protected place cannot close the objective");
@@ -3605,6 +3627,7 @@ public class TeamDelegationTests {
                 var live = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
                 if (live.size() != 3
                         || live.getFirst().state() != dev.friendai.agent.coordination.TeamObjective.State.VERIFIED) {
+                    h.assertTrue(false, "waiting for the verified collection branch");
                     return;
                 }
                 h.assertTrue(
@@ -3665,10 +3688,14 @@ public class TeamDelegationTests {
                 h.assertValueEqual(gatherer.inventory().countItem(Items.OAK_LOG), 2, "stock stayed with its carrier");
                 builder.executionCoordinator().cancelPlan(busy, "test frees the builder");
                 phase[0] = 1;
+                h.assertTrue(false, "waiting for the restored handover and placement to finish");
                 return;
             }
             if (phase[0] == 1) {
-                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) return;
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) {
+                    h.assertTrue(false, "waiting for the restored objective to settle");
+                    return;
+                }
                 h.assertTrue(
                         runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
                         "the restored objective completed exactly once");
@@ -3682,6 +3709,332 @@ public class TeamDelegationTests {
                 phase[0] = 2;
             }
         });
+    }
+
+    /**
+     * Repeatable provider-free base scenario: fixed base, two companions, a physical torch build through the real
+     * supply and handover chain, a simulated restart between handover and placement, one recoverable blocked
+     * placement and progression to the next development milestone. Fixed inputs produce comparable counters.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 2600)
+    public void providerFreeAutonomyTeamworkScenarioProducesComparableCounters(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "autonomy-scenario", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity supplier = manager.summon(owner);
+        CompanionEntity builder = manager.create(owner, "Builder").body().orElseThrow();
+        final int initialTorches = 4;
+        supplier.inventory().addItem(new ItemStack(Items.TORCH, initialTorches));
+        BlockPos anchor = h.absolutePos(new BlockPos(8, 2, 8));
+        runtime.placeService()
+                .book(supplier)
+                .remember(
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "base",
+                                dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                "",
+                                supplier.level().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                2,
+                                java.util.Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        java.util.concurrent.atomic.AtomicInteger fakeModelRequests = new java.util.concurrent.atomic.AtomicInteger();
+        runtime.sessions().setGatewayOverride(owner.getUUID(), (system, messages, tools) -> {
+            fakeModelRequests.incrementAndGet();
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        var driver = runtime.sessions().freeTime();
+        var free = runtime.freeTime();
+        driver.start(supplier, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        free.setDevelopment(
+                owner.getUUID(),
+                supplier.companionId().orElseThrow(),
+                new dev.friendai.agent.autonomy.DevelopmentPlan.State("LIGHTING", System.currentTimeMillis(), "", ""));
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, supplier, System.currentTimeMillis());
+        h.assertTrue(
+                runtime.coordination().hasRunningSharedObjective(owner.getUUID()),
+                "the fixed-base lighting objective starts without a provider");
+        var firstBranches = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        List<BlockPos> firstTargets = objectivePlacementTargets(firstBranches);
+        h.assertValueEqual(firstTargets.size(), 2, "fixed input: two lights for a two-person crew");
+        String initialSignature = objectiveSignature(firstBranches);
+        BlockPos blockedTarget = firstTargets.getFirst();
+        h.getLevel().setBlockAndUpdate(blockedTarget, Blocks.STONE.defaultBlockState());
+
+        List<BlockPos> knownTargets = new ArrayList<>(firstTargets);
+        java.util.Map<BlockPos, Boolean> wasTorch = new java.util.HashMap<>();
+        for (BlockPos target : knownTargets) wasTorch.put(target, false);
+        List<BlockPos> requiredTargets = new ArrayList<>();
+        java.util.Set<java.util.UUID> verifiedBranchIds = new java.util.HashSet<>();
+        java.util.Set<java.util.UUID> failedBranchIds = new java.util.HashSet<>();
+        java.util.Map<String, String> attemptSignatures = new java.util.HashMap<>();
+        attemptSignatures.put(initialSignature, "0:" + initialTorches + ":0");
+        boolean[] wasRunning = {true};
+        List<Double> sessionMicros = new ArrayList<>();
+        int[] counters = new int[10]; // 0 ticks, 1 placementTransitions, 2 ownerInterventions, 3 restarts,
+        // 4 repeatedWithoutEvidence, 5 failedBranches, 6 verifiedBranches, 7 verifiedWork, 8 providerRequests, 9 phase
+        boolean[] sawDrop = {false};
+        boolean[] sawPickup = {false};
+        boolean[] interrupted = {false};
+        counters[2] = 1; // the owner started free time once; no further order is needed
+        h.succeedWhen(() -> {
+            long started = System.nanoTime();
+            supplier.executionCoordinator().tick();
+            builder.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            sessionMicros.add((System.nanoTime() - started) / 1000.0);
+            counters[0]++;
+            if (h.getLevel()
+                            .getEntitiesOfClass(
+                                    ItemEntity.class,
+                                    supplier.getBoundingBox().inflate(8),
+                                    entity -> entity.getItem().is(Items.TORCH))
+                            .size()
+                    > 0) {
+                sawDrop[0] = true;
+            }
+            if (builder.inventory().countItem(Items.TORCH) >= 2) sawPickup[0] = true;
+            for (BlockPos target : List.copyOf(knownTargets)) {
+                boolean torch = h.getLevel().getBlockState(target).is(Blocks.TORCH);
+                if (torch && !Boolean.TRUE.equals(wasTorch.get(target))) {
+                    counters[1]++;
+                    wasTorch.put(target, true);
+                }
+                h.assertTrue(
+                        !torch || sawPickup[0], "a physical placement never precedes the observed handover pickup");
+            }
+            var branches = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+            for (var branch : branches) {
+                if (branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED
+                        && verifiedBranchIds.add(branch.id())) {
+                    counters[6]++;
+                    counters[7] += Math.max(1, branch.verified());
+                }
+                if (branch.state() == dev.friendai.agent.coordination.TeamObjective.State.CANCELLED
+                        && failedBranchIds.add(branch.id())) {
+                    counters[5]++;
+                }
+            }
+            boolean runningNow = runtime.coordination().hasRunningSharedObjective(owner.getUUID());
+            if (runningNow && !wasRunning[0] && !branches.isEmpty()) {
+                String signature = objectiveSignature(branches);
+                String evidence =
+                        torchCount(h, anchor, 6) + ":" + supplier.inventory().countItem(Items.TORCH) + ":"
+                                + builder.inventory().countItem(Items.TORCH);
+                String previous = attemptSignatures.putIfAbsent(signature, evidence);
+                if (previous != null && previous.equals(evidence)) counters[4]++;
+            }
+            wasRunning[0] = runningNow;
+            if (counters[9] == 0) {
+                boolean collectionVerified = branches.size() >= 4
+                        && branches.stream()
+                                .filter(branch -> branch.description().startsWith("obtain "))
+                                .allMatch(branch ->
+                                        branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED);
+                boolean handoverVerified = branches.stream()
+                        .filter(branch -> branch.description().startsWith("hand "))
+                        .allMatch(branch ->
+                                branch.state() == dev.friendai.agent.coordination.TeamObjective.State.VERIFIED);
+                boolean placementRunning = branches.stream()
+                        .filter(branch -> branch.description().startsWith("place "))
+                        .anyMatch(branch ->
+                                branch.state() == dev.friendai.agent.coordination.TeamObjective.State.ADMITTED);
+                if (!interrupted[0]
+                        && collectionVerified
+                        && handoverVerified
+                        && placementRunning
+                        && torchCount(h, anchor, 6) == 0) {
+                    // Simulated restart between the verified handover and any placement.
+                    dev.friendai.server.agent.coordination.ObjectiveRestoreTestAccess.forgetLoaded(
+                            runtime, owner.getUUID());
+                    runtime.coordination().tickTeams();
+                    counters[3]++;
+                    interrupted[0] = true;
+                    h.assertTrue(
+                            runtime.coordination().hasRunningSharedObjective(owner.getUUID()),
+                            "the objective restores from its owner record");
+                    h.assertTrue(false, "waiting after the simulated restart");
+                    return;
+                }
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) {
+                    h.assertTrue(false, "waiting for the interrupted first attempt to settle");
+                    return;
+                }
+                h.assertTrue(sawDrop[0] && sawPickup[0], "the first attempt observed a real throw and pickup");
+                h.assertTrue(counters[3] == 1, "the restart happened while the placement was pending");
+                long placed = firstTargets.stream()
+                        .filter(target -> h.getLevel().getBlockState(target).is(Blocks.TORCH))
+                        .count();
+                h.assertValueEqual(placed, 1L, "the blocked first attempt placed one of two torches");
+                h.assertFalse(
+                        runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
+                        "a partial first attempt never closes the milestone");
+                h.assertTrue(counters[5] >= 1, "the blocked placement is recorded as a failed branch");
+                for (BlockPos target : firstTargets) {
+                    if (h.getLevel().getBlockState(target).is(Blocks.TORCH)) requiredTargets.add(target);
+                }
+                h.getLevel().setBlockAndUpdate(blockedTarget, Blocks.AIR.defaultBlockState());
+                dev.friendai.server.agent.FreeTimeTickTestAccess.tick(
+                        driver, supplier, System.currentTimeMillis() + 120_000L);
+                h.assertTrue(
+                        runtime.coordination().hasRunningSharedObjective(owner.getUUID()),
+                        "only the remaining deficit retries");
+                var retried = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+                List<BlockPos> retryTargets = objectivePlacementTargets(retried);
+                requiredTargets.addAll(retryTargets);
+                knownTargets.addAll(retryTargets);
+                for (BlockPos target : retryTargets) wasTorch.putIfAbsent(target, false);
+                counters[9] = 1;
+                h.assertTrue(false, "waiting for the retried lightning objective to finish");
+                return;
+            }
+            if (counters[9] == 1) {
+                if (runtime.coordination().hasRunningSharedObjective(owner.getUUID())) {
+                    h.assertTrue(false, "waiting for the retried objective to settle");
+                    return;
+                }
+                h.assertTrue(
+                        runtime.coordination().sharedObjectiveComplete(owner.getUUID()),
+                        "the remaining deficit objective completed");
+                for (BlockPos target : requiredTargets) {
+                    h.assertTrue(
+                            h.getLevel().getBlockState(target).is(Blocks.TORCH),
+                            "every required block stands at its approved site: " + target);
+                }
+                h.assertValueEqual(requiredTargets.size(), 2, "the fixed build requires exactly two torches");
+                h.assertValueEqual(torchCount(h, anchor, 6), 2, "no torch was placed at a wrong site");
+                h.assertValueEqual(counters[1], 2, "no placement was repeated or duplicated");
+                h.assertTrue(
+                        counters[4] <= 1,
+                        "repeated attempts without new evidence stay bounded: " + counters[4] + " signatures="
+                                + attemptSignatures);
+                int totalTorches = supplier.inventory().countItem(Items.TORCH)
+                        + builder.inventory().countItem(Items.TORCH)
+                        + torchCount(h, anchor, 6);
+                h.assertValueEqual(
+                        totalTorches, initialTorches, "materials are conserved across handover, placement and retry");
+                dev.friendai.server.agent.FreeTimeTickTestAccess.tick(
+                        driver, supplier, System.currentTimeMillis() + 360_000L);
+                var next = free.state(owner.getUUID())
+                        .developmentFor(supplier.companionId().orElseThrow());
+                h.assertTrue(
+                        next != null && next.active() && !"LIGHTING".equals(next.milestoneId()),
+                        "a verified build advances to the next eligible milestone: " + next);
+                counters[8] = fakeModelRequests.get();
+                h.assertTrue(counters[8] <= 8, "local fake-gateway model requests stay bounded: " + counters[8]);
+                writeAutonomyScenarioReport(
+                        h,
+                        counters,
+                        next.milestoneId(),
+                        fakeModelRequests.get(),
+                        sessionMicros,
+                        supplier.inventory().countItem(Items.TORCH),
+                        builder.inventory().countItem(Items.TORCH));
+                counters[9] = 2;
+            }
+        });
+    }
+
+    private static java.nio.file.Path scenarioOutputDirectory() {
+        java.nio.file.Path cwd = java.nio.file.Path.of("").toAbsolutePath();
+        for (java.nio.file.Path candidate = cwd; candidate != null; candidate = candidate.getParent()) {
+            if (java.nio.file.Files.isRegularFile(candidate.resolve("settings.gradle"))) {
+                return candidate.resolve("build");
+            }
+        }
+        return cwd.resolve("build");
+    }
+
+    private static String objectiveSignature(List<dev.friendai.agent.coordination.TeamObjective.Branch> branches) {
+        return branches.stream()
+                .map(branch -> branch.description() + "/" + branch.requested())
+                .sorted()
+                .reduce("", (left, right) -> left + "|" + right);
+    }
+
+    private static int torchCount(GameTestHelper h, BlockPos center, int radius) {
+        int count = 0;
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                for (int dy = -2; dy <= 4; dy++) {
+                    if (h.getLevel().getBlockState(center.offset(dx, dy, dz)).is(Blocks.TORCH)) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
+    }
+
+    private static void writeAutonomyScenarioReport(
+            GameTestHelper h,
+            int[] counters,
+            String nextMilestone,
+            int modelRequests,
+            List<Double> sessionMicros,
+            int supplierTorches,
+            int builderTorches) {
+        var report = new JsonObject();
+        report.addProperty("format", 1);
+        report.addProperty("scenario", "autonomy-teamwork-v1");
+        var inputs = new JsonObject();
+        inputs.addProperty("base", "8,2,8");
+        inputs.addProperty("crew", 2);
+        inputs.addProperty("initialTorches", 4);
+        inputs.addProperty("milestone", "LIGHTING");
+        inputs.addProperty("siteRadius", 6);
+        inputs.addProperty("obstacle", "first-target");
+        inputs.addProperty("restart", "after-handover");
+        report.add("fixedInputs", inputs);
+        report.addProperty("ticks", counters[0]);
+        report.addProperty("physicalPlacements", counters[1]);
+        report.addProperty("ownerInterventions", counters[2]);
+        report.addProperty("restarts", counters[3]);
+        report.addProperty("repeatedAttemptsWithoutNewEvidence", counters[4]);
+        report.addProperty("failedBranches", counters[5]);
+        report.addProperty("verifiedBranches", counters[6]);
+        report.addProperty("verifiedWork", counters[7]);
+        report.addProperty("providerFree", true);
+        report.addProperty("fakeGatewayRequests", modelRequests);
+        report.addProperty("liveProviderRequests", 0);
+        report.addProperty("nextMilestone", nextMilestone);
+        report.addProperty("supplierTorchesLeft", supplierTorches);
+        report.addProperty("builderTorchesLeft", builderTorches);
+        var distribution = dev.friendai.agent.eval.EvaluationMetrics.distribution(
+                sessionMicros.stream().map(Double::longValue).toList());
+        report.add("sessionStageMicros", new com.google.gson.Gson().toJsonTree(distribution));
+        try {
+            java.nio.file.Path dir = scenarioOutputDirectory();
+            java.nio.file.Files.createDirectories(dir);
+            String json = new com.google.gson.GsonBuilder()
+                    .serializeNulls()
+                    .setPrettyPrinting()
+                    .create()
+                    .toJson(report);
+            java.nio.file.Files.writeString(
+                    dir.resolve("autonomy-scenario.json"), json, java.nio.charset.StandardCharsets.UTF_8);
+            String md = "# Autonomy teamwork scenario\n\n"
+                    + "- ticks: " + counters[0] + "\n"
+                    + "- physical placements: " + counters[1] + "\n"
+                    + "- verified work: " + counters[7] + " across " + counters[6] + " branches\n"
+                    + "- repeated attempts without new evidence: " + counters[4] + "\n"
+                    + "- owner interventions: " + counters[2] + "\n"
+                    + "- restarts: " + counters[3] + "\n"
+                    + "- next milestone: " + nextMilestone + "\n"
+                    + "- fake gateway requests: " + modelRequests + " (no live provider)\n"
+                    + "- session-stage micros p50: " + distribution.p50() + ", observed: " + distribution.observed()
+                    + "\n";
+            java.nio.file.Files.writeString(
+                    dir.resolve("autonomy-scenario.md"), md, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException failure) {
+            h.fail("scenario report: " + failure.getMessage());
+        }
     }
 
     private static JsonObject waitArgs(int seconds) {

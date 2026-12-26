@@ -3262,7 +3262,10 @@ this synchronous headless live harness; real-server tests cover cancellation. `T
 physical standing logs and carried inventory, validates the requested item/evidence/quantity on receipts, and reports
 ticks, verified work per simulated minute, failures and scoped coordinator tick cost. Its small baseline runs in
 ordinary GameTest CI and writes `team-baseline-small.json`; the larger team benchmark is opt-in. Actual world success
-and raw measurements are kept distinct from fake tool admissions and provider timing.
+and raw measurements are kept distinct from fake tool admissions and provider timing. The provider-free autonomy and
+teamwork scenario in `TeamDelegationTests` runs the fixed-base two-companion torch build through verified supply,
+physical handover, a simulated restart, one recoverable blocked placement and next-milestone progression, and writes
+comparable counters plus session-stage microsecond distribution to `build/autonomy-scenario.{json,md}`.
 
 **The real-server half.** `LiveCompanionTests` and `LiveUnderstandingTests` drive the production server, router,
 planner, tool registry, task runner and configured provider in a disposable world. Opt in with
