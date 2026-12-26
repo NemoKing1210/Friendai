@@ -168,14 +168,20 @@ final class LookaheadDriver {
         ServerConfig cfg = config.get();
         if (cfg == null) return;
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
-            if (companion == null || companion.isRemoved() || !companion.isAlive()) continue;
-            UUID owner = companion.ownerUuid();
-            if (owner == null) continue;
-            try {
-                check(owner, companion, wallNow, cfg);
-            } catch (RuntimeException failure) {
-                FriendaiMod.LOGGER.warn("Lookahead check failed for {}", owner, failure);
-            }
+            tickCompanion(wallNow, companion);
+        }
+    }
+
+    /** One companion's slice of the lookahead pass, so the idle pass can spread companions across ticks. */
+    void tickCompanion(long wallNow, CompanionEntity companion) {
+        ServerConfig cfg = config.get();
+        if (cfg == null || companion == null || companion.isRemoved() || !companion.isAlive()) return;
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return;
+        try {
+            check(owner, companion, wallNow, cfg);
+        } catch (RuntimeException failure) {
+            FriendaiMod.LOGGER.warn("Lookahead check failed for {}", owner, failure);
         }
     }
 

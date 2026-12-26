@@ -42,7 +42,11 @@ final class AgentIdleTick {
     /** Bounded blocked team facts for an owner, or empty when no team plan left anything open. */
     private final Function<UUID, List<String>> teamBlockers;
 
+    private static final long IDLE_SLICE_BUDGET_NANOS = 3_000_000L;
+
     private long lastAgentCheck;
+    /** Bounded slices of the current once-per-second pass, spread over the server ticks of that second. */
+    private final java.util.ArrayDeque<Runnable> pending = new java.util.ArrayDeque<>();
     /** Owners whose goal board already failed to load once, so the same warning is not repeated every second. */
     private final Set<UUID> goalReadWarnings = new HashSet<>();
 
@@ -86,158 +90,196 @@ final class AgentIdleTick {
     }
 
     void tick() {
+        if (!pending.isEmpty()) {
+            drainSlices();
+            return;
+        }
         long now = server.getTickCount() * 50L;
         if (now - lastAgentCheck < 1_000L) {
             return;
         }
         lastAgentCheck = now;
-        // Routines are tracked even when autonomy is passive: a paused occurrence must be reported once, and a
-        // running owner-scheduled plan must reach its safe boundary.
-        routines.tick();
-        AgentSettings.Autonomy autonomy = AgentSettings.Autonomy.parse(config.get().agent.autonomy);
         long wall = FreeTimeDriver.now();
-        if (lookahead != null) lookahead.tick(wall);
-        if (autonomy == AgentSettings.Autonomy.PASSIVE) {
+        AgentSettings.Autonomy autonomy = AgentSettings.Autonomy.parse(config.get().agent.autonomy);
+        List<CompanionEntity> companions =
+                new java.util.ArrayList<>(CompanionManager.get(server).all());
+        // Routines are tracked even when autonomy is passive: a paused occurrence must be reported once, and a
+        // running owner-scheduled plan must reach its safe boundary. Their owner slices run before companion work.
+        java.util.LinkedHashSet<UUID> owners = new java.util.LinkedHashSet<>();
+        for (CompanionEntity companion : companions) {
+            UUID owner = companion.ownerUuid();
+            if (owner != null) owners.add(owner);
+        }
+        for (UUID owner : owners) {
+            pending.add(() -> routines.tick(owner));
+        }
+        if (autonomy != AgentSettings.Autonomy.PASSIVE) {
+            for (CompanionEntity companion : companions) {
+                pending.add(() -> tickCompanion(companion, wall));
+            }
+            pending.add(() -> scheduleSessions(now, autonomy));
+        }
+        drainSlices();
+    }
+
+    private void drainSlices() {
+        long deadline = System.nanoTime() + IDLE_SLICE_BUDGET_NANOS;
+        while (!pending.isEmpty()) {
+            Runnable slice = pending.removeFirst();
+            try {
+                slice.run();
+            } catch (RuntimeException e) {
+                FriendaiMod.LOGGER.warn("Idle pass failed", e);
+            }
+            if (!pending.isEmpty() && System.nanoTime() >= deadline) {
+                return;
+            }
+        }
+    }
+
+    private void scheduleSessions(long now, AgentSettings.Autonomy autonomy) {
+        for (CompanionSession session : sessions.get()) {
+            pending.add(() -> tickSession(session, now, autonomy));
+        }
+    }
+
+    private void tickCompanion(CompanionEntity companion, long wall) {
+        if (lookahead != null) lookahead.tickCompanion(wall, companion);
+        UUID owner = companion.ownerUuid();
+        if (owner == null || !freeTime.drives(owner, companion, wall)) {
             return;
         }
-        for (CompanionEntity companion : CompanionManager.get(server).all()) {
-            UUID owner = companion.ownerUuid();
-            if (owner == null || !freeTime.drives(owner, companion, wall)) {
-                continue;
-            }
-            var primary = goalBoard(owner).primary();
-            // Only the body actually carrying the active goal's live plan is held by owner work; a stale link or a
-            // sibling's goal never silences another companion's free time.
-            boolean ownerGoalActive = primary.isPresent() && ownerGoalRunsOn(primary.get(), companion);
-            // Free time needs the task listener a brain installs, even before the owner has said anything.
-            CompanionSession brain =
-                    freeTime.state(owner).on() ? entryFor.apply(companion).orElse(null) : lookup.apply(companion);
-            try {
-                freeTime.tick(owner, companion, brain != null && brain.hasPendingWork(), ownerGoalActive, wall);
-            } catch (RuntimeException e) {
-                FriendaiMod.LOGGER.warn("Free time failed for {}", owner, e);
-            }
+        var primary = goalBoard(owner).primary();
+        // Only the body actually carrying the active goal's live plan is held by owner work; a stale link or a
+        // sibling's goal never silences another companion's free time.
+        boolean ownerGoalActive = primary.isPresent() && ownerGoalRunsOn(primary.get(), companion);
+        // Free time needs the task listener a brain installs, even before the owner has said anything.
+        CompanionSession brain =
+                freeTime.state(owner).on() ? entryFor.apply(companion).orElse(null) : lookup.apply(companion);
+        try {
+            freeTime.tick(owner, companion, brain != null && brain.hasPendingWork(), ownerGoalActive, wall);
+        } catch (RuntimeException e) {
+            FriendaiMod.LOGGER.warn("Free time failed for {}", owner, e);
         }
-        for (CompanionSession session : sessions.get()) {
-            UUID owner = session.owner();
-            if (session.brain() == null) continue;
-            CompanionEntity companion = session.companion();
-            if (companion == null) {
-                continue;
-            }
-            var board = goalBoard(owner);
-            var primary = board.primary();
-            boolean active = primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE;
-            CompanionEntity primaryBody =
-                    CompanionManager.get(server).find(owner).orElse(null);
-            // While the primary goal waits (absent or blocked), the primary body may pick one eligible background
-            // goal; no sibling plans it and an explicit owner order still wins through the idle queue check below.
-            if (!active && primaryBody == companion) {
-                var selectionGuard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
-                selectionGuard.refresh();
-                var background = board.selectBackground(selectionGuard, server.getTickCount());
-                if (background.isPresent()) {
-                    var chosen = background.get();
-                    long lastBackground = session.lastGoalTick();
-                    if (lastBackground == 0L) {
-                        lastBackground = now;
+    }
+
+    private void tickSession(CompanionSession session, long now, AgentSettings.Autonomy autonomy) {
+        UUID owner = session.owner();
+        if (session.brain() == null) return;
+        CompanionEntity companion = session.companion();
+        if (companion == null) {
+            return;
+        }
+        var board = goalBoard(owner);
+        var primary = board.primary();
+        boolean active = primary.isPresent() && primary.get().status() == dev.friendai.agent.goal.GoalStatus.ACTIVE;
+        CompanionEntity primaryBody = CompanionManager.get(server).find(owner).orElse(null);
+        // While the primary goal waits (absent or blocked), the primary body may pick one eligible background
+        // goal; no sibling plans it and an explicit owner order still wins through the idle queue check below.
+        if (!active && primaryBody == companion) {
+            var selectionGuard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+            selectionGuard.refresh();
+            var background = board.selectBackground(selectionGuard, server.getTickCount());
+            if (background.isPresent()) {
+                var chosen = background.get();
+                long lastBackground = session.lastGoalTick();
+                if (lastBackground == 0L) {
+                    lastBackground = now;
+                    session.lastGoalTick(now);
+                }
+                boolean idle = queueIdleOrBlocked(companion);
+                if (!idle) session.resetNudgeStreak();
+                int streak = session.nudgeStreak();
+                if (!dev.friendai.agent.tick.NudgeBackoff.exhausted(streak)) {
+                    var backgroundFacts = new dev.friendai.agent.tick.TickFacts(
+                            true,
+                            idle,
+                            companion.owner().isPresent(),
+                            companion.executionCoordinator().paused()
+                                    || companion.executionCoordinator().suspended()
+                                    || companion.executionCoordinator().stoppedByOrder()
+                                    || companion.isSleeping()
+                                    || companion.getTarget() != null,
+                            session.isThinking(),
+                            now,
+                            lastBackground,
+                            autonomy,
+                            dev.friendai.agent.tick.NudgeBackoff.intervalSec(config.get().agent.goalTickSec, streak));
+                    if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(backgroundFacts)) {
                         session.lastGoalTick(now);
-                    }
-                    boolean idle = queueIdleOrBlocked(companion);
-                    if (!idle) session.resetNudgeStreak();
-                    int streak = session.nudgeStreak();
-                    if (!dev.friendai.agent.tick.NudgeBackoff.exhausted(streak)) {
-                        var backgroundFacts = new dev.friendai.agent.tick.TickFacts(
-                                true,
-                                idle,
-                                companion.owner().isPresent(),
-                                companion.executionCoordinator().paused()
-                                        || companion.executionCoordinator().suspended()
-                                        || companion.executionCoordinator().stoppedByOrder()
-                                        || companion.isSleeping()
-                                        || companion.getTarget() != null,
-                                session.isThinking(),
-                                now,
-                                lastBackground,
-                                autonomy,
-                                dev.friendai.agent.tick.NudgeBackoff.intervalSec(
-                                        config.get().agent.goalTickSec, streak));
-                        if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(backgroundFacts)) {
-                            session.lastGoalTick(now);
-                            session.incrementNudgeStreak();
-                            var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
-                            guard.scopeCommittedTo(chosen.id());
-                            guard.refresh();
-                            poster.accept(
-                                    session,
-                                    new BrainEvent.GoalTick(
-                                            chosen.text(),
-                                            board.unmet(chosen.id(), guard).stream()
-                                                    .map(dev.friendai.agent.goal.Criterion::text)
-                                                    .toList(),
-                                            teamBlockers.apply(owner),
-                                            dev.friendai.agent.tick.GoalTickPolicy.checksOwnerPossession(chosen)));
-                        }
+                        session.incrementNudgeStreak();
+                        var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+                        guard.scopeCommittedTo(chosen.id());
+                        guard.refresh();
+                        poster.accept(
+                                session,
+                                new BrainEvent.GoalTick(
+                                        chosen.text(),
+                                        board.unmet(chosen.id(), guard).stream()
+                                                .map(dev.friendai.agent.goal.Criterion::text)
+                                                .toList(),
+                                        teamBlockers.apply(owner),
+                                        dev.friendai.agent.tick.GoalTickPolicy.checksOwnerPossession(chosen)));
                     }
                 }
             }
-            long linkedPlan = active ? primary.get().planId() : 0L;
-            // A legacy link (no planOwner) must resolve to the unique loaded holder: with equal plan numbers on two
-            // companions, only the holder drives the goal, never both.
-            boolean holdsPlan = linkedPlan > 0 && ownerGoalRunsOn(primary.get(), companion);
-            if (!dev.friendai.agent.tick.GoalTickPolicy.drivesGoal(primaryBody == companion, linkedPlan, holdsPlan)) {
-                continue;
-            }
-            long last = session.lastGoalTick();
-            if (last == 0L) {
-                last = now;
-                session.lastGoalTick(now);
-            }
-            boolean idle = queueIdleOrBlocked(companion);
-            if (!idle) {
-                session.resetNudgeStreak(); // a new idle spell starts with a fresh interval
-            }
-            int streak = session.nudgeStreak();
-            if (dev.friendai.agent.tick.NudgeBackoff.exhausted(streak)) {
-                continue;
-            }
-            var facts = new dev.friendai.agent.tick.TickFacts(
-                    active,
-                    idle,
-                    companion.owner().isPresent(),
-                    companion.executionCoordinator().paused()
-                            || companion.executionCoordinator().suspended()
-                            // After a stop order the goal waits for new work instead of restarting it itself.
-                            || companion.executionCoordinator().stoppedByOrder()
-                            || companion.isSleeping()
-                            || companion.getTarget() != null,
-                    session.isThinking(),
-                    now,
-                    last,
-                    autonomy,
-                    dev.friendai.agent.tick.NudgeBackoff.intervalSec(config.get().agent.goalTickSec, streak));
-            if (dev.friendai.agent.tick.GoalTickPolicy.shouldAskWhatNext(facts)) {
-                session.lastGoalTick(now);
-                session.incrementNudgeStreak();
-                poster.accept(session, new BrainEvent.IdleNudge());
-            } else if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(facts)) {
-                session.lastGoalTick(now);
-                session.incrementNudgeStreak();
-                var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
-                var goal = primary.get();
-                // A committed event only proves the goal it belongs to, never a sibling's turn at the same place.
-                guard.scopeCommittedTo(goal.id());
-                guard.refresh();
-                poster.accept(
-                        session,
-                        new BrainEvent.GoalTick(
-                                goal.text(),
-                                board.unmet(goal.id(), guard).stream()
-                                        .map(dev.friendai.agent.goal.Criterion::text)
-                                        .toList(),
-                                teamBlockers.apply(owner),
-                                dev.friendai.agent.tick.GoalTickPolicy.checksOwnerPossession(goal)));
-            }
+        }
+        long linkedPlan = active ? primary.get().planId() : 0L;
+        // A legacy link (no planOwner) must resolve to the unique loaded holder: with equal plan numbers on two
+        // companions, only the holder drives the goal, never both.
+        boolean holdsPlan = linkedPlan > 0 && ownerGoalRunsOn(primary.get(), companion);
+        if (!dev.friendai.agent.tick.GoalTickPolicy.drivesGoal(primaryBody == companion, linkedPlan, holdsPlan)) {
+            return;
+        }
+        long last = session.lastGoalTick();
+        if (last == 0L) {
+            last = now;
+            session.lastGoalTick(now);
+        }
+        boolean idle = queueIdleOrBlocked(companion);
+        if (!idle) {
+            session.resetNudgeStreak(); // a new idle spell starts with a fresh interval
+        }
+        int streak = session.nudgeStreak();
+        if (dev.friendai.agent.tick.NudgeBackoff.exhausted(streak)) {
+            return;
+        }
+        var facts = new dev.friendai.agent.tick.TickFacts(
+                active,
+                idle,
+                companion.owner().isPresent(),
+                companion.executionCoordinator().paused()
+                        || companion.executionCoordinator().suspended()
+                        // After a stop order the goal waits for new work instead of restarting it itself.
+                        || companion.executionCoordinator().stoppedByOrder()
+                        || companion.isSleeping()
+                        || companion.getTarget() != null,
+                session.isThinking(),
+                now,
+                last,
+                autonomy,
+                dev.friendai.agent.tick.NudgeBackoff.intervalSec(config.get().agent.goalTickSec, streak));
+        if (dev.friendai.agent.tick.GoalTickPolicy.shouldAskWhatNext(facts)) {
+            session.lastGoalTick(now);
+            session.incrementNudgeStreak();
+            poster.accept(session, new BrainEvent.IdleNudge());
+        } else if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(facts)) {
+            session.lastGoalTick(now);
+            session.incrementNudgeStreak();
+            var guard = new dev.friendai.task.queue.CompanionGuardFacts(companion);
+            var goal = primary.get();
+            // A committed event only proves the goal it belongs to, never a sibling's turn at the same place.
+            guard.scopeCommittedTo(goal.id());
+            guard.refresh();
+            poster.accept(
+                    session,
+                    new BrainEvent.GoalTick(
+                            goal.text(),
+                            board.unmet(goal.id(), guard).stream()
+                                    .map(dev.friendai.agent.goal.Criterion::text)
+                                    .toList(),
+                            teamBlockers.apply(owner),
+                            dev.friendai.agent.tick.GoalTickPolicy.checksOwnerPossession(goal)));
         }
     }
 

@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- The once-per-second idle companion pass is now split into small slices across server ticks and shares one base-facility probe per owner, removing a periodic server tick spike.
 - Repairing a failed gather or craft step now keeps that step after its new prerequisites when later steps still need what it supplies, so a delivery cannot run before the item exists.
 - When the owner's work starts while free time is waiting for an activity choice, the stale choice is withdrawn so the recovery turn can repair the owner's plan, and choose_activity is not offered while that work is queued.
 - Free time no longer plans a storage chest or workshop station inside a protected home place: the goal waits with a concrete blocker unless the home is an approved build place, and free-time placement inside a protected place is refused before queueing.

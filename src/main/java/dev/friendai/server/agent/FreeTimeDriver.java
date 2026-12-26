@@ -160,6 +160,10 @@ public final class FreeTimeDriver {
     private final Map<BodyKey, Integer> planEpoch = new HashMap<>();
 
     private final AutonomyFactsBuilder facts = new AutonomyFactsBuilder();
+    /** Owner-wide place probe shared by siblings deciding in the same idle pass. */
+    private record CachedCrewFacts(DevelopmentFactsBuilder.CrewFacts facts, long atMillis) {}
+
+    private final Map<UUID, CachedCrewFacts> crewFacts = new HashMap<>();
     /** Each body keeps its own director allowance and backoff: one sibling's spent hour never silences another. */
     private final Map<BodyKey, ShiftBudget> budgets = new HashMap<>();
     /** A hunger cooldown observed without food, per body; another sibling's food never clears it. */
@@ -247,7 +251,7 @@ public final class FreeTimeDriver {
 
                     @Override
                     public void factsInvalidated(UUID owner) {
-                        facts.invalidate(owner);
+                        invalidateOwnerFacts(owner);
                     }
                 },
                 freeTimeService,
@@ -484,7 +488,7 @@ public final class FreeTimeDriver {
             // The owner asking for free time is new work: it ends the stop their last order began.
             companion.executionCoordinator().releaseStopForOwnerWork();
         }
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
         brains.ensureBrain(companion); // this body's task listener reports how its plans end
         FreeTime state = service().start(owner, origin, hint, now);
         if (origin == FreeTime.Origin.COMMAND
@@ -650,7 +654,7 @@ public final class FreeTimeDriver {
         }
         finishShift(owner, companion, shift, false, reason, stopWhen, now(), true);
         release(companion, shift, reason);
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
     }
 
     /**
@@ -793,7 +797,7 @@ public final class FreeTimeDriver {
         companion.executionCoordinator().unmarkAutonomousPlan(planId);
         long now = now();
         Shift shift = service().state(owner).shiftFor(companion.companionId().orElse(null));
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
         AutonomyFacts settledFacts = facts.build(companion, owner, now, placeService);
         updateDevelopmentBlocker(owner, companion, settledSuccess, shift, settledFacts);
         var diagnosis = success
@@ -890,7 +894,7 @@ public final class FreeTimeDriver {
                     false,
                     "CANCELLED");
         }
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
         return true;
     }
 
@@ -1420,7 +1424,7 @@ public final class FreeTimeDriver {
             AutonomySettings s,
             long nowMillis) {
         DevelopmentPlan.Facts devFacts =
-                DevelopmentFactsBuilder.build(server, placeService, companion, f, s, state.priority());
+                DevelopmentFactsBuilder.build(crewFacts(companion, owner, nowMillis), f, s, state.priority());
         Set<String> claimed = new java.util.LinkedHashSet<>();
         for (CompanionEntity other : CompanionManager.get(server).loadedForOwner(owner)) {
             if (other == companion) continue;
@@ -1447,6 +1451,19 @@ public final class FreeTimeDriver {
      * The parked note carries the facts relevant to that milestone so a later change (a placed station, granted
      * permission or changed gear) wakes it again while unrelated progress leaves it parked.
      */
+    private void invalidateOwnerFacts(UUID owner) {
+        facts.invalidate(owner);
+        crewFacts.remove(owner);
+    }
+
+    private DevelopmentFactsBuilder.CrewFacts crewFacts(CompanionEntity companion, UUID owner, long nowMillis) {
+        CachedCrewFacts cached = crewFacts.get(owner);
+        if (cached != null && cached.atMillis() == nowMillis) return cached.facts();
+        DevelopmentFactsBuilder.CrewFacts probed = DevelopmentFactsBuilder.probeCrew(server, placeService, companion);
+        crewFacts.put(owner, new CachedCrewFacts(probed, nowMillis));
+        return probed;
+    }
+
     private void updateDevelopmentBlocker(
             UUID owner, CompanionEntity companion, boolean success, Shift shift, AutonomyFacts settledFacts) {
         if (owner == null || companion == null) return;
@@ -1465,9 +1482,7 @@ public final class FreeTimeDriver {
             return;
         }
         DevelopmentPlan.Facts devFacts = DevelopmentFactsBuilder.build(
-                server,
-                placeService,
-                companion,
+                crewFacts(companion, owner, settledFacts.nowMillis()),
                 settledFacts,
                 config.get().autonomy.toSettings(),
                 state.priority());

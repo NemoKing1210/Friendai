@@ -30,13 +30,10 @@ public final class DevelopmentFactsBuilder {
 
     private DevelopmentFactsBuilder() {}
 
-    static DevelopmentPlan.Facts build(
-            MinecraftServer server,
-            PlaceService placeService,
-            CompanionEntity companion,
-            AutonomyFacts f,
-            AutonomySettings settings,
-            dev.friendai.agent.autonomy.FreeTimePriority priority) {
+    /** Owner-wide places, crew size and crew food, independent of which sibling asked for the facts. */
+    record CrewFacts(BaseAgenda.Facilities facilities, int crewSize) {}
+
+    static CrewFacts probeCrew(MinecraftServer server, PlaceService placeService, CompanionEntity companion) {
         UUID owner = companion.ownerUuid();
         List<CompanionEntity> crew = owner == null
                 ? List.of(companion)
@@ -75,10 +72,29 @@ public final class DevelopmentFactsBuilder {
                     facilities.farmUsable(),
                     facilities.mineReachable());
         }
+        return new CrewFacts(facilities, crewSize);
+    }
+
+    static DevelopmentPlan.Facts build(
+            MinecraftServer server,
+            PlaceService placeService,
+            CompanionEntity companion,
+            AutonomyFacts f,
+            AutonomySettings settings,
+            dev.friendai.agent.autonomy.FreeTimePriority priority) {
+        return build(probeCrew(server, placeService, companion), f, settings, priority);
+    }
+
+    static DevelopmentPlan.Facts build(
+            CrewFacts crewFacts,
+            AutonomyFacts f,
+            AutonomySettings settings,
+            dev.friendai.agent.autonomy.FreeTimePriority priority) {
+        BaseAgenda.Facilities facilities = crewFacts.facilities();
         ProgressionLadder.Stage stage = ProgressionLadder.current(f);
         return new DevelopmentPlan.Facts(
                 facilities,
-                crewSize,
+                crewFacts.crewSize(),
                 stage.name(),
                 ProgressionLadder.missingGearItemIds(f),
                 settings.allowBuilding(),
