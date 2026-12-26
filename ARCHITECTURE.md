@@ -1109,6 +1109,8 @@ loop are kernel code in `world/food/`.
   and optional voice, versioned keybind transfer validation with unknown-control skipping and atomic rollback (never
   exporting secret-like values), and a base-URL change confirmation that names only the new host when a stored key exists.
 
+- `agent/llm/ToolFallbackPolicy` recognizes a typed 400/404/422 tool-unsupported refusal and maps one tools-less JSON
+  reply into ordered `ToolCall`s through the existing planner parser and tool validation.
 - `agent/llm/ReasoningPolicy` maps per-profile reasoning effort (off/low/medium/high) to known provider fields only
   (OpenRouter/OpenAI chat/Responses, Anthropic thinking, Gemini thinkingBudget; unknown protocols send none), detects a
   typed reasoning-field rejection for one fallback without the field, and retries an empty or truncated response at

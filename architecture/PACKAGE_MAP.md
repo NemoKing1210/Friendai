@@ -52,7 +52,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
 | `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims, crew formation and shared-objective save shape | `TeamAssignment`, `TeamAdmission`, `TeamObjective`, `ObjectiveSave`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
-| `agent/llm` | HTTP transport ports and request telemetry types | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry` |
+| `agent/llm` | HTTP transport ports, request telemetry and bounded fallback policies | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry`, `ReasoningPolicy`, `ToolFallbackPolicy` |
 | `agent/llm/model` | Provider-neutral messages, tool calls, requests/responses, usage, system prompts | `Message`, `ToolCall`, `LlmRequest`, `LlmResponse`, `SystemPrompt`, `Usage` |
 | `agent/llm/protocol` | One codec per wire format (OpenAI chat/responses, Anthropic, Gemini, Ollama) | `OpenAiChatProtocol`, `AnthropicMessagesProtocol`, `GeminiProtocol`, `OllamaProtocol`, `ProtocolSupport` |
 | `agent/llm/provider` | Provider presets, routing rules, context windows and registry | `ProviderRegistry`, `ProviderPreset`, `RoutingRule`, `Route`, `ContextWindows` |

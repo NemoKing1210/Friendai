@@ -6,6 +6,7 @@ import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.RequestAttempt;
 import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.StreamingHttpTransport;
+import dev.friendai.agent.llm.ToolFallbackPolicy;
 import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmRequest;
@@ -368,6 +369,7 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 plan.effort(),
                 plan.includeReasoning() && includeReasoning,
                 protocolKey,
+                false,
                 false);
         active.set(retryFuture);
         if (result.isCancelled()) {
@@ -478,7 +480,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                     effort,
                     effort != ReasoningPolicy.Effort.OFF,
                     reasoningProtocol(route.protocol().id()),
-                    strictCeiling);
+                    strictCeiling,
+                    false);
         } catch (RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
@@ -502,7 +505,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             ReasoningPolicy.Effort effort,
             boolean includeReasoning,
             String protocolKey,
-            boolean strictCeiling) {
+            boolean strictCeiling,
+            boolean toolFallback) {
         CompletableFuture<LlmResponse> outcome = new CompletableFuture<>();
         AtomicReference<CompletableFuture<LlmResponse>> active = new AtomicReference<>();
         outcome.whenComplete((response, error) -> {
@@ -526,7 +530,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                 protocolKey,
                 outcome,
                 active,
-                strictCeiling);
+                strictCeiling,
+                toolFallback);
         return outcome;
     }
 
@@ -545,16 +550,18 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             String protocolKey,
             CompletableFuture<LlmResponse> outcome,
             AtomicReference<CompletableFuture<LlmResponse>> active,
-            boolean strictCeiling) {
+            boolean strictCeiling,
+            boolean toolFallback) {
         if (outcome.isDone()) return;
+        List<ToolSpec> wireTools = toolFallback ? List.of() : tools;
         LlmRequest request = new LlmRequest(
                 profile.model(),
                 system,
                 messages,
-                tools,
+                wireTools,
                 profile.temperature(),
                 maxTokens,
-                jsonObject,
+                jsonObject || toolFallback,
                 telemetry,
                 deadlineNanos,
                 effort,
@@ -603,9 +610,46 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                                 protocolKey,
                                 outcome,
                                 active,
-                                strictCeiling);
+                                strictCeiling,
+                                toolFallback);
                         return;
                     }
+                }
+                if (failure instanceof LlmException llm
+                        && !toolFallback
+                        && tools != null
+                        && !tools.isEmpty()
+                        && attempt < ReasoningPolicy.MAX_ATTEMPTS
+                        && ToolFallbackPolicy.isToolUnsupported(llm)
+                        && deadlineAvailable(deadlineNanos)
+                        && !outcome.isCancelled()) {
+                    telemetry.accept(new RequestAttempt(
+                            attempt, RequestAttempt.TOOL_FALLBACK, llm.httpStatus(), "tool_unsupported", 0L, 0L, 0L));
+                    FriendaiMod.LOGGER.info("Provider rejected tool calling; retrying once with a JSON reply protocol");
+                    dev.friendai.agent.llm.model.SystemPrompt fallbackSystem =
+                            new dev.friendai.agent.llm.model.SystemPrompt(
+                                    system.stable(),
+                                    system.volatileText().isEmpty()
+                                            ? ToolFallbackPolicy.INSTRUCTION
+                                            : system.volatileText() + "\n\n" + ToolFallbackPolicy.INSTRUCTION);
+                    startAttempt(
+                            route,
+                            fallbackSystem,
+                            messages,
+                            tools,
+                            true,
+                            maxTokens,
+                            telemetry,
+                            deadlineNanos,
+                            attempt + 1,
+                            effort,
+                            includeReasoning,
+                            protocolKey,
+                            outcome,
+                            active,
+                            strictCeiling,
+                            true);
+                    return;
                 }
                 outcome.completeExceptionally(failure);
                 return;
@@ -613,6 +657,9 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
             if (response == null) {
                 outcome.completeExceptionally(new LlmException(LlmErrorKind.PARSE, "Provider returned no response"));
                 return;
+            }
+            if (toolFallback) {
+                response = ToolFallbackPolicy.parseReply(response.text(), tools, response.usage());
             }
             boolean empty = response.text().isBlank() && response.toolCalls().isEmpty();
             boolean truncated = response.stopReason() == StopReason.MAX_TOKENS;
@@ -638,7 +685,8 @@ public final class LlmClient implements LlmGateway, StreamingLlmGateway {
                         protocolKey,
                         outcome,
                         active,
-                        strictCeiling);
+                        strictCeiling,
+                        toolFallback);
                 return;
             }
             outcome.complete(response);

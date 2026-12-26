@@ -6,16 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalStatus;
 import dev.friendai.agent.llm.JsonHttpTransport;
 import dev.friendai.agent.llm.ReasoningPolicy;
+import dev.friendai.agent.llm.RequestAttempt;
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderPreferences;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
@@ -23,6 +29,12 @@ import dev.friendai.agent.plan.LlmPlanner;
 import dev.friendai.agent.plan.PlanFailure;
 import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.agent.plan.PlannerInput;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.Tool;
+import dev.friendai.execution.tool.ToolExecutor;
+import dev.friendai.execution.tool.ToolRegistry;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.llm.http.HttpTransport;
 import dev.friendai.testutil.MockHttpServer;
@@ -35,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -362,6 +375,54 @@ class LlmClientTest {
         schema.add("properties", new JsonObject());
         return new PlannerInput(
                 goal, "", "", "", Optional.empty(), List.of(), "", Map.of("jump", schema), Set.of("jump"));
+    }
+
+    private static final String TOOL_REJECTION =
+            "{\"error\":{\"code\":\"unsupported_parameter\",\"message\":\"tools is not supported\"}}";
+
+    private static String jsonContentReply(String content) {
+        JsonObject message = new JsonObject();
+        message.addProperty("content", content);
+        JsonObject choice = new JsonObject();
+        choice.add("message", message);
+        choice.addProperty("finish_reason", "stop");
+        JsonArray choices = new JsonArray();
+        choices.add(choice);
+        JsonObject root = new JsonObject();
+        root.add("choices", choices);
+        return root.toString();
+    }
+
+    private static ToolSpec spec(String name) {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        schema.add("properties", new JsonObject());
+        return new ToolSpec(name, name, schema);
+    }
+
+    private static Tool<Object> tool(String name, AtomicInteger count) {
+        return new Tool<>() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public String description() {
+                return name;
+            }
+
+            @Override
+            public JsonObject schema() {
+                return spec(name).parametersSchema();
+            }
+
+            @Override
+            public ToolResult execute(Object ctx, JsonObject args) {
+                count.incrementAndGet();
+                return ToolResult.ok("ok");
+            }
+        };
     }
 
     @Test
