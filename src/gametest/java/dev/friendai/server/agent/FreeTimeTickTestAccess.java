@@ -65,6 +65,28 @@ public final class FreeTimeTickTestAccess {
                 .maintenance();
     }
 
+    /** Two siblings observed by one shared builder in the same tick, so the maintenance site cache is exercised. */
+    public static dev.friendai.agent.autonomy.MaintenanceFacts[] maintenanceFactsTogether(
+            CompanionEntity first, CompanionEntity second) {
+        if (first.level() == null || first.ownerUuid() == null || second.level() == null) {
+            return new dev.friendai.agent.autonomy.MaintenanceFacts[] {
+                dev.friendai.agent.autonomy.MaintenanceFacts.NONE, dev.friendai.agent.autonomy.MaintenanceFacts.NONE
+            };
+        }
+        var builder = new AutonomyFactsBuilder();
+        long now = System.currentTimeMillis();
+        var firstContext =
+                new dev.friendai.task.TaskContext(first, (net.minecraft.server.level.ServerLevel) first.level());
+        var secondContext =
+                new dev.friendai.task.TaskContext(second, (net.minecraft.server.level.ServerLevel) second.level());
+        return new dev.friendai.agent.autonomy.MaintenanceFacts[] {
+            builder.build(first, first.ownerUuid(), now, firstContext.placeService())
+                    .maintenance(),
+            builder.build(second, second.ownerUuid(), now, secondContext.placeService())
+                    .maintenance()
+        };
+    }
+
     /** Queues one deterministic template directly, as a reflex or spent-budget fallback decision would. */
     public static boolean queueTemplate(
             FreeTimeDriver driver, CompanionEntity companion, List<ReflexStep> steps, long now) {

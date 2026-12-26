@@ -1870,7 +1870,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** In `tickFuel`, when autonomous, select/cap fuel through `FuelPolicy` and `SpendingFloors` (or refuse with a floor summary). In container withdrawal, pass per-item remaining keep allowances into slot selection instead of one aggregate total. Add a `FreeTimeTests`/`UseBlockTests` coal-floor case, a `StorageTests` or GameTest mixed-tag case, and keep non-autonomous fuel loading unchanged.
   **Done when.** Autonomous maintenance leaves protected fuel above the floor, mixed tag withdrawals stop at each item's floor, and direct owner fuel/withdrawal commands still work.
 
-- [ ] **998. Scope cached maintenance facts to the companion that requested them.**
+- [x] **998. Scope cached maintenance facts to the companion that requested them.**
 
   **Priority.** P1.
   **Problem and observable result.** The maintenance cache key in `AutonomyFactsBuilder` includes only dimension, anchor, radius and autonomy settings, while `maintenanceNow` depends on companion-specific storage read permission, carried seeds and carried fuel. One `AutonomyFactsBuilder` is shared by the single `FreeTimeDriver` for all companions, and the site cache is cleared only when the game tick changes, so a second sibling in the same tick receives the first sibling's farm deficits, fuel choice and storage sites.

@@ -4688,6 +4688,45 @@ public class FreeTimeTests {
         h.succeed();
     }
 
+    /** Siblings sharing one facts builder in the same tick get their own carried seeds and fuel maintenance facts. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void maintenanceCacheScopesFactsToTheRequestingSibling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var player = mockOwner(h).player();
+        var manager = dev.friendai.entity.CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity first = manager.summon(player);
+        CompanionEntity second = manager.create(player, "Second").body().orElseThrow();
+        rememberPlace(h, first, "home", PlaceKind.HOUSE, 5, 2, 5, 6);
+        rememberPlace(h, first, "field", PlaceKind.FARM, 10, 2, 2, 2);
+        h.setBlock(new BlockPos(10, 2, 2), Blocks.FARMLAND);
+        h.setBlock(new BlockPos(11, 2, 2), Blocks.FARMLAND);
+        h.setBlock(new BlockPos(11, 3, 2), Blocks.WHEAT);
+        BlockPos furnacePos = h.absolutePos(new BlockPos(3, 2, 3));
+        h.setBlock(new BlockPos(3, 2, 3), Blocks.FURNACE);
+        var furnace = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                h.getLevel().getBlockEntity(furnacePos);
+        furnace.setItem(0, new ItemStack(Items.RAW_IRON, 2));
+        furnace.setChanged();
+        first.inventory().addItem(new ItemStack(Items.WHEAT_SEEDS, 1));
+        first.inventory().addItem(new ItemStack(Items.COAL, 1));
+        second.inventory().addItem(new ItemStack(Items.CHARCOAL, 1));
+
+        var facts = FreeTimeTickTestAccess.maintenanceFactsTogether(first, second);
+        h.assertFalse(
+                facts[0].hasFarmSite(),
+                "the first sibling carries its seeds so its farm need is satisfied: " + facts[0]);
+        h.assertValueEqual(
+                facts[0].firstFuelSite().item(), "minecraft:coal", "the first sibling's carried coal is named");
+        h.assertTrue(facts[1].hasFarmSite(), "the second sibling still needs wheat seeds: " + facts[1]);
+        h.assertValueEqual(
+                facts[1].firstFarmSite().item(), "minecraft:wheat_seeds", "the second sibling's seed deficit");
+        h.assertValueEqual(
+                facts[1].firstFuelSite().item(),
+                "minecraft:charcoal",
+                "the second sibling's own carried fuel is named, not the first's coal");
+        h.succeed();
+    }
+
     /** The maintenance fuel action physically loads carried fuel into a waiting furnace. */
     @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 300)
     public void maintenanceFuelTaskLoadsCarriedFuelIntoFurnace(GameTestHelper h) {

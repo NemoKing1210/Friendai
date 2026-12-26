@@ -315,7 +315,7 @@ final class AutonomyFactsBuilder {
                         anchor.getY(),
                         anchor.getZ(),
                         Math.min(6, place.radius()),
-                        String.valueOf(companion.serverSettings().autonomy())),
+                        String.valueOf(companion.serverSettings().autonomy()) + "|" + companionKey(companion)),
                 () -> maintenanceNow(companion, level, place, placeService));
     }
 
