@@ -167,7 +167,14 @@ public final class VoiceTranscriptHandler {
                         runtime, player, target, heard, BrainEvent.Source.VOICE, AudienceOrigin.of(true))) {
             return;
         }
-        if (cleanTurn && LocalOrderExecutor.tryRun(runtime, player, owner, heard, target.id())) {
+        if (cleanTurn
+                && LocalOrderExecutor.tryRun(
+                        runtime,
+                        player,
+                        owner,
+                        heard,
+                        target.id(),
+                        dev.friendai.foundation.conversation.Audience.PRIVATE)) {
             return;
         }
         if (recognitionUnsure) {

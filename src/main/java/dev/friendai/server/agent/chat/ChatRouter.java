@@ -74,7 +74,13 @@ public final class ChatRouter {
                         runtime, player, target, heard, BrainEvent.Source.CHAT, AudienceOrigin.of(false))) {
                     return;
                 }
-                if (LocalOrderExecutor.tryRun(runtime, player, target.owner(), heard, target.id())) {
+                if (LocalOrderExecutor.tryRun(
+                        runtime,
+                        player,
+                        target.owner(),
+                        heard,
+                        target.id(),
+                        dev.friendai.foundation.conversation.Audience.PUBLIC)) {
                     return;
                 }
                 CompanionRouting.deliver(

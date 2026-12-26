@@ -428,6 +428,73 @@ public class LocalOrderTests {
         });
     }
 
+    @GameTest(
+            environment = "friendai-gametest:local_control_intents",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 400)
+    public void privateVoiceLocalExchangeStaysPrivateInTranscriptAndHistory(GameTestHelper h) {
+        var runtime = GameTestSupport.runtime(h);
+        var config = runtime.config();
+        config.chat.localControlIntents = true;
+        runtime.applyConfig(config);
+        GameTestSupport.platformAt(h, 66, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "local-private-owner", 2, 67, 2, true);
+        var owner = ownerOnline.player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.setFollowMode(false);
+        companion.executionCoordinator().stop("test idle");
+        OrderGateway gateway = new OrderGateway();
+        attach(h, companion, gateway);
+        runtime.protocolConnections().voiceLimiter().forget(owner.getUUID());
+        VoiceTranscriptHandler.handle(
+                new AuthenticatedRequestContext(owner, UUID.randomUUID(), 1, runtime), "come here");
+        h.assertValueEqual(gateway.requests.size(), 0, "the private local exchange spends no model request");
+        var entries = runtime.transcripts().book(owner.getUUID()).all(64, System.currentTimeMillis());
+        h.assertTrue(
+                entries.stream()
+                        .anyMatch(entry -> entry.text().contains("come here")
+                                && entry.audience() == dev.friendai.foundation.conversation.Audience.PRIVATE),
+                "the private voice local exchange is recorded with the private audience");
+        h.assertFalse(
+                entries.stream()
+                        .anyMatch(entry -> entry.text().contains("come here")
+                                && entry.audience() != dev.friendai.foundation.conversation.Audience.PRIVATE),
+                "no public transcript row carries the private local line");
+        ChatRouter.onChat(runtime, owner, "@ why did you choose that?");
+        h.startSequence()
+                .thenWaitUntil(
+                        () -> h.assertValueEqual(gateway.requests.size(), 1, "the public question reaches the model"))
+                .thenExecute(() -> {
+                    h.assertFalse(
+                            gatewayRequestsContain(gateway.requests, "come here"),
+                            "the public model turn does not see the private local exchange");
+                    runtime.protocolConnections().voiceLimiter().forget(owner.getUUID());
+                    VoiceTranscriptHandler.handle(
+                            new AuthenticatedRequestContext(owner, UUID.randomUUID(), 2, runtime),
+                            "why did you do that?");
+                })
+                .thenWaitUntil(() ->
+                        h.assertValueEqual(gateway.requests.size(), 2, "the private voice question reaches the model"))
+                .thenExecute(() -> {
+                    h.assertTrue(
+                            gatewayRequestsContain(gateway.requests.subList(1, 2), "come here"),
+                            "the next private model turn includes the recorded private exchange");
+                    h.succeed();
+                });
+    }
+
+    private static boolean gatewayRequestsContain(
+            List<List<dev.friendai.agent.llm.model.Message>> requests, String text) {
+        synchronized (requests) {
+            return requests.stream()
+                    .flatMap(List::stream)
+                    .anyMatch(message -> message.role() == Role.USER
+                            && message.text() != null
+                            && message.text().contains(text));
+        }
+    }
+
     private static boolean isLocalOrder(Component component) {
         if (component.getContents() instanceof TranslatableContents translatable
                 && translatable.getKey().startsWith("friendai.local_order.")) {

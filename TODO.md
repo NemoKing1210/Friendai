@@ -1830,7 +1830,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Pass the companion into `sorterFeedTest`, extract the exact 2 matching and 1 overflow test items before insertion, and fail safely without touching the input chest on shortage. Update the sorter test to assert the companion's matching and other item counts drop.
   **Done when.** `ToolTests.sorterToolRoutesMatchingAndOverflowItems` proves the companion carries target+filler before the task and only the unused stock after it, with no net item creation; a shortage case refuses before feeding.
 
-- [ ] **993. Keep local voice control exchanges in the private audience.**
+- [x] **993. Keep local voice control exchanges in the private audience.**
 
   **Priority.** P1.
   **Problem and observable result.** `LocalOrderExecutor.record` has no audience parameter and `CompanionSessions.recordLocalExchange` hardcodes `Audience.PUBLIC` for both transcript rows and `brain.recordLocalExchange`. Push-to-talk calls the local executor before its private delivery path, so a private local line such as "Ada, stop" or "Ada, what are you doing?" becomes a public transcript entry, can appear in public queries and is missing from the private history used by the next private turn.

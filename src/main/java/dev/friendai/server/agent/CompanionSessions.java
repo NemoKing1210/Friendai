@@ -513,7 +513,9 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             Caller caller,
             String ownerText,
             String replyText,
-            String translationKey) {
+            String translationKey,
+            Audience audience) {
+        Audience lineAudience = audience == null ? Audience.PUBLIC : audience;
         logDirectDelivery(owner, translationKey);
         if (owner == null
                 || companion == null
@@ -539,7 +541,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     dev.friendai.features.memory.transcript.Speaker.PLAYER,
                     cleanOwner,
                     now,
-                    Audience.PUBLIC,
+                    lineAudience,
                     companionId);
             book.add(
                     caller.uuid(),
@@ -547,14 +549,14 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     dev.friendai.features.memory.transcript.Speaker.COMPANION,
                     cleanReply,
                     now,
-                    Audience.PUBLIC,
+                    lineAudience,
                     companionId);
         } catch (RuntimeException ignored) {
             // Transcript persistence must never break a direct local reply.
         }
         if (companionId != null) {
             brainOf(companionId)
-                    .ifPresent(brain -> brain.recordLocalExchange(caller, Audience.PUBLIC, ownerText, replyText));
+                    .ifPresent(brain -> brain.recordLocalExchange(caller, lineAudience, ownerText, replyText));
         }
     }
 

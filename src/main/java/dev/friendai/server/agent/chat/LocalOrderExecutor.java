@@ -9,6 +9,7 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.foundation.conversation.Audience;
 import dev.friendai.foundation.diagnostics.LogKind;
 import dev.friendai.infrastructure.config.ServerConfig;
 import dev.friendai.server.runtime.ServerRuntime;
@@ -30,7 +31,7 @@ public final class LocalOrderExecutor {
     private LocalOrderExecutor() {}
 
     public static boolean tryRun(ServerRuntime runtime, ServerPlayer sender, UUID owner, String text) {
-        return tryRun(runtime, sender, owner, text, null);
+        return tryRun(runtime, sender, owner, text, null, Audience.PUBLIC);
     }
 
     public static boolean tryRun(
@@ -39,6 +40,17 @@ public final class LocalOrderExecutor {
             UUID owner,
             String text,
             dev.friendai.foundation.companion.CompanionId target) {
+        return tryRun(runtime, sender, owner, text, target, Audience.PUBLIC);
+    }
+
+    public static boolean tryRun(
+            ServerRuntime runtime,
+            ServerPlayer sender,
+            UUID owner,
+            String text,
+            dev.friendai.foundation.companion.CompanionId target,
+            Audience audience) {
+        Audience lineAudience = audience == null ? Audience.PUBLIC : audience;
         ServerConfig cfg = runtime.config();
         if (cfg == null || cfg.chat == null || !cfg.chat.localControlIntents) {
             return false;
@@ -64,7 +76,8 @@ public final class LocalOrderExecutor {
             Optional<dev.friendai.agent.chat.BoatCruiseIntents.Command> cruiseCommand =
                     dev.friendai.agent.chat.BoatCruiseIntents.parse(text, companionName, cfg.chat.prefix);
             if (cruiseCommand.isPresent()) {
-                return runCruiseCommand(runtime, sender, owner, companion, text, ride, cruiseCommand.get());
+                return runCruiseCommand(
+                        runtime, sender, owner, companion, text, ride, cruiseCommand.get(), lineAudience);
             }
         }
         Optional<LocalControlIntents.Intent> parsed = LocalControlIntents.parse(text, companionName, cfg.chat.prefix);
@@ -74,7 +87,7 @@ public final class LocalOrderExecutor {
             if (resource.isEmpty()) {
                 return false;
             }
-            return runResourceOrder(runtime, sender, owner, companion, text, resource.get());
+            return runResourceOrder(runtime, sender, owner, companion, text, resource.get(), lineAudience);
         }
         LocalControlIntents.Intent intent = parsed.get();
         runtime.sessions()
@@ -86,13 +99,13 @@ public final class LocalOrderExecutor {
         if (intent == LocalControlIntents.Intent.WHERE) {
             Component reply = where(companion);
             sender.sendSystemMessage(reply);
-            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.where");
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.where", lineAudience);
             return true;
         }
         if (intent == LocalControlIntents.Intent.CAPABILITIES) {
             Component reply = capabilities(runtime);
             sender.sendSystemMessage(reply);
-            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.capabilities");
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.capabilities", lineAudience);
             return true;
         }
         if (intent == LocalControlIntents.Intent.STATUS) {
@@ -101,7 +114,7 @@ public final class LocalOrderExecutor {
                     ? Component.translatable("friendai.local_order.status_idle")
                     : Component.translatable("friendai.local_order.status_busy", activity);
             sender.sendSystemMessage(reply);
-            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.status");
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.status", lineAudience);
             return true;
         }
         if (intent == LocalControlIntents.Intent.GOING) {
@@ -110,14 +123,14 @@ public final class LocalOrderExecutor {
                     ? Component.translatable("friendai.local_order.going_idle")
                     : Component.translatable("friendai.local_order.going_busy", activity);
             sender.sendSystemMessage(reply);
-            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.going");
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.going", lineAudience);
             return true;
         }
         if (intent == LocalControlIntents.Intent.STOP) {
             runtime.sessions().stopOne(companion, "stopped by owner order");
             Component reply = Component.translatable("friendai.local_order.stop");
             sender.sendSystemMessage(reply);
-            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.stop");
+            record(runtime, owner, companion, sender, text, reply, "friendai.local_order.stop", lineAudience);
             return true;
         }
         ToolCall call = toolFor(intent);
@@ -132,7 +145,8 @@ public final class LocalOrderExecutor {
                 sender,
                 text,
                 reply,
-                result.error() ? "friendai.local_order.failed" : keyFor(intent));
+                result.error() ? "friendai.local_order.failed" : keyFor(intent),
+                lineAudience);
         return true;
     }
 
@@ -143,7 +157,8 @@ public final class LocalOrderExecutor {
             CompanionEntity companion,
             String ownerText,
             dev.friendai.features.navigation.minecraft.task.RideVehicleTask ride,
-            dev.friendai.agent.chat.BoatCruiseIntents.Command command) {
+            dev.friendai.agent.chat.BoatCruiseIntents.Command command,
+            Audience audience) {
         boolean applied = switch (command.type()) {
             case LEFT -> ride.turnCruise(true, command.value());
             case HARD_LEFT -> ride.turnCruise(true, 45);
@@ -203,7 +218,8 @@ public final class LocalOrderExecutor {
                 sender,
                 ownerText,
                 reply,
-                applied ? typeKey : "friendai.local_order.cruise.refused");
+                applied ? typeKey : "friendai.local_order.cruise.refused",
+                audience);
         return true;
     }
 
@@ -214,7 +230,8 @@ public final class LocalOrderExecutor {
             UUID owner,
             CompanionEntity companion,
             String ownerText,
-            LocalResourceOrders.Order order) {
+            LocalResourceOrders.Order order,
+            Audience audience) {
         runtime.sessions()
                 .debug()
                 .logOf(owner)
@@ -233,7 +250,7 @@ public final class LocalOrderExecutor {
         if (first.error()) {
             Component reply = Component.translatable("friendai.local_order.failed", first.content());
             sender.sendSystemMessage(reply);
-            record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.failed");
+            record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.failed", audience);
             return true;
         }
         if (order.deliver()) {
@@ -250,13 +267,13 @@ public final class LocalOrderExecutor {
             if (second.error()) {
                 Component reply = Component.translatable("friendai.local_order.failed", second.content());
                 sender.sendSystemMessage(reply);
-                record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.failed");
+                record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.failed", audience);
                 return true;
             }
         }
         Component reply = Component.translatable("friendai.local_order.result", first.content());
         sender.sendSystemMessage(reply);
-        record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.result");
+        record(runtime, owner, companion, sender, ownerText, reply, "friendai.local_order.result", audience);
         return true;
     }
 
@@ -307,7 +324,8 @@ public final class LocalOrderExecutor {
             ServerPlayer sender,
             String ownerText,
             Component reply,
-            String translationKey) {
+            String translationKey,
+            Audience audience) {
         Caller caller = new Caller(sender.getUUID(), sender.getName().getString(), AccessLevel.OWNER);
         runtime.sessions().recordLocalExchange(owner, companion, caller, ownerText, reply.getString(), translationKey);
     }
