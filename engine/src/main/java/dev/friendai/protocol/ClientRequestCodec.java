@@ -526,6 +526,7 @@ public final class ClientRequestCodec {
         else if (request instanceof ControlRequest.SetPaused paused) out.writeBoolean(paused.paused());
         else if (request instanceof ControlRequest.SetCreativeMode toggle) out.writeBoolean(toggle.enabled());
         else if (request instanceof ControlRequest.SetFollowMode toggle) out.writeBoolean(toggle.enabled());
+        else if (request instanceof ControlRequest.SetFollowTarget target) out.writeString(target.target(), 160);
         else if (request instanceof ControlRequest.UpdateGoal goal) {
             out.writeLong(goal.goalId());
             out.writeString(goal.text(), 200);
@@ -603,6 +604,7 @@ public final class ClientRequestCodec {
             case 8 -> new ControlRequest.SetAutoRespawn(in.readBoolean());
             case 9 -> new ControlRequest.SetCreativeMode(in.readBoolean());
             case 10 -> new ControlRequest.SetFollowMode(in.readBoolean());
+            case 33 -> new ControlRequest.SetFollowTarget(in.readString(160));
             case 11 -> new ControlRequest.FreeTimeToggle();
             case 12 -> new ControlRequest.SendChat(in.readString(500));
             case 14 -> new ControlRequest.SetPaused(in.readBoolean());

@@ -36,6 +36,23 @@ public final class OwnerRecordFlush {
      * @param routines the routine store, or null when the runtime does not own one
      * @param storeStatuses the runtime's single health view, read once per report interval
      */
+    /** Older callers without the shared-objective store keep flushing the same six stores. */
+    public OwnerRecordFlush(
+            CompanionProfileStore profiles,
+            GoalStore goals,
+            FreeTimeStore freeTime,
+            SocialMemoryStore social,
+            TerrainStore terrain,
+            RoutineStore routines,
+            java.util.function.Supplier<
+                            java.util.Map<
+                                    String,
+                                    java.util.Map<
+                                            java.util.UUID, dev.friendai.foundation.persistence.StoreWriteStatus>>>
+                    storeStatuses) {
+        this(profiles, goals, freeTime, null, social, terrain, routines, storeStatuses);
+    }
+
     public OwnerRecordFlush(
             CompanionProfileStore profiles,
             GoalStore goals,
@@ -62,7 +79,7 @@ public final class OwnerRecordFlush {
         stores.add(profiles::flushIfDue);
         stores.add(goals::flushIfDue);
         stores.add(freeTime::flushIfDue);
-        stores.add(objectives::flushIfDue);
+        if (objectives != null) stores.add(objectives::flushIfDue);
         stores.add(social::flushIfDue);
         stores.add(terrain::flushIfDue);
         if (routines != null) {

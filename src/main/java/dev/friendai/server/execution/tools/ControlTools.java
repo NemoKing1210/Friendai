@@ -68,6 +68,10 @@ public final class ControlTools implements FeatureToolContributor {
                 (companion, args) -> {
                     boolean on = "on".equals(args.get("mode").getAsString());
                     companion.setFollowMode(on);
+                    companion.setFollowTarget(
+                            on
+                                    ? dev.friendai.agent.chat.FollowTargetSetting.OWNER_SETTING
+                                    : dev.friendai.agent.chat.FollowTargetSetting.STAY_SETTING);
                     return ToolResult.ok(on ? "following the owner again" : "not following the owner; work continues");
                 });
         registerInstant(

@@ -458,6 +458,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     /** Called by the stop order itself, never by internal cancellations. */
     public void markStoppedByOrder() {
         stoppedByOrder = true;
+        if (companion != null) companion.clearAutoRegroup();
     }
 
     /**
@@ -1481,11 +1482,20 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private boolean startFailed;
 
     public void stop(String reason) {
+        if (companion != null) companion.clearAutoRegroup();
         mutations.stop(reason);
     }
 
     public void stopWithoutCleanup(String reason) {
+        if (companion != null) companion.clearAutoRegroup();
         mutations.stopWithoutCleanup(reason);
+    }
+
+    /** Replaces the running quiet default follow when the owner's or an automatic follow target changed. */
+    public void refreshDefaultFollow() {
+        if (activeTask() != null && activeTask().defaultActivity()) {
+            clearDefaultActivity("follow target changed");
+        }
     }
 
     /** Cancels one build's own activation and plan, running its cleanup and leaving unrelated queued work alone. */
@@ -1846,8 +1856,8 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
             }
             return;
         }
-        if (activeTask() != null && activeTask().defaultActivity() && !mayFollowOwner.getAsBoolean())
-            clearDefaultActivity("the companion may not follow the owner now");
+        if (activeTask() != null && activeTask().defaultActivity() && !mayRunDefaultFollow())
+            clearDefaultActivity("the companion may not follow now");
         queueDriver.advanceClock();
         reconcileRepairs();
         expireDeadlines();
@@ -2837,37 +2847,56 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
         return false;
     }
 
+    /** Whether an idle follow may run now under the owner's explicit/automatic choice or the legacy switch. */
+    private boolean mayRunDefaultFollow() {
+        java.util.Optional<dev.friendai.agent.chat.FollowTargetSetting> chosen = companion.defaultFollowTarget();
+        if (chosen.isPresent()) {
+            return chosen.get().mode() != dev.friendai.agent.chat.FollowTargetSetting.Mode.STAY
+                    && companion.mayFollowChosenTarget();
+        }
+        return defaultFollow.getAsBoolean() && mayFollowOwner.getAsBoolean();
+    }
+
     void startDefault() {
-        if (!paused
-                && !held()
-                && !suspended
-                && activeTask() == null
-                && !hasPendingRestored()
-                && !plansAwaitingDecision()
-                && defaultFollow.getAsBoolean()
-                && mayFollowOwner.getAsBoolean()) {
-            ServerSettings settings = settingsSupplier.get();
-            try {
-                activeTasks.start(
-                        new FollowTask(true),
-                        new TaskStartContext(
-                                "follow",
-                                null,
-                                null,
-                                false,
-                                true,
-                                false,
-                                0,
-                                0,
-                                0,
-                                false,
-                                settings,
-                                baseContext(),
-                                LogContext.NONE,
-                                ORIGIN_AUTONOMY));
-            } catch (RuntimeException e) {
-                LOGGER.warn("Default follow failed to start", e);
-            }
+        if (paused || held() || suspended() || activeTask() != null || hasPendingRestored() || plansAwaitingDecision())
+            return;
+        java.util.Optional<dev.friendai.agent.chat.FollowTargetSetting> chosen = companion.defaultFollowTarget();
+        Task task;
+        if (chosen.isPresent()) {
+            if (!mayRunDefaultFollow()) return;
+            var setting = chosen.get();
+            task = switch (setting.mode()) {
+                case OWNER -> new FollowTask(true);
+                case LEADER -> new FollowTask(true, null, true);
+                case NAMED -> new FollowTask(true, setting.companion(), false);
+                case STAY -> null;
+            };
+        } else {
+            if (!defaultFollow.getAsBoolean() || !mayFollowOwner.getAsBoolean()) return;
+            task = new FollowTask(true);
+        }
+        if (task == null) return;
+        ServerSettings settings = settingsSupplier.get();
+        try {
+            activeTasks.start(
+                    task,
+                    new TaskStartContext(
+                            "follow",
+                            null,
+                            null,
+                            false,
+                            true,
+                            false,
+                            0,
+                            0,
+                            0,
+                            false,
+                            settings,
+                            baseContext(),
+                            LogContext.NONE,
+                            ORIGIN_AUTONOMY));
+        } catch (RuntimeException e) {
+            LOGGER.warn("Default follow failed to start", e);
         }
     }
     /**

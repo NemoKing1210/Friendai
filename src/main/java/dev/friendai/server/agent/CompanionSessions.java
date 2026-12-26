@@ -929,6 +929,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
             return ToolResult.error("No companion");
         }
         entryFor(companion);
+        companion.clearAutoRegroup();
         DebugLog log = debug.logOf(owner);
         log.add(LogKind.MANUAL, "local order " + call.name() + " " + call.rawArguments());
         Caller caller = new Caller(owner, playerName == null ? "" : playerName, AccessLevel.OWNER);

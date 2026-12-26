@@ -14,6 +14,7 @@ import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.fire.minecraft.FireReflex;
 import dev.friendai.features.inventory.OwnerGiftRetries;
 import dev.friendai.features.memory.MemoryBook;
+import dev.friendai.features.navigation.minecraft.FollowTargets;
 import dev.friendai.features.survival.ExperienceModel;
 import dev.friendai.features.survival.minecraft.AreaEffectMirror;
 import dev.friendai.features.survival.minecraft.HungerWatcher;
@@ -234,6 +235,8 @@ public class CompanionEntity extends PathfinderMob {
     private UUID ownerUuid;
     /** The permanent logical identity, absent until a body written before the roster imports it deterministically. */
     private dev.friendai.foundation.companion.CompanionId companionId;
+    /** Transient automatic regroup target set after a delegated job succeeded; never an owner choice. */
+    private dev.friendai.foundation.companion.CompanionId autoRegroupLeader;
 
     private long creativeModeRevision;
     private final SimpleContainer inventory = new SimpleContainer(27);
@@ -506,6 +509,101 @@ public class CompanionEntity extends PathfinderMob {
             return;
         }
         ServerRuntimeRegistry.getOrCreate(server).companionLife().setFollowMode(ownerUuid, on);
+    }
+
+    /** The owner's explicit follow target for this companion, when they chose one in the menu. */
+    public java.util.Optional<dev.friendai.agent.chat.FollowTargetSetting> explicitFollowTarget() {
+        var server = level().getServer();
+        if (server == null || ownerUuid == null || companionId == null) return java.util.Optional.empty();
+        return ServerRuntimeRegistry.getOrCreate(server).companionLife().followTargetChoice(ownerUuid, companionId);
+    }
+
+    /** Stores the owner's per-companion follow choice and refreshes the running idle follow immediately. */
+    public void setFollowTarget(dev.friendai.agent.chat.FollowTargetSetting setting) {
+        var server = level().getServer();
+        if (server == null || ownerUuid == null || companionId == null) return;
+        autoRegroupLeader = null;
+        ServerRuntimeRegistry.getOrCreate(server).companionLife().setFollowTarget(ownerUuid, companionId, setting);
+        executionCoordinator.refreshDefaultFollow();
+    }
+
+    /** Marks the assigning leader as this worker's idle regroup target after successful delegated work. */
+    public void setAutoRegroupLeader(dev.friendai.foundation.companion.CompanionId leader) {
+        if (leader == null
+                || leader.equals(companionId)
+                || explicitFollowTarget().isPresent()) return;
+        autoRegroupLeader = leader;
+        executionCoordinator.refreshDefaultFollow();
+    }
+
+    /** Clears a transient automatic regroup target; explicit owner choices are never touched. */
+    public void clearAutoRegroup() {
+        if (autoRegroupLeader == null) return;
+        autoRegroupLeader = null;
+        executionCoordinator.refreshDefaultFollow();
+    }
+
+    public dev.friendai.foundation.companion.CompanionId autoRegroupLeader() {
+        return autoRegroupLeader;
+    }
+
+    /**
+     * The idle follow target this companion should use beyond the legacy owner switch, or empty when the ordinary
+     * owner-follow fallback applies. A named target that was retired or became self clears the stale choice; the
+     * leader role resolves live and a promoted leader stays put instead of following itself.
+     */
+    public java.util.Optional<dev.friendai.agent.chat.FollowTargetSetting> defaultFollowTarget() {
+        var server = level().getServer();
+        if (server == null || ownerUuid == null || companionId == null) return java.util.Optional.empty();
+        var runtime = ServerRuntimeRegistry.getOrCreate(server);
+        var roster = runtime.companions().roster().roster();
+        var explicit = runtime.companionLife().followTargetChoice(ownerUuid, companionId);
+        if (explicit.isPresent()) {
+            var setting = explicit.get();
+            if (setting.mode() == dev.friendai.agent.chat.FollowTargetSetting.Mode.NAMED) {
+                if (companionId.equals(setting.companion()) || !roster.live(setting.companion())) {
+                    runtime.companionLife().setFollowTarget(ownerUuid, companionId, null);
+                    return java.util.Optional.empty();
+                }
+            } else if (setting.mode() == dev.friendai.agent.chat.FollowTargetSetting.Mode.LEADER) {
+                var leader = roster.primaryId(ownerUuid);
+                if (leader.isEmpty() || leader.get().equals(companionId)) {
+                    return java.util.Optional.of(dev.friendai.agent.chat.FollowTargetSetting.STAY_SETTING);
+                }
+            }
+            return java.util.Optional.of(setting);
+        }
+        if (autoRegroupLeader != null) {
+            if (companionId.equals(autoRegroupLeader)
+                    || !autoRegroupLeader.equals(roster.primaryId(ownerUuid).orElse(null))
+                    || FollowTargets.createsCycle(
+                            runtime,
+                            ownerUuid,
+                            companionId,
+                            dev.friendai.agent.chat.FollowTargetSetting.named(autoRegroupLeader))) {
+                autoRegroupLeader = null;
+                return java.util.Optional.empty();
+            }
+            return java.util.Optional.of(dev.friendai.agent.chat.FollowTargetSetting.named(autoRegroupLeader));
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** Whether the idle follow may start for an explicit or automatic target, keeping free-time and combat rules. */
+    public boolean mayFollowChosenTarget() {
+        var server = level().getServer();
+        if (server == null || ownerUuid == null) return true;
+        var runtime = ServerRuntimeRegistry.getOrCreate(server);
+        var cfg = runtime.config();
+        boolean inCombat =
+                getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE;
+        return dev.friendai.agent.autonomy.DefaultActivityPolicy.shouldFollow(
+                runtime.freeTime().state(ownerUuid),
+                cfg.autonomy.toSettings(),
+                dev.friendai.agent.turn.AgentSettings.Autonomy.parse(cfg.agent.autonomy),
+                true,
+                executionCoordinator.busyWithOther() || executionCoordinator.ownerWorkQueued(),
+                inCombat);
     }
 
     public CombatController combatController() {

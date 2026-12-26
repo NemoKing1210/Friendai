@@ -128,7 +128,8 @@ public final class CompanionSnapshotProtocolCodec {
                 snapshot.holdReason() == null ? "" : snapshot.holdReason(),
                 snapshot.turnPhase() == null ? "" : snapshot.turnPhase(),
                 snapshot.target(),
-                snapshot.pendingPlan() == null ? dev.friendai.agent.plan.PendingPlanView.NONE : snapshot.pendingPlan());
+                snapshot.pendingPlan() == null ? dev.friendai.agent.plan.PendingPlanView.NONE : snapshot.pendingPlan(),
+                snapshot.followTarget() == null ? "" : snapshot.followTarget());
     }
 
     private static void validate(CompanionSnapshotView snapshot) {
@@ -158,6 +159,7 @@ public final class CompanionSnapshotProtocolCodec {
         text(snapshot.companionName(), 512);
         text(snapshot.provider(), 512);
         text(snapshot.model(), 512);
+        text(snapshot.followTarget(), 160);
         text(snapshot.currentTask(), 2_000);
         for (TaskRecord row : snapshot.history()) {
             if (row == null) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);

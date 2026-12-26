@@ -1,6 +1,7 @@
 package dev.friendai.server.net;
 
 import com.google.gson.JsonObject;
+import dev.friendai.agent.chat.FollowTargetSetting;
 import dev.friendai.common.Components;
 import dev.friendai.debug.DebugAccess;
 import dev.friendai.entity.CompanionEntity;
@@ -232,6 +233,15 @@ public final class CompanionRequestHandler {
         } else if (request instanceof ControlRequest.SetFollowMode toggle) {
             if (target == null ? companions.loadedForOwner(owner).isEmpty() : shown.isEmpty()) return;
             runtime.companionLife().setFollowMode(owner, toggle.enabled());
+            shown.ifPresent(CompanionEntity::clearAutoRegroup);
+        } else if (request instanceof ControlRequest.SetFollowTarget followTarget) {
+            if (shown.isEmpty()) {
+                player.sendSystemMessage(Component.translatable("friendai.menu.no_companion"));
+                return;
+            }
+            if (!applyFollowTarget(runtime, owner, shown.get(), followTarget.target())) {
+                player.sendSystemMessage(Component.translatable("friendai.menu.settings.follow_target.invalid"));
+            }
         } else if (request instanceof ControlRequest.ToggleOutline) {
             // The switch is owner-level: flip the stored preference and mirror it to every loaded body of the owner,
             // including siblings the menu is not currently on.
@@ -435,6 +445,80 @@ public final class CompanionRequestHandler {
         return runtime.protocolConnections().menuOpenCoalescer().mayBuild(kind, owner, server.getTickCount());
     }
 
+    /** Applies an explicit follow target or cycles to the next eligible choice, refusing stale or cyclic ones. */
+    private static boolean applyFollowTarget(
+            ServerRuntime runtime, UUID owner, CompanionEntity body, String requested) {
+        CompanionId self = body.companionId().orElse(null);
+        if (self == null) return false;
+        var roster = runtime.companions().roster().roster();
+        FollowTargetSetting desired;
+        if (requested.equalsIgnoreCase("next")) {
+            desired = nextFollowTarget(runtime, owner, self, roster, body);
+        } else {
+            desired = FollowTargetSetting.parse(requested).orElse(null);
+        }
+        if (desired == null || !validFollowTarget(runtime, owner, self, roster, desired)) return false;
+        body.setFollowTarget(desired);
+        return true;
+    }
+
+    private static FollowTargetSetting nextFollowTarget(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionId self,
+            dev.friendai.foundation.companion.CompanionRoster roster,
+            CompanionEntity body) {
+        List<FollowTargetSetting> options = new java.util.ArrayList<>();
+        options.add(FollowTargetSetting.OWNER_SETTING);
+        if (roster.primaryId(owner).filter(id -> !id.equals(self)).isPresent()) {
+            options.add(FollowTargetSetting.LEADER_SETTING);
+        }
+        options.add(FollowTargetSetting.STAY_SETTING);
+        for (var entry : roster.page(owner, Optional.empty(), 256).entries()) {
+            if (entry.state() == dev.friendai.foundation.companion.CompanionRoster.State.RETIRED
+                    || entry.id().equals(self)) continue;
+            options.add(FollowTargetSetting.named(entry.id()));
+        }
+        List<FollowTargetSetting> valid = options.stream()
+                .filter(option -> validFollowTarget(runtime, owner, self, roster, option))
+                .toList();
+        if (valid.isEmpty()) return null;
+        FollowTargetSetting current = runtime.companionLife()
+                .followTargetChoice(owner, self)
+                .orElse(body.followMode() ? FollowTargetSetting.OWNER_SETTING : FollowTargetSetting.STAY_SETTING);
+        int at = valid.indexOf(current);
+        return valid.get((at + 1 + valid.size()) % valid.size());
+    }
+
+    private static boolean validFollowTarget(
+            ServerRuntime runtime,
+            UUID owner,
+            CompanionId self,
+            dev.friendai.foundation.companion.CompanionRoster roster,
+            FollowTargetSetting setting) {
+        if (runtime == null || owner == null || self == null || setting == null) return false;
+        switch (setting.mode()) {
+            case OWNER, STAY -> {
+                return true;
+            }
+            case LEADER -> {
+                CompanionId leader = roster.primaryId(owner).orElse(null);
+                if (leader == null || leader.equals(self)) return false;
+            }
+            case NAMED -> {
+                CompanionId target = setting.companion();
+                if (target == null || target.equals(self)) return false;
+                var entry = roster.entry(target).orElse(null);
+                if (entry == null
+                        || !owner.equals(entry.owner())
+                        || entry.state() == dev.friendai.foundation.companion.CompanionRoster.State.RETIRED) {
+                    return false;
+                }
+            }
+        }
+        return !dev.friendai.features.navigation.minecraft.FollowTargets.createsCycle(runtime, owner, self, setting);
+    }
+
     private static DebugAccess.Action accessAction(ClientRequest request) {
         if (request instanceof ControlRequest.Subscribe || request instanceof ControlRequest.Unsubscribe)
             return DebugAccess.Action.VIEW_STATUS;
@@ -452,7 +536,8 @@ public final class CompanionRequestHandler {
         if (request instanceof ControlRequest.Rename) return DebugAccess.Action.RENAME;
         if (request instanceof ControlRequest.SetAutoRespawn) return DebugAccess.Action.SET_AUTO_RESPAWN;
         if (request instanceof ControlRequest.SetCreativeMode) return DebugAccess.Action.SET_CREATIVE_MODE;
-        if (request instanceof ControlRequest.SetFollowMode) return DebugAccess.Action.SET_FOLLOW_MODE;
+        if (request instanceof ControlRequest.SetFollowMode || request instanceof ControlRequest.SetFollowTarget)
+            return DebugAccess.Action.SET_FOLLOW_MODE;
         if (request instanceof ControlRequest.ToggleOutline) return DebugAccess.Action.TOGGLE_OUTLINE;
         if (request instanceof ControlRequest.FreeTimeToggle) return DebugAccess.Action.SET_FREE_TIME;
         if (request instanceof ControlRequest.SendChat) return DebugAccess.Action.SEND_MESSAGE;

@@ -67,8 +67,13 @@ public final class MovementTools implements FeatureToolContributor {
                             FollowChoice choice = followTarget(c, a);
                             if (choice == null) {
                                 c.setFollowMode(true);
+                                c.setFollowTarget(dev.friendai.agent.chat.FollowTargetSetting.OWNER_SETTING);
                                 return new FollowTask(false);
                             }
+                            c.setFollowTarget(
+                                    choice.leaderRole()
+                                            ? dev.friendai.agent.chat.FollowTargetSetting.LEADER_SETTING
+                                            : dev.friendai.agent.chat.FollowTargetSetting.named(choice.id()));
                             return new FollowTask(false, choice.id(), choice.leaderRole());
                         },
                         false,

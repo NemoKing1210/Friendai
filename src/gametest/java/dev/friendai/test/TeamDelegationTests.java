@@ -40,6 +40,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 /** Crew talk, leader delegation, the team status view and a leader stop, isolated from the crew-order fixtures. */
 public class TeamDelegationTests {
@@ -4035,6 +4036,138 @@ public class TeamDelegationTests {
         } catch (java.io.IOException failure) {
             h.fail("scenario report: " + failure.getMessage());
         }
+    }
+
+    /**
+     * A worker without an explicit owner follow choice regroups with the assigning leader after successful delegated
+     * work, finishes other queued work first, keeps an explicit owner choice, and never auto-regroups after a failed,
+     * cancelled or owner-stopped assignment.
+     */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void delegatedWorkerAutoRegroupsWithLeaderAfterVerifiedWork(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "auto-regroup", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "Worker").body().orElseThrow();
+        dev.friendai.foundation.companion.CompanionId leaderId =
+                leader.companionId().orElseThrow();
+        worker.inventory().setItem(0, new ItemStack(Items.BIRCH_LOG, 3));
+        leader.teleportTo(
+                h.absoluteVec(new Vec3(11.5, 2.0, 11.5)).x,
+                h.absoluteVec(new Vec3(11.5, 2.0, 11.5)).y,
+                h.absoluteVec(new Vec3(11.5, 2.0, 11.5)).z);
+        worker.teleportTo(
+                h.absoluteVec(new Vec3(5.5, 2.0, 8.5)).x,
+                h.absoluteVec(new Vec3(5.5, 2.0, 8.5)).y,
+                h.absoluteVec(new Vec3(5.5, 2.0, 8.5)).z);
+        JsonObject inner = new JsonObject();
+        inner.addProperty("item", "minecraft:birch_log");
+        inner.addProperty("count", 2);
+        ToolResult assigned = run(runtime, leader, "assign_task", assignArgs("Worker", "obtain_item", inner), owner);
+        h.assertFalse(assigned.error(), assigned.content());
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            worker.executionCoordinator().tick();
+            if (phase[0] == 0) {
+                if (!leaderId.equals(worker.autoRegroupLeader())) {
+                    h.assertTrue(false, "waiting for the verified delegated job to set regroup");
+                    return;
+                }
+                h.assertTrue(worker.explicitFollowTarget().isEmpty(), "no explicit owner choice was stored");
+                // Another queued job runs before the idle regroup follow.
+                worker.executionCoordinator()
+                        .enqueue(
+                                new dev.friendai.execution.queue.QueuedStep(
+                                        "wait",
+                                        new JsonObject(),
+                                        null,
+                                        List.of(),
+                                        dev.friendai.execution.queue.GuardAction.WAIT,
+                                        dev.friendai.execution.queue.FailurePolicy.ASK,
+                                        1,
+                                        List.of(),
+                                        owner.getUUID(),
+                                        false),
+                                context -> new dev.friendai.features.interaction.minecraft.task.WaitTask(30));
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for the queued job to run first");
+                return;
+            }
+            if (phase[0] == 1) {
+                if (!"wait"
+                        .equals(
+                                worker.currentTask() == null
+                                        ? ""
+                                        : worker.currentTask().type())) {
+                    h.assertTrue(false, "waiting for the queued job to take the body");
+                    return;
+                }
+                h.assertTrue(leaderId.equals(worker.autoRegroupLeader()), "regroup survives queued work");
+                phase[0] = 2;
+                h.assertTrue(false, "waiting for queued work to finish and regroup follow to start");
+                return;
+            }
+            if (phase[0] == 2) {
+                var follow =
+                        worker.currentTask() instanceof dev.friendai.features.navigation.minecraft.task.FollowTask f
+                                ? f
+                                : null;
+                if (follow == null || !leaderId.equals(follow.targetCompanion())) {
+                    h.assertTrue(false, "waiting for the worker to follow the assigning leader");
+                    return;
+                }
+                // An owner stop clears the automatic regroup target.
+                worker.executionCoordinator().stop("owner stop");
+                h.assertTrue(worker.autoRegroupLeader() == null, "an owner stop clears auto regroup");
+                // An explicit owner choice is kept across later delegated work.
+                worker.setFollowTarget(dev.friendai.agent.chat.FollowTargetSetting.OWNER_SETTING);
+                ToolResult second =
+                        run(runtime, leader, "assign_task", assignArgs("Worker", "obtain_item", inner), owner);
+                h.assertFalse(second.error(), second.content());
+                phase[0] = 3;
+                h.assertTrue(false, "waiting for the second verified delegated job");
+                return;
+            }
+            if (phase[0] == 3) {
+                if (!runtime.coordination().teamOutcomes(owner.getUUID()).isEmpty()
+                        && worker.executionCoordinator().queue().jobs().stream()
+                                .anyMatch(job -> !JobQueue.terminal(job))) {
+                    h.assertTrue(false, "waiting for the second delegated job to settle");
+                    return;
+                }
+                h.assertValueEqual(
+                        worker.explicitFollowTarget().orElse(null),
+                        dev.friendai.agent.chat.FollowTargetSetting.OWNER_SETTING,
+                        "the explicit owner choice remains");
+                h.assertTrue(worker.autoRegroupLeader() == null, "explicit choice blocks automatic regroup");
+                // A failed delegated job never sets automatic regroup.
+                worker.setFollowTarget(null);
+                JsonObject missing = new JsonObject();
+                missing.addProperty("block", "minecraft:stone");
+                BlockPos target = h.absolutePos(new BlockPos(6, 2, 8));
+                missing.addProperty("x", target.getX());
+                missing.addProperty("y", target.getY());
+                missing.addProperty("z", target.getZ());
+                ToolResult failing =
+                        run(runtime, leader, "assign_task", assignArgs("Worker", "place_block", missing), owner);
+                h.assertFalse(failing.error(), failing.content());
+                phase[0] = 4;
+                h.assertTrue(false, "waiting for the failing delegated job to settle");
+                return;
+            }
+            if (phase[0] == 4) {
+                if (worker.executionCoordinator().queue().jobs().stream().anyMatch(job -> !JobQueue.terminal(job))) {
+                    h.assertTrue(false, "waiting for the failing job to settle");
+                    return;
+                }
+                h.assertTrue(worker.autoRegroupLeader() == null, "a failed delegated job never sets automatic regroup");
+                phase[0] = 5;
+            }
+        });
     }
 
     private static JsonObject waitArgs(int seconds) {

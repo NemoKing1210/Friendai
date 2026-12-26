@@ -26,6 +26,7 @@ public final class CompanionLifeData extends SavedData {
      * @param followMode the owner's follow switch; empty until they make the choice, so the config default applies
      * @param companionRespawns per-companion checkpoints keyed by the logical companion id, falling back to the shared
      *     {@code respawnPoint} for older saves and pre-roster companions
+     * @param companionFollowTargets per-companion owner follow-target choices keyed by the logical companion id
      */
     private record OwnerState(
             boolean autoRespawn,
@@ -33,7 +34,8 @@ public final class CompanionLifeData extends SavedData {
             boolean creativeMode,
             Optional<Boolean> followMode,
             boolean outline,
-            Map<String, String> companionRespawns) {
+            Map<String, String> companionRespawns,
+            Map<String, String> companionFollowTargets) {
         static final Codec<OwnerState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                         Codec.BOOL.optionalFieldOf("autoRespawn", true).forGetter(OwnerState::autoRespawn),
                         Codec.STRING.optionalFieldOf("respawnPoint", "").forGetter(OwnerState::respawnPoint),
@@ -42,11 +44,15 @@ public final class CompanionLifeData extends SavedData {
                         Codec.BOOL.optionalFieldOf("outline", false).forGetter(OwnerState::outline),
                         Codec.unboundedMap(Codec.STRING, Codec.STRING)
                                 .optionalFieldOf("companionRespawns", Map.of())
-                                .forGetter(OwnerState::companionRespawns))
+                                .forGetter(OwnerState::companionRespawns),
+                        Codec.unboundedMap(Codec.STRING, Codec.STRING)
+                                .optionalFieldOf("companionFollowTargets", Map.of())
+                                .forGetter(OwnerState::companionFollowTargets))
                 .apply(instance, OwnerState::new));
 
         OwnerState {
             companionRespawns = companionRespawns == null ? Map.of() : Map.copyOf(companionRespawns);
+            companionFollowTargets = companionFollowTargets == null ? Map.of() : Map.copyOf(companionFollowTargets);
         }
     }
 
@@ -76,7 +82,7 @@ public final class CompanionLifeData extends SavedData {
     }
 
     private OwnerState state(UUID owner) {
-        return owners.getOrDefault(owner, new OwnerState(true, "", false, Optional.empty(), false, Map.of()));
+        return owners.getOrDefault(owner, new OwnerState(true, "", false, Optional.empty(), false, Map.of(), Map.of()));
     }
 
     public Optional<RespawnPoint> respawnPoint(UUID owner) {
@@ -135,7 +141,8 @@ public final class CompanionLifeData extends SavedData {
                             current.creativeMode(),
                             current.followMode(),
                             current.outline(),
-                            current.companionRespawns()));
+                            current.companionRespawns(),
+                            current.companionFollowTargets()));
             setDirty();
         }
     }
@@ -152,7 +159,8 @@ public final class CompanionLifeData extends SavedData {
                             current.creativeMode(),
                             current.followMode(),
                             current.outline(),
-                            current.companionRespawns()));
+                            current.companionRespawns(),
+                            current.companionFollowTargets()));
             setDirty();
         }
     }
@@ -185,7 +193,8 @@ public final class CompanionLifeData extends SavedData {
                         current.creativeMode(),
                         current.followMode(),
                         current.outline(),
-                        points));
+                        points,
+                        current.companionFollowTargets()));
         setDirty();
     }
 
@@ -197,7 +206,8 @@ public final class CompanionLifeData extends SavedData {
     /** @param enabled whether the companion walks to its owner on its own initiative */
     public void setFollowMode(UUID owner, boolean enabled) {
         OwnerState current = state(owner);
-        if (!current.followMode().equals(Optional.of(enabled))) {
+        if (!current.followMode().equals(Optional.of(enabled))
+                || !current.companionFollowTargets().isEmpty()) {
             owners.put(
                     owner,
                     new OwnerState(
@@ -206,7 +216,8 @@ public final class CompanionLifeData extends SavedData {
                             current.creativeMode(),
                             Optional.of(enabled),
                             current.outline(),
-                            current.companionRespawns()));
+                            current.companionRespawns(),
+                            Map.of()));
             setDirty();
         }
     }
@@ -222,7 +233,8 @@ public final class CompanionLifeData extends SavedData {
                             enabled,
                             current.followMode(),
                             current.outline(),
-                            current.companionRespawns()));
+                            current.companionRespawns(),
+                            current.companionFollowTargets()));
             setDirty();
         }
     }
@@ -243,8 +255,44 @@ public final class CompanionLifeData extends SavedData {
                             current.creativeMode(),
                             current.followMode(),
                             enabled,
-                            current.companionRespawns()));
+                            current.companionRespawns(),
+                            current.companionFollowTargets()));
             setDirty();
         }
+    }
+
+    /** The owner's follow target for one logical companion, when they chose one. */
+    public Optional<dev.friendai.agent.chat.FollowTargetSetting> followTargetChoice(
+            UUID owner, dev.friendai.foundation.companion.CompanionId companion) {
+        if (owner == null || companion == null) return Optional.empty();
+        return dev.friendai.agent.chat.FollowTargetSetting.parse(
+                state(owner).companionFollowTargets().get(companion.toString()));
+    }
+
+    /** Stores or clears one logical companion's owner-chosen follow target, leaving siblings untouched. */
+    public void setFollowTarget(
+            UUID owner,
+            dev.friendai.foundation.companion.CompanionId companion,
+            dev.friendai.agent.chat.FollowTargetSetting setting) {
+        if (owner == null || companion == null) return;
+        OwnerState current = state(owner);
+        String key = companion.toString();
+        String next = setting == null ? "" : setting.encode();
+        String previous = current.companionFollowTargets().getOrDefault(key, "");
+        if (next.equals(previous)) return;
+        Map<String, String> targets = new HashMap<>(current.companionFollowTargets());
+        if (next.isEmpty()) targets.remove(key);
+        else targets.put(key, next);
+        owners.put(
+                owner,
+                new OwnerState(
+                        current.autoRespawn(),
+                        current.respawnPoint(),
+                        current.creativeMode(),
+                        current.followMode(),
+                        current.outline(),
+                        current.companionRespawns(),
+                        targets));
+        setDirty();
     }
 }

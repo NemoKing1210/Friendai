@@ -41,6 +41,7 @@ final class SettingsTab extends StatefulMenuTab {
     private Setting autoRespawn;
     private Setting freeTime;
     private Setting followMode;
+    private Setting followTarget;
     private Setting outline;
     private Setting movementDebug;
     private Setting actionDebug;
@@ -100,6 +101,12 @@ final class SettingsTab extends StatefulMenuTab {
                 "friendai.menu.settings.follow.desc",
                 Ui.ACCENT,
                 this::toggleFollowMode);
+        followTarget = setting(
+                host,
+                "friendai.menu.settings.follow_target.title",
+                "friendai.menu.settings.follow_target.desc",
+                Ui.ACCENT,
+                () -> CompanionRequests.send(new ControlRequest.SetFollowTarget("next")));
         movementDebug = setting(
                 host,
                 "friendai.menu.settings.movement_debug.title",
@@ -118,7 +125,8 @@ final class SettingsTab extends StatefulMenuTab {
                 "friendai.menu.settings.outline.desc",
                 Ui.ACCENT,
                 OutlineKeybind::toggle);
-        all = List.of(creativeMode, autoRespawn, freeTime, followMode, outline, movementDebug, actionDebug);
+        all = List.of(
+                creativeMode, autoRespawn, freeTime, followMode, followTarget, outline, movementDebug, actionDebug);
         tick();
     }
 
@@ -227,6 +235,14 @@ final class SettingsTab extends StatefulMenuTab {
         apply(followMode, snapshot.map(CompanionSnapshot::followMode).orElse(false), connected && present);
         followMode.status = null;
 
+        followTarget.visible = present;
+        followTarget.enabled = connected && present;
+        followTarget.button.active = connected && present;
+        String targetToken = snapshot.map(CompanionSnapshot::followTarget).orElse("");
+        followTarget.button.setMessage(followTargetLabel(targetToken));
+        followTarget.button.setStatus(Ui.ACCENT);
+        followTarget.status = null;
+
         // Stored with this world's companion, like the other switches on this tab, so it never follows the player
         // into another save or server.
         outline.visible = present;
@@ -249,6 +265,22 @@ final class SettingsTab extends StatefulMenuTab {
 
         layout();
         followFocus();
+    }
+
+    private static Component followTargetLabel(String token) {
+        if (token == null) token = "";
+        if (token.startsWith("companion:")) {
+            int separator = token.indexOf('|');
+            String name = separator >= 0 && separator + 1 < token.length()
+                    ? token.substring(separator + 1)
+                    : token.substring("companion:".length());
+            return Component.literal(name.isBlank() ? "?" : name);
+        }
+        return switch (token) {
+            case "leader" -> Component.translatable("friendai.menu.settings.follow_target.leader");
+            case "stay" -> Component.translatable("friendai.menu.settings.follow_target.stay");
+            default -> Component.translatable("friendai.menu.settings.follow_target.owner");
+        };
     }
 
     private static void apply(Setting setting, boolean on, boolean enabled) {

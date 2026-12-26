@@ -46,7 +46,91 @@ public record CompanionSnapshotView(
         String holdReason,
         String turnPhase,
         Target target,
-        PendingPlanView pendingPlan) {
+        PendingPlanView pendingPlan,
+        String followTarget) {
+    /** Compatibility shape before the follow target, keeping older callers unchanged. */
+    public CompanionSnapshotView(
+            boolean present,
+            boolean operator,
+            String companionName,
+            String provider,
+            String model,
+            boolean thinking,
+            String currentTask,
+            List<TaskRecord> history,
+            List<LogEntry> newLog,
+            String perception,
+            List<String> toolNames,
+            Vitals vitals,
+            List<QueueItem> queue,
+            boolean autoRespawn,
+            boolean autoRespawnAvailable,
+            boolean creativeMode,
+            boolean creativeModeAvailable,
+            boolean freeTimeOn,
+            String freeTimeActivity,
+            boolean freeTimeWaiting,
+            boolean followMode,
+            String freeTimeNext,
+            String freeTimeBudget,
+            String freeTimeLast,
+            String freeTimePlannerModel,
+            String bondTier,
+            List<String> bondReasons,
+            String goalText,
+            List<String> goalCriteria,
+            List<String> goalUnmet,
+            boolean workPaused,
+            long goalId,
+            String currentPhase,
+            String routine,
+            boolean outline,
+            String holdReason,
+            String turnPhase,
+            Target target,
+            PendingPlanView pendingPlan) {
+        this(
+                present,
+                operator,
+                companionName,
+                provider,
+                model,
+                thinking,
+                currentTask,
+                history,
+                newLog,
+                perception,
+                toolNames,
+                vitals,
+                queue,
+                autoRespawn,
+                autoRespawnAvailable,
+                creativeMode,
+                creativeModeAvailable,
+                freeTimeOn,
+                freeTimeActivity,
+                freeTimeWaiting,
+                followMode,
+                freeTimeNext,
+                freeTimeBudget,
+                freeTimeLast,
+                freeTimePlannerModel,
+                bondTier,
+                bondReasons,
+                goalText,
+                goalCriteria,
+                goalUnmet,
+                workPaused,
+                goalId,
+                currentPhase,
+                routine,
+                outline,
+                holdReason,
+                turnPhase,
+                target,
+                pendingPlan,
+                "");
+    }
 
     /** The snapshot shape used by peers without the target capability. */
     public CompanionSnapshotView(
@@ -436,6 +520,7 @@ public record CompanionSnapshotView(
         routine = routine == null ? "" : routine;
         holdReason = holdReason == null ? "" : holdReason;
         turnPhase = turnPhase == null ? "" : turnPhase;
+        followTarget = followTarget == null ? "" : followTarget;
     }
 
     /** The shown roster identity, and the request that selected it for this connection. */

@@ -1997,6 +1997,152 @@ public class CompanionSiblingTests {
         });
     }
 
+    /**
+     * The companion menu sets each body's own follow target, persists it across its ordinary work, moves each body
+     * toward its distinct target, tracks a promoted leader, stops on stay and refuses self targets and cycles.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1400)
+    public void menuFollowTargetsSetDistinctTargetsAndRefuseSelfCyclesAndStay(GameTestHelper h) {
+        int floor = 188;
+        GameTestSupport.platformAt(h, floor, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "menu-target-owner", 2, floor + 1, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = runtime(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        String tag = owner.getUUID().toString().substring(0, 4);
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity followerA = manager.create(owner, "MA-" + tag).body().orElseThrow();
+        CompanionEntity followerB = manager.create(owner, "MB-" + tag).body().orElseThrow();
+        String followerAName = followerA.getName().getString();
+        String followerBName = followerB.getName().getString();
+        CompanionId leaderId = leader.companionId().orElseThrow();
+        CompanionId aId = followerA.companionId().orElseThrow();
+        CompanionId bId = followerB.companionId().orElseThrow();
+        placeAt(h, leader, 10.5, floor + 1, 10.5);
+        placeAt(h, followerA, 5.5, floor + 1, 8.5);
+        placeAt(h, followerB, 2.5, floor + 1, 12.5);
+        Vec3 startA = h.absoluteVec(new Vec3(5.5, floor + 1, 8.5));
+        Vec3 startB = h.absoluteVec(new Vec3(2.5, floor + 1, 12.5));
+        runtime.sessions().debug().subscribe(owner.getUUID());
+
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), aId);
+        TestMenuRequests.handle(owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("leader"));
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), bId);
+        TestMenuRequests.handle(
+                owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("companion:" + aId));
+        h.assertValueEqual(
+                followerA.explicitFollowTarget().orElse(null),
+                dev.friendai.agent.chat.FollowTargetSetting.LEADER_SETTING,
+                "follower A follows the leader role");
+        h.assertValueEqual(
+                followerB.explicitFollowTarget().orElse(null),
+                dev.friendai.agent.chat.FollowTargetSetting.named(aId),
+                "follower B follows the named companion");
+        h.assertValueEqual(
+                dev.friendai.server.net.SnapshotBuilder.build(runtime, owner, aId, 0)
+                        .followTarget(),
+                "leader",
+                "the menu snapshot shows the leader selection");
+        h.assertTrue(
+                dev.friendai.server.net.SnapshotBuilder.build(runtime, owner, bId, 0)
+                        .followTarget()
+                        .startsWith("companion:" + aId + "|" + followerAName),
+                "the menu snapshot names the selected companion");
+
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            if (phase[0] == 0) {
+                FollowTask aTask = activeFollow(followerA);
+                FollowTask bTask = activeFollow(followerB);
+                if (aTask == null || bTask == null) {
+                    h.assertTrue(
+                            false,
+                            "waiting for both default follow tasks: A=" + followerA.currentTask() + " B="
+                                    + followerB.currentTask());
+                    return;
+                }
+                h.assertTrue(aTask.leaderRole(), "A tracks the leader role");
+                h.assertTrue(
+                        !bTask.leaderRole() && aId.equals(bTask.targetCompanion()), "B follows the named companion A");
+                // Moving the leader away makes A walk toward it and B follow the moving A.
+                placeAt(h, leader, 12.5, floor + 1, 2.5);
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for both followers to move");
+                return;
+            }
+            if (phase[0] == 1) {
+                double aMoved = followerA.position().distanceTo(startA);
+                double bMoved = followerB.position().distanceTo(startB);
+                if (aMoved < 1.0 || bMoved < 0.5) {
+                    h.assertTrue(
+                            false, "waiting for both followers to walk: A moved " + aMoved + ", B moved " + bMoved);
+                    return;
+                }
+                runtime.debugStream().selectCompanion(runtime, owner.getUUID(), bId);
+                TestMenuRequests.handle(
+                        owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("stay"));
+                h.assertValueEqual(
+                        followerB.explicitFollowTarget().orElse(null),
+                        dev.friendai.agent.chat.FollowTargetSetting.STAY_SETTING,
+                        "B's explicit stay choice is stored");
+                manager.promote(owner.getUUID(), bId);
+                placeAt(h, followerB, 12.5, floor + 1, 12.5);
+                phase[0] = 2;
+                h.assertTrue(false, "waiting for the stayed promoted leader and A's new leader target");
+                return;
+            }
+            if (phase[0] == 2) {
+                FollowTask aTask = activeFollow(followerA);
+                boolean bFollows = activeFollow(followerB) != null;
+                if (bFollows || aTask == null || !aTask.leaderRole()) {
+                    h.assertTrue(
+                            false,
+                            "waiting for A's leader-role follow and B's stay: aTask=" + aTask + " bFollows="
+                                    + bFollows);
+                    return;
+                }
+                if (followerA.position().distanceTo(followerB.position()) > 5.0) {
+                    h.assertTrue(false, "waiting for A to walk toward the promoted leader");
+                    return;
+                }
+                // Self target and a cycle through B -> A are refused; each keeps its previous choice.
+                runtime.debugStream().selectCompanion(runtime, owner.getUUID(), aId);
+                TestMenuRequests.handle(
+                        owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("companion:" + aId));
+                h.assertValueEqual(
+                        followerA.explicitFollowTarget().orElse(null),
+                        dev.friendai.agent.chat.FollowTargetSetting.LEADER_SETTING,
+                        "a self target is refused and A keeps the leader role");
+                runtime.debugStream().selectCompanion(runtime, owner.getUUID(), bId);
+                TestMenuRequests.handle(
+                        owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("companion:" + aId));
+                h.assertValueEqual(
+                        followerB.explicitFollowTarget().orElse(null),
+                        dev.friendai.agent.chat.FollowTargetSetting.STAY_SETTING,
+                        "a follow cycle A -> B -> A is refused and B keeps stay; leaderId=" + leaderId);
+                // Choices survive an ordinary work stop and a fresh default-follow activation.
+                followerA.executionCoordinator().stop("simulated reload");
+                followerB.executionCoordinator().stop("simulated reload");
+                runtime.sessions().debug().unsubscribe(owner.getUUID());
+                phase[0] = 3;
+                h.assertTrue(
+                        false,
+                        "waiting for the stored leader choice to restart default follow; names A=" + followerAName
+                                + " B=" + followerBName);
+                return;
+            }
+            if (phase[0] == 3) {
+                FollowTask restored = activeFollow(followerA);
+                h.assertTrue(
+                        restored != null && restored.leaderRole(),
+                        "the stored leader-role choice restarts after reload");
+                FollowTask stayed = activeFollow(followerB);
+                h.assertTrue(stayed == null, "B's stored stay keeps it from following again");
+                phase[0] = 4;
+            }
+        });
+    }
+
     private static void placeAt(GameTestHelper h, CompanionEntity body, double x, double y, double z) {
         Vec3 at = h.absoluteVec(new Vec3(x, y, z));
         body.teleportTo(at.x, at.y, at.z);

@@ -3053,6 +3053,13 @@ public final class ServerCoordination {
         } else if (unfinished && recover(run, key, settled)) {
             return true;
         }
+        if (unfinished) {
+            if (run.delegated) {
+                runtime.companions().findById(worker).ifPresent(CompanionEntity::clearAutoRegroup);
+            }
+        } else {
+            maybeAutoRegroupAfterDelegation(run, worker, disposition, settled);
+        }
         if (!run.unassignedTargets.isEmpty() && run.pending.isEmpty()) {
             issueNextWave(run, clock());
         }
@@ -3061,6 +3068,46 @@ public final class ServerCoordination {
             finish(run);
         }
         return true;
+    }
+
+    /**
+     * After a delegated assignment succeeds, a worker without an explicit owner choice regroups with the assigning
+     * leader while idle. The leader must still hold that role, the worker must be free to follow, and an explicit
+     * target or a possible follow cycle keeps the worker's own choice.
+     */
+    private void maybeAutoRegroupAfterDelegation(
+            TeamRun run, CompanionId worker, TaskDisposition disposition, List<TeamAssignment.Outcome> settled) {
+        if (run == null
+                || !run.delegated
+                || run.speaker == null
+                || worker == null
+                || worker.equals(run.speaker)
+                || disposition != TaskDisposition.SUCCESS) {
+            return;
+        }
+        CompanionEntity body = runtime.companions().findById(worker).orElse(null);
+        if (body == null || !body.isAlive() || body.isRemoved()) return;
+        boolean allComplete = settled.stream().noneMatch(outcome -> outcome.blocked() || !outcome.complete());
+        if (!allComplete) {
+            body.clearAutoRegroup();
+            return;
+        }
+        if (body.explicitFollowTarget().isPresent()) return;
+        ExecutionCoordinator runner = body.executionCoordinator();
+        if (runner.stoppedByOrder()
+                || runner.paused()
+                || runner.suspended()
+                || !runner.holdReason().isEmpty()) {
+            return;
+        }
+        CompanionId leader =
+                runtime.companions().roster().roster().primaryId(run.owner).orElse(null);
+        if (!run.speaker.equals(leader)) return;
+        if (dev.friendai.features.navigation.minecraft.FollowTargets.createsCycle(
+                runtime, run.owner, worker, dev.friendai.agent.chat.FollowTargetSetting.named(run.speaker))) {
+            return;
+        }
+        body.setAutoRegroupLeader(run.speaker);
     }
 
     /** Stops the other jobs of one failed slice and records their refs as blocked outcomes. */

@@ -6,6 +6,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+## [0.494.0] - 2026-12-26
+
+### Added
+- The companion menu now lets you choose a per-companion follow target: you, the crew leader, a named teammate, or stay. The choice survives ordinary work and reloads, tracks leader promotions, refuses self-targets and follow cycles, and a worker without an explicit choice regroups with the leader that delegated its completed job.
+
 ## [0.493.0] - 2026-12-26
 
 ### Added

@@ -39,7 +39,8 @@ public sealed interface ControlRequest extends ClientRequest
                 ControlRequest.Team,
                 ControlRequest.StopTeam,
                 ControlRequest.PlanDecision,
-                ControlRequest.QueueJobEdit {
+                ControlRequest.QueueJobEdit,
+                ControlRequest.SetFollowTarget {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.CONTROL;
@@ -189,6 +190,24 @@ public sealed interface ControlRequest extends ClientRequest
         @Override
         public int operationId() {
             return 32;
+        }
+    }
+
+    /**
+     * Sets the shown companion's owner follow target (owner, leader, stay, companion:&lt;id&gt;, or next to cycle).
+     * The server validates self-targets, ownership, live identity and follow cycles before storing it.
+     */
+    record SetFollowTarget(String target) implements ControlRequest {
+        public SetFollowTarget {
+            target = target == null ? "" : target.strip();
+            if (target.isEmpty() || target.length() > 160) {
+                throw new IllegalArgumentException("follow target is empty or too long");
+            }
+        }
+
+        @Override
+        public int operationId() {
+            return 33;
         }
     }
 

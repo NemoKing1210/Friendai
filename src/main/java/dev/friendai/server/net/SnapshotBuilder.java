@@ -139,7 +139,9 @@ public final class SnapshotBuilder {
                     outline,
                     "",
                     TurnPhase.IDLE,
-                    dev.friendai.agent.plan.PendingPlanView.NONE);
+                    dev.friendai.agent.plan.PendingPlanView.NONE,
+                    dev.friendai.features.navigation.minecraft.FollowTargets.snapshotToken(
+                            runtime, owner, target, null, followMode));
         }
         CompanionEntity c = companion.get();
         TurnPhase turnPhase =
@@ -202,7 +204,9 @@ public final class SnapshotBuilder {
                 turnPhase,
                 shownId.flatMap(brains::brainOf)
                         .flatMap(brain -> brain.pendingPlanView(owner))
-                        .orElse(dev.friendai.agent.plan.PendingPlanView.NONE));
+                        .orElse(dev.friendai.agent.plan.PendingPlanView.NONE),
+                dev.friendai.features.navigation.minecraft.FollowTargets.snapshotToken(
+                        runtime, owner, c.companionId().orElse(null), null, c.followMode()));
     }
 
     /**

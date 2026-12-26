@@ -163,12 +163,26 @@ public final class FollowTask implements Task {
                         ? null
                         : roster.primaryId(c.companion().ownerUuid()).orElse(null);
                 if (resolved == null) {
+                    if (quiet) {
+                        mover.stop(c);
+                        moving = false;
+                        releaseJourney(c);
+                        clearFormation();
+                        return waiting();
+                    }
                     return fail(c, "the crew has no leader yet");
                 }
             }
             CompanionEntity targetBody =
                     CompanionManager.get(level.getServer()).findById(resolved).orElse(null);
             if (targetBody == null || !targetBody.isAlive() || targetBody.isRemoved()) {
+                if (quiet) {
+                    mover.stop(c);
+                    moving = false;
+                    releaseJourney(c);
+                    clearFormation();
+                    return waiting();
+                }
                 return fail(c, "the companion I was following is no longer available");
             }
             if (targetBody == c.companion()) {
@@ -178,6 +192,13 @@ public final class FollowTask implements Task {
                 return fail(c, "that is this companion");
             }
             if (targetBody.level() != c.level()) {
+                if (quiet) {
+                    mover.stop(c);
+                    moving = false;
+                    releaseJourney(c);
+                    clearFormation();
+                    return waiting();
+                }
                 return fail(c, targetBody.getName().getString() + " is in another dimension");
             }
             followed = targetBody;
