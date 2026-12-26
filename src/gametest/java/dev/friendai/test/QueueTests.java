@@ -683,6 +683,41 @@ public final class QueueTests {
 
     /** A repair that prunes a satisfied acquisition step remaps the dependent step's after index. */
     @GameTest
+    public void queueRepairRemapsDependencyPastSatisfiedAcquisition(GameTestHelper h) {
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        UUID owner = UUID.randomUUID();
+        companion.setOwner(owner);
+        Caller ownerCaller = new Caller(owner, "queue-test", AccessLevel.OWNER);
+        ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);
+        companion.inventory().setItem(0, new ItemStack(Items.COBBLESTONE, 3));
+        var queue = companion.executionCoordinator().queue();
+        JsonObject dropArgs = new JsonObject();
+        dropArgs.addProperty("item", "minecraft:dirt");
+        dropArgs.addProperty("count", 1);
+        long planId = queue.addPlan(
+                        "repair",
+                        List.of(new QueuedStep(
+                                "drop_items", dropArgs, null, List.of(), GuardAction.WAIT, null, 1, List.of())),
+                        PlanOptions.DEFAULT)
+                .planId();
+        long failed = queue.jobsOfPlan(planId).getFirst().id();
+        queue.fail(failed, "test failure");
+        String replacement = "{\"action\":\"replace\",\"job\":" + failed + ",\"steps\":["
+                + "{\"tool\":\"obtain_item\",\"args\":\"{\\\"item\\\":\\\"minecraft:cobblestone\\\",\\\"count\\\":3}\"},"
+                + "{\"tool\":\"drop_items\",\"args\":\"{\\\"item\\\":\\\"minecraft:dirt\\\",\\\"count\\\":1}\",\"after\":[1]}]}";
+        ToolResult result = run(tools, "queue_edit", replacement, ownerCaller);
+        h.assertFalse(result.error(), "repair should accept the remapped dependency: " + result.content());
+        var jobs = queue.jobsOfPlan(planId);
+        h.assertValueEqual(jobs.size(), 1, "the satisfied acquisition step was pruned: " + jobs);
+        h.assertTrue(jobs.getFirst().tool().equals("drop_items"), "the dependent step remains: " + jobs);
+        h.assertTrue(
+                jobs.getFirst().after().isEmpty(),
+                "the dependency on the pruned step is dropped: "
+                        + jobs.getFirst().after());
+        h.succeed();
+    }
+
+    @GameTest
     public void queueAddRejectsBadStepsWithoutAdding(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
         ToolExecutor tools = GameTestToolRegistry.create(companion, () -> 32).bind(companion);

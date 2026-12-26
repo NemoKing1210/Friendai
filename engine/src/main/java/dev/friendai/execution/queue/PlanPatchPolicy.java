@@ -192,7 +192,27 @@ public final class PlanPatchPolicy {
             kept.add(step);
             keptOldIndices.add(index + 1);
         }
-        return kept.isEmpty() ? List.copyOf(steps) : List.copyOf(kept);
+        if (kept.isEmpty()) return List.copyOf(steps);
+        int[] oldToNew = new int[steps.size() + 1];
+        for (int newIndex = 0; newIndex < keptOldIndices.size(); newIndex++) {
+            oldToNew[keptOldIndices.get(newIndex)] = newIndex + 1;
+        }
+        List<QueuedStep> remapped = new ArrayList<>(kept.size());
+        for (int newIndex = 0; newIndex < kept.size(); newIndex++) {
+            QueuedStep step = kept.get(newIndex);
+            int oldIndex = keptOldIndices.get(newIndex);
+            List<Integer> afterSteps = new ArrayList<>(step.afterSteps().size());
+            for (int after : step.afterSteps()) {
+                if (after < 1 || after >= oldIndex || after > steps.size()) {
+                    throw new IllegalArgumentException("replacement step " + (newIndex + 1) + " depends on step "
+                            + after + ", which is not an earlier step");
+                }
+                int mapped = oldToNew[after];
+                if (mapped > 0) afterSteps.add(mapped);
+            }
+            remapped.add(afterSteps.equals(step.afterSteps()) ? step : copyStep(step, step.argsView(), afterSteps));
+        }
+        return List.copyOf(remapped);
     }
 
     private static QueuedStep copyStep(QueuedStep step, JsonObject args, List<Integer> afterSteps) {

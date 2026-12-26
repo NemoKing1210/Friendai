@@ -287,6 +287,107 @@ class PlanPatchPolicyTest {
     }
 
     @Test
+    void aRepairRemapsDependenciesPastPrunedSatisfiedStock() {
+        GuardFacts facts = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return "minecraft:cobblestone".equals(idOrTag) ? 3 : 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 10;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+        };
+        JsonObject cobble = new JsonObject();
+        cobble.addProperty("item", "minecraft:cobblestone");
+        cobble.addProperty("count", 3);
+        JsonObject oak = new JsonObject();
+        oak.addProperty("item", "minecraft:oak_log");
+        oak.addProperty("count", 1);
+        List<QueuedStep> replacement = List.of(
+                new QueuedStep("obtain_item", cobble, null, List.of(), GuardAction.WAIT, null, 1, List.of()),
+                new QueuedStep("obtain_item", oak, null, List.of(), GuardAction.WAIT, null, 1, List.of()),
+                new QueuedStep(
+                        "craft_item", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of(1, 2)));
+
+        List<QueuedStep> pruned = PlanPatchPolicy.withoutSatisfiedStock(replacement, facts);
+
+        assertEquals(2, pruned.size(), pruned.toString());
+        assertEquals("obtain_item", pruned.getFirst().tool());
+        assertEquals("craft_item", pruned.getLast().tool());
+        assertEquals(
+                List.of(1),
+                pruned.getLast().afterSteps(),
+                "the pruned dependency is dropped and the surviving dependency is remapped");
+    }
+
+    @Test
+    void aRepairRefusesADanglingDependency() {
+        GuardFacts facts = new GuardFacts() {
+            @Override
+            public int countItems(String idOrTag) {
+                return "minecraft:cobblestone".equals(idOrTag) ? 3 : 0;
+            }
+
+            @Override
+            public int emptySlots() {
+                return 10;
+            }
+
+            @Override
+            public float healthFraction() {
+                return 1;
+            }
+
+            @Override
+            public int ownerDistance() {
+                return 0;
+            }
+
+            @Override
+            public int countBlocks(String idOrTag, int radius) {
+                return 0;
+            }
+
+            @Override
+            public String dimension() {
+                return "minecraft:overworld";
+            }
+        };
+        JsonObject cobble = new JsonObject();
+        cobble.addProperty("item", "minecraft:cobblestone");
+        cobble.addProperty("count", 3);
+        List<QueuedStep> replacement = List.of(
+                new QueuedStep("obtain_item", cobble, null, List.of(), GuardAction.WAIT, null, 1, List.of()),
+                new QueuedStep("craft_item", new JsonObject(), null, List.of(), GuardAction.WAIT, null, 1, List.of(2)));
+        IllegalArgumentException refused = assertThrows(
+                IllegalArgumentException.class, () -> PlanPatchPolicy.withoutSatisfiedStock(replacement, facts));
+        assertTrue(refused.getMessage().contains("depends on step 2"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("not an earlier step"), refused.getMessage());
+    }
+
+    @Test
     void aRepairDoesNotRecollectStockAlreadyVerified() {
         GuardFacts facts = new GuardFacts() {
             @Override
