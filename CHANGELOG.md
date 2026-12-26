@@ -6,6 +6,10 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Fixed
+- Choosing a per-companion follow target in the companion menu now reaches the server and takes effect, and changing the follow switch on one companion no longer clears the follow targets of its siblings.
+- Ending free time with "come back" now returns the companion to following its owner even when it had a different follow target.
+
 ### Added
 - Companions can now take the helm for an interactive boat cruise: they launch or board a two-seat boat, wait for you to board and follow short local commands such as left, right, follow this coast at offset N, pause, continue and dock without spending a model request.
 - Companions can now recognize a remembered house's enclosed rooms, floors and stairways and furnish the intended room with carried beds, chests and crafting tables, asking when the house or room is ambiguous and refusing protected, blocked or changed spaces without placing anything outside the room and floor.

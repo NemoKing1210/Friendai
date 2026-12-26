@@ -206,8 +206,7 @@ public final class CompanionLifeData extends SavedData {
     /** @param enabled whether the companion walks to its owner on its own initiative */
     public void setFollowMode(UUID owner, boolean enabled) {
         OwnerState current = state(owner);
-        if (!current.followMode().equals(Optional.of(enabled))
-                || !current.companionFollowTargets().isEmpty()) {
+        if (!current.followMode().equals(Optional.of(enabled))) {
             owners.put(
                     owner,
                     new OwnerState(
@@ -217,7 +216,7 @@ public final class CompanionLifeData extends SavedData {
                             Optional.of(enabled),
                             current.outline(),
                             current.companionRespawns(),
-                            Map.of()));
+                            current.companionFollowTargets()));
             setDirty();
         }
     }

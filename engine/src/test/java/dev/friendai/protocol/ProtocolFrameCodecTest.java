@@ -2,9 +2,11 @@ package dev.friendai.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
@@ -31,6 +33,16 @@ final class ProtocolFrameCodecTest {
                 DecodeResult.Malformed.class,
                 ProtocolFrameCodec.decode(
                         ProtocolDirection.CLIENT_TO_SERVER, Arrays.copyOf(encoded, encoded.length + 1)));
+    }
+
+    @Test
+    void acceptsTheFollowTargetControlOperationInClientToServerDirection() {
+        assertTrue(ProtocolFamily.CONTROL.supports(ProtocolDirection.CLIENT_TO_SERVER, 33));
+        assertFalse(ProtocolFamily.CONTROL.supports(ProtocolDirection.SERVER_TO_CLIENT, 33));
+        byte[] encoded = ClientRequestCodec.encode(
+                1, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("leader"));
+        assertInstanceOf(
+                DecodeResult.Valid.class, ProtocolFrameCodec.decode(ProtocolDirection.CLIENT_TO_SERVER, encoded));
     }
 
     @Test
