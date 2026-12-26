@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- When the owner's work starts while free time is waiting for an activity choice, the stale choice is withdrawn so the recovery turn can repair the owner's plan, and choose_activity is not offered while that work is queued.
 - Free time no longer plans a storage chest or workshop station inside a protected home place: the goal waits with a concrete blocker unless the home is an approved build place, and free-time placement inside a protected place is refused before queueing.
 - An autonomous search inside a protected place now stops once with a place-protection reason instead of planning digs it cannot make and retrying them as unreachable.
 - A companion that confirmed a remembered resource site now gathers from it instead of revisiting the same site and aborting the order.

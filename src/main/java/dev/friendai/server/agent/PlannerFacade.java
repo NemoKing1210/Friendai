@@ -351,6 +351,7 @@ final class PlannerFacade {
             var state = freeTimeService.state(owner);
             var id = companion.companionId().orElse(null);
             if (!state.on() || !state.awaitingChoiceFor(id)) return false;
+            if (companion.executionCoordinator().hasWork()) return false;
             var shift = state.shiftFor(id);
             return shift == null
                     || shift.companion() == null

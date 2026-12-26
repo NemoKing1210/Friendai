@@ -1072,6 +1072,14 @@ public final class FreeTimeDriver {
         boolean ownerWork = runner.busyWithOther()
                 || runner.queue().jobs().stream()
                         .anyMatch(job -> !JobQueue.terminal(job) && (shiftPlan == 0 || job.planId() != shiftPlan));
+        if ((ownerWork || ownerGoalActive)
+                && bodyId != null
+                && service().state(owner).awaitingChoiceFor(bodyId)) {
+            // The owner's work took over: the pending director choice can no longer run and would block the
+            // recovery turn that has to repair the owner's plan.
+            clearPendingChoice(owner, bodyId);
+            state = service().state(owner).forCompanion(bodyId);
+        }
         if (!online && s.whileOffline() && runner.suspended() && !ownerWork) {
             runner.resume(); // free time may work while the owner is away; owner work stays suspended
         }
@@ -1316,11 +1324,18 @@ public final class FreeTimeDriver {
                 || !service()
                         .state(owner)
                         .awaitingChoiceFor(companion.companionId().orElse(null))
-                || !drives(owner, companion, now())) {
+                || !drives(owner, companion, now())
+                || ownerWorkActive(companion)) {
             return Optional.empty();
         }
         return Optional.of(
                 "in free time, choose the activity with choose_activity; " + tool + " runs only as part of its plan");
+    }
+
+    /** Whether the companion's own owner work is queued or running, which outranks a pending free-time choice. */
+    private boolean ownerWorkActive(CompanionEntity companion) {
+        var runner = companion.executionCoordinator();
+        return liveOwnerGoal(companion) || runner.busyWithOther() || runner.ownerWorkQueued();
     }
 
     /** A planner request for any of this owner's companions has not answered yet. */
@@ -1882,6 +1897,11 @@ public final class FreeTimeDriver {
         }
         Optional<String> refused = refusalToStart(companion, false, List.of());
         if (refused.isPresent()) {
+            if ("the owner's work comes first".equals(refused.get())
+                    || "the owner paused the work".equals(refused.get())
+                    || "the owner stopped the work".equals(refused.get())) {
+                clearPendingChoice(owner, requester);
+            }
             return ToolResult.error(refused.get());
         }
         AutonomySettings s = config.get().autonomy.toSettings();

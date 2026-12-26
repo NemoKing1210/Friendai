@@ -3747,6 +3747,50 @@ public class FreeTimeTests {
         });
     }
 
+    /**
+     * A pending free-time choice must not hold the owner's recovery turn hostage: owner work clears it and lets repair
+     * tools run, while a refused choose_activity also withdraws the pending choice.
+     */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", maxTicks = 200)
+    public void ownerWorkClearsPendingChoiceAndAllowsRecoveryTools(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        CompanionEntity c = onlineCompanion(h);
+        UUID owner = c.ownerUuid();
+        var body = c.companionId().orElseThrow();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var freeTime = runtime.freeTime();
+        var driver = driver(h);
+        driver.start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long now = System.currentTimeMillis() + 120_000L;
+        FreeTimeTickTestAccess.tick(driver, c, now);
+        h.assertTrue(driver.state(owner).awaitingChoiceFor(body), "the director is asked to choose");
+        h.assertTrue(
+                driver.refusalDuringChoice(owner, c, "queue_edit").isPresent(),
+                "repair is refused while the choice is pending without owner work");
+        ownerPlan(c, "[{\"tool\":\"wait\",\"args\":{\"seconds\":30}}]");
+        FreeTimeTickTestAccess.tick(driver, c, now + 1_000L);
+        h.assertFalse(driver.state(owner).awaitingChoiceFor(body), "the pending choice clears once owner work starts");
+        h.assertTrue(
+                driver.refusalDuringChoice(owner, c, "queue_edit").isEmpty(),
+                "a repair tool is allowed during owner work recovery");
+        h.assertTrue(
+                driver.refusalDuringChoice(owner, c, "fell_tree").isEmpty(),
+                "a direct recovery action is allowed during owner work recovery");
+
+        freeTime.awaitChoice(owner, body);
+        var refused = driver.choose(c, "mine iron", List.of(), "test", 5, "EXPLORE");
+        h.assertTrue(refused.error(), "choose_activity refuses while owner work is queued");
+        h.assertTrue(refused.content().contains("owner's work comes first"), refused.content());
+        h.assertFalse(
+                driver.state(owner).awaitingChoiceFor(body),
+                "a choose_activity refused for owner work withdraws the pending choice");
+        h.assertTrue(
+                driver.refusalDuringChoice(owner, c, "queue_edit").isEmpty(),
+                "recovery tools stay available after the refused choice");
+        driver.stop(owner, "test over");
+        h.succeed();
+    }
+
     /** Answers with one tool call, then one reply; records every request so the tool result can be read back. */
     private static final class ToolScript implements LlmGateway {
         private final Queue<LlmResponse> responses = new ArrayDeque<>();
