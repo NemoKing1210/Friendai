@@ -2018,17 +2018,66 @@ public class PlannerTests {
         long[] firstPlan = {0};
         h.succeedWhen(() -> {
             var queue = c.executionCoordinator().queue();
-            h.assertTrue(
-                    !queue.plans().isEmpty() || !queue.archives().isEmpty(),
-                    "the supplies stage's plan is queued or done: " + queue.plans());
-            var goal = state.goals().board(player.getUUID()).primary().orElse(null);
-            h.assertTrue(goal != null, "the remaining construction obligation is kept on a goal");
-            h.assertTrue(
-                    goal.stage() != null && goal.stage().objective().equals("gather oak logs for the house"),
-                    "the bounded supplies stage is recorded: " + goal.stage());
-            h.assertTrue(
-                    goal.order().contains("build a house"),
-                    "the original owner order remains outstanding: " + goal.order());
+            var board = state.goals().board(player.getUUID());
+            if (phase[0] == 0) {
+                if (queue.plans().isEmpty() || asked.get() != 1) {
+                    h.assertTrue(false, "waiting for the supplies stage plan: asked=" + asked.get());
+                    return;
+                }
+                var plan = queue.plans().getFirst();
+                firstPlan[0] = plan.id();
+                var goal = board.primary().orElse(null);
+                h.assertTrue(goal != null, "the remaining construction obligation is kept on a goal");
+                h.assertValueEqual(
+                        goal.planId(),
+                        firstPlan[0],
+                        "the created goal links to the first queued plan instead of keeping planId 0");
+                h.assertTrue(
+                        goal.stage() != null && goal.stage().objective().equals("gather oak logs for the house"),
+                        "the bounded supplies stage is recorded: " + goal.stage());
+                h.assertTrue(
+                        goal.order().contains("build a house"),
+                        "the original owner order remains outstanding: " + goal.order());
+                c.inventory().addItem(new ItemStack(Items.OAK_LOG, 4));
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for the first plan to finish and verify the stage");
+                return;
+            }
+            if (phase[0] == 1) {
+                var goal = board.primary().orElse(null);
+                if (goal == null || goal.stage() != null || !queue.plans().isEmpty()) {
+                    h.assertTrue(
+                            false,
+                            "waiting for the verified stage to clear after the frontend plan: stage="
+                                    + (goal == null ? null : goal.stage()) + " plans="
+                                    + queue.plans().size());
+                    return;
+                }
+                h.assertTrue(
+                        goal.order().contains("build a house"),
+                        "the construction obligation remains after the stage: " + goal.order());
+                phase[0] = 2;
+                brains.post(
+                        player.getUUID(),
+                        new BrainEvent.PlayerSaid(player.getUUID(), "Steve", "build a house", BrainEvent.Source.CHAT));
+                h.assertTrue(false, "waiting for the next plan on the same goal");
+                return;
+            }
+            if (phase[0] == 2) {
+                if (asked.get() < 2 || queue.plans().isEmpty()) {
+                    h.assertTrue(false, "waiting for the build plan: asked=" + asked.get());
+                    return;
+                }
+                var goal = board.primary().orElseThrow();
+                h.assertTrue(
+                        goal.stage() == null,
+                        "the next plan is admitted against the build stage, not the stale supplies stage: "
+                                + goal.stage());
+                h.assertTrue(
+                        asked.get() == 2,
+                        "the next plan is requested once after the verified first stage: " + asked.get());
+                phase[0] = 3;
+            }
         });
     }
 }
