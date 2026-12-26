@@ -291,6 +291,120 @@ public class AcquisitionPlanningBudgetTests {
         });
     }
 
+    /**
+     * A batch pass that hits the planner's own work cap is a terminal limited failure, not a reason to retry the
+     * expensive solve every tick until the batch times out.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aDefaultCappedBatchReportsItsLimitedFailureWithoutLooping(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos stone = new BlockPos(3, 2, 2);
+        h.setBlock(stone, Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        companion.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, h.absolutePos(stone)),
+                "the stone should be visible for the batch plan");
+        BatchObtainTask batch = new BatchObtainTask(
+                List.of(new CraftPlanner.Target("minecraft:cobblestone", 1)),
+                true,
+                false,
+                new MinecraftObtainSubtaskFactory());
+        batch.planningResultForTest(real -> new dev.friendai.features.acquisition.ObtainPlan(
+                List.of(),
+                Map.of("minecraft:cobblestone", 1),
+                0,
+                false,
+                new dev.friendai.features.acquisition.ObtainPlan.Work(
+                        dev.friendai.features.acquisition.ObtainPlanner.MAX_PROVIDER_EVALUATIONS,
+                        dev.friendai.features.acquisition.ObtainPlanner.MAX_SIMULATION_COPIES,
+                        50),
+                true,
+                0));
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1200, () -> false);
+        runner.setEventSink(result);
+        runner.start(batch, "obtain_items");
+        int[] ticks = {0};
+        h.succeedWhen(() -> {
+            if (result.status == null) {
+                runner.tick();
+                ticks[0]++;
+                h.assertTrue(
+                        ticks[0] <= 5,
+                        "the default-capped batch kept looping instead of failing: " + batch.debugStatus());
+                return;
+            }
+            h.assertTrue(
+                    result.status == dev.friendai.task.TaskStatus.FAILED,
+                    "a default-capped plan is a terminal failure: " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary != null && result.summary.contains("work limit"),
+                    "the failure names the planning work limit: " + result.summary);
+        });
+    }
+
+    /**
+     * A pass cut by the shared allowance's floor defers to the next tick and then finishes the same order with a
+     * verified pickup instead of failing on the truncated search.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 600)
+    public void aFloorCutBatchDefersAndResumesToTheVerifiedResult(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos stone = new BlockPos(3, 2, 2);
+        h.setBlock(stone, Blocks.STONE);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(java.util.UUID.randomUUID());
+        companion.inventory().setItem(0, new ItemStack(Items.WOODEN_PICKAXE));
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, h.absolutePos(stone)),
+                "the stone should be visible for the batch plan");
+        BatchObtainTask batch = new BatchObtainTask(
+                List.of(new CraftPlanner.Target("minecraft:cobblestone", 1)),
+                true,
+                false,
+                new MinecraftObtainSubtaskFactory());
+        java.util.concurrent.atomic.AtomicBoolean first = new java.util.concurrent.atomic.AtomicBoolean(true);
+        batch.planningResultForTest(real -> first.getAndSet(false)
+                ? new dev.friendai.features.acquisition.ObtainPlan(
+                        List.of(),
+                        Map.of("minecraft:cobblestone", 1),
+                        0,
+                        false,
+                        new dev.friendai.features.acquisition.ObtainPlan.Work(
+                                dev.friendai.features.acquisition.WorkAllowance.MINIMUM_EVALUATIONS,
+                                dev.friendai.features.acquisition.WorkAllowance.MINIMUM_EVALUATIONS * 2,
+                                5),
+                        true,
+                        0)
+                : real);
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 1200, () -> false);
+        runner.setEventSink(result);
+        runner.start(batch, "obtain_items");
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            if (phase[0] == 0) {
+                runner.tick();
+                h.assertTrue(result.status == null, "a floor-cut pass defers instead of failing: " + result.summary);
+                h.assertTrue(runner.current().isPresent(), "the deferred batch stays runnable");
+                phase[0] = 1;
+                return;
+            }
+            if (result.status == null) {
+                runner.tick();
+                return;
+            }
+            h.assertTrue(
+                    result.status == dev.friendai.task.TaskStatus.SUCCESS,
+                    "the resumed batch finishes: " + result.status + " " + result.summary);
+            h.assertTrue(
+                    companion.inventory().countItem(Items.COBBLESTONE) >= 1,
+                    "the resumed batch delivered the verified pickup");
+        });
+    }
+
     private static int scans(String status) {
         int at = status.indexOf("scanned=");
         if (at < 0) return -1;

@@ -1854,7 +1854,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Pass the created goal through the existing link path and attach it to the queued plan before the stage is recorded; keep the existing active-goal link path unchanged. Extend the staged `PlannerTests` case to assert the goal's `planId` equals the queued plan id and that the next stage can be admitted after the first completes.
   **Done when.** The created goal links to the first plan, a completed first plan advances the stage on verified live facts, and the next ActiveGoal turn can plan the build stage instead of repeating the stale stage.
 
-- [ ] **996. Defer batch acquisition only when the shared allowance cut the pass at its floor.**
+- [x] **996. Defer batch acquisition only when the shared allowance cut the pass at its floor.**
 
   **Priority.** P1. Follow-up to #985.
   **Problem and observable result.** `BatchObtainTask.planCandidates` sets `planningWorkLimited` for every `plan.limited()`, including the planner's default 20,000-evaluation and copy caps; both `Blocked` and empty-leg handling then return `RUNNING` every tick. A complex batch plan that hits the default cap repeats the expensive solve until the 24,000-tick timeout and loses the limited-plan failure message.

@@ -95,6 +95,8 @@ public final class BatchObtainTask implements Task {
 
     /** Whether this planning pass was cut by its work allowance rather than by missing world evidence. */
     private boolean planningWorkLimited;
+    /** True once a pass hit the planner's own cap; that is a terminal limited failure, not a deferral. */
+    private boolean terminalWorkLimit;
     /** Plans this order really computed, and the questions a plan it already had answered instead. */
     private int planPasses;
 
@@ -114,6 +116,8 @@ public final class BatchObtainTask implements Task {
 
     /** The server tick the current question belongs to; an allowance is per tick, so exhaustion is too. */
     private long taskTick;
+    /** A test-only post-processing of each candidate plan, so a capped or floor-cut plan can be forced deterministically. */
+    private java.util.function.UnaryOperator<ObtainPlan> planningResultForTest;
 
     private Task current;
     /** A child cancellation already stopped, whose terminal effects are still owed if the runner settles us after. */
@@ -469,6 +473,11 @@ public final class BatchObtainTask implements Task {
         return needs.isEmpty() ? Map.of() : Map.copyOf(needs);
     }
 
+    /** Test seam: wraps each real candidate plan so a test can make it report a chosen work limit. */
+    public void planningResultForTest(java.util.function.UnaryOperator<ObtainPlan> replacement) {
+        this.planningResultForTest = replacement;
+    }
+
     private String inFlightGatherCandidate(String label) {
         String prefix = label + "|";
         return childKind == ChildKind.GATHER && childKey.startsWith(prefix)
@@ -623,17 +632,21 @@ public final class BatchObtainTask implements Task {
             // a spurious planning limit would fail an order that is in fact plannable.
             search.renew();
             planningWorkLimited = false;
+            terminalWorkLimit = false;
+            limitedPlan = null;
             WorkAllowance share = c.planningAllowance();
             StationFallback.Decision decision = StationFallback.decide(
                     window, demand, inventory, book, stations, need -> executable(search, need, share));
             if (decision instanceof StationFallback.Blocked blocked) {
-                if (planningWorkLimited) {
+                if (planningWorkLimited && !terminalWorkLimit) {
                     // The station question was cut by this pass's work allowance, not proven unavailable. Wait for
                     // the next tick's fresh allowance and resume the same decision without failing the order.
                     return TaskStatus.RUNNING;
                 }
-                String text = "station " + blocked.stationId() + " is required and cannot be made here; "
-                        + progress(companion);
+                String text = terminalWorkLimit && limitedPlan != null
+                        ? ObtainText.failureText(limitedPlan, blocked.stationId(), 1, !explore)
+                        : "station " + blocked.stationId() + " is required and cannot be made here; "
+                                + progress(companion);
                 if (!lastGatherSummary.isBlank()) {
                     text += ": " + lastGatherSummary;
                 }
@@ -654,7 +667,7 @@ public final class BatchObtainTask implements Task {
                     }
                 }
                 if (legs.isEmpty()) {
-                    if (planningWorkLimited) {
+                    if (planningWorkLimited && !terminalWorkLimit) {
                         return TaskStatus.RUNNING;
                     }
                     String text = limitedPlan != null
@@ -762,6 +775,7 @@ public final class BatchObtainTask implements Task {
                 return cached;
             }
             ObtainPlan plan = ObtainPlanner.plan(item, count, inventory, book, drops, facts, tradingContext, share);
+            if (planningResultForTest != null) plan = planningResultForTest.apply(plan);
             searchesRun++;
             if (plan.limited() && plan.work().evaluations() <= WorkAllowance.MINIMUM_EVALUATIONS) {
                 exhausted = true;
