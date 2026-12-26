@@ -138,6 +138,10 @@ const RU = {
   "Plugs water or lava beside a mining target with a carried block before breaking it, and refuses with the fluid named when nothing can plug it.":
     "Затыкает воду или лаву рядом с целью добычи переносимым блоком до того, как её сломать, и отказывается с названием жидкости, если заткнуть нечем.",
 
+  "Plan a coherent survival base with a furnished home, farm, mine entrance and connected road corridors.": "Спланировать связную базу выживания с обставленным домом, фермой, входом в шахту и соединёнными дорожными коридорами.",
+  "Show a planned base's facilities, style, materials and next stage.": "Показать объекты запланированной базы, стиль, материалы и следующий этап.",
+  "Inspect the current base plan and verified progress.": "Осмотреть текущий план базы и подтверждённый прогресс.",
+  "Build one stage of the planned base and mark it verified.": "Построить один этап запланированной базы и отметить его подтверждённым.",
   /* ---- Building ---- */
   "Building": "Строительство",
   "Places blocks through a fake player so vanilla rules and protection apply. Blueprints up to 32x32x32.": "Ставит блоки через фейкового игрока, поэтому действуют ванильные правила и защита. Чертежи до 32x32x32.",

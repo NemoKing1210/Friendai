@@ -475,6 +475,10 @@ public final class ToolCatalog {
                 "blueprint_help",
                 "preview_structure",
                 "build_structure",
+                "plan_base",
+                "preview_base",
+                "inspect_base",
+                "build_base",
                 "save_blueprint",
                 "list_blueprints");
         group(metas, ToolGroup.STRUCTURE, Cost.HIGH, "build_special", "plan_special");

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.construction.base.BasePlan;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
@@ -11,6 +12,7 @@ import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceSource;
 import dev.friendai.foundation.places.PlaceValues;
 import dev.friendai.foundation.spatial.Pos;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -32,7 +34,7 @@ class PlaceFileTest {
 
     @Test
     void unknownVersionIsRejected() {
-        String json = "{\"version\":3,\"nextId\":1,\"places\":[]}";
+        String json = "{\"version\":4,\"nextId\":1,\"places\":[]}";
         assertThrows(UnsupportedStoreVersionException.class, () -> PlaceFile.decode(json, PlaceLimits.DEFAULTS));
     }
 
@@ -191,7 +193,7 @@ class PlaceFileTest {
         PlaceRegistry registry = new PlaceRegistry(PlaceLimits.DEFAULTS);
         registry.remember(values("home", PlaceKind.HOUSE, new Pos(1, 64, 2), Set.of("дом")), 7);
         String json = PlaceFile.encode(registry).toJson();
-        assertTrue(json.contains("\"version\":2"));
+        assertTrue(json.contains("\"version\":3"));
         assertTrue(json.contains("\"nextId\":2"));
         assertTrue(json.contains("\"places\":["));
         assertTrue(json.contains("\"kind\":\"HOUSE\""));
@@ -201,6 +203,57 @@ class PlaceFileTest {
         assertTrue(json.contains("\"above\":8"));
         assertTrue(json.contains("\"lastVisit\":0"));
         assertTrue(json.contains("\"created\":7"));
+    }
+
+    @Test
+    void basePlansRoundTripInTheSameOwnerFile() {
+        PlaceRegistry registry = new PlaceRegistry(PlaceLimits.DEFAULTS);
+        BasePlan plan = new BasePlan(
+                0,
+                "Riverside",
+                OVERWORLD,
+                new Pos(10, 64, 20),
+                12,
+                2,
+                8,
+                "spruce",
+                "spruce_stairs",
+                "spruce_log",
+                List.of(new BasePlan.Facility(
+                        "Riverside home",
+                        BasePlan.FacilityKind.HOME,
+                        new Pos(7, 64, 17),
+                        7,
+                        7,
+                        6,
+                        "south",
+                        BasePlan.Stage.PLANNED,
+                        "house",
+                        "furnished")),
+                List.of(new BasePlan.Corridor(
+                        "home to farm", new Pos(10, 64, 24), new Pos(16, 64, 28), 1, BasePlan.Stage.PLANNED)),
+                0);
+        BasePlan stored = registry.rememberBase(plan, 5);
+        assertTrue(stored.id() > 0);
+        String json = PlaceFile.encode(registry).toJson();
+        assertTrue(json.contains("\"nextBaseId\":2"), json);
+        assertTrue(json.contains("\"bases\":["), json);
+        PlaceRegistry restored = PlaceFile.decode(json, PlaceLimits.DEFAULTS);
+        assertEquals(1, restored.bases().size());
+        BasePlan copy = restored.base("Riverside", OVERWORLD).orElseThrow();
+        assertEquals(stored.id(), copy.id());
+        assertEquals("spruce", copy.wood());
+        assertEquals(1, copy.facilities().size());
+        assertEquals(1, copy.corridors().size());
+        assertEquals(BasePlan.FacilityKind.HOME, copy.facilities().getFirst().kind());
+    }
+
+    @Test
+    void versionTwoFilesMigrateWithNoBases() {
+        String json = "{\"version\":2,\"nextId\":2,\"places\":[" + placeJson(1, "home", OVERWORLD) + "]}";
+        PlaceRegistry restored = PlaceFile.decode(json, PlaceLimits.DEFAULTS);
+        assertEquals(1, restored.all().size());
+        assertTrue(restored.bases().isEmpty());
     }
 
     @Test

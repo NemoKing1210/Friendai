@@ -149,8 +149,18 @@ class BuildOrderTest {
     @Test
     void bedHeadDropped() {
         Blueprint bp = blueprint(
-                new BlockSpec(0, 1, 0, "minecraft:red_bed[facing=north,part=foot]"),
-                new BlockSpec(0, 1, 1, "minecraft:red_bed[facing=north,part=head]"));
+                new BlockSpec(0, 1, 1, "minecraft:red_bed[facing=north,part=foot]"),
+                new BlockSpec(0, 1, 0, "minecraft:red_bed[facing=north,part=head]"));
+        List<BlockSpec> ordered = BuildOrder.order(bp, INDEPENDENT, 0, 0);
+        assertEquals(1, ordered.size());
+        assertFalse(ordered.get(0).state().contains("part=head"));
+    }
+
+    @Test
+    void aSouthFacingBedHeadIsDroppedWithItsFoot() {
+        Blueprint bp = blueprint(
+                new BlockSpec(0, 1, 0, "minecraft:red_bed[facing=south,part=foot]"),
+                new BlockSpec(0, 1, 1, "minecraft:red_bed[facing=south,part=head]"));
         List<BlockSpec> ordered = BuildOrder.order(bp, INDEPENDENT, 0, 0);
         assertEquals(1, ordered.size());
         assertFalse(ordered.get(0).state().contains("part=head"));

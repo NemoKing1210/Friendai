@@ -999,6 +999,9 @@ skill session; the server service beside it owns persistence and prompt assembly
 
 ### Feature policies: construction, fire, farming and survival
 
+- `engine/.../features/construction/base/` — `BasePlan` (owner-scoped territory, style, facilities and corridors),
+  `BasePlanner` (bounded terrain-aware layout and geometry/access validation), `BaseStages` (usable outcome stages and
+  material estimates) and `BaseBlueprints` (facility generator specs).
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
 `BlockSpec`, `BlueprintParser` (palette + ops + ASCII layers, collects all errors; resolves the stair `shape` of a
 pyramid or gable roof after the layers), `BuildOrder`, `PlacementRefusal` (the sealed pure placement taxonomy),
@@ -1305,7 +1308,8 @@ Server adapter: `server/instructions/SkillService`; `SkillTurnSession` is the tu
     companion; `me` = the speaker; `place:<name>`; coordinates win) so a tool cannot reintroduce a speaker default.
   - The values, names, limits, protection rule and `PortalRoutePolicy` they share with the kernel live in
     `engine/.../foundation/places/`.
-  - The version-2 `PlaceFile` requires the current shape; unsupported versions remain intact and block writes.
+  - The version-3 `PlaceFile` adds owner-scoped base plans; version 2 files migrate with no bases, and unsupported
+    versions remain intact and block writes.
   - `PlaceStore` is in `infrastructure/persistence/`; `features/places/minecraft/PlaceService` receives owner-book and
     settings providers at runtime composition and implements the `task/PlaceLookup` port, so a kernel task reads
     places without naming this feature.
@@ -3423,7 +3427,7 @@ files remain read-only until explicit repair, which makes a fresh backup before 
 | Terrain map | `<world>/friendai/terrain/<owner-uuid>.json` | Format version 2, at most 8 MiB for the owner file and 6 MiB for the decoded JSON payload: up to 4096 observed columns (dimension + x/z, biome, surface Y, water, landmark, last-seen tick), plus up to 128 sites (dimension + x/z, kind, name, discovered tick), 128 roads (dimension, endpoints, kind, last-seen tick) and the world generation; oldest evicted. `TerrainSamplerService` samples only already-loaded chunks, at most 8 columns per visited owner and at most 4 owners per 20-tick sampling window in a stable rotation, so the shared allowance is fixed regardless of owner count; it accumulates a walked route from the last recorded end (`WalkRoadAccumulator`), so a walk sampled in short steps still becomes roads; `TerrainSelection` picks a seeded, spaced, fresh-first view; `OwnerRecordFlush` submits the 5 s debounced snapshot. A missing, corrupt or newer record reads as empty and is never overwritten. |
 | Social memory | `<world>/friendai/social/<owner-uuid>.json` | Format version 1: the last twelve raised subjects (oldest first), the learned taste weights (at most 64 positive weights), the optional owner-wide routine speech preference (defaults to enabled for older saves) and the bounded pair-bond records between permanent teammate identities (score, day, newest reasons and consumed receipt identities). `OwnerRecordFlush` submits due snapshots on server ticks at a 5 s debounce. A missing or corrupt record reads as empty; a newer version is left untouched and blocks writes. |
 | Instruction skills | `<world>/friendai/skills/<owner-uuid>.json`, `server.json` | Version 1; records, local builtin/server overrides, revisions and model-write ledger. ISO-8601 record timestamps, 5 s debounce, atomic replace, corruption backup; future versions are never overwritten. Builtin bodies and index are under `assets/friendai/skills/`. |
-| Places | `<world>/friendai/places/<owner-uuid>.json` | One book per owner, format version 2: id-keyed places with names, aliases, dimension, anchor, radius and vertical band, visits, author and source; an auto-registered mine covers the box it dug, not the search radius; 5 s debounced flush; `.bak` on corruption. |
+| Places | `<world>/friendai/places/<owner-uuid>.json` | One book per owner, format version 3: id-keyed places with names, aliases, dimension, anchor, radius and vertical band, visits, author and source, plus owner-scoped base plans with style, facilities, stages and road corridors; version 2 files migrate with no bases; an auto-registered mine covers the box it dug, not the search radius; 5 s debounced flush; `.bak` on corruption. |
 | Placed blocks | `<world>/friendai/placed/<owner-uuid>.json` | One ledger per owner, format version 1: dimension, cell, block id, game tick and source for every permanent block the companion placed; temporary navigation and scaffold supports are never recorded, and scaffold cleanup forgets any older entry for its cells; cap 512 (oldest evicted), pruned lazily when a loaded chunk no longer holds the block; 5 s debounced flush; `.bak` on corruption. |
 | Trading | `<world>/friendai/trading/<owner-uuid>.json` | Format version 2, at most 8 MiB: observed traders, offers, protected/pinned records, trade progress and barter progress. Bounded streaming decode; unprotected records are evicted under size pressure. Unsupported and oversized originals stay read-only; explicit repair requires a fresh backup. Version 1 is rejected without migration. |
 | Blueprints | `<world>/friendai/blueprints/<name>.json` | `size:[w,h,d]`, `blocks:[[x,y,z,state]]`; in-progress builds have their own directory. |

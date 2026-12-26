@@ -23,6 +23,8 @@ public final class Generators {
     private static final String TORCH_EAST = "minecraft:wall_torch[facing=east]";
     /** A torch on the east wall, pointing west into the room. */
     private static final String TORCH_WEST = "minecraft:wall_torch[facing=west]";
+    /** A torch on the north wall, pointing south into the room. */
+    private static final String TORCH_SOUTH = "minecraft:wall_torch[facing=south]";
 
     private static final Set<String> SIDES = Set.of("north", "east", "south", "west");
 
@@ -45,6 +47,8 @@ public final class Generators {
             case "fence" -> fence(spec, ops, errors, palette);
             case "platform" -> platform(spec, ops, errors);
             case "bridge" -> bridge(spec, ops, errors);
+            case "farm" -> farm(spec, ops, errors);
+            case "mine_entrance" -> mineEntrance(spec, ops, errors, palette);
             default -> errors.add("unknown type '" + type + "'");
         }
         if (!errors.isEmpty()) {
@@ -117,6 +121,10 @@ public final class Generators {
         String side = spec.has("door_side") ? spec.get("door_side").getAsString() : "south";
         if (!SIDES.contains(side)) {
             errors.add("door side '" + side + "' is not north, east, south or west");
+        }
+        boolean furnish = spec.has("furnish") && spec.get("furnish").getAsBoolean();
+        if (furnish && (width < 5 || depth < 5)) {
+            errors.add("furnish needs width and depth at least 5");
         }
         if (walls.isBlank() || floor.isBlank()) {
             return;
@@ -212,19 +220,31 @@ public final class Generators {
             }
             if (spec.has("torches") && spec.get("torches").getAsBoolean()) {
                 // Wall torches, not standing ones: interior cells have no floor to stand a torch on above the first.
-                box(ops, 1, 1 + 3 * floorIndex, 1, 1, 1 + 3 * floorIndex, 1, TORCH_EAST);
-                box(
-                        ops,
-                        width - 2,
-                        1 + 3 * floorIndex,
-                        depth - 2,
-                        width - 2,
-                        1 + 3 * floorIndex,
-                        depth - 2,
-                        TORCH_WEST);
+                if (furnish && floorIndex == 0) {
+                    box(ops, width - 2, 1, depth - 2, width - 2, 1, depth - 2, TORCH_WEST);
+                    box(ops, 1, 1, 1, 1, 1, 1, TORCH_EAST);
+                } else {
+                    box(ops, 1, 1 + 3 * floorIndex, 1, 1, 1 + 3 * floorIndex, 1, TORCH_EAST);
+                    box(
+                            ops,
+                            width - 2,
+                            1 + 3 * floorIndex,
+                            depth - 2,
+                            width - 2,
+                            1 + 3 * floorIndex,
+                            depth - 2,
+                            TORCH_WEST);
+                }
             }
         }
 
+        if (furnish) {
+            box(ops, width / 2, 1, 1, width / 2, 1, 1, "minecraft:red_bed[facing=south,part=foot]");
+            box(ops, width / 2, 1, 2, width / 2, 1, 2, "minecraft:red_bed[facing=south,part=head]");
+            box(ops, width - 2, 1, 1, width - 2, 1, 1, "minecraft:chest");
+            box(ops, 1, 1, depth - 2, 1, 1, depth - 2, "minecraft:crafting_table");
+            notes.add("furnished with a bed, chest, crafting table and lighting");
+        }
         String axis = width >= depth ? "x" : "z";
         JsonObject roofOp = op("roof");
         roofOp.add("from", vec(0, wallHeight + 1, 0));
@@ -353,6 +373,73 @@ public final class Generators {
             line(ops, 0, 1, 0, length - 1, 1, 0, railing);
             line(ops, 0, 1, width - 1, length - 1, 1, width - 1, railing);
         }
+    }
+
+    private static void farm(JsonObject spec, JsonArray ops, List<String> errors) {
+        int width = range(spec, "width", 3, 15, errors);
+        int depth = range(spec, "depth", 3, 15, errors);
+        String crop = text(spec, "crop");
+        if (crop.isBlank()) crop = "wheat";
+        String cropId = crop.contains(":") ? crop : "minecraft:" + crop;
+        String cropBlock = switch (cropId) {
+            case "minecraft:wheat" -> "minecraft:wheat[age=7]";
+            case "minecraft:carrots" -> "minecraft:carrots[age=7]";
+            case "minecraft:potatoes" -> "minecraft:potatoes[age=7]";
+            case "minecraft:beetroots" -> "minecraft:beetroots[age=3]";
+            default -> cropId;
+        };
+        boolean water = !spec.has("water") || spec.get("water").getAsBoolean();
+        int channel = width / 2;
+        for (int x = 0; x < width; x++) {
+            for (int z = 0; z < depth; z++) {
+                if (water && x == channel) {
+                    box(ops, x, 0, z, x, 0, z, "minecraft:water[level=0]");
+                } else {
+                    box(ops, x, 0, z, x, 0, z, "minecraft:farmland[moisture=7]");
+                    box(ops, x, 1, z, x, 1, z, cropBlock);
+                }
+            }
+        }
+    }
+
+    private static void mineEntrance(
+            JsonObject spec, JsonArray ops, List<String> errors, ConstructionPalette.Choice palette) {
+        int width = range(spec, "width", 3, 7, errors);
+        int depth = range(spec, "depth", 3, 7, errors);
+        String wood = text(spec, "wood");
+        if (wood.isBlank()) wood = "oak";
+        String planks = wood.contains(":") ? wood : "minecraft:" + wood + "_planks";
+        String log = wood.contains(":") ? wood : "minecraft:" + wood + "_log";
+        String side = spec.has("door_side") ? spec.get("door_side").getAsString() : "south";
+        if (!SIDES.contains(side)) {
+            errors.add("door side '" + side + "' is not north, east, south or west");
+        }
+        box(ops, 0, 0, 0, width - 1, 0, depth - 1, "minecraft:cobblestone");
+        walls(ops, 0, 1, 0, width - 1, 2, depth - 1, planks, log);
+        box(ops, 0, 3, 0, width - 1, 3, depth - 1, planks);
+        int doorX;
+        int doorZ;
+        switch (side) {
+            case "north" -> {
+                doorX = width / 2;
+                doorZ = 0;
+            }
+            case "west" -> {
+                doorX = 0;
+                doorZ = depth / 2;
+            }
+            case "east" -> {
+                doorX = width - 1;
+                doorZ = depth / 2;
+            }
+            default -> {
+                doorX = width / 2;
+                doorZ = depth - 1;
+            }
+        }
+        box(ops, doorX, 1, doorZ, doorX, 2, doorZ, "minecraft:air");
+        box(ops, 1, 2, 1, 1, 2, 1, TORCH_EAST);
+        box(ops, width - 2, 2, depth - 2, width - 2, 2, depth - 2, TORCH_WEST);
     }
 
     /** The wall cells that get a window: one per three interior blocks, one block in from either corner. */

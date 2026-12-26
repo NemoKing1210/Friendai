@@ -2,6 +2,7 @@ package dev.friendai.features.places;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.friendai.features.construction.base.BasePlan;
 import dev.friendai.foundation.persistence.UnsupportedStoreVersionException;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceKind;
@@ -28,20 +29,28 @@ import java.util.UUID;
  * {@link IllegalArgumentException}; the store backs the file up and starts empty.
  */
 public final class PlaceFile {
-    public static final int CURRENT_VERSION = 2;
+    public static final int CURRENT_VERSION = 3;
 
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private int version;
     private long nextId;
+    private long nextBaseId;
     private List<Record> places;
+    private List<BasePlan> bases;
 
     private PlaceFile() {}
 
     PlaceFile(long nextId, List<Record> places) {
+        this(nextId, 1, places, List.of());
+    }
+
+    PlaceFile(long nextId, long nextBaseId, List<Record> places, List<BasePlan> bases) {
         this.version = CURRENT_VERSION;
         this.nextId = nextId;
+        this.nextBaseId = nextBaseId;
         this.places = new ArrayList<>(places);
+        this.bases = new ArrayList<>(bases);
     }
 
     /** The file for {@code registry}, in id order. */
@@ -115,11 +124,15 @@ public final class PlaceFile {
     /** Validates every record and materializes it as a {@link Place}. */
     List<Place> validated(PlaceLimits limits) {
         Objects.requireNonNull(limits, "limits");
-        if (version <= 0 || version < CURRENT_VERSION) {
+        if (version <= 0 || version < 2) {
             throw new IllegalArgumentException("A place file needs a supported version.");
         }
         if (version > CURRENT_VERSION) {
             throw new UnsupportedStoreVersionException();
+        }
+        if (version == 2) {
+            nextBaseId = 1;
+            bases = List.of();
         }
         if (places == null) {
             throw new IllegalArgumentException("A place file needs a places list.");
@@ -160,6 +173,51 @@ public final class PlaceFile {
         if (nextId <= largestId) {
             throw new IllegalArgumentException(
                     "nextId " + nextId + " must exceed the largest place id " + largestId + ".");
+        }
+        return List.copyOf(parsed);
+    }
+
+    long nextBaseId() {
+        return nextBaseId;
+    }
+
+    /** Validates stored base plans; version 2 files carry none and migrate to an empty list. */
+    List<BasePlan> validatedBases(PlaceLimits limits) {
+        if (bases == null) return List.of();
+        if (bases.size() > limits.maxPlaces()) {
+            throw new IllegalArgumentException(
+                    "A place file holds " + bases.size() + " bases, max " + limits.maxPlaces() + ".");
+        }
+        if (nextBaseId < 1) throw new IllegalArgumentException("A place file needs a positive nextBaseId.");
+        List<BasePlan> parsed = new ArrayList<>(bases.size());
+        Set<Long> ids = new HashSet<>();
+        long largest = 0;
+        for (BasePlan base : bases) {
+            if (base == null) throw new IllegalArgumentException("A place file holds a null base.");
+            if (base.id() < 1 || !ids.add(base.id())) {
+                throw new IllegalArgumentException("Duplicate or invalid base id [" + base.id() + "].");
+            }
+            if (base.name().isBlank() || base.dimension().isBlank()) {
+                throw new IllegalArgumentException("Base #" + base.id() + " needs a name and dimension.");
+            }
+            if (base.radius() < 1 || base.radius() > 64) {
+                throw new IllegalArgumentException("Base #" + base.id() + " has an invalid radius.");
+            }
+            Set<String> facilityNames = new HashSet<>();
+            for (BasePlan.Facility facility : base.facilities()) {
+                if (facility == null || facility.name().isBlank()) {
+                    throw new IllegalArgumentException("Base #" + base.id() + " has an unnamed facility.");
+                }
+                if (!facilityNames.add(facility.name().toLowerCase(java.util.Locale.ROOT))) {
+                    throw new IllegalArgumentException("Base #" + base.id() + " repeats facility " + facility.name());
+                }
+            }
+            largest = Math.max(largest, base.id());
+            parsed.add(base);
+        }
+        if (nextBaseId <= largest) {
+            throw new IllegalArgumentException(
+                    "nextBaseId " + nextBaseId + " must exceed the largest base id " + largest + ".");
         }
         return List.copyOf(parsed);
     }

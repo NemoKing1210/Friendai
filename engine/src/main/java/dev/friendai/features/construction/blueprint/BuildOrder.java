@@ -223,20 +223,23 @@ public final class BuildOrder {
         int baseY = spec.y();
         int baseZ = spec.z();
         boolean upper = state.contains("half=upper");
+        boolean bedHead = state.contains("part=head");
         if (upper) {
             baseY -= 1;
-        } else {
+        } else if (bedHead) {
             String facing = property(state, "facing");
             if (facing == null) return false;
             switch (facing) {
-                case "north" -> baseZ -= 1;
-                case "south" -> baseZ += 1;
-                case "west" -> baseX -= 1;
-                case "east" -> baseX += 1;
+                case "north" -> baseZ += 1;
+                case "south" -> baseZ -= 1;
+                case "west" -> baseX += 1;
+                case "east" -> baseX -= 1;
                 default -> {
                     return false;
                 }
             }
+        } else {
+            return false;
         }
         for (BlockSpec other : blueprint.blocks()) {
             if (other.x() != baseX || other.y() != baseY || other.z() != baseZ) continue;

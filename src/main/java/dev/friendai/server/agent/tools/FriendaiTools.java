@@ -135,6 +135,8 @@ public final class FriendaiTools {
                 new ObtainTools(obtainSubtasks),
                 new ResourceTools(obtainSubtasks),
                 new ConstructionTools(obtainSubtasks::createForBuild, dependencies.placed()),
+                new dev.friendai.features.construction.minecraft.tool.BaseTools(
+                        dependencies.places(), obtainSubtasks::createForBuild),
                 new CookingTools(obtainSubtasks),
                 new BrewTools(),
                 new FarmingTools(

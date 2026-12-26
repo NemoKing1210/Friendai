@@ -1,5 +1,6 @@
 package dev.friendai.features.places;
 
+import dev.friendai.features.construction.base.BasePlan;
 import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceNames;
@@ -24,10 +25,12 @@ public final class PlaceRegistry {
 
     private final PlaceLimits limits;
     private final TreeMap<Long, Place> byId = new TreeMap<>();
+    private final TreeMap<Long, BasePlan> bases = new TreeMap<>();
     /** {@link PlaceNames#key(String, String)} of every name and alias to the id that owns it. */
     private final Map<String, Long> keys = new HashMap<>();
 
     private long nextId = 1;
+    private long nextBaseId = 1;
     private long revision;
     private boolean dirty;
 
@@ -254,7 +257,7 @@ public final class PlaceRegistry {
         for (Place place : byId.values()) {
             records.add(PlaceFile.Record.of(place));
         }
-        return new PlaceFile(nextId, records);
+        return new PlaceFile(nextId, nextBaseId, records, List.copyOf(bases.values()));
     }
 
     /**
@@ -270,6 +273,10 @@ public final class PlaceRegistry {
             registry.addKeys(place);
         }
         registry.nextId = file.nextId();
+        for (BasePlan base : file.validatedBases(limits)) {
+            registry.bases.put(base.id(), base);
+        }
+        registry.nextBaseId = file.nextBaseId();
         return registry;
     }
 
