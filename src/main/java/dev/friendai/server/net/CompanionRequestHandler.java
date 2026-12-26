@@ -233,7 +233,13 @@ public final class CompanionRequestHandler {
         } else if (request instanceof ControlRequest.SetFollowMode toggle) {
             if (target == null ? companions.loadedForOwner(owner).isEmpty() : shown.isEmpty()) return;
             runtime.companionLife().setFollowMode(owner, toggle.enabled());
-            shown.ifPresent(CompanionEntity::clearAutoRegroup);
+            shown.ifPresent(body -> {
+                body.setFollowTarget(
+                        toggle.enabled()
+                                ? dev.friendai.agent.chat.FollowTargetSetting.OWNER_SETTING
+                                : dev.friendai.agent.chat.FollowTargetSetting.STAY_SETTING);
+                body.clearAutoRegroup();
+            });
         } else if (request instanceof ControlRequest.SetFollowTarget followTarget) {
             if (shown.isEmpty()) {
                 player.sendSystemMessage(Component.translatable("friendai.menu.no_companion"));

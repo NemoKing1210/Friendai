@@ -66,6 +66,20 @@ final class ClientRequestCodecTest {
     }
 
     @Test
+    void roundTripsTheFollowTargetControlRequest() {
+        ControlRequest.SetFollowTarget request = new ControlRequest.SetFollowTarget("companion:1234");
+        byte[] encoded = ClientRequestCodec.encode(9, request);
+
+        assertInstanceOf(
+                DecodeResult.Valid.class, ProtocolFrameCodec.decode(ProtocolDirection.CLIENT_TO_SERVER, encoded));
+        DecodeResult<DecodedClientRequest> decoded = ClientRequestCodec.decode(encoded);
+        assertInstanceOf(DecodeResult.Valid.class, decoded);
+        DecodedClientRequest value = ((DecodeResult.Valid<DecodedClientRequest>) decoded).value();
+        assertEquals(9, value.requestId());
+        assertEquals(request, value.request());
+    }
+
+    @Test
     void roundTripsTheOutlineToggle() {
         byte[] encoded = ClientRequestCodec.encode(6, new ControlRequest.ToggleOutline());
 

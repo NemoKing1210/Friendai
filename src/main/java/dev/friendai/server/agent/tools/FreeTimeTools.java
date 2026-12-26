@@ -94,6 +94,7 @@ public final class FreeTimeTools implements FeatureToolContributor {
                             // "Come back" turns following on even when free time was already off: that is the whole
                             // order.
                             companion.setFollowMode(true);
+                            companion.setFollowTarget(dev.friendai.agent.chat.FollowTargetSetting.OWNER_SETTING);
                             dev.friendai.foundation.companion.CompanionId id =
                                     companion.companionId().orElse(null);
                             FreeTime state = driver.state(companion.ownerUuid());
