@@ -238,6 +238,53 @@ public final class PlaceRegistry {
         return true;
     }
 
+    /** Creates or updates one owner-scoped base plan, keeping its stable id across edits and reloads. */
+    public BasePlan rememberBase(BasePlan plan, long tick) {
+        if (plan == null) throw new IllegalArgumentException("A base plan needs values.");
+        if (plan.name().isBlank()) throw new IllegalArgumentException("A base needs a name.");
+        if (plan.dimension().isBlank()) throw new IllegalArgumentException("A base needs a dimension.");
+        BasePlan existing = plan.id() > 0 ? bases.get(plan.id()) : null;
+        if (existing == null) {
+            existing = bases.values().stream()
+                    .filter(b -> b.name().equalsIgnoreCase(plan.name())
+                            && b.dimension().equalsIgnoreCase(plan.dimension()))
+                    .findFirst()
+                    .orElse(null);
+        }
+        if (existing == null && bases.size() >= limits.maxPlaces()) {
+            throw new IllegalArgumentException("no room for more bases (" + limits.maxPlaces() + "); remove one first");
+        }
+        long id = existing == null ? nextBaseId++ : existing.id();
+        revision++;
+        BasePlan stored = plan.withIdentity(id, revision);
+        bases.put(id, stored);
+        dirty = true;
+        return stored;
+    }
+
+    public List<BasePlan> bases() {
+        return List.copyOf(bases.values());
+    }
+
+    public Optional<BasePlan> base(long id) {
+        return Optional.ofNullable(bases.get(id));
+    }
+
+    public Optional<BasePlan> base(String name, String dimension) {
+        if (name == null || name.isBlank() || dimension == null || dimension.isBlank()) return Optional.empty();
+        return bases.values().stream()
+                .filter(b ->
+                        b.name().equalsIgnoreCase(name.strip()) && b.dimension().equalsIgnoreCase(dimension.strip()))
+                .findFirst();
+    }
+
+    public boolean removeBase(long id) {
+        if (bases.remove(id) == null) return false;
+        dirty = true;
+        revision++;
+        return true;
+    }
+
     /** Changes on every mutation; the menu compares it with the last revision it sent. Not persisted. */
     public long revision() {
         return revision;

@@ -3910,6 +3910,172 @@ public class BuildTests {
                 "the valid generator really builds"));
     }
 
+    /** A planned base builds its furnished home stage and a later reserved road stage through the real build task. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 8000)
+    public void basePlanBuildsFurnishedHomeAndRoadStage(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "base-plan-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 64));
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 64));
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 64));
+        companion.inventory().addItem(new ItemStack(Items.DIRT, 64));
+        h.setBlock(2, 2, 9, Blocks.CHEST);
+        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity)
+                h.getLevel().getBlockEntity(h.absolutePos(new BlockPos(2, 2, 9)));
+        chest.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+        chest.setItem(1, new ItemStack(Items.COBBLESTONE, 64));
+        chest.setItem(2, new ItemStack(Items.OAK_PLANKS, 64));
+        chest.setItem(3, new ItemStack(Items.OAK_PLANKS, 64));
+        chest.setItem(4, new ItemStack(Items.OAK_PLANKS, 64));
+        chest.setItem(5, new ItemStack(Items.OAK_PLANKS, 64));
+        chest.setItem(6, new ItemStack(Items.OAK_STAIRS, 64));
+        chest.setItem(7, new ItemStack(Items.OAK_STAIRS, 64));
+        chest.setItem(8, new ItemStack(Items.OAK_STAIRS, 64));
+        chest.setItem(9, new ItemStack(Items.OAK_STAIRS, 64));
+        chest.setItem(10, new ItemStack(Items.OAK_LOG, 64));
+        chest.setItem(11, new ItemStack(Items.OAK_DOOR, 8));
+        chest.setItem(12, new ItemStack(Items.GLASS_PANE, 32));
+        chest.setItem(13, new ItemStack(Items.TORCH, 16));
+        chest.setItem(14, new ItemStack(RED_BED.asItem(), 4));
+        chest.setItem(15, new ItemStack(Items.CHEST, 4));
+        chest.setItem(16, new ItemStack(Items.CRAFTING_TABLE, 4));
+        chest.setItem(17, new ItemStack(Items.STONE_BRICKS, 64));
+        chest.setItem(18, new ItemStack(Items.STONE_BRICKS, 64));
+        chest.setChanged();
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, companion, h.absolutePos(new BlockPos(2, 2, 9))),
+                "base materials chest should be visible");
+        Result result = new Result();
+        companion.executionCoordinator().setEventSink(result);
+        var registry = GameTestToolRegistry.create(companion, () -> 16).bind(companion);
+        dev.friendai.execution.tool.Caller caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), owner.getName().getString(), dev.friendai.execution.tool.AccessLevel.OWNER);
+        int groundY = h.absolutePos(new BlockPos(0, 1, 0)).getY();
+        BlockPos center = new BlockPos(
+                h.absolutePos(new BlockPos(8, 0, 8)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(8, 0, 8)).getZ());
+        JsonObject planArgs = new JsonObject();
+        planArgs.addProperty("name", "Riverside");
+        planArgs.addProperty("radius", 8);
+        planArgs.addProperty("x", center.getX());
+        planArgs.addProperty("y", center.getY());
+        planArgs.addProperty("z", center.getZ());
+        ToolResult planned =
+                registry.execute(new ToolCall("test", "plan_base", planArgs, planArgs.toString(), null), caller);
+        h.assertFalse(planned.error(), "base plan should be admitted: " + planned.content());
+        h.assertTrue(
+                planned.content().contains("red_bed"),
+                "the preview states the furnished home materials: " + planned.content());
+        var plannedBase = GameTestSupport.runtime(h)
+                .placeService()
+                .book(companion)
+                .base("Riverside", "minecraft:overworld")
+                .orElseThrow();
+        var plannedHome = plannedBase
+                .facility(dev.friendai.features.construction.base.BasePlan.FacilityKind.HOME)
+                .orElseThrow();
+        companion.teleportTo(
+                plannedHome.anchor().x() + plannedHome.width() + 1.0,
+                plannedHome.anchor().y(),
+                plannedHome.anchor().z() + plannedHome.depth() / 2.0);
+        JsonObject buildArgs = new JsonObject();
+        buildArgs.addProperty("name", "Riverside");
+        buildArgs.addProperty("stage", 1);
+        ToolResult built =
+                registry.execute(new ToolCall("test", "build_base", buildArgs, buildArgs.toString(), null), caller);
+        h.assertFalse(built.error(), "base stage 1 should queue: " + built.content());
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            companion.executionCoordinator().tick();
+            if (phase[0] == 0) {
+                var plan = GameTestSupport.runtime(h)
+                        .placeService()
+                        .book(companion)
+                        .base("Riverside", "minecraft:overworld");
+                if (plan.isEmpty()
+                        || plan.get().facilities().stream()
+                                .filter(f ->
+                                        f.kind() == dev.friendai.features.construction.base.BasePlan.FacilityKind.HOME)
+                                .noneMatch(f ->
+                                        f.stage() == dev.friendai.features.construction.base.BasePlan.Stage.VERIFIED)) {
+                    h.assertTrue(
+                            false,
+                            "waiting for the furnished home stage to verify; plan="
+                                    + GameTestSupport.runtime(h)
+                                            .placeService()
+                                            .book(companion)
+                                            .bases()
+                                    + " jobs="
+                                    + companion.executionCoordinator().queue().jobs()
+                                    + " archives="
+                                    + companion.executionCoordinator().queue().archives()
+                                    + " plans="
+                                    + companion.executionCoordinator().queue().plans()
+                                    + " built="
+                                    + built.content()
+                                    + " result="
+                                    + result.status
+                                    + ":"
+                                    + result.summary
+                                    + " current="
+                                    + companion.executionCoordinator().current().map(Task::type));
+                    return;
+                }
+                boolean bed = false;
+                boolean hasChest = false;
+                boolean table = false;
+                boolean torch = false;
+                for (int x = 0; x < 16; x++) {
+                    for (int y = 2; y <= 10; y++) {
+                        for (int z = 0; z < 16; z++) {
+                            var state = h.getLevel().getBlockState(h.absolutePos(new BlockPos(x, y, z)));
+                            if (state.is(RED_BED)) bed = true;
+                            if (state.is(Blocks.CHEST)) hasChest = true;
+                            if (state.is(Blocks.CRAFTING_TABLE)) table = true;
+                            if (state.is(Blocks.WALL_TORCH)) torch = true;
+                        }
+                    }
+                }
+                h.assertTrue(bed && hasChest && table && torch, "the home is furnished and lit");
+                JsonObject roadArgs = new JsonObject();
+                roadArgs.addProperty("name", "Riverside");
+                roadArgs.addProperty("stage", 4);
+                ToolResult road = registry.execute(
+                        new ToolCall("test", "build_base", roadArgs, roadArgs.toString(), null), caller);
+                h.assertFalse(road.error(), "the reserved road stage should queue: " + road.content());
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for the reserved road stage");
+                return;
+            }
+            var plan =
+                    GameTestSupport.runtime(h).placeService().book(companion).base("Riverside", "minecraft:overworld");
+            if (plan.isEmpty()
+                    || plan.get().corridors().stream()
+                            .anyMatch(c ->
+                                    c.stage() != dev.friendai.features.construction.base.BasePlan.Stage.VERIFIED)) {
+                h.assertTrue(false, "waiting for the reserved road stage to verify");
+                return;
+            }
+            boolean roadBlock = false;
+            for (int x = 0; x < 16; x++) {
+                for (int y = 2; y <= 10; y++) {
+                    for (int z = 0; z < 16; z++) {
+                        if (h.getLevel()
+                                .getBlockState(h.absolutePos(new BlockPos(x, y, z)))
+                                .is(Blocks.STONE_BRICKS)) {
+                            roadBlock = true;
+                        }
+                    }
+                }
+            }
+            h.assertTrue(roadBlock, "the reserved road placed real stone bricks");
+        });
+    }
+
     private static Site.SiteReport site(
             GameTestHelper h, CompanionEntity companion, int x, int y, int z, String block, boolean clear) {
         Blueprint blueprint = parse("""
