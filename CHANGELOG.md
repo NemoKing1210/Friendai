@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A companion that confirmed a remembered resource site now gathers from it instead of revisiting the same site and aborting the order.
 - Followers can now select a promoted leader without a false cycle refusal, a dismissed named target no longer leaves a companion waiting in place, and leader-role followers built through different paths regroup together.
 - Stopping a shared objective now cancels its in-flight handovers without moving any items, and a restored owner-ordered objective dispatches once its owner joins.
 - Owner agreements now understand negated project wood choices, comma or parenthesized chest coordinates, and spoken dimensions such as the Nether.
