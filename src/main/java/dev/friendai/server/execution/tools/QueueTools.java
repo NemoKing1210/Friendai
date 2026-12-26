@@ -755,18 +755,22 @@ public final class QueueTools implements FeatureToolContributor {
      * time_elapsed} or {@code distance_travelled} condition is judged against the frame the real plan will use.
      */
     private static boolean finishesIdle(CompanionEntity companion, PlanDefinition plan) {
+        if (companion == null) return false;
         CompanionGuardFacts facts = new CompanionGuardFacts(companion);
         var queue = companion.executionCoordinator().queue();
-        facts.refresh(queue.clock(), queue.travelledDistance());
-        return dev.friendai.execution.queue.PlanInterpreter.finishesIdle(plan, facts);
+        long startTick = queue.clock();
+        long startDistance = queue.travelledDistance();
+        facts.refresh(startTick, startDistance);
+        return dev.friendai.execution.queue.PlanInterpreter.finishesIdle(plan, facts, startTick, startDistance);
     }
 
     /**
-     * The same dry run against one supplied frame, so a test can pin that the queue clock and odometer — not the world
-     * clock and zero — decide a {@code time_elapsed}/{@code distance_travelled} condition.
+     * The same dry run against one supplied frame, so a test can pin that a fresh plan starts at the queue clock and
+     * odometer — not at zero — when judging a {@code time_elapsed}/{@code distance_travelled} condition.
      */
-    static boolean finishesIdleAt(dev.friendai.execution.queue.GuardFacts facts, PlanDefinition plan) {
-        return dev.friendai.execution.queue.PlanInterpreter.finishesIdle(plan, facts);
+    static boolean finishesIdleAt(
+            dev.friendai.execution.queue.GuardFacts facts, PlanDefinition plan, long startTick, long startDistance) {
+        return dev.friendai.execution.queue.PlanInterpreter.finishesIdle(plan, facts, startTick, startDistance);
     }
 
     private static ToolResult patch(
