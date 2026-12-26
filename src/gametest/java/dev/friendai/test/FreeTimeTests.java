@@ -4649,6 +4649,7 @@ public class FreeTimeTests {
             }
         }
         h.setBlock(new BlockPos(4, 2, 4), Blocks.CHEST);
+        h.setBlock(new BlockPos(5, 2, 4), Blocks.BREWING_STAND);
         h.setBlock(new BlockPos(6, 2, 4), Blocks.CHEST);
         Container full = chest(h, 4, 2, 4);
         for (int slot = 0; slot < full.getContainerSize(); slot++) {
@@ -4670,6 +4671,12 @@ public class FreeTimeTests {
         h.assertTrue(observed.hasStorageSite(), "a full storage chest with a permitted empty alternative: " + observed);
         h.assertValueEqual(observed.firstStorageSite().item(), "minecraft:cobblestone", "storage move item");
         h.assertTrue(observed.firstStorageSite().count() > 0, "the storage move has a bounded count");
+        BlockPos compatibleTarget = h.absolutePos(new BlockPos(6, 2, 4));
+        h.assertValueEqual(
+                observed.firstStorageSite().targetX(),
+                compatibleTarget.getX(),
+                "the storage move skips the incompatible brewing stand and picks the chest");
+        h.assertValueEqual(observed.firstStorageSite().targetZ(), compatibleTarget.getZ(), "storage target z");
         h.assertTrue(observed.hasFarmSite(), "a known crop with open tilled cells and no seeds: " + observed);
         h.assertValueEqual(observed.firstFarmSite().item(), "minecraft:wheat_seeds", "farm seed deficit");
         h.assertTrue(observed.firstFarmSite().count() >= 1, "farm deficit count");

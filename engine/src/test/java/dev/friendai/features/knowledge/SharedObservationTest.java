@@ -42,6 +42,29 @@ class SharedObservationTest {
     }
 
     @Test
+    void indexedBlockedLookupMatchesScanAcrossKindsReplacementAndExpiry() {
+        ResourceKnowledge book = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);
+        Pos entrance = new Pos(4, 64, 7);
+        Pos other = new Pos(5, 64, 7);
+        book.shareObservation(new ResourceKnowledge.SharedObservation(
+                "route", "minecraft:overworld", entrance, SOURCE, 100, 300, true, "route blocked"));
+        book.shareObservation(new ResourceKnowledge.SharedObservation(
+                "door", "minecraft:overworld", entrance, SOURCE, 100, 500, true, "door blocked"));
+        book.shareObservation(new ResourceKnowledge.SharedObservation(
+                "route", "minecraft:overworld", other, SOURCE, 100, 300, true, "other blocked"));
+
+        assertTrue(book.blockedAt("minecraft:overworld", entrance, 250));
+        assertTrue(book.blockedAt("minecraft:overworld", other, 250));
+        assertFalse(book.blockedAt("minecraft:overworld", new Pos(6, 64, 7), 250));
+
+        book.shareObservation(new ResourceKnowledge.SharedObservation(
+                "route", "minecraft:overworld", entrance, SOURCE, 200, 600, false, "route opened"));
+        assertTrue(book.blockedAt("minecraft:overworld", entrance, 250), "the other blocked kind still applies");
+        assertFalse(book.blockedAt("minecraft:overworld", other, 300), "the other report expired");
+        assertFalse(book.blockedAt("minecraft:overworld", entrance, 600), "the remaining report expired");
+    }
+
+    @Test
     void anotherOwnersBookKeepsItsPrivacy() {
         ResourceKnowledge owner = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);
         ResourceKnowledge other = new ResourceKnowledge(KnowledgeLimits.DEFAULTS);

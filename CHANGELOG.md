@@ -28,6 +28,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Companions can now recognize a remembered house's enclosed rooms, floors and stairways and furnish the intended room with carried beds, chests and crafting tables, asking when the house or room is ambiguous and refusing protected, blocked or changed spaces without placing anything outside the room and floor.
 - Companions now automatically pick up ground items they touch like a player: the vanilla pickup delay and targeted-drop rules apply, partial stacks leave the remainder on the ground, and the companion's own thrown drops still stay for you.
 
+### Changed
+- Shared observations, sorter verification and storage upkeep now avoid repeated per-tick scans, and storage upkeep skips destinations that cannot accept the moved item.
+
 ## [0.494.0] - 2026-12-26
 
 ### Added

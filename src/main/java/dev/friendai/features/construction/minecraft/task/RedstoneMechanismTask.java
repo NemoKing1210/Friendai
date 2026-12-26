@@ -60,6 +60,7 @@ public final class RedstoneMechanismTask implements Task {
     private int[] sorterFillerSlots;
     private int sorterWaitTicks;
     private int sorterTicks;
+    private int sorterObserveCooldown;
 
     public RedstoneMechanismTask(RedstoneMechanism.Kind kind, BlockPos anchor, Direction facing) {
         this(kind, anchor, facing, null);
@@ -678,6 +679,7 @@ public final class RedstoneMechanismTask implements Task {
         }
         stage = 5;
         sorterWaitTicks = 0;
+        sorterObserveCooldown = 0;
         return TaskStatus.RUNNING;
     }
 
@@ -685,6 +687,13 @@ public final class RedstoneMechanismTask implements Task {
         if (++sorterWaitTicks > RedstoneMechanism.SORTER_TEST_WAIT_TICKS) {
             return fail("the sorter did not route the matching and nonmatching test items to their chests");
         }
+        if (sorterObserveCooldown > 0) {
+            sorterObserveCooldown--;
+            return TaskStatus.RUNNING;
+        }
+        // Hoppers transfer once every eight ticks; polling on that cadence avoids reacquiring and scanning every
+        // container on every tick while still observing each routing step.
+        sorterObserveCooldown = 7;
         Container output = ContainerAccess.at(level, sorterSpot(1, 0, -1)).orElse(null);
         Container overflow = ContainerAccess.at(level, sorterSpot(0, 1, 1)).orElse(null);
         Container filter = ContainerAccess.at(level, sorterSpot(0, 0, 0)).orElse(null);

@@ -38,6 +38,7 @@ public final class ResourceKnowledge {
     private static final int MAX_SHARED_NOTE = 160;
     private static final int MAX_SHARED_KIND = 32;
     private final Map<String, SharedObservation> sharedObservations = new LinkedHashMap<>();
+    private final Map<SharedPosition, Set<String>> sharedBlockedKeys = new HashMap<>();
     private SearchCoverage searchCoverage = new SearchCoverage();
     private SearchLedger searchLedger = new SearchLedger();
     private TrailGraph trails = new TrailGraph();
@@ -192,14 +193,40 @@ public final class ResourceKnowledge {
     public void shareObservation(SharedObservation observation) {
         Objects.requireNonNull(observation, "observation");
         advance(observation.observedTick());
-        sharedObservations.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= observation.observedTick());
+        var iterator = sharedObservations.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (entry.getValue().expiresAt() <= observation.observedTick()) {
+                iterator.remove();
+                unindexSharedBlocked(entry.getKey(), entry.getValue());
+            }
+        }
         String key = sharedKey(observation.kind(), observation.dimension(), observation.location());
-        sharedObservations.remove(key);
+        SharedObservation previous = sharedObservations.remove(key);
+        if (previous != null) unindexSharedBlocked(key, previous);
         while (sharedObservations.size() >= MAX_SHARED_OBSERVATIONS) {
-            sharedObservations.remove(sharedObservations.keySet().iterator().next());
+            var oldest = sharedObservations.entrySet().iterator().next();
+            sharedObservations.remove(oldest.getKey());
+            unindexSharedBlocked(oldest.getKey(), oldest.getValue());
         }
         sharedObservations.put(key, observation);
+        if (observation.blocked()) {
+            sharedBlockedKeys
+                    .computeIfAbsent(
+                            new SharedPosition(observation.dimension(), observation.location()),
+                            ignored -> new HashSet<>())
+                    .add(key);
+        }
         revision++;
+    }
+
+    private void unindexSharedBlocked(String key, SharedObservation observation) {
+        if (observation == null || !observation.blocked()) return;
+        SharedPosition position = new SharedPosition(observation.dimension(), observation.location());
+        Set<String> keys = sharedBlockedKeys.get(position);
+        if (keys == null) return;
+        keys.remove(key);
+        if (keys.isEmpty()) sharedBlockedKeys.remove(position);
     }
 
     /** Live shared observations in one dimension, oldest first; expired rows are not returned. */
@@ -217,8 +244,12 @@ public final class ResourceKnowledge {
     /** Whether a live shared report marks this exact position blocked in the dimension. */
     public boolean blockedAt(String dimension, Pos location, long now) {
         if (dimension == null || location == null) return false;
-        for (SharedObservation observation : sharedObservations.values()) {
-            if (observation.blocked()
+        Set<String> keys = sharedBlockedKeys.get(new SharedPosition(dimension, location));
+        if (keys == null || keys.isEmpty()) return false;
+        for (String key : keys) {
+            SharedObservation observation = sharedObservations.get(key);
+            if (observation != null
+                    && observation.blocked()
                     && observation.expiresAt() > now
                     && observation.dimension().equals(dimension)
                     && observation.location().equals(location)) {
@@ -227,6 +258,8 @@ public final class ResourceKnowledge {
         }
         return false;
     }
+
+    private record SharedPosition(String dimension, Pos location) {}
 
     private static String sharedKey(String kind, String dimension, Pos location) {
         return kind + "|" + dimension + "|" + location.x() + "," + location.y() + "," + location.z();

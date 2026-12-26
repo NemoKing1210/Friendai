@@ -424,16 +424,21 @@ final class AutonomyFactsBuilder {
         for (Spot source : spots) {
             if (out.size() >= 4) return;
             if (source.free() > 0 || source.sample().isEmpty()) continue;
-            Spot target = spots.stream()
-                    .filter(spot -> spot != source && spot.free() > 0)
-                    .findFirst()
-                    .orElse(null);
+            Spot target = null;
+            int accepted = 0;
+            for (Spot spot : spots) {
+                if (spot == source || spot.free() <= 0) continue;
+                if (!companion.hands().mayReadStorage(spot.pos())) continue;
+                int capacity = acceptedCount(spot.container(), source.sample());
+                if (capacity <= 0) continue;
+                target = spot;
+                accepted = capacity;
+                break;
+            }
             if (target == null) continue;
             String item =
                     BuiltInRegistries.ITEM.getKey(source.sample().getItem()).toString();
-            int move = Math.min(
-                    source.sample().getCount(),
-                    Math.max(1, target.free() * source.sample().getMaxStackSize()));
+            int move = Math.min(source.sample().getCount(), accepted);
             out.add(new MaintenanceFacts.Site(
                     MaintenanceFacts.Kind.STORAGE,
                     source.pos().getX(),
@@ -448,6 +453,23 @@ final class AutonomyFactsBuilder {
                     target.pos().getZ(),
                     target.place().name()));
         }
+    }
+
+    /** How many of this exact stack a container will accept under vanilla slot rules, without mutating it. */
+    private static int acceptedCount(Container container, ItemStack sample) {
+        if (container == null || sample.isEmpty()) return 0;
+        int maxStack = Math.min(container.getMaxStackSize(), sample.getMaxStackSize());
+        int accepted = 0;
+        for (int slot = 0; slot < container.getContainerSize(); slot++) {
+            if (!container.canPlaceItem(slot, sample)) continue;
+            ItemStack existing = container.getItem(slot);
+            if (existing.isEmpty()) {
+                accepted += maxStack;
+            } else if (ItemStack.isSameItemSameComponents(existing, sample) && existing.getCount() < maxStack) {
+                accepted += maxStack - existing.getCount();
+            }
+        }
+        return accepted;
     }
 
     /** Approved loaded farms with a known crop and more open tilled cells than carried matching seeds. */
