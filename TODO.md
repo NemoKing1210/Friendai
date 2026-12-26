@@ -1918,7 +1918,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Drive objective restore from companion load/owner join events or a bounded cadence, and check unresolved owners before allocating a list. Save only when the objective board, handoff or retry state changed. Add assertions in the existing restore/save tests that an unchanged retry performs no save/revision bump.
   **Done when.** An idle tick allocates no objective-restore companion list and an autonomous retry with no change performs no objective save, while restore and state-change saves still work and existing objective tests pass.
 
-- [ ] **1004. Reduce avoidable per-tick observation and preview costs in shared knowledge, sorter checks and storage maintenance.**
+- [x] **1004. Reduce avoidable per-tick observation and preview costs in shared knowledge, sorter checks and storage maintenance.**
 
   **Priority.** P3.
   **Problem and observable result.** `ResourceKnowledge.blockedAt` linearly scans every shared observation on each candidate; `RedstoneMechanismTask.sorterObserveTest` re-acquires five containers and scans every slot each tick for up to 240 ticks; `AutonomyFactsBuilder.observeStorage` selects a target container using only free-slot count and read permission and can propose moves the target refuses.
