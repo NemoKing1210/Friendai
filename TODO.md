@@ -1878,7 +1878,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Include the companion identity or a relevant inventory/permission fingerprint in the maintenance cache key, or cache only world-derived facts and compute body-specific eligibility after the cache lookup. Add a two-sibling test or GameTest with different carried seeds/fuel and storage permissions in the same tick.
   **Done when.** Two siblings in one tick receive their own maintenance needs and neither uses the other's carried fuel, seeds or permissions.
 
-- [ ] **999. Cancel shared-objective handoffs on stop and dispatch restored objectives when the owner joins.**
+- [x] **999. Cancel shared-objective handoffs on stop and dispatch restored objectives when the owner joins.**
 
   **Priority.** P1.
   **Problem and observable result.** `dispatchObjectiveHandoff` starts `HandoffThrowTask`/`HandoffReceiveTask` directly through `startHandoff` and records them only in `run.handoffs`; `stopSharedObjective` clears the run and cancels only `run.jobs`, leaving in-flight handoff tasks walking, throwing and picking up after a terminal stop. Also, when a saved non-autonomous objective is restored before its owner logs in, `ensureObjectiveLoaded` calls `dispatchObjective`, which returns without a sender; `retryAutonomousObjectives` retries only autonomous or worker-unavailable runs, so the restored objective stays pending forever after the owner joins.

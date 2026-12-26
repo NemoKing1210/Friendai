@@ -176,6 +176,7 @@ public final class ServerRuntime implements AutoCloseable {
         if (protocolConnections != null) protocolConnections.join(player);
         UUID owner = player.getUUID();
         services.sessions().onOwnerJoined(owner);
+        if (coordination != null) coordination.onOwnerJoined(owner);
         services.memory().book(owner);
         if (services.memory().takeCorruptionNotice(owner)) {
             String notice = "Memory file was damaged and reset; the old file was kept as a .bak copy.";

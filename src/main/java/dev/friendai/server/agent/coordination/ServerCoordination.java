@@ -3980,6 +3980,13 @@ public final class ServerCoordination {
         if (run == null) return false;
         clearObjective(owner);
         releaseObjectiveReservations(owner, run);
+        for (ObjectiveHandoff handoff : run.handoffs.values()) {
+            if (handoff == null) continue;
+            handoff.run().abandon("the shared objective was stopped");
+            stopObjectiveHandoffTask(handoff.giver());
+            stopObjectiveHandoffTask(handoff.receiver());
+        }
+        run.handoffs.clear();
         run.board.stop();
         for (JobKey key : run.jobs.keySet()) {
             runtime.companions()
@@ -3987,6 +3994,27 @@ public final class ServerCoordination {
                     .ifPresent(worker -> worker.executionCoordinator().cancelJob(key.jobId(), Job.TEAM_STOPPED));
         }
         return true;
+    }
+
+    /** Stops a body's active physical handoff task after its run is abandoned, running its normal cleanup. */
+    private void stopObjectiveHandoffTask(CompanionId id) {
+        runtime.companions().findById(id).ifPresent(body -> {
+            boolean handoff = body.executionCoordinator()
+                    .current()
+                    .map(task -> "handoff_throw".equals(task.type()) || "handoff_receive".equals(task.type()))
+                    .orElse(false);
+            if (handoff) body.executionCoordinator().stop("the shared objective was stopped");
+        });
+    }
+
+    /** Re-dispatches a restored owner-ordered objective once its owner is online to supply authority. */
+    public void onOwnerJoined(UUID owner) {
+        if (owner == null) return;
+        ensureObjectiveLoaded(owner);
+        ObjectiveRun run = sharedObjectives.get(owner);
+        if (run == null || run.autonomous) return;
+        boolean active = run.board.branches().stream().anyMatch(branch -> !branch.terminal());
+        if (active) dispatchObjective(owner);
     }
 
     /**

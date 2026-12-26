@@ -3560,6 +3560,160 @@ public class TeamDelegationTests {
         return targets;
     }
 
+    /** Stopping a shared objective while its physical handover walks leaves both bags untouched. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stoppingASharedObjectiveMidHandoffLeavesBagsUnchanged(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "team-handoff-stop", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity giver = manager.summon(owner);
+        CompanionEntity receiver = manager.create(owner, "Receiver").body().orElseThrow();
+        giver.setFollowMode(false);
+        giver.executionCoordinator().stop("test idle");
+        receiver.executionCoordinator().stop("test idle");
+        giver.executionCoordinator().tick();
+        receiver.executionCoordinator().tick();
+        giver.inventory().addItem(new ItemStack(Items.OAK_LOG, 3));
+        giver.setMaterialReserve(dev.friendai.foundation.spatial.MaterialReserve.EMPTY);
+        var giverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(4.0, 2, 4.0));
+        var receiverSpot = h.absoluteVec(new net.minecraft.world.phys.Vec3(12.0, 2, 12.0));
+        giver.teleportTo(giverSpot.x, giverSpot.y, giverSpot.z);
+        receiver.teleportTo(receiverSpot.x, receiverSpot.y, receiverSpot.z);
+        JsonObject gatherArgs = new JsonObject();
+        gatherArgs.addProperty("item", "minecraft:oak_log");
+        gatherArgs.addProperty("count", 1);
+        JsonObject args = new JsonObject();
+        args.addProperty("name", receiver.getName().getString());
+        args.addProperty("item", "minecraft:oak_log");
+        args.addProperty("count", 2);
+        h.assertTrue(
+                runtime.coordination()
+                        .startSharedObjective(
+                                owner,
+                                "hand oak logs to Receiver",
+                                List.of(
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                                                "collect the oak logs",
+                                                giver.getName().getString(),
+                                                "obtain_item",
+                                                gatherArgs,
+                                                -1,
+                                                0),
+                                        new dev.friendai.server.agent.coordination.ServerCoordination.ObjectiveBranch(
+                                                dev.friendai.agent.coordination.TeamObjective.Role.DELIVER,
+                                                "hand two oak logs to Receiver",
+                                                giver.getName().getString(),
+                                                "share_items",
+                                                args,
+                                                0,
+                                                2))),
+                "the handover objective is admitted");
+        boolean handoffSeen = false;
+        for (int i = 0; i < 100 && !handoffSeen; i++) {
+            giver.executionCoordinator().tick();
+            receiver.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            handoffSeen = giver.executionCoordinator()
+                    .current()
+                    .map(task -> "handoff_throw".equals(task.type()))
+                    .orElse(false);
+        }
+        h.assertTrue(
+                handoffSeen,
+                "the giver is walking with the handover task; branches="
+                        + runtime.coordination().sharedObjectiveBranches(owner.getUUID()) + " current="
+                        + giver.executionCoordinator()
+                                .current()
+                                .map(task -> task.type())
+                                .orElse("none"));
+        var beforeStop = runtime.coordination().sharedObjectiveBranches(owner.getUUID());
+        h.assertTrue(
+                beforeStop.stream()
+                        .anyMatch(branch ->
+                                branch.state() == dev.friendai.agent.coordination.TeamObjective.State.ADMITTED),
+                "the handoff branch is admitted: " + beforeStop);
+        h.assertTrue(runtime.coordination().stopSharedObjective(owner.getUUID()), "the objective stops");
+        h.assertFalse(
+                runtime.coordination().hasRunningSharedObjective(owner.getUUID()),
+                "no shared objective remains after the stop");
+        for (int i = 0; i < 20; i++) {
+            giver.executionCoordinator().tick();
+            receiver.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+        }
+        h.assertValueEqual(giver.inventory().countItem(Items.OAK_LOG), 3, "no log left the giver after the stop");
+        h.assertValueEqual(receiver.inventory().countItem(Items.OAK_LOG), 0, "the receiver got no log");
+        h.succeed();
+    }
+
+    /** A restored owner-ordered objective waits while its owner is away and dispatches once on join. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void restoredOwnerOrderedObjectiveDispatchesOnceWhenOwnerJoins(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "team-join-late", 2, 2, 2, true);
+        java.util.UUID ownerId = ownerOnline.player().getUUID();
+        var profile = ownerOnline.player().getGameProfile();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity worker = manager.summon(ownerOnline.player());
+        String workerName = worker.getName().getString();
+        JsonObject waitArgs = new JsonObject();
+        waitArgs.addProperty("seconds", 1);
+        dev.friendai.agent.coordination.ObjectiveSave.Objective saved =
+                new dev.friendai.agent.coordination.ObjectiveSave.Objective(
+                        "wait after the owner joins",
+                        "team",
+                        false,
+                        List.of(new dev.friendai.agent.coordination.ObjectiveSave.Branch(
+                                java.util.UUID.randomUUID(),
+                                dev.friendai.agent.coordination.TeamObjective.Role.GATHER,
+                                "wait for the owner",
+                                workerName,
+                                "wait",
+                                waitArgs,
+                                List.of(),
+                                0,
+                                0,
+                                dev.friendai.agent.coordination.TeamObjective.State.PENDING,
+                                "",
+                                null,
+                                0L)),
+                        java.util.Map.of());
+        runtime.objectives().save(ownerId, saved);
+        var server = h.getLevel().getServer();
+        runtime.onOwnerLeft(ownerOnline.player());
+        server.getPlayerList().remove(ownerOnline.player());
+        dev.friendai.server.agent.coordination.ObjectiveRestoreTestAccess.forgetLoaded(runtime, ownerId);
+        runtime.coordination().tickTeams();
+        var branches = runtime.coordination().sharedObjectiveBranches(ownerId);
+        h.assertValueEqual(branches.size(), 1, "the saved objective is restored while its owner is away");
+        h.assertTrue(
+                branches.getFirst().state() != dev.friendai.agent.coordination.TeamObjective.State.ADMITTED,
+                "an owner-ordered objective does not dispatch without its owner: " + branches);
+        h.assertTrue(
+                worker.executionCoordinator().queue().jobs().stream().noneMatch(job -> "wait".equals(job.tool())),
+                "no branch job was queued before the owner joined");
+        var online = GameTestSupport.onlinePlayer(h, profile, 2, 2, 2);
+        runtime.onOwnerJoined(online.player());
+        h.succeedWhen(() -> {
+            worker.executionCoordinator().tick();
+            runtime.coordination().tickTeams();
+            var current = runtime.coordination().sharedObjectiveBranches(ownerId);
+            h.assertTrue(
+                    !current.isEmpty()
+                            && current.getFirst().state()
+                                    == dev.friendai.agent.coordination.TeamObjective.State.ADMITTED,
+                    "the restored branch dispatches after the owner joins: " + current);
+            long waits = worker.executionCoordinator().queue().jobs().stream()
+                    .filter(job -> "wait".equals(job.tool()))
+                    .count();
+            h.assertValueEqual(waits, 1L, "the restored branch queued its wait job exactly once");
+        });
+    }
+
     /**
      * A shared objective saved after a verified collection restores its dependency board, worker attribution and
      * waiting reason; the remaining handover and placement resume once after the restart with no duplicate effect.
