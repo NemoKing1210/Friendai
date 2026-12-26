@@ -3911,6 +3911,101 @@ public class BuildTests {
                 "the valid generator really builds"));
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2000)
+    public void basePreviewSwitchesVariantCancelsCleanlyAndRefusesStaleRevision(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        BlockPos waterPos = h.absolutePos(new BlockPos(5, 2, 1));
+        h.getLevel().setBlockAndUpdate(waterPos, Blocks.WATER.defaultBlockState());
+        check(!h.getLevel().getFluidState(waterPos).isEmpty(), "fixture water is present at " + waterPos);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "base-preview-owner", 2, 2, 2, true)
+                .player();
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(owner);
+        var runtime = GameTestSupport.runtime(h);
+        var level = h.getLevel();
+        var book = runtime.placeService().book(companion);
+        int groundY = h.absolutePos(new BlockPos(0, 1, 0)).getY();
+        BlockPos center = new BlockPos(
+                h.absolutePos(new BlockPos(8, 0, 8)).getX(),
+                groundY + 1,
+                h.absolutePos(new BlockPos(8, 0, 8)).getZ());
+        JsonObject planArgs = new JsonObject();
+        planArgs.addProperty("name", "Riverside");
+        planArgs.addProperty("radius", 8);
+        planArgs.addProperty("x", center.getX());
+        planArgs.addProperty("y", center.getY());
+        planArgs.addProperty("z", center.getZ());
+        var registry = GameTestToolRegistry.create(companion, () -> 16).bind(companion);
+        var caller = new dev.friendai.execution.tool.Caller(
+                owner.getUUID(), owner.getName().getString(), dev.friendai.execution.tool.AccessLevel.OWNER);
+        ToolResult planned =
+                registry.execute(new ToolCall("test", "plan_base", planArgs, planArgs.toString(), null), caller);
+        check(!planned.error(), "base plan should be admitted: " + planned.content());
+        var base = book.base("Riverside", "minecraft:overworld").orElseThrow();
+        long now = System.currentTimeMillis();
+        BuildGhostView started = dev.friendai.server.construction.BasePreviewService.start(
+                runtime, level, owner, companion, "Riverside", 0, now);
+        equal(BuildGhostView.Outcome.ACTIVE, started.outcome(), "base preview starts");
+        var preview = started.basePreview().orElseThrow();
+        check(
+                preview.cells().stream()
+                        .anyMatch(c -> c.style() == dev.friendai.features.construction.base.BasePreview.Style.SITE),
+                "base preview outlines facility sites");
+        check(
+                preview.cells().stream()
+                        .anyMatch(c -> c.style() == dev.friendai.features.construction.base.BasePreview.Style.ROUTE),
+                "base preview traces road corridors");
+        UUID session = started.sessionId().orElseThrow();
+        check(preview.variantCount() >= 2, "the preview offers a second layout: " + preview.variantCount());
+        int variant = 1;
+        BuildGhostView switched =
+                dev.friendai.server.construction.BasePreviewService.switchVariant(level, owner, session, variant, now);
+        equal(BuildGhostView.Outcome.ACTIVE, switched.outcome(), "switching a variant keeps preview active");
+        equal(variant, switched.basePreview().orElseThrow().variant(), "selected variant");
+        long beforeCancel =
+                book.base("Riverside", "minecraft:overworld").orElseThrow().revision();
+        BuildGhostView cancelled = dev.friendai.server.construction.BasePreviewService.cancel(level, owner, session);
+        equal(BuildGhostView.Outcome.CANCELLED, cancelled.outcome(), "cancel removes the preview");
+        equal(
+                beforeCancel,
+                book.base("Riverside", "minecraft:overworld").orElseThrow().revision(),
+                "cancel does not change the saved base");
+        var service = new dev.friendai.features.construction.minecraft.base.BaseService(
+                runtime.placeService(), new MinecraftObtainSubtaskFactory()::createForBuild);
+        var expected = service.optionsFor(companion, base).get(variant).plan();
+        BuildGhostView second = dev.friendai.server.construction.BasePreviewService.start(
+                runtime, level, owner, companion, "Riverside", variant, now);
+        BuildGhostView confirmed = dev.friendai.server.construction.BasePreviewService.confirm(
+                runtime, level, owner, second.sessionId().orElseThrow(), now);
+        equal(BuildGhostView.Outcome.CONFIRMED, confirmed.outcome(), "confirm starts the selected layout");
+        var stored = book.base("Riverside", "minecraft:overworld").orElseThrow();
+        equal(
+                expected.facility(dev.friendai.features.construction.base.BasePlan.FacilityKind.FARM)
+                        .orElseThrow()
+                        .anchor(),
+                stored.facility(dev.friendai.features.construction.base.BasePlan.FacilityKind.FARM)
+                        .orElseThrow()
+                        .anchor(),
+                "the chosen variant is the saved layout");
+        equal(
+                "build_base",
+                companion.executionCoordinator().current().map(Task::type).orElse(""),
+                "confirm starts only the matching base build");
+        companion.executionCoordinator().stop("base preview test cleanup");
+
+        BuildGhostView staleSession = dev.friendai.server.construction.BasePreviewService.start(
+                runtime, level, owner, companion, "Riverside", 0, now);
+        book.rememberBase(stored, h.getLevel().getGameTime());
+        BuildGhostView stale = dev.friendai.server.construction.BasePreviewService.confirm(
+                runtime, level, owner, staleSession.sessionId().orElseThrow(), now);
+        equal(BuildGhostView.Outcome.REFUSED, stale.outcome(), "a stale preview is refused");
+        equal(
+                Optional.of(dev.friendai.features.construction.catalogue.GhostPreview.ConfirmResult.Reason.STALE),
+                stale.refusal(),
+                "a stale proposal asks for refresh before work starts");
+        h.succeed();
+    }
+
     /** A planned base builds its furnished home stage and a later reserved road stage through the real build task. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 8000)
     public void basePlanBuildsFurnishedHomeAndRoadStage(GameTestHelper h) {

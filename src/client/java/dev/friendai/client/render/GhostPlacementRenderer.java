@@ -32,6 +32,7 @@ public final class GhostPlacementRenderer {
     private static List<Cell> cachedCells = List.of();
     /** Cells within draw distance, rebuilt only when the view or the player's block changes. */
     private static List<Cell> nearCells = List.of();
+
     private static BasePreview cachedBase;
     private static List<BaseCell> nearBaseCells = List.of();
 

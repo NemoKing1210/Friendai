@@ -149,8 +149,20 @@ public final class BuildProtocolViewCodec {
         }
         Optional<BasePreview> basePreview = readOptional(in, BuildProtocolViewCodec::readBasePreview);
         return new BuildGhostView(
-                outcome, sessionId, entryId, name, originX, originY, originZ, turns, lift, dimension, expires, blocks,
-                refusal);
+                outcome,
+                sessionId,
+                entryId,
+                name,
+                originX,
+                originY,
+                originZ,
+                turns,
+                lift,
+                dimension,
+                expires,
+                blocks,
+                refusal,
+                basePreview);
     }
 
     private static void writeBasePreview(ProtocolBodyWriter out, BasePreview preview) {
