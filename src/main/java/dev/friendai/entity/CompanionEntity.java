@@ -566,6 +566,7 @@ public class CompanionEntity extends PathfinderMob {
             if (setting.mode() == dev.friendai.agent.chat.FollowTargetSetting.Mode.NAMED) {
                 if (companionId.equals(setting.companion()) || !roster.live(setting.companion())) {
                     runtime.companionLife().setFollowTarget(ownerUuid, companionId, null);
+                    executionCoordinator.refreshDefaultFollow();
                     return java.util.Optional.empty();
                 }
             } else if (setting.mode() == dev.friendai.agent.chat.FollowTargetSetting.Mode.LEADER) {

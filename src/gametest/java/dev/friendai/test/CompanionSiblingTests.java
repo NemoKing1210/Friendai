@@ -2143,6 +2143,144 @@ public class CompanionSiblingTests {
         });
     }
 
+    /**
+     * A promoted leader's stored leader-role choice is terminal stay in cycle detection, so siblings can follow it
+     * explicitly or auto-regroup; a retired named target ends quiet follow and falls back; two leader-role followers
+     * built through different paths share the same formation and lag handling.
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1400)
+    public void followTargetResolutionHandlesPromotionDismissalAndRoleGrouping(GameTestHelper h) {
+        int floor = 204;
+        GameTestSupport.platformAt(h, floor, 16);
+        var ownerOnline = GameTestSupport.onlinePlayer(h, "follow-resolution-owner", 2, floor + 1, 2, true);
+        ServerPlayer owner = ownerOnline.player();
+        ServerRuntime runtime = runtime(h);
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        String tag = owner.getUUID().toString().substring(0, 4);
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity followerA = manager.create(owner, "RA-" + tag).body().orElseThrow();
+        CompanionEntity followerB = manager.create(owner, "RB-" + tag).body().orElseThrow();
+        CompanionEntity followerC = manager.create(owner, "RC-" + tag).body().orElseThrow();
+        CompanionEntity followerD = manager.create(owner, "RD-" + tag).body().orElseThrow();
+        CompanionEntity dismissed = manager.create(owner, "RE-" + tag).body().orElseThrow();
+        CompanionId aId = followerA.companionId().orElseThrow();
+        CompanionId bId = followerB.companionId().orElseThrow();
+        CompanionId cId = followerC.companionId().orElseThrow();
+        CompanionId dId = followerD.companionId().orElseThrow();
+        CompanionId eId = dismissed.companionId().orElseThrow();
+        placeAt(h, leader, 8.5, floor + 1, 8.5);
+        placeAt(h, followerA, 5.5, floor + 1, 8.5);
+        placeAt(h, followerB, 3.5, floor + 1, 8.5);
+        placeAt(h, followerC, 12.5, floor + 1, 12.5);
+        placeAt(h, followerD, 12.5, floor + 1, 14.5);
+        placeAt(h, dismissed, 10.5, floor + 1, 14.5);
+        runtime.sessions().debug().subscribe(owner.getUUID());
+
+        // A stores the leader role, then is promoted: the stored role choice makes A the leader, not a cycle.
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), aId);
+        TestMenuRequests.handle(owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("leader"));
+        h.assertValueEqual(
+                followerA.explicitFollowTarget().orElse(null),
+                dev.friendai.agent.chat.FollowTargetSetting.LEADER_SETTING,
+                "A stores the leader role before the promotion");
+        manager.promote(owner.getUUID(), aId);
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), bId);
+        TestMenuRequests.handle(
+                owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("companion:" + aId));
+        h.assertValueEqual(
+                followerB.explicitFollowTarget().orElse(null),
+                dev.friendai.agent.chat.FollowTargetSetting.named(aId),
+                "a sibling can choose the promoted leader even though its stored choice is the leader role");
+        followerC.setAutoRegroupLeader(aId);
+        h.assertValueEqual(
+                followerC.autoRegroupLeader(),
+                aId,
+                "auto-regroup to the promoted leader is not refused as a false cycle");
+
+        // D follows E by name; dismissing E ends the quiet follow and falls back to owner following.
+        runtime.debugStream().selectCompanion(runtime, owner.getUUID(), dId);
+        TestMenuRequests.handle(
+                owner, new dev.friendai.protocol.control.ControlRequest.SetFollowTarget("companion:" + eId));
+
+        int[] phase = {0};
+        h.succeedWhen(() -> {
+            if (phase[0] == 0) {
+                FollowTask dTask = activeFollow(followerD);
+                if (dTask == null || !eId.equals(dTask.targetCompanion())) {
+                    h.assertTrue(false, "waiting for D's quiet named follow: " + followerD.currentTask());
+                    return;
+                }
+                h.assertTrue(manager.dismiss(owner, eId), "the named target is dismissed");
+                phase[0] = 1;
+                h.assertTrue(false, "waiting for D's fallback after dismissal");
+                return;
+            }
+            if (phase[0] == 1) {
+                FollowTask fallback = activeFollow(followerD);
+                if (fallback != null && eId.equals(fallback.targetCompanion())) {
+                    h.assertTrue(false, "waiting for the retired-target follow to end");
+                    return;
+                }
+                if (followerD.explicitFollowTarget().isPresent()) {
+                    h.assertTrue(false, "waiting for the stale named choice to be cleared");
+                    return;
+                }
+                if (fallback == null || fallback.targetCompanion() != null || fallback.leaderRole()) {
+                    h.assertTrue(false, "waiting for D to fall back to owner following: " + followerD.currentTask());
+                    return;
+                }
+                // Two leader-role followers built differently: default-path (null target id) and tool path.
+                followerB.setFollowTarget(dev.friendai.agent.chat.FollowTargetSetting.LEADER_SETTING);
+                ToolResult started = runTeamTool(runtime, followerC, owner, "follow_player", "{\"name\":\"leader\"}");
+                h.assertFalse(started.error(), "the tool-path leader follow starts: " + started.content());
+                phase[0] = 2;
+                h.assertTrue(false, "waiting for both role followers");
+                return;
+            }
+            if (phase[0] == 2) {
+                FollowTask bTask = activeFollow(followerB);
+                FollowTask cTask = activeFollow(followerC);
+                if (bTask == null || cTask == null || !bTask.leaderRole() || !cTask.leaderRole()) {
+                    h.assertTrue(
+                            false,
+                            "waiting for both leader-role followers: B=" + followerB.currentTask()
+                                    + " bRole=" + (bTask != null && bTask.leaderRole()) + " bTarget="
+                                    + (bTask == null ? null : bTask.targetCompanion()) + " Bexplicit="
+                                    + followerB.explicitFollowTarget().orElse(null) + " C="
+                                    + followerC.currentTask() + " cRole="
+                                    + (cTask != null && cTask.leaderRole()) + " cTarget="
+                                    + (cTask == null ? null : cTask.targetCompanion()));
+                    return;
+                }
+                if (cTask.targetCompanion() == null) {
+                    h.assertTrue(false, "the tool-path follow should carry the resolved leader id");
+                    return;
+                }
+                // Put C far behind the stationary leader while B stays beside it: B must regroup-wait for C.
+                placeAt(h, followerA, 14.5, floor + 1, 14.5);
+                placeAt(h, followerB, 13.5, floor + 1, 14.5);
+                placeAt(h, followerC, 1.5, floor + 1, 1.5);
+                phase[0] = 3;
+                h.assertTrue(false, "waiting for the shared role-follower lag handling");
+                return;
+            }
+            if (phase[0] == 3) {
+                FollowTask bTask = activeFollow(followerB);
+                if (bTask == null) {
+                    h.assertTrue(false, "waiting for B's role follow during the lag wait");
+                    return;
+                }
+                String status = bTask.debugStatus();
+                if (!status.contains("regrouping") && !status.contains("separated")) {
+                    h.assertTrue(false, "waiting for B to wait on its lagging role-follower sibling: " + status);
+                    return;
+                }
+                h.assertTrue(true, "role followers built through different paths share lag handling: " + status);
+                phase[0] = 4;
+            }
+        });
+    }
+
     private static void placeAt(GameTestHelper h, CompanionEntity body, double x, double y, double z) {
         Vec3 at = h.absoluteVec(new Vec3(x, y, z));
         body.teleportTo(at.x, at.y, at.z);

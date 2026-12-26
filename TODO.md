@@ -1814,7 +1814,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Add operation 33 to the CONTROL client-to-server operations. Keep `companionFollowTargets` when `setFollowMode` updates the legacy flag; scope any legacy follow change to the selected companion in the handler/tool callers instead of clearing all siblings. Add codec/`ProtocolFamily` assertions and a `CompanionLifeData` sibling-retention test covering each legacy call path.
   **Done when.** A `SetFollowTarget` frame encodes, passes the family gate, decodes and reaches the server; toggling legacy follow on one companion leaves every sibling's `NAMED`/`LEADER`/`STAY` choice stored; focused protocol and persistence tests pass alongside `FollowTargetSettingTest`.
 
-- [ ] **991. Correct follow-target resolution after leader promotion, target dismissal and role-follow grouping.**
+- [x] **991. Correct follow-target resolution after leader promotion, target dismissal and role-follow grouping.**
 
   **Priority.** P1. **Depends on:** #929 and #990.
   **Problem and observable result.** A companion promoted to leader keeps a stored `LEADER` choice; `FollowTargets.createsCycle` resolves that stored choice back to the same companion and reports a false cycle, so followers cannot choose the new leader and auto-regroup is refused. A retired `NAMED` target is cleared by `defaultFollowTarget` but a running quiet default `FollowTask` toward it is not refreshed, so the follower waits forever while the menu shows the fallback. Leader-role followers built by the tool path store the leader id as `targetCompanion` while default/menu followers store null, so `followsSameTarget` never groups them into one formation.

@@ -173,14 +173,19 @@ public final class FollowTask implements Task {
                     return fail(c, "the crew has no leader yet");
                 }
             }
-            CompanionEntity targetBody =
-                    CompanionManager.get(level.getServer()).findById(resolved).orElse(null);
+            var manager = CompanionManager.get(level.getServer());
+            CompanionEntity targetBody = manager.findById(resolved).orElse(null);
             if (targetBody == null || !targetBody.isAlive() || targetBody.isRemoved()) {
                 if (quiet) {
                     mover.stop(c);
                     moving = false;
                     releaseJourney(c);
                     clearFormation();
+                    // A retired or unknown target is gone, not merely unloaded: end the quiet follow so the
+                    // default activity re-resolves the owner's fallback target on the next tick.
+                    if (!manager.roster().roster().live(resolved)) {
+                        return finish(c, "the companion I was following is gone");
+                    }
                     return waiting();
                 }
                 return fail(c, "the companion I was following is no longer available");
@@ -627,13 +632,16 @@ public final class FollowTask implements Task {
         return summary.isBlank() ? "stopped following" : summary;
     }
 
-    /** Whether another body follows the same target this task follows. */
+    /**
+     * Whether another body follows the same target this task follows. Two leader-role followers share the live
+     * leader even when one was built with the resolved leader id and the other with none.
+     */
     private boolean followsSameTarget(CompanionEntity sibling) {
         Task active = sibling.currentTask();
-        return active instanceof FollowTask follow
-                && "follow".equals(active.type())
-                && follow.leaderRole() == leaderRole
-                && java.util.Objects.equals(follow.targetCompanion(), targetCompanion);
+        if (!(active instanceof FollowTask follow) || !"follow".equals(active.type())) return false;
+        if (follow.leaderRole() != leaderRole) return false;
+        if (leaderRole) return true;
+        return java.util.Objects.equals(follow.targetCompanion(), targetCompanion);
     }
 
     /** Ends a role follow cleanly when this companion became the leader and can no longer follow itself. */

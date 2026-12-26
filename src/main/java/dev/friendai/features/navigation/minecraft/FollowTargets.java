@@ -23,20 +23,26 @@ public final class FollowTargets {
         };
     }
 
-    /** Whether making {@code follower} follow {@code setting} would close a cycle through existing choices. */
+    /**
+     * Whether making {@code follower} follow {@code setting} would close a cycle through existing choices. A
+     * LEADER choice that resolves to the node itself (a promoted leader's stored role choice) is a terminal STAY,
+     * not a cycle back to that node.
+     */
     public static boolean createsCycle(
             ServerRuntime runtime, UUID owner, CompanionId follower, FollowTargetSetting setting) {
         if (runtime == null || owner == null || follower == null || setting == null) return false;
-        CompanionId next = resolvedTarget(runtime, owner, setting).orElse(null);
         Set<CompanionId> seen = new HashSet<>();
         seen.add(follower);
+        CompanionId current = follower;
+        FollowTargetSetting applied = setting;
         int bound = 0;
-        while (next != null && bound++ < 32) {
+        while (applied != null && bound++ < 32) {
+            CompanionId next = resolvedTarget(runtime, owner, applied).orElse(null);
+            if (next == null) return false;
+            if (applied.mode() == FollowTargetSetting.Mode.LEADER && next.equals(current)) return false;
             if (!seen.add(next)) return true;
-            FollowTargetSetting stored =
-                    runtime.companionLife().followTargetChoice(owner, next).orElse(null);
-            if (stored == null) break;
-            next = resolvedTarget(runtime, owner, stored).orElse(null);
+            current = next;
+            applied = runtime.companionLife().followTargetChoice(owner, current).orElse(null);
         }
         return false;
     }
