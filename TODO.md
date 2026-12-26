@@ -1926,7 +1926,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Index shared observations by dimension and position with expiry checks. Cache container references or poll sorter observation on hopper-transfer intervals. Include writable/compatible target checks when choosing storage maintenance destinations.
   **Done when.** `SharedObservationTest` proves the indexed lookup matches the scan semantics including expiry; the sorter GameTest observes the same routing without per-tick container reacquisition; a `BaseMaintenanceTest`/`FreeTimeTests` case avoids selecting an unmodifiable or incompatible destination.
 
-- [ ] **1005. Pass the project name into palette preview advice so scoped wood agreements appear.**
+- [x] **1005. Pass the project name into palette preview advice so scoped wood agreements appear.**
 
   **Priority.** P3.
   **Problem and observable result.** `LocalPalette.advice` always builds an empty `specForAdvice`, so `agreedWood` sees no project name and falls back to the default wood agreement; a scoped exception such as "use birch for the shed" never appears in the preview suggestion even though the actual build honors it.

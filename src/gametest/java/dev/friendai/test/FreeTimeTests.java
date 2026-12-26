@@ -4864,6 +4864,27 @@ public class FreeTimeTests {
                         .family(),
                 "spruce",
                 "the default is still spruce");
+        List<String> plannedOak = List.of("minecraft:oak_planks");
+        String shedAdvice = String.join(
+                " ",
+                dev.friendai.features.construction.minecraft.build.LocalPalette.advice(
+                        h.getLevel(), c, c.blockPosition(), plannedOak, "shed"));
+        h.assertTrue(
+                shedAdvice.contains("birch"), "the shed preview advice uses its scoped birch agreement: " + shedAdvice);
+        String houseAdvice = String.join(
+                " ",
+                dev.friendai.features.construction.minecraft.build.LocalPalette.advice(
+                        h.getLevel(), c, c.blockPosition(), plannedOak, "house"));
+        h.assertTrue(
+                houseAdvice.contains("spruce") && !houseAdvice.contains("birch"),
+                "an unrelated project keeps the default spruce advice: " + houseAdvice);
+        String unnamedAdvice = String.join(
+                " ",
+                dev.friendai.features.construction.minecraft.build.LocalPalette.advice(
+                        h.getLevel(), c, c.blockPosition(), plannedOak));
+        h.assertTrue(
+                unnamedAdvice.contains("spruce") && !unnamedAdvice.contains("birch"),
+                "an unnamed blueprint keeps the default fallback: " + unnamedAdvice);
         h.succeed();
     }
 

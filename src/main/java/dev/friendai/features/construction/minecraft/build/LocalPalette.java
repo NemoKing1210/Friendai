@@ -101,6 +101,12 @@ public final class LocalPalette {
     /** A preview note when the blueprint's wood family is absent locally while another family is available. */
     public static List<String> advice(
             ServerLevel level, CompanionEntity companion, BlockPos anchor, List<String> blockIds) {
+        return advice(level, companion, anchor, blockIds, "");
+    }
+
+    /** The same preview note for a named project, so a scoped wood agreement can suggest its family. */
+    public static List<String> advice(
+            ServerLevel level, CompanionEntity companion, BlockPos anchor, List<String> blockIds, String projectName) {
         String biome = BiomeLookup.idAt(level, anchor);
         Map<String, Integer> local = localFamilies(level, anchor);
         Map<String, Integer> stock = carriedItems(companion);
@@ -124,7 +130,7 @@ public final class LocalPalette {
         if (allSupported) {
             return List.of();
         }
-        String agreed = agreedWood(companion, specForAdvice(level, companion, anchor));
+        String agreed = agreedWood(companion, specForAdvice(projectName));
         ConstructionPalette.Choice suggested = ConstructionPalette.choose(
                 new ConstructionPalette.Input(biome, local, Map.of(), stock, agreed, null, null, null),
                 BlueprintResolver.knownState());
@@ -136,9 +142,9 @@ public final class LocalPalette {
                 + String.join("/", sources) + " may be missing locally");
     }
 
-    private static JsonObject specForAdvice(ServerLevel level, CompanionEntity companion, BlockPos anchor) {
+    private static JsonObject specForAdvice(String projectName) {
         JsonObject spec = new JsonObject();
-        spec.addProperty("name", "");
+        spec.addProperty("name", projectName == null ? "" : projectName);
         return spec;
     }
 

@@ -393,7 +393,8 @@ final class BuildTools {
         for (BlockSpec spec : blueprint.blocks()) {
             states.add(spec.state());
         }
-        for (String advice : LocalPalette.advice(level, companion, paletteAnchor(args, companion), states)) {
+        for (String advice :
+                LocalPalette.advice(level, companion, paletteAnchor(args, companion), states, blueprint.name())) {
             if (!notes.contains(advice)) {
                 notes.add(advice);
             }
