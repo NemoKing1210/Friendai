@@ -211,6 +211,75 @@ public final class ExploreTests {
         }
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void autonomousUndergroundExploreInsideAProtectedPlaceFailsOnceWithoutWalkRetries(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.mockPlayerAt(h, 12, 2, 12);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.IRON_PICKAXE));
+        dev.friendai.entity.CompanionManager.get(h.getLevel().getServer()).register(companion);
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        BlockPos anchor = h.absolutePos(new BlockPos(2, 2, 2));
+        runtime.placeService()
+                .book(companion)
+                .remember(
+                        new PlaceValues(
+                                "base",
+                                PlaceKind.HOUSE,
+                                "",
+                                h.getLevel().dimension().identifier().toString(),
+                                new Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                8,
+                                Set.of(),
+                                PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 600, () -> false);
+        runner.setEventSink(result);
+        QueuedStep step = new QueuedStep(
+                "explore_test",
+                new com.google.gson.JsonObject(),
+                null,
+                List.of(),
+                GuardAction.WAIT,
+                FailurePolicy.STOP_PLAN,
+                1,
+                List.of());
+        long planId = runner.enqueuePlan(
+                "protected explore",
+                List.of(step),
+                List.of(ctx ->
+                        new ExploreTask(BlockMatcher.parse("minecraft:stone").orElseThrow(), true, -20, 4, 64, 200)),
+                new PlanOptions(-10, FailurePolicy.STOP_PLAN, 0));
+        runner.markAutonomousPlan(planId);
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(
+                    result.status == TaskStatus.FAILED,
+                    "protected explore must fail: " + result.status + " " + result.summary);
+            h.assertTrue(
+                    result.summary != null && result.summary.contains("place_protected"),
+                    "summary names place protection: " + result.summary);
+            long refusals = result.diagnostics.stream()
+                    .filter(event -> event.event().equals(LogEvents.RESOURCE_DECISION)
+                            && "diagnostic".equals(event.facts().get("reason"))
+                            && "refused-place_protected".equals(event.facts().get("diagnostic")))
+                    .count();
+            h.assertValueEqual(refusals, 1L, "one place-protection diagnostic");
+            long walks = result.diagnostics.stream()
+                    .filter(event -> "diagnostic".equals(event.facts().get("reason"))
+                            && "walk-failed".equals(event.facts().get("diagnostic")))
+                    .count();
+            h.assertValueEqual(walks, 0L, "no walk-failed retries");
+            BlockPos floor = h.absolutePos(new BlockPos(2, 1, 2));
+            h.assertTrue(h.getLevel().getBlockState(floor).is(Blocks.STONE), "protected floor stays intact");
+        });
+    }
+
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 80)
     public void failedUndergroundExploreLogsMiningFailureDetails(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
