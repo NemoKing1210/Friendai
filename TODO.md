@@ -1078,7 +1078,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Connect the existing reservations to admission and transfer checks. Attribute claims to the owning work and observed source, then consume, move or release them along with measured progress.
   **Done when.** `CrewReservationsTest` verifies additive claims of 3 and 4 for one item and allocations across multiple carriers. `TeamDelegationTests` verifies that competing work can use only surplus, a branch can spend its own claim, and cancellation frees exactly the remainder.
 
-- [ ] **908. Restore shared-objective dependencies and progress after restart.**
+- [x] **908. Restore shared-objective dependencies and progress after restart.**
   **Priority.** P1. Depends on 898, 899 and 907.
   **Problem and observable result.** Local queues save team-tagged jobs, while the shared objective's dependency state is held in memory. A restart can leave the next branch, reservation and reason for waiting unavailable.
   **Evidence and entry points.** `src/main/java/dev/friendai/server/agent/coordination/ServerCoordination.java:1089,3335,3702,3816` and `src/main/java/dev/friendai/server/execution/persistence/SavedExecution.java:9`.
