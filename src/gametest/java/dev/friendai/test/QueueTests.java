@@ -681,6 +681,7 @@ public final class QueueTests {
         });
     }
 
+    /** A repair that prunes a satisfied acquisition step remaps the dependent step's after index. */
     @GameTest
     public void queueAddRejectsBadStepsWithoutAdding(GameTestHelper h) {
         CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);

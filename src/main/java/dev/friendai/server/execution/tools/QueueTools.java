@@ -1464,7 +1464,11 @@ public final class QueueTools implements FeatureToolContributor {
                         dev.friendai.task.queue.CompanionGuardFacts live =
                                 new dev.friendai.task.queue.CompanionGuardFacts(c);
                         live.refresh();
-                        steps = dev.friendai.execution.queue.PlanPatchPolicy.withoutSatisfiedStock(steps, live);
+                        try {
+                            steps = dev.friendai.execution.queue.PlanPatchPolicy.withoutSatisfiedStock(steps, live);
+                        } catch (IllegalArgumentException invalid) {
+                            return error("Invalid replacement: " + invalid.getMessage());
+                        }
                     }
                     if (steps.stream().anyMatch(QueuedStep::creativeSensitive)
                             && !CreativeModeService.mayStartWorldChangingTask(c, caller.uuid()))

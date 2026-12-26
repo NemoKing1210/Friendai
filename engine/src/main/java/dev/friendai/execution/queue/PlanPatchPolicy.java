@@ -143,10 +143,13 @@ public final class PlanPatchPolicy {
     public static List<QueuedStep> withoutSatisfiedStock(List<QueuedStep> steps, GuardFacts facts) {
         if (steps == null || steps.isEmpty() || facts == null) return List.copyOf(steps == null ? List.of() : steps);
         List<QueuedStep> kept = new ArrayList<>(steps.size());
-        for (QueuedStep step : steps) {
+        List<Integer> keptOldIndices = new ArrayList<>(steps.size());
+        for (int index = 0; index < steps.size(); index++) {
+            QueuedStep step = steps.get(index);
             if (step == null) continue;
             if (!step.guards().isEmpty()) {
                 kept.add(step);
+                keptOldIndices.add(index + 1);
                 continue;
             }
             if ("obtain_item".equals(step.tool())) {
@@ -154,6 +157,7 @@ public final class PlanPatchPolicy {
                 int count = intArg(step.argsView(), "count", 1);
                 if (!item.isBlank() && count > 0 && facts.countItems(item) >= count) continue;
                 kept.add(step);
+                keptOldIndices.add(index + 1);
                 continue;
             }
             if ("obtain_items".equals(step.tool())) {
@@ -161,6 +165,7 @@ public final class PlanPatchPolicy {
                 JsonElement raw = args.get("items");
                 if (raw == null || !raw.isJsonArray()) {
                     kept.add(step);
+                    keptOldIndices.add(index + 1);
                     continue;
                 }
                 JsonArray remaining = new JsonArray();
@@ -175,19 +180,22 @@ public final class PlanPatchPolicy {
                 if (remaining.isEmpty()) continue;
                 if (remaining.size() == raw.getAsJsonArray().size()) {
                     kept.add(step);
+                    keptOldIndices.add(index + 1);
                     continue;
                 }
                 JsonObject changed = args.deepCopy();
                 changed.add("items", remaining);
-                kept.add(copyStep(step, changed));
+                kept.add(copyStep(step, changed, step.afterSteps()));
+                keptOldIndices.add(index + 1);
                 continue;
             }
             kept.add(step);
+            keptOldIndices.add(index + 1);
         }
         return kept.isEmpty() ? List.copyOf(steps) : List.copyOf(kept);
     }
 
-    private static QueuedStep copyStep(QueuedStep step, JsonObject args) {
+    private static QueuedStep copyStep(QueuedStep step, JsonObject args, List<Integer> afterSteps) {
         return new QueuedStep(
                 step.tool(),
                 args,
@@ -196,7 +204,7 @@ public final class PlanPatchPolicy {
                 step.onUnmet(),
                 step.onFailure(),
                 step.maxAttempts(),
-                step.afterSteps(),
+                afterSteps,
                 step.principal(),
                 step.creativeSensitive());
     }
