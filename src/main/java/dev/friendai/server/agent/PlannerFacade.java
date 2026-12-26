@@ -666,11 +666,6 @@ final class PlannerFacade {
             if (goalText == null) {
                 return ToolResult.error("this planner subject cannot be queued");
             }
-            JsonObject add = new JsonObject();
-            add.addProperty("goal", goalText);
-            if (activeGoal) add.addProperty("goal_id", proposal.targetGoal().id());
-            // Preserve the normalized tree; queue_add and plan_validate share the same parser and tool allowlist.
-            add.add("steps", proposal.stepsJson());
             // The order this proposal answers, resolved from the subject rather than from the goal text it carries:
             // a planner's own wording must not decide whether the plan is measured at all.
             dev.friendai.agent.goal.OrderIntent order =
@@ -707,6 +702,24 @@ final class PlannerFacade {
                     stageGoalId = existing.id();
                 }
             }
+            JsonObject add = new JsonObject();
+            add.addProperty("goal", goalText);
+            boolean linkGoal = activeGoal;
+            if (activeGoal) {
+                add.addProperty("goal_id", proposal.targetGoal().id());
+            } else if (proposalStage != null
+                    && stageGoalId > 0
+                    && board.find(stageGoalId)
+                            .filter(goal -> goal.status() == dev.friendai.agent.goal.GoalStatus.ACTIVE)
+                            .filter(goal -> goal.text().strip().equalsIgnoreCase(goalText.strip()))
+                            .isPresent()) {
+                // The fresh staged order created its goal above; link the first plan to it so plan settlement finds
+                // the owning goal and the stage advances at the task boundary.
+                add.addProperty("goal_id", stageGoalId);
+                linkGoal = true;
+            }
+            // Preserve the normalized tree; queue_add and plan_validate share the same parser and tool allowlist.
+            add.add("steps", proposal.stepsJson());
             final long recordedGoalId = stageGoalId;
             java.util.function.LongConsumer onQueued = proposalStage == null
                     ? null
@@ -730,7 +743,7 @@ final class PlannerFacade {
                     actor,
                     add,
                     planTools,
-                    activeGoal,
+                    linkGoal,
                     java.util.Set.of(),
                     null,
                     order,

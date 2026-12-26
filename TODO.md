@@ -1846,7 +1846,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Compare dimensions only when the action site itself binds one, or fill an unbound action site with the plan's companion dimension; keep a real cross-dimension mismatch refused. Add `GoalCoverageTest` and `PlannerTests` cases that build an order with `withBuildSites(sitesInWorld(planWithCoords, "minecraft:overworld"))` and verify admission.
   **Done when.** Explicit-coordinate build plans pass `checkPlan` and queue admission; a plan naming a different bound dimension is still refused; existing construction coverage tests stay green.
 
-- [ ] **995. Link a fresh staged owner order to its first queued plan.**
+- [x] **995. Link a fresh staged owner order to its first queued plan.**
 
   **Priority.** P1. Supports #979.
   **Problem and observable result.** For a fresh staged `OwnerOrder`, `PlannerFacade.apply` creates a primary goal with `board.set` but calls `QueueTools.addPlan` with `linkGoal=activeGoal=false`, no `goal_id` and no goal link; `onQueued` records the stage on the created goal, whose `planId` stays 0. Plan settlement therefore cannot find the owning goal, the stage never advances at the task boundary, and the next ActiveGoal prompt keeps the stale stage and its tool scope.

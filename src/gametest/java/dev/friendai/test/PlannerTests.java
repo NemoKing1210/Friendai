@@ -1974,14 +1974,18 @@ public class PlannerTests {
         CompanionSessions brains = state.sessions();
         AtomicInteger asked = new AtomicInteger();
         brains.setPlannerOverride(player.getUUID(), input -> {
-            asked.incrementAndGet();
+            int call = asked.incrementAndGet();
+            if (call > 1) return CompletableFuture.completedFuture(buildProposal());
             JsonArray steps = new JsonArray();
             JsonObject step = new JsonObject();
-            step.addProperty("tool", "jump");
+            step.addProperty("tool", "wait");
+            step.addProperty("args", "{\"seconds\":1}");
             steps.add(step);
+            JsonObject waitArgs = new JsonObject();
+            waitArgs.addProperty("seconds", 1);
             var action = new dev.friendai.execution.queue.QueuedStep(
-                    "jump",
-                    new JsonObject(),
+                    "wait",
+                    waitArgs,
                     null,
                     List.of(),
                     dev.friendai.execution.queue.GuardAction.WAIT,
@@ -2010,8 +2014,9 @@ public class PlannerTests {
         brains.post(
                 player.getUUID(),
                 new BrainEvent.PlayerSaid(player.getUUID(), "Steve", "build a house", BrainEvent.Source.CHAT));
+        int[] phase = {0};
+        long[] firstPlan = {0};
         h.succeedWhen(() -> {
-            h.assertTrue(asked.get() == 1, "the planner is asked once for the fresh staged order: " + asked.get());
             var queue = c.executionCoordinator().queue();
             h.assertTrue(
                     !queue.plans().isEmpty() || !queue.archives().isEmpty(),
