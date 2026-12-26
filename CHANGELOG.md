@@ -25,6 +25,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Ending free time with "come back" now returns the companion to following its owner even when it had a different follow target.
 
 ### Added
+- Base previews now compare a water-access layout with a shorter-walk layout when both are viable, and a base builds only the stage whose materials are available before resuming later stages.
 - Companions can now plan a coherent survival base inside a bounded territory: a furnished, lit home with a bed, chest and crafting table, a farm near water, a safe mine entrance and connected road corridors, then build it stage by stage while reusing suitable existing facilities.
 - Companions can now take the helm for an interactive boat cruise: they launch or board a two-seat boat, wait for you to board and follow short local commands such as left, right, follow this coast at offset N, pause, continue and dock without spending a model request.
 - Companions can now recognize a remembered house's enclosed rooms, floors and stairways and furnish the intended room with carried beds, chests and crafting tables, asking when the house or room is ambiguous and refusing protected, blocked or changed spaces without placing anything outside the room and floor.

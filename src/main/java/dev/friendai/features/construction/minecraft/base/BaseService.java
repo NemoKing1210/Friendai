@@ -113,7 +113,9 @@ public final class BaseService {
             throw new IllegalArgumentException(
                     "base layout variant " + variant + " is not available; " + options.size() + " option(s) exist");
         }
-        return book.rememberBase(result.plan(), companion.level().getGameTime());
+        BasePlan stored =
+                book.rememberBase(options.get(variant).plan(), companion.level().getGameTime());
+        return new Planned(stored, options);
     }
 
     public Optional<BasePlan> find(CompanionEntity companion, JsonObject args) {

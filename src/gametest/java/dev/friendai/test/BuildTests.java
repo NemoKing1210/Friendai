@@ -4042,6 +4042,34 @@ public class BuildTests {
                     }
                 }
                 h.assertTrue(bed && hasChest && table && torch, "the home is furnished and lit");
+                var savedBook = GameTestSupport.runtime(h).placeService().book(companion);
+                var reloaded = dev.friendai.features.places.PlaceFile.decode(
+                        dev.friendai.features.places.PlaceFile.encode(savedBook).toJson(),
+                        dev.friendai.foundation.places.PlaceLimits.DEFAULTS);
+                h.assertTrue(
+                        reloaded.base("Riverside", "minecraft:overworld")
+                                        .orElseThrow()
+                                        .facility(dev.friendai.features.construction.base.BasePlan.FacilityKind.HOME)
+                                        .orElseThrow()
+                                        .stage()
+                                == dev.friendai.features.construction.base.BasePlan.Stage.VERIFIED,
+                        "the verified first stage survives a reload");
+                boolean farmBuilt = false;
+                for (int x = 0; x < 16; x++) {
+                    for (int y = 2; y <= 10; y++) {
+                        for (int z = 0; z < 16; z++) {
+                            if (h.getLevel()
+                                    .getBlockState(h.absolutePos(new BlockPos(x, y, z)))
+                                    .is(Blocks.FARMLAND)) {
+                                farmBuilt = true;
+                            }
+                        }
+                    }
+                }
+                h.assertFalse(farmBuilt, "optional later stages consumed no stock before their materials arrived");
+                chest.setItem(17, new ItemStack(Items.STONE_BRICKS, 64));
+                chest.setItem(18, new ItemStack(Items.STONE_BRICKS, 64));
+                chest.setChanged();
                 JsonObject roadArgs = new JsonObject();
                 roadArgs.addProperty("name", "Riverside");
                 roadArgs.addProperty("stage", 4);

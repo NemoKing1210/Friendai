@@ -1589,7 +1589,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
     **Mini-plan.** Within #964's existing search budget, retain the leading validated layout and at most one materially different viable candidate. Compare both using the same measurements, and bind the owner's selection to the existing preview and live revalidation path.
     **Done when.** A `BuildTests` fixture with a near uphill site and a farther site beside water exposes the cost and walking trade-off, builds the selected layout and excludes a protected or unreachable candidate. A single viable layout produces one option.
 
-  - [ ] **964.2. Finish usable base stages within the available budget.**
+  - [x] **964.2. Finish usable base stages within the available budget.**
 
     **Problem and observable result.** When stock covers an initial stage, the owner can pause there and keep using what has been built. For an ordinary survival base, the first useful home stage delivers accessible shelter, a bed, lighting, storage and a crafting table. Later stages add requested facilities, roads or decoration in the owner's priority order.
     **Evidence and entry points.** `src/main/java/dev/friendai/features/construction/minecraft/tool/BuildTools.java:90-102` already previews and resumes structural parts. `engine/src/main/java/dev/friendai/agent/autonomy/BaseAgenda.java:42-68` ranks missing facilities. #964 provides the shared layout and verification.
