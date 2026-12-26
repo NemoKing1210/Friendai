@@ -118,6 +118,28 @@ public final class BaseService {
         return new Planned(stored, options);
     }
 
+    /** One line per viable layout with walking, terrain work, materials and the priority it serves. */
+    public String optionsText(List<BasePlanner.Option> options) {
+        if (options == null || options.isEmpty()) return "no viable layout";
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < options.size(); i++) {
+            BasePlanner.Option option = options.get(i);
+            Map<String, Integer> materials = BaseStages.materials(option.plan(), BlueprintResolver.knownState());
+            text.append("\noption ")
+                    .append(i)
+                    .append(": ")
+                    .append(option.priority())
+                    .append(", walk ")
+                    .append(option.walkingDistance())
+                    .append(", terrain work ")
+                    .append(option.terrainWork())
+                    .append(", materials ")
+                    .append(materials.size())
+                    .append(" kinds");
+        }
+        return text.toString();
+    }
+
     public Optional<BasePlan> find(CompanionEntity companion, JsonObject args) {
         PlaceRegistry book = places.book(companion);
         String dimension = companion.level().dimension().identifier().toString();
