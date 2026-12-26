@@ -1620,7 +1620,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Extend the existing preview path with bounded server-synced outlines. Visually distinguish sites and route corridors, bind approval to the selected revision, and revalidate terrain and permissions before execution.
   **Done when.** A focused confirmation test selects the second proposal and starts only its matching revision. A stale proposal requests refresh before work starts. A client scenario verifies that the owner can locate the sites and trace routes on uneven ground, switch variants, and cancel with zero world changes.
 
-- [ ] **968. Carry each base's architectural style across later builds.**
+- [x] **968. Carry each base's architectural style across later builds.**
 
   **Priority:** P2. **Depends on:** #964 for base identity and #924 for scoped standing preferences.
   **Problem and observable result.** A workshop ordered in a later session should use the base's approved palette, roof and trim preferences. A one-off instruction for a shed applies to that shed; a lasting style change applies to later plans within that base.

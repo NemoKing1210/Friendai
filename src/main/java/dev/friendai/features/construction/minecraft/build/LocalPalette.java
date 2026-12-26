@@ -2,6 +2,7 @@ package dev.friendai.features.construction.minecraft.build;
 
 import com.google.gson.JsonObject;
 import dev.friendai.entity.CompanionEntity;
+import dev.friendai.features.construction.base.BasePlan;
 import dev.friendai.features.construction.blueprint.ConstructionPalette;
 import dev.friendai.world.biome.BiomeLookup;
 import java.util.ArrayList;
@@ -50,6 +51,9 @@ public final class LocalPalette {
             wood = "";
         }
         if (wood.isBlank()) {
+            wood = baseWood(companion, spec);
+        }
+        if (wood.isBlank()) {
             wood = agreedWood(companion, spec);
         }
         return ConstructionPalette.choose(
@@ -69,6 +73,10 @@ public final class LocalPalette {
     public static Prepared prepare(JsonObject spec, ServerLevel level, CompanionEntity companion, BlockPos anchor) {
         ConstructionPalette.Choice choice = choose(level, companion, anchor, spec);
         JsonObject copy = spec.deepCopy();
+        basePlan(companion, copy).ifPresent(base -> {
+            if (text(copy, "roof").isBlank()) copy.addProperty("roof", base.roof());
+            if (text(copy, "frame").isBlank()) copy.addProperty("frame", base.trim());
+        });
         String type = text(copy, "type").toLowerCase(Locale.ROOT);
         boolean usesWood = type.equals("house") || type.equals("tower") || type.equals("fence");
         List<String> notes = new ArrayList<>();

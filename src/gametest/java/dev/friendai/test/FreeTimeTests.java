@@ -4888,6 +4888,84 @@ public class FreeTimeTests {
         h.succeed();
     }
 
+    /** A base's approved palette, roof and trim carry into later builds while a one-off override stays local. */
+    @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void baseStyleCarriesAcrossLaterBuilds(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = onlineCompanion(h);
+        var book = GameTestSupport.runtime(h).placeService().book(c);
+        Pos anchor = new Pos(
+                c.blockPosition().getX(),
+                c.blockPosition().getY(),
+                c.blockPosition().getZ());
+        book.rememberBase(
+                new dev.friendai.features.construction.base.BasePlan(
+                        0,
+                        "Riverside",
+                        "minecraft:overworld",
+                        anchor,
+                        16,
+                        2,
+                        8,
+                        "spruce",
+                        "spruce_stairs",
+                        "spruce_log",
+                        List.of(),
+                        List.of(),
+                        0),
+                1);
+        com.google.gson.JsonObject workshop = new com.google.gson.JsonObject();
+        workshop.addProperty("type", "house");
+        workshop.addProperty("name", "Riverside workshop");
+        workshop.addProperty("wood", "auto");
+        var prepared = dev.friendai.features.construction.minecraft.build.LocalPalette.prepare(
+                workshop, h.getLevel(), c, c.blockPosition());
+        h.assertValueEqual(prepared.spec().get("wood").getAsString(), "spruce", "base wood carries");
+        h.assertValueEqual(prepared.spec().get("roof").getAsString(), "spruce_stairs", "base roof carries");
+        h.assertValueEqual(prepared.spec().get("frame").getAsString(), "spruce_log", "base trim carries");
+
+        com.google.gson.JsonObject shed = new com.google.gson.JsonObject();
+        shed.addProperty("type", "house");
+        shed.addProperty("name", "shed");
+        shed.addProperty("wood", "oak");
+        var shedPrepared = dev.friendai.features.construction.minecraft.build.LocalPalette.prepare(
+                shed, h.getLevel(), c, c.blockPosition());
+        h.assertValueEqual(shedPrepared.spec().get("wood").getAsString(), "oak", "a one-off override stays local");
+
+        book.rememberBase(
+                new dev.friendai.features.construction.base.BasePlan(
+                        0,
+                        "North",
+                        "minecraft:overworld",
+                        anchor,
+                        16,
+                        2,
+                        8,
+                        "oak",
+                        "oak_stairs",
+                        "oak_log",
+                        List.of(),
+                        List.of(),
+                        0),
+                2);
+        com.google.gson.JsonObject north = new com.google.gson.JsonObject();
+        north.addProperty("type", "house");
+        north.addProperty("name", "North workshop");
+        north.addProperty("wood", "auto");
+        var northPrepared = dev.friendai.features.construction.minecraft.build.LocalPalette.prepare(
+                north, h.getLevel(), c, c.blockPosition());
+        h.assertValueEqual(
+                northPrepared.spec().get("wood").getAsString(), "oak", "the second base keeps its own style");
+        var reloaded = dev.friendai.features.places.PlaceFile.decode(
+                dev.friendai.features.places.PlaceFile.encode(book).toJson(),
+                dev.friendai.foundation.places.PlaceLimits.DEFAULTS);
+        h.assertValueEqual(
+                reloaded.base("Riverside", "minecraft:overworld").orElseThrow().wood(),
+                "spruce",
+                "the base style survives a reload");
+        h.succeed();
+    }
+
     /** A standing stock agreement protects its selected container from autonomous withdrawals until changed. */
     @GameTest(environment = "friendai-gametest:free_time_daylight", structure = GameTestArenas.ARENA_16, maxTicks = 900)
     public void standingStockAgreementProtectsSelectedChestForAutonomousWithdrawals(GameTestHelper h) {

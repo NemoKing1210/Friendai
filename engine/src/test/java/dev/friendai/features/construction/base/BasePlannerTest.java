@@ -330,6 +330,24 @@ class BasePlannerTest {
     }
 
     @Test
+    void revisingTheFarmKeepsTheApprovedHomeAndStyle() {
+        BasePlanner.Result result = BasePlanner.plan(request(), new FlatTerrain());
+        assertTrue(result.ok(), result.errors().toString());
+        BasePlan plan = result.plan();
+        BasePlan.Facility home = plan.facility(BasePlan.FacilityKind.HOME).orElseThrow();
+        BasePlan.Facility farm = plan.facility(BasePlan.FacilityKind.FARM).orElseThrow();
+        BasePlan revised = plan.withFacility(farm.withAnchor(farm.anchor().offset(2, 0, 0)));
+        assertEquals(home, revised.facility(BasePlan.FacilityKind.HOME).orElseThrow(), "the approved home stays");
+        assertEquals(plan.wood(), revised.wood(), "the base wood style stays");
+        assertEquals(plan.roof(), revised.roof(), "the base roof style stays");
+        assertEquals(plan.trim(), revised.trim(), "the base trim style stays");
+        assertEquals(
+                farm.anchor().offset(2, 0, 0),
+                revised.facility(BasePlan.FacilityKind.FARM).orElseThrow().anchor(),
+                "only the farm site moves");
+    }
+
+    @Test
     void stagesPutTheUsableShelterFirstAndResumeTheNextStage() {
         BasePlanner.Result result = BasePlanner.plan(request(), new FlatTerrain());
         assertTrue(result.ok(), result.errors().toString());
