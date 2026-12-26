@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.ToolResult;
-import dev.friendai.features.construction.base.BasePlan;
 import dev.friendai.features.construction.minecraft.base.BaseService;
 import dev.friendai.features.construction.minecraft.task.BuildTask;
 import dev.friendai.features.places.minecraft.PlaceService;
@@ -30,8 +29,8 @@ public final class BaseTools implements FeatureToolContributor {
                         + "refuses overlapping, blocked or protected sites.",
                 planSchema(),
                 (companion, args) -> {
-                    BasePlan plan = service.plan(companion, args);
-                    return ToolResult.ok(service.summary(plan));
+                    BaseService.Planned planned = service.planWithOptions(companion, args);
+                    return ToolResult.ok(service.summary(planned.plan()) + service.optionsText(planned.options()));
                 });
         ConstructionToolSupport.registerTool(
                 registry,
@@ -77,6 +76,7 @@ public final class BaseTools implements FeatureToolContributor {
                 .bool("farm", "Include a farm near water (default true)")
                 .bool("mine", "Include a safe mine entrance (default true)")
                 .bool("roads", "Reserve connected road corridors (default true)")
+                .integer("variant", "Layout option to select: 0 for the leading option, 1 for the alternative", 0, 1)
                 .build();
     }
 

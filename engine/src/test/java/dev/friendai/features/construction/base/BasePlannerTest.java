@@ -221,6 +221,71 @@ class BasePlannerTest {
     }
 
     @Test
+    void offersASecondLayoutWhenWaterAndWalkingTradeOff() {
+        FlatTerrain terrain = new FlatTerrain();
+        terrain.waterCells.add(new Pos(10, 64, 10));
+        List<BasePlanner.Option> options = BasePlanner.planOptions(request(), terrain);
+        assertEquals(2, options.size(), "water access and shorter walk are materially different options");
+        assertTrue(options.getFirst().priority().contains("water"), options.toString());
+        assertTrue(options.get(1).priority().contains("walk"), options.toString());
+        assertTrue(
+                options.getFirst().walkingDistance() >= options.get(1).walkingDistance(),
+                "the water option is not a shorter walk: " + options);
+        assertFalse(
+                options.getFirst()
+                        .plan()
+                        .facility(BasePlan.FacilityKind.FARM)
+                        .orElseThrow()
+                        .anchor()
+                        .equals(options.get(1)
+                                .plan()
+                                .facility(BasePlan.FacilityKind.FARM)
+                                .orElseThrow()
+                                .anchor()),
+                "the two options place the farm differently");
+
+        FlatTerrain dry = new FlatTerrain();
+        List<BasePlanner.Option> single = BasePlanner.planOptions(request(), dry);
+        assertEquals(1, single.size(), "a single viable layout produces one option");
+    }
+
+    @Test
+    void comparesAnUphillNearFarmWithAFartherWaterFarm() {
+        BasePlanner.Terrain uphill = new BasePlanner.Terrain() {
+            @Override
+            public boolean loaded(Pos pos) {
+                return true;
+            }
+
+            @Override
+            public int surfaceY(int x, int z) {
+                return 64 + (x > 0 ? 2 : 0);
+            }
+
+            @Override
+            public boolean water(Pos pos) {
+                return pos.x() == 10 && pos.z() == 10;
+            }
+
+            @Override
+            public boolean protectedAt(Pos pos) {
+                return false;
+            }
+
+            @Override
+            public boolean occupied(Pos pos) {
+                return false;
+            }
+        };
+        List<BasePlanner.Option> options = BasePlanner.planOptions(request(), uphill);
+        assertEquals(2, options.size(), options.toString());
+        assertTrue(options.getFirst().walkingDistance() >= options.get(1).walkingDistance(), options.toString());
+        assertTrue(options.getFirst().terrainWork() >= 0 && options.get(1).terrainWork() >= 0, options.toString());
+        assertTrue(options.getFirst().priority().contains("water"), options.toString());
+        assertTrue(options.get(1).priority().contains("walk"), options.toString());
+    }
+
+    @Test
     void reusesAnExistingFacilityAndAvoidsAProtectedPlotAndWater() {
         FlatTerrain terrain = new FlatTerrain();
         terrain.waterCells.add(new Pos(10, 64, 10));

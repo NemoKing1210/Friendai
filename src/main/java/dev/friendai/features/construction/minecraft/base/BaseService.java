@@ -41,7 +41,13 @@ public final class BaseService {
         this.obtainFactory = java.util.Objects.requireNonNull(obtainFactory, "obtainFactory");
     }
 
+    public record Planned(BasePlan plan, List<BasePlanner.Option> options) {}
+
     public BasePlan plan(CompanionEntity companion, JsonObject args) {
+        return planWithOptions(companion, args).plan();
+    }
+
+    public Planned planWithOptions(CompanionEntity companion, JsonObject args) {
         ServerLevel level = (ServerLevel) companion.level();
         String dimension = level.dimension().identifier().toString();
         String name = text(args, "name");
@@ -97,9 +103,15 @@ public final class BaseService {
                 !args.has("mine") || args.get("mine").getAsBoolean(),
                 !args.has("roads") || args.get("roads").getAsBoolean(),
                 existing);
-        BasePlanner.Result result = BasePlanner.plan(request, terrain(companion, level, book, dimension, reusedNames));
-        if (!result.ok()) {
-            throw new IllegalArgumentException(String.join("; ", result.errors()));
+        List<BasePlanner.Option> options =
+                BasePlanner.planOptions(request, terrain(companion, level, book, dimension, reusedNames));
+        if (options.isEmpty()) throw new IllegalArgumentException("no viable base layout");
+        int variant = args.has("variant") && args.get("variant").isJsonPrimitive()
+                ? args.get("variant").getAsInt()
+                : 0;
+        if (variant < 0 || variant >= options.size()) {
+            throw new IllegalArgumentException(
+                    "base layout variant " + variant + " is not available; " + options.size() + " option(s) exist");
         }
         return book.rememberBase(result.plan(), companion.level().getGameTime());
     }

@@ -3942,8 +3942,6 @@ public class BuildTests {
         chest.setItem(14, new ItemStack(RED_BED.asItem(), 4));
         chest.setItem(15, new ItemStack(Items.CHEST, 4));
         chest.setItem(16, new ItemStack(Items.CRAFTING_TABLE, 4));
-        chest.setItem(17, new ItemStack(Items.STONE_BRICKS, 64));
-        chest.setItem(18, new ItemStack(Items.STONE_BRICKS, 64));
         chest.setChanged();
         h.assertTrue(
                 GameTestSupport.observeVisible(h, companion, h.absolutePos(new BlockPos(2, 2, 9))),
@@ -3970,6 +3968,9 @@ public class BuildTests {
         h.assertTrue(
                 planned.content().contains("red_bed"),
                 "the preview states the furnished home materials: " + planned.content());
+        h.assertTrue(
+                planned.content().contains("option 0"),
+                "the preview lists the viable layout options: " + planned.content());
         var plannedBase = GameTestSupport.runtime(h)
                 .placeService()
                 .book(companion)

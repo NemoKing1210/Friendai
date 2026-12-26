@@ -62,6 +62,9 @@ public final class BasePlanner {
         }
     }
 
+    /** One viable layout with the measurements used to compare it with another option. */
+    public record Option(BasePlan plan, int walkingDistance, int terrainWork, String priority) {}
+
     private static final int HOME_WIDTH = 5;
     private static final int HOME_DEPTH = 5;
     private static final int HOME_HEIGHT = 5;
@@ -76,6 +79,52 @@ public final class BasePlanner {
     private BasePlanner() {}
 
     public static Result plan(Request request, Terrain terrain) {
+        Result water = planInternal(request, terrain, true);
+        if (water.ok()) return water;
+        Result walk = planInternal(request, terrain, false);
+        if (walk.ok()) return walk;
+        return water.errors().isEmpty() ? walk : water;
+    }
+
+    /** Returns the leading layout and at most one materially different viable layout. */
+    public static List<Option> planOptions(Request request, Terrain terrain) {
+        Result water = planInternal(request, terrain, true);
+        Result walk = planInternal(request, terrain, false);
+        List<Option> options = new ArrayList<>();
+        if (water.ok()) options.add(option(water.plan(), terrain, "water access"));
+        if (walk.ok() && (water.plan() == null || !sameFarm(water.plan(), walk.plan()))) {
+            options.add(option(walk.plan(), terrain, "shorter daily walk"));
+        }
+        return List.copyOf(options);
+    }
+
+    private static boolean sameFarm(BasePlan first, BasePlan second) {
+        var a = first.facility(BasePlan.FacilityKind.FARM).orElse(null);
+        var b = second.facility(BasePlan.FacilityKind.FARM).orElse(null);
+        return a == null || b == null || a.anchor().equals(b.anchor());
+    }
+
+    private static Option option(BasePlan plan, Terrain terrain, String priority) {
+        var home = plan.facility(BasePlan.FacilityKind.HOME).orElse(null);
+        var farm = plan.facility(BasePlan.FacilityKind.FARM).orElse(null);
+        int walk = 0;
+        if (home != null && farm != null) {
+            Pos a = home.entranceApproach();
+            Pos b = farm.entranceApproach();
+            walk = Math.abs(a.x() - b.x()) + Math.abs(a.z() - b.z());
+        }
+        int work = 0;
+        for (BasePlan.Facility facility : plan.facilities()) {
+            for (int x = facility.minX(); x <= facility.maxX(); x++) {
+                for (int z = facility.minZ(); z <= facility.maxZ(); z++) {
+                    work += Math.abs(terrain.surfaceY(x, z) - facility.anchor().y());
+                }
+            }
+        }
+        return new Option(plan, walk, work, priority);
+    }
+
+    private static Result planInternal(Request request, Terrain terrain, boolean preferWater) {
         if (request == null || terrain == null) {
             return new Result(null, List.of("a base plan needs a request and terrain"), List.of());
         }
@@ -137,7 +186,7 @@ public final class BasePlanner {
                 .findFirst()
                 .orElse(null);
         if (request.includeFarm() && farm == null) {
-            farm = chooseFarm(empty, request, terrain, facilities, home);
+            farm = chooseFarm(empty, request, terrain, facilities, home, preferWater);
             if (farm == null) {
                 errors.add("no room for a farm near water inside the base territory");
             } else {
@@ -328,7 +377,8 @@ public final class BasePlanner {
             Request request,
             Terrain terrain,
             List<BasePlan.Facility> existing,
-            BasePlan.Facility home) {
+            BasePlan.Facility home,
+            boolean preferWater) {
         BasePlan.Facility best = null;
         int bestScore = Integer.MAX_VALUE;
         for (Pos candidate : candidateAnchors(request.anchor(), request.radius(), FARM_WIDTH, FARM_DEPTH)) {
@@ -346,7 +396,7 @@ public final class BasePlanner {
             if (!siteFree(boundary, farm, terrain, existing, 3)) continue;
             int score = Math.abs(candidate.x() - home.anchor().x())
                     + Math.abs(candidate.z() - home.anchor().z());
-            if (!waterNear(terrain, candidate, FARM_WIDTH, FARM_DEPTH, 4)) score += 100;
+            if (preferWater && !waterNear(terrain, candidate, FARM_WIDTH, FARM_DEPTH, 4)) score += 100;
             if (score < bestScore) {
                 bestScore = score;
                 best = farm;
