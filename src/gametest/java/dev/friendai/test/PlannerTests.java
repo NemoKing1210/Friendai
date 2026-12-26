@@ -343,6 +343,39 @@ public class PlannerTests {
     }
 
     /**
+     * A build proposal whose step carries its own x/y/z (the ordinary explicit-coordinate shape) is admitted when
+     * the order site is bound to the companion's world; before the dimension fix it was refused as "no build step
+     * plans it".
+     */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 400, environment = "friendai-gametest:planner_always")
+    public void anExplicitCoordinateBuildOrderIsAdmittedInTheCompanionsWorld(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        alwaysPlan(h);
+        ServerPlayer player = GameTestSupport.mockPlayerAt(h, 4, 2, 4);
+        var server = h.getLevel().getServer();
+        ServerRuntime state = GameTestSupport.runtime(server);
+        CompanionSessions brains = state.sessions();
+        brains.setPlannerOverride(
+                player.getUUID(), input -> CompletableFuture.completedFuture(buildProposalAt(10, 64, -3)));
+        brains.setGatewayOverride(
+                player.getUUID(),
+                (system, messages, tools) -> CompletableFuture.completedFuture(
+                        new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        CompanionEntity companion = CompanionManager.get(server).summon(player);
+        brains.post(
+                player.getUUID(),
+                new BrainEvent.PlayerSaid(player.getUUID(), "Steve", "build a house", BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            var queue = companion.executionCoordinator().queue();
+            h.assertTrue(
+                    !queue.plans().isEmpty() || !queue.archives().isEmpty(),
+                    "the explicit-coordinate build plan is admitted: plans="
+                            + queue.plans().size() + " archives="
+                            + queue.archives().size());
+        });
+    }
+
+    /**
      * The owner asks to see a plan first. The planner's valid proposal reaches the owner as a proposal and leaves the
      * queue, the goals and the world untouched; the next line approves it, and only then is it queued.
      */

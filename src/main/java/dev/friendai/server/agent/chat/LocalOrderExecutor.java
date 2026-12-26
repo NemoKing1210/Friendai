@@ -327,7 +327,8 @@ public final class LocalOrderExecutor {
             String translationKey,
             Audience audience) {
         Caller caller = new Caller(sender.getUUID(), sender.getName().getString(), AccessLevel.OWNER);
-        runtime.sessions().recordLocalExchange(owner, companion, caller, ownerText, reply.getString(), translationKey);
+        runtime.sessions()
+                .recordLocalExchange(owner, companion, caller, ownerText, reply.getString(), translationKey, audience);
     }
 
     private static Component capabilities(ServerRuntime runtime) {
