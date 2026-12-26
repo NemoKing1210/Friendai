@@ -863,4 +863,45 @@ public class PerceptionTests {
                         + p.teammates().getFirst().toPromptText());
         h.succeed();
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 100)
+    public void perceptionReportsRememberedHouseInterior(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner = GameTestSupport.onlinePlayer(h, "perception-house", 1, 2, 1, true)
+                .player();
+        for (int x = 5; x <= 9; x++) {
+            for (int z = 5; z <= 9; z++) {
+                boolean edge = x == 5 || x == 9 || z == 5 || z == 9;
+                if (edge) {
+                    for (int y = 2; y <= 3; y++) h.setBlock(x, y, z, Blocks.STONE_BRICKS);
+                } else {
+                    for (int y = 2; y <= 3; y++) h.setBlock(x, y, z, Blocks.AIR);
+                }
+                h.setBlock(x, 4, z, Blocks.STONE_BRICKS);
+            }
+        }
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);
+        companion.setOwner(owner.getUUID());
+        BlockPos anchor = h.absolutePos(new BlockPos(6, 2, 6));
+        GameTestSupport.runtime(h)
+                .placeService()
+                .book(companion)
+                .remember(
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "cottage",
+                                dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                "",
+                                h.getLevel().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                4,
+                                java.util.Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        String text = brief(companion).toPromptText();
+        h.assertTrue(text.contains("Interior at "), "the remembered house interior is described: " + text);
+        h.assertTrue(text.contains("ground floor"), "the floor label is present: " + text);
+        h.succeed();
+    }
 }

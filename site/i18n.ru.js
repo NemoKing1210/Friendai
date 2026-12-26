@@ -141,6 +141,7 @@ const RU = {
   "Building": "Строительство",
   "Places blocks through a fake player so vanilla rules and protection apply. Blueprints up to 32x32x32.": "Ставит блоки через фейкового игрока, поэтому действуют ванильные правила и защита. Чертежи до 32x32x32.",
   "Place one block.": "Поставить один блок.",
+  "Recognize a remembered house's enclosed rooms and floors, walk inside and furnish the intended room with carried beds, chests and crafting tables while keeping doors, stairs and passages open.": "Распознать замкнутые комнаты и этажи запомненного дома, войти внутрь и обставить выбранную комнату принесёнными кроватями, сундуками и верстаками, сохраняя проходы, двери и лестницы свободными.",
   "Use a block, wait for a powered button to release, or set a repeater's delay and a comparator's mode.": "Взаимодействовать с блоком, дождаться отпускания нажатой кнопки или настроить задержку повторителя и режим компаратора.",
   "Place torches to stop mob spawns.": "Расставить факелы, чтобы не спавнились мобы.",
   "Clear vegetation, snow and stray blocks, up to 256 cells per call.": "Убирает растительность, снег и лишние блоки — до 256 клеток за вызов.",

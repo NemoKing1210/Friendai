@@ -251,6 +251,7 @@ class FeatureToolRegistryTest {
                 "explore_ocean_monument",
                 "explore_end_city",
                 "place_block",
+                "furnish_room",
                 "light_area",
                 "clear_area",
                 "prepare_foundation",

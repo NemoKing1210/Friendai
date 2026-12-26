@@ -1,5 +1,7 @@
 package dev.friendai.test;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.FriendaiEntities;
 import dev.friendai.features.construction.minecraft.task.PlaceBlockTask;
@@ -11,13 +13,17 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 public class PlaceBlockTests {
     private static final class Result implements TaskEventSink {
@@ -46,6 +52,380 @@ public class PlaceBlockTests {
 
     private static String coords(BlockPos p) {
         return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    /** Builds a fixed two-storey house with an open front door, an interior staircase and a second building beside. */
+    private static BlockPos buildTwoStoreyHouse(GameTestHelper h, ServerPlayer owner) {
+        // Footprint 4..10; ground feet at y=2 with 3 clear cells, upper floor at y=5 and upper room at y=6..7.
+        for (int x = 4; x <= 10; x++) {
+            for (int z = 4; z <= 10; z++) {
+                boolean edge = x == 4 || x == 10 || z == 4 || z == 10;
+                if (edge) {
+                    for (int y = 2; y <= 4; y++) h.setBlock(x, y, z, Blocks.STONE_BRICKS);
+                    for (int y = 6; y <= 7; y++) h.setBlock(x, y, z, Blocks.STONE_BRICKS);
+                } else {
+                    for (int y = 2; y <= 4; y++) h.setBlock(x, y, z, Blocks.AIR);
+                    for (int y = 6; y <= 7; y++) h.setBlock(x, y, z, Blocks.AIR);
+                }
+                h.setBlock(x, 5, z, Blocks.STONE_BRICKS);
+                h.setBlock(x, 8, z, Blocks.STONE_BRICKS);
+            }
+        }
+        // An open front doorway keeps the interior sealed for the scan while walking through is legal.
+        h.setBlock(
+                7,
+                2,
+                4,
+                Blocks.OAK_DOOR
+                        .defaultBlockState()
+                        .setValue(DoorBlock.FACING, Direction.NORTH)
+                        .setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER)
+                        .setValue(DoorBlock.OPEN, true));
+        h.setBlock(
+                7,
+                3,
+                4,
+                Blocks.OAK_DOOR
+                        .defaultBlockState()
+                        .setValue(DoorBlock.FACING, Direction.NORTH)
+                        .setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER)
+                        .setValue(DoorBlock.OPEN, true));
+        // Four ascending steps with headroom through the floor openings lead to the upper room.
+        h.setBlock(8, 2, 5, Blocks.OAK_STAIRS);
+        h.setBlock(8, 3, 6, Blocks.OAK_STAIRS);
+        h.setBlock(8, 4, 7, Blocks.OAK_STAIRS);
+        h.setBlock(8, 5, 5, Blocks.AIR);
+        h.setBlock(8, 5, 6, Blocks.AIR);
+        h.setBlock(8, 5, 7, Blocks.AIR);
+        h.setBlock(8, 5, 8, Blocks.OAK_STAIRS);
+        // A second, unrelated building stands beside the house.
+        for (int x = 12; x <= 14; x++) {
+            for (int z = 5; z <= 7; z++) {
+                boolean edge = x == 12 || x == 14 || z == 5 || z == 7;
+                if (edge) {
+                    for (int y = 2; y <= 4; y++) h.setBlock(x, y, z, Blocks.STONE_BRICKS);
+                } else {
+                    for (int y = 2; y <= 4; y++) h.setBlock(x, y, z, Blocks.AIR);
+                }
+                h.setBlock(x, 5, z, Blocks.STONE_BRICKS);
+            }
+        }
+        BlockPos anchor = h.absolutePos(new BlockPos(6, 2, 6));
+        CompanionEntity registrar = h.spawn(FriendaiEntities.COMPANION, 4, 2, 3);
+        registrar.setOwner(owner.getUUID());
+        GameTestSupport.runtime(h)
+                .placeService()
+                .book(registrar)
+                .remember(
+                        new dev.friendai.foundation.places.PlaceValues(
+                                "hut",
+                                dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                "",
+                                h.getLevel().dimension().identifier().toString(),
+                                new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                                4,
+                                java.util.Set.of(),
+                                dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                owner.getUUID(),
+                                ""),
+                        h.getLevel().getGameTime());
+        return anchor;
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void buildingScanFindsFloorsStairsDoorsAndRejectsOpenOrUnloadedSpaces(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "scan-owner", 3, 2, 3, true).player();
+        BlockPos anchor = buildTwoStoreyHouse(h, owner);
+        var scan = dev.friendai.features.interaction.minecraft.BuildingInteriorScanner.scan(h.getLevel(), anchor);
+        h.assertTrue(scan.known(), "the enclosed two-storey house is recognized: " + scan.reason());
+        h.assertValueEqual(
+                scan.floors().size(), 2, "ground floor and upstairs are separate floors: " + scan.promptLine());
+        h.assertTrue(scan.groundFloor().isPresent(), "a ground floor is resolved");
+        h.assertTrue(scan.upstairs().isPresent(), "the reachable upstairs floor is resolved");
+        h.assertTrue(scan.upstairs().orElseThrow().connectedToGround(), "the stairs connect both floors");
+        h.assertTrue(scan.promptLine().contains("ground floor"), scan.promptLine());
+        h.assertTrue(!scan.doorways().isEmpty(), "the open door is recorded as a doorway");
+        h.assertTrue(!scan.stairs().isEmpty(), "the staircase cells are recorded");
+
+        // A covered exterior spot has a roof but no enclosing walls and must not count as interior.
+        for (int x = 11; x <= 13; x++) {
+            for (int z = 9; z <= 11; z++) h.setBlock(x, 5, z, Blocks.STONE_BRICKS);
+        }
+        var porch = dev.friendai.features.interaction.minecraft.BuildingInteriorScanner.scan(
+                h.getLevel(), h.absolutePos(new BlockPos(12, 2, 10)));
+        h.assertTrue(!porch.known(), "a roofed open exterior spot is not an interior");
+
+        // Breaking a walkable doorway in the wall opens the boundary; the scan reports uncertainty instead of guessing.
+        h.setBlock(4, 2, 7, Blocks.AIR);
+        h.setBlock(4, 3, 7, Blocks.AIR);
+        var broken = dev.friendai.features.interaction.minecraft.BuildingInteriorScanner.scan(h.getLevel(), anchor);
+        h.assertTrue(
+                !broken.known(),
+                "an incomplete boundary is unknown: " + broken.certainty() + " " + broken.reason() + " "
+                        + broken.promptLine());
+        var unloaded = dev.friendai.features.interaction.minecraft.BuildingInteriorScanner.scan(
+                h.getLevel(), new BlockPos(900_000, 64, 900_000));
+        h.assertTrue(
+                !unloaded.known() && unloaded.reason().contains("not loaded"),
+                "an unloaded chunk is reported as unknown: " + unloaded.reason());
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1800)
+    public void furnishesUpstairsRoomThroughOwnerOrderAndRefusesUnsafeTargets(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "furnish-owner", 3, 2, 3, true).player();
+        BlockPos anchor = buildTwoStoreyHouse(h, owner);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 7, 2, 3);
+        companion.setOwner(owner.getUUID());
+        companion.inventory().addItem(new ItemStack(Items.BED.white(), 1));
+        companion.inventory().addItem(new ItemStack(Items.CHEST, 2));
+        companion.inventory().addItem(new ItemStack(Items.CRAFTING_TABLE, 1));
+        var runtime = GameTestSupport.runtime(h);
+        var outcome = new java.util.concurrent.atomic.AtomicReference<TaskStatus>();
+        var summary = new java.util.concurrent.atomic.AtomicReference<String>("");
+        var args = new JsonObject();
+        args.addProperty("furniture", "bed,chest,chest,crafting_table");
+        args.addProperty("room", "upstairs");
+        var call = new dev.friendai.agent.llm.model.ToolCall("furnish-1", "furnish_room", args, args.toString(), null);
+        var result = runtime.sessions()
+                .runOwnerOrder(companion, call, owner.getName().getString());
+        h.assertFalse(result.error(), result.content());
+        companion.executionCoordinator().setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String summaryText) {
+                outcome.set(status);
+                summary.set(summaryText);
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {}
+        });
+        h.succeedWhen(() -> {
+            companion.executionCoordinator().tick();
+            h.assertTrue(
+                    outcome.get() != null,
+                    "waiting for the furnishing order to finish; current="
+                            + companion.executionCoordinator().currentToolName() + " task="
+                            + (companion.currentTask() == null
+                                    ? "none"
+                                    : companion.currentTask().describe())
+                            + " pos=" + companion.blockPosition() + " result=" + result.content());
+            if (outcome.get() == null) return;
+            h.assertTrue(outcome.get() == TaskStatus.SUCCESS, "furnishing failed: " + summary.get());
+            h.assertTrue(summary.get().contains("floor 1"), "summary names the furnished floor: " + summary.get());
+            h.assertTrue(summary.get().contains("hut"), "summary names the house: " + summary.get());
+            BlockPos standing = companion.blockPosition();
+            h.assertTrue(
+                    standing.getY() == h.absolutePos(new BlockPos(0, 6, 0)).getY(),
+                    "the companion stands on the target floor, not outside or downstairs: " + standing);
+            int beds = 0, chests = 0, tables = 0;
+            int minX = anchor.getX() - 2, maxX = anchor.getX() + 4;
+            int minZ = anchor.getZ() - 2, maxZ = anchor.getZ() + 4;
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int y = anchor.getY(); y <= anchor.getY() + 5; y++) {
+                        var state = h.getLevel().getBlockState(new BlockPos(x, y, z));
+                        boolean onUpper = y == anchor.getY() + 4;
+                        if (state.getBlock() instanceof BedBlock) {
+                            h.assertTrue(onUpper, "the bed is upstairs at " + new BlockPos(x, y, z));
+                            beds++;
+                        } else if (state.is(Blocks.CHEST)) {
+                            h.assertTrue(onUpper, "the chest is upstairs at " + new BlockPos(x, y, z));
+                            chests++;
+                            h.assertTrue(
+                                    h.getLevel()
+                                            .getBlockState(new BlockPos(x, y + 1, z))
+                                            .isAir(),
+                                    "the chest top stays open");
+                        } else if (state.is(Blocks.CRAFTING_TABLE)) {
+                            h.assertTrue(onUpper, "the crafting table is upstairs at " + new BlockPos(x, y, z));
+                            tables++;
+                        }
+                    }
+                }
+            }
+            h.assertValueEqual(beds, 2, "one bed pair upstairs");
+            h.assertValueEqual(chests, 2, "two chests upstairs");
+            h.assertValueEqual(tables, 1, "one crafting table upstairs");
+            h.assertTrue(
+                    h.getLevel()
+                            .getBlockState(h.absolutePos(new BlockPos(7, 2, 4)))
+                            .is(Blocks.OAK_DOOR),
+                    "the front doorway is preserved");
+            h.assertTrue(
+                    h.getLevel()
+                            .getBlockState(h.absolutePos(new BlockPos(8, 3, 6)))
+                            .is(Blocks.OAK_STAIRS),
+                    "the stairway is preserved");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)
+    public void furnishingRefusesAmbiguousProtectedAndBlockedTargetsWithNoPlacements(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "furnish-refuse", 1, 2, 3, true).player();
+        BlockPos anchor = buildTwoStoreyHouse(h, owner);
+        var runtime = GameTestSupport.runtime(h);
+        var outcome = new java.util.concurrent.atomic.AtomicReference<TaskStatus>();
+        var summary = new java.util.concurrent.atomic.AtomicReference<String>("");
+        var active = new java.util.concurrent.atomic.AtomicReference<CompanionEntity>();
+        int[] phase = {0};
+        Runnable start = new Runnable() {
+            @Override
+            public void run() {
+                outcome.set(null);
+                summary.set("");
+                if (phase[0] == 0) {
+                    CompanionEntity companion = freshFurnisher(h, owner, 7, 2, 1);
+                    active.set(companion);
+                    runtime.placeService()
+                            .book(companion)
+                            .remember(
+                                    new dev.friendai.foundation.places.PlaceValues(
+                                            "hut-two",
+                                            dev.friendai.foundation.places.PlaceKind.HOUSE,
+                                            "",
+                                            h.getLevel()
+                                                    .dimension()
+                                                    .identifier()
+                                                    .toString(),
+                                            new dev.friendai.foundation.spatial.Pos(
+                                                    anchor.getX() + 2, anchor.getY(), anchor.getZ()),
+                                            4,
+                                            java.util.Set.of(),
+                                            dev.friendai.foundation.places.PlaceSource.MANUAL,
+                                            owner.getUUID(),
+                                            ""),
+                                    h.getLevel().getGameTime());
+                    beginFurnish(
+                            runtime,
+                            companion,
+                            owner,
+                            "{\"furniture\":\"bed,chest,crafting_table\",\"room\":\"upstairs\"}",
+                            outcome,
+                            summary);
+                } else if (phase[0] == 1) {
+                    CompanionEntity companion = freshFurnisher(h, owner, 7, 2, 1);
+                    active.set(companion);
+                    companion
+                            .hands()
+                            .overrideProtection(pos -> pos.getY() == anchor.getY() + 4
+                                    && pos.getX() >= anchor.getX() - 2
+                                    && pos.getX() <= anchor.getX() + 4
+                                    && pos.getZ() >= anchor.getZ() - 2
+                                    && pos.getZ() <= anchor.getZ() + 4);
+                    beginFurnish(
+                            runtime,
+                            companion,
+                            owner,
+                            "{\"furniture\":\"bed,chest,crafting_table\",\"room\":\"upstairs\",\"place\":\"hut\"}",
+                            outcome,
+                            summary);
+                } else {
+                    CompanionEntity companion = freshFurnisher(h, owner, 7, 2, 1);
+                    active.set(companion);
+                    beginFurnish(
+                            runtime,
+                            companion,
+                            owner,
+                            "{\"furniture\":\"bed,chest,crafting_table\",\"room\":\"upstairs\",\"place\":\"hut\"}",
+                            outcome,
+                            summary);
+                }
+            }
+        };
+        start.run();
+        h.succeedWhen(() -> {
+            if (active.get() != null) active.get().executionCoordinator().tick();
+            h.assertTrue(outcome.get() != null, "waiting for phase " + phase[0] + ": " + summary.get());
+            if (phase[0] == 0) {
+                h.assertTrue(
+                        summary.get().contains("several houses"), "ambiguous houses ask which one: " + summary.get());
+                h.assertTrue(countFurniture(h, anchor) == 0, "an ambiguous order places nothing");
+                phase[0] = 1;
+                start.run();
+                return;
+            }
+            if (phase[0] == 1) {
+                h.assertTrue(summary.get().contains("protected"), "a protected room is refused: " + summary.get());
+                h.assertTrue(countFurniture(h, anchor) == 0, "a protected order places nothing");
+                active.get().hands().overrideProtection(null);
+                h.setBlock(8, 2, 5, Blocks.STONE_BRICKS);
+                h.setBlock(8, 3, 6, Blocks.STONE_BRICKS);
+                h.setBlock(8, 4, 7, Blocks.STONE_BRICKS);
+                h.setBlock(8, 5, 8, Blocks.STONE_BRICKS);
+                phase[0] = 2;
+                start.run();
+                return;
+            }
+            h.assertTrue(
+                    summary.get().contains("blocked") || summary.get().contains("no reachable"),
+                    "blocked stairs are refused: " + summary.get());
+            h.assertTrue(countFurniture(h, anchor) == 0, "a blocked stairway places nothing");
+        });
+    }
+
+    private static void beginFurnish(
+            dev.friendai.server.runtime.ServerRuntime runtime,
+            CompanionEntity companion,
+            ServerPlayer owner,
+            String json,
+            java.util.concurrent.atomic.AtomicReference<TaskStatus> outcome,
+            java.util.concurrent.atomic.AtomicReference<String> summary) {
+        var args = JsonParser.parseString(json).getAsJsonObject();
+        var call = new dev.friendai.agent.llm.model.ToolCall("furnish", "furnish_room", args, json, null);
+        var result = runtime.sessions()
+                .runOwnerOrder(companion, call, owner.getName().getString());
+        companion.executionCoordinator().setEventSink(new TaskEventSink() {
+            @Override
+            public void onFinished(int id, String toolName, TaskStatus status, String summaryText) {
+                if (!"furnish_room".equals(toolName)) return;
+                outcome.set(status);
+                summary.set(summaryText);
+            }
+
+            @Override
+            public void onCancelled(int id, String toolName, String reason) {
+                if (!"furnish_room".equals(toolName)) return;
+                outcome.set(TaskStatus.FAILED);
+                summary.set("CANCELLED: " + reason);
+            }
+        });
+        if (result.error()) {
+            outcome.set(TaskStatus.FAILED);
+            summary.set("ERROR: " + result.content());
+        }
+    }
+
+    private static CompanionEntity freshFurnisher(GameTestHelper h, ServerPlayer owner, int x, int y, int z) {
+        CompanionEntity fresh = h.spawn(FriendaiEntities.COMPANION, x, y, z);
+        fresh.setOwner(owner.getUUID());
+        fresh.inventory().addItem(new ItemStack(Items.BED.white(), 1));
+        fresh.inventory().addItem(new ItemStack(Items.CHEST, 1));
+        fresh.inventory().addItem(new ItemStack(Items.CRAFTING_TABLE, 1));
+        return fresh;
+    }
+
+    private static int countFurniture(GameTestHelper h, BlockPos anchor) {
+        int count = 0;
+        for (int x = anchor.getX() - 2; x <= anchor.getX() + 4; x++) {
+            for (int z = anchor.getZ() - 2; z <= anchor.getZ() + 4; z++) {
+                for (int y = anchor.getY(); y <= anchor.getY() + 4; y++) {
+                    var state = h.getLevel().getBlockState(new BlockPos(x, y, z));
+                    if (state.getBlock() instanceof BedBlock
+                            || state.is(Blocks.CHEST)
+                            || state.is(Blocks.CRAFTING_TABLE)) {
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1200)

@@ -50,6 +50,49 @@ final class BuildingTools {
         ConstructionToolSupport.registerTask(
                 registry,
                 ToolGroup.BUILDING,
+                "furnish_room",
+                "Furnish a verified enclosed room on a chosen floor of a remembered house with carried furniture: a "
+                        + "bed, chests or a crafting table. It scans the loaded interior, resolves the requested floor "
+                        + "and room, keeps doorways, stairs and a free access route, navigates inside and places each "
+                        + "item through the normal block placement path. Ambiguous buildings or rooms, protected "
+                        + "interiors, blocked stairs, changed geometry and missing furniture are refused before any "
+                        + "placement with a truthful reason.",
+                SchemaBuilder.object()
+                        .string(
+                                "furniture",
+                                "Comma-separated furniture list: bed, chest, crafting_table (repeat an entry for a "
+                                        + "second copy, at most 8)")
+                        .string("room", "Optional room choice: upstairs, downstairs, basement, this or auto")
+                        .string("place", "Optional remembered house place name")
+                        .integer("x", "Optional building interior X coordinate")
+                        .integer("y", "Optional building interior Y coordinate")
+                        .integer("z", "Optional building interior Z coordinate")
+                        .required("furniture")
+                        .build(),
+                (c, a) -> {
+                    List<dev.friendai.features.interaction.InteriorFurnishing.Kind> furniture =
+                            new java.util.ArrayList<>();
+                    for (String part : a.get("furniture").getAsString().split(",")) {
+                        String token = part.strip();
+                        if (token.isEmpty()) continue;
+                        furniture.add(dev.friendai.features.interaction.InteriorFurnishing.Kind.parse(token)
+                                .orElseThrow(() -> new IllegalArgumentException("unknown furniture: " + token)));
+                        if (furniture.size() > 8) throw new IllegalArgumentException("too many furniture items");
+                    }
+                    if (furniture.isEmpty()) throw new IllegalArgumentException("name at least one furniture item");
+                    String room = a.has("room") && !a.get("room").isJsonNull()
+                            ? a.get("room").getAsString()
+                            : "";
+                    String place = a.has("place") && !a.get("place").isJsonNull()
+                            ? a.get("place").getAsString()
+                            : null;
+                    return new dev.friendai.features.construction.minecraft.task.FurnishRoomTask(
+                            furniture, room, place, optionalPos(a).orElse(null));
+                },
+                true);
+        ConstructionToolSupport.registerTask(
+                registry,
+                ToolGroup.BUILDING,
                 "light_area",
                 "Place torches from the inventory only where it is dark around the companion; in daylight or a lit "
                         + "area it places none. To put a torch where the owner asks regardless of light, use place_block "

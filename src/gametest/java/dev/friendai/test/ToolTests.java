@@ -397,6 +397,7 @@ public class ToolTests {
                 "drop_items",
                 "get_inventory",
                 "place_block",
+                "furnish_room",
                 "use_block",
                 "light_area",
                 "clear_area",

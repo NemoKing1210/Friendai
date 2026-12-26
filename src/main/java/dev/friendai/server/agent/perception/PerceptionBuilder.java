@@ -211,6 +211,8 @@ public final class PerceptionBuilder {
         BlockFindings blocks = scanBlocks(resources, c, blockRadius);
         String dimension = level.dimension().identifier().toString();
         String structure = StructureHint.promptLine(blocks.visibleIds(), dimension);
+        String interior = interiorLine(c, level, dimension, pos);
+        if (!interior.isEmpty()) structure = structure.isEmpty() ? interior : structure + "\n" + interior;
         String storage = storageEvidence(c, level, pos);
         PerceptionSnapshot base = new PerceptionSnapshot(
                 pos.getX() + " " + pos.getY() + " " + pos.getZ(),
@@ -297,6 +299,52 @@ public final class PerceptionBuilder {
      * re-inspected when loaded and permitted, showing their current contents; an inaccessible or unloaded one keeps
      * its contents unknown rather than trusting an old count.
      */
+    /** Bounded view of a remembered house interior near the companion or owner; empty outside house range. */
+    private static String interiorLine(CompanionEntity companion, ServerLevel level, String dimension, BlockPos self) {
+        try {
+            var runtime = dev.friendai.server.runtime.ServerRuntimeRegistry.find(level.getServer())
+                    .orElse(null);
+            if (runtime == null || companion.ownerUuid() == null) return "";
+            BlockPos owner =
+                    companion.owner().map(entity -> entity.blockPosition()).orElse(null);
+            var best = runtime.placeService().book(companion).all().stream()
+                    .filter(place -> place.dimension().equals(dimension)
+                            && place.kind() == dev.friendai.foundation.places.PlaceKind.HOUSE)
+                    .min(java.util.Comparator.comparingDouble(place -> {
+                        double distance =
+                                anchorDistance(place, self.getX() + 0.5, self.getY() + 0.5, self.getZ() + 0.5);
+                        if (owner != null) {
+                            distance = Math.min(
+                                    distance,
+                                    anchorDistance(place, owner.getX() + 0.5, owner.getY() + 0.5, owner.getZ() + 0.5));
+                        }
+                        return distance;
+                    }))
+                    .orElse(null);
+            if (best == null) return "";
+            if (!best.contains(new dev.friendai.foundation.spatial.Pos(self.getX(), self.getY(), self.getZ()))
+                    && (owner == null
+                            || !best.contains(new dev.friendai.foundation.spatial.Pos(
+                                    owner.getX(), owner.getY(), owner.getZ())))) {
+                double distance = anchorDistance(best, self.getX() + 0.5, self.getY() + 0.5, self.getZ() + 0.5);
+                if (distance > 24.0) return "";
+            }
+            BlockPos anchor = new BlockPos(
+                    best.anchor().x(), best.anchor().y(), best.anchor().z());
+            return dev.friendai.features.interaction.minecraft.BuildingInteriorScanner.scan(level, anchor)
+                    .promptLine();
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    private static double anchorDistance(dev.friendai.foundation.places.Place place, double x, double y, double z) {
+        double dx = place.anchor().x() + 0.5 - x;
+        double dy = place.anchor().y() + 0.5 - y;
+        double dz = place.anchor().z() + 0.5 - z;
+        return Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
     private static String storageEvidence(CompanionEntity c, ServerLevel level, BlockPos origin) {
         if (c.ownerUuid() == null) return "";
         try {

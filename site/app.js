@@ -38,7 +38,7 @@ const CATS = [
   { id: "building", domain: "hands", name: "Building", icon: "🧱", color: COLORS.oak,
     desc: "Places blocks through a fake player so vanilla rules and protection apply. Blueprints up to 32x32x32.",
     items: [
-      "place_block|Place one block.", "build_cobblestone_generator|Build a compact cobblestone generator from carried lava and water buckets or ice, wall blocks and a pickaxe, then collect real cobblestone.", "use_block|Use a block, wait for a powered button to release, or set a repeater's delay and a comparator's mode.", "light_area|Place torches to stop mob spawns.",
+      "place_block|Place one block.", "furnish_room|Recognize a remembered house's enclosed rooms and floors, walk inside and furnish the intended room with carried beds, chests and crafting tables while keeping doors, stairs and passages open.", "build_cobblestone_generator|Build a compact cobblestone generator from carried lava and water buckets or ice, wall blocks and a pickaxe, then collect real cobblestone.", "use_block|Use a block, wait for a powered button to release, or set a repeater's delay and a comparator's mode.", "light_area|Place torches to stop mob spawns.",
       "clear_area|Clear vegetation, snow and stray blocks, up to 256 cells per call.", "prepare_foundation|Prepare a bounded flat dirt or cobblestone foundation: clear cover, grade shallow dips, place the top layer and report the prepared surface.", "preview_structure|Show a ghost preview of exactly the build and options you will authorize.", "build_structure|Build from a generated or saved layout, build exactly the last preview with use_preview, or resume a started build with revised options.",
       "save_blueprint|Store a layout as JSON.", "list_blueprints|List saved blueprints.", "blueprint_help|Explain the blueprint format.",
       "build_special|Build an iron golem, snow golem or nether portal.", "plan_special|Dry-run a special structure.",
@@ -239,6 +239,7 @@ const CODE = {
   "find_blocks": ["src/main/java/dev/friendai/features/mining/minecraft/tool/BlockInfoTools.java"],
   "find_placed": ["src/main/java/dev/friendai/features/placements/minecraft/tool/PlacedTools.java"],
   "place_block": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/PlaceBlockTask.java"],
+  "furnish_room": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/FurnishRoomTask.java", "src/main/java/dev/friendai/features/interaction/minecraft/BuildingInteriorScanner.java"],
   "use_block": ["src/main/java/dev/friendai/features/interaction/minecraft/tool/InteractionTools.java", "src/main/java/dev/friendai/features/interaction/minecraft/task/UseBlockTask.java"],
   "light_area": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/LightAreaTask.java"],
   "clear_area": ["src/main/java/dev/friendai/features/construction/minecraft/tool/BuildingTools.java", "src/main/java/dev/friendai/features/construction/minecraft/task/ClearAreaTask.java"],
