@@ -1133,6 +1133,10 @@ public final class ServerCoordination {
     private final Map<UUID, ObjectiveRun> sharedObjectives = new LinkedHashMap<>();
     /** Owners whose saved objective record has been consulted once since this runtime started. */
     private final Set<UUID> objectiveOwnersLoaded = new HashSet<>();
+    /** Owners whose companion loaded and whose saved objective still needs one restore pass. */
+    private final Set<UUID> pendingObjectiveRestores = new LinkedHashSet<>();
+    /** Last payload written per owner, so an unchanged retry does not bump the store revision. */
+    private final Map<UUID, String> savedObjectivePayloads = new LinkedHashMap<>();
     /** Owners whose most recent shared objective finished completely, so a later one is admitted and a query is true. */
     private final Set<UUID> completedObjectives = new HashSet<>();
     /** Bounded, expiring claims on crew stock, so two simultaneous orders cannot promise the same items twice. */
@@ -2789,7 +2793,7 @@ public final class ServerCoordination {
     }
 
     public void tickTeams() {
-        restoreObjectivesForLoadedCompanions();
+        restorePendingObjectives();
         renewObjectiveReservations();
         long tick = clock();
         pruneRecentHandoffs(tick);
@@ -4010,6 +4014,7 @@ public final class ServerCoordination {
     /** Re-dispatches a restored owner-ordered objective once its owner is online to supply authority. */
     public void onOwnerJoined(UUID owner) {
         if (owner == null) return;
+        pendingObjectiveRestores.remove(owner);
         ensureObjectiveLoaded(owner);
         ObjectiveRun run = sharedObjectives.get(owner);
         if (run == null || run.autonomous) return;
@@ -5121,13 +5126,33 @@ public final class ServerCoordination {
         sharedObjectives.remove(owner);
         completedObjectives.remove(owner);
         objectiveOwnersLoaded.remove(owner);
+        savedObjectivePayloads.remove(owner);
+        if (owner != null && runtime.objectives() != null) pendingObjectiveRestores.add(owner);
+    }
+
+    /** Queues one owner's saved objective for the next team tick when a companion body loads. */
+    public void onCompanionLoaded(UUID owner) {
+        if (owner == null || objectiveOwnersLoaded.contains(owner)) return;
+        pendingObjectiveRestores.add(owner);
+    }
+
+    private void restorePendingObjectives() {
+        if (pendingObjectiveRestores.isEmpty()) return;
+        for (UUID owner : new ArrayList<>(pendingObjectiveRestores)) {
+            pendingObjectiveRestores.remove(owner);
+            ensureObjectiveLoaded(owner);
+        }
     }
 
     private void saveObjective(UUID owner, ObjectiveRun run) {
         if (owner == null || run == null || runtime.objectives() == null) return;
         if (sharedObjectives.get(owner) != run) return;
+        ObjectiveSave.Objective objective = objectiveSave(run);
+        String payload = ObjectiveSave.encode(objective);
+        if (payload.equals(savedObjectivePayloads.get(owner))) return;
         try {
-            runtime.objectives().save(owner, objectiveSave(run));
+            runtime.objectives().save(owner, objective);
+            savedObjectivePayloads.put(owner, payload);
         } catch (RuntimeException tooLargeOrInvalid) {
             FriendaiMod.LOGGER.warn("Could not persist shared objective for {}", owner, tooLargeOrInvalid);
         }
@@ -5135,6 +5160,7 @@ public final class ServerCoordination {
 
     private void clearObjective(UUID owner) {
         if (owner == null || runtime.objectives() == null) return;
+        savedObjectivePayloads.remove(owner);
         runtime.objectives().clear(owner);
     }
 
@@ -5164,14 +5190,6 @@ public final class ServerCoordination {
                     branch.jobId()));
         }
         return new ObjectiveSave.Objective(run.board.objective(), run.team, run.autonomous, rows, run.retries);
-    }
-
-    private void restoreObjectivesForLoadedCompanions() {
-        if (runtime.companions() == null || runtime.objectives() == null) return;
-        for (CompanionEntity body : runtime.companions().all()) {
-            UUID owner = body.ownerUuid();
-            if (owner != null) ensureObjectiveLoaded(owner);
-        }
     }
 
     /**

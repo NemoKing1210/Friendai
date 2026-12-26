@@ -261,6 +261,7 @@ public final class CompanionManager {
         if (server.getPlayerList().getPlayer(owner) == null)
             entity.executionCoordinator().suspend();
         else entity.executionCoordinator().resume();
+        runtime().coordination().onCompanionLoaded(owner);
     }
 
     public void unregister(CompanionEntity entity) {

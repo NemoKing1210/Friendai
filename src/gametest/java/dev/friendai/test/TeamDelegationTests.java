@@ -3325,6 +3325,16 @@ public class TeamDelegationTests {
             runtime.coordination().tickTeams();
             h.assertValueEqual(
                     teamJobCount(first) + teamJobCount(second), 2L, "a repeated retry creates no duplicate job");
+            long revision = runtime.objectives().status(owner.getUUID()).currentRevision();
+            for (int i = 0; i < 25; i++) {
+                first.executionCoordinator().tick();
+                second.executionCoordinator().tick();
+                runtime.coordination().tickTeams();
+            }
+            h.assertValueEqual(
+                    runtime.objectives().status(owner.getUUID()).currentRevision(),
+                    revision,
+                    "an unchanged autonomous retry performs no objective save");
             h.assertTrue(
                     runtime.coordination().stopAutonomousObjective(owner.getUUID()), "the autonomous objective stops");
             h.assertTrue(
