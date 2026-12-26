@@ -1822,7 +1822,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Treat a `LEADER` choice that resolves to the node itself as terminal STAY in cycle detection, or clear/normalize a self-leader choice on promotion. Refresh or clear the active default follow task whenever an invalid stored target is cleared. Normalize leader-role construction or compare resolved leader ids in `followsSameTarget`. Add tests for promotion followed by leader selection/auto-regroup, dismissal during quiet follow, and two role followers sharing a formation, plus the missing follow-target GameTest coverage beyond `FollowTargetSettingTest`.
   **Done when.** A promoted leader's followers can select leader/named leader and auto-regroup; dismissing a named target makes its follower switch to the fallback target on a following tick; two leader-role followers built through different paths group and apply lag handling together; `TeamDelegationTests`/`CompanionSiblingTests` cover these scenarios.
 
-- [ ] **992. Extract the redstone sorter's test feed from the companion's carried stock.**
+- [x] **992. Extract the redstone sorter's test feed from the companion's carried stock.**
 
   **Priority.** P1.
   **Problem and observable result.** `sorterPreflight` requires the companion to carry `sorterTargetCount + 2` sorted items and 1 other item; `sorterLoadFilter` extracts only target+filler, while `sorterFeedTest` inserts brand-new stacks of both test items into the input chest without extracting them. A successful sorter order therefore creates 2 sorted items and 1 other item in survival while the companion keeps its stock.

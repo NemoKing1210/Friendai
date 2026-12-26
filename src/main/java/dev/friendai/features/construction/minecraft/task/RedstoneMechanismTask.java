@@ -316,7 +316,7 @@ public final class RedstoneMechanismTask implements Task {
             case 1 -> sorterBuild(c, companion, level);
             case 2 -> sorterLoadFilter(c, companion, level);
             case 3 -> sorterSettleBaseline(c, level);
-            case 4 -> sorterFeedTest(c, level);
+            case 4 -> sorterFeedTest(c, companion, level);
             case 5 -> sorterObserveTest(c, level);
             default -> TaskStatus.RUNNING;
         };
@@ -664,9 +664,15 @@ public final class RedstoneMechanismTask implements Task {
         return TaskStatus.RUNNING;
     }
 
-    private TaskStatus sorterFeedTest(TaskContext c, ServerLevel level) {
+    private TaskStatus sorterFeedTest(TaskContext c, CompanionEntity companion, ServerLevel level) {
         Container input = ContainerAccess.at(level, sorterSpot(0, 0, 2)).orElse(null);
         if (input == null) return fail("the sorter input chest has no inventory");
+        if (count(companion, sortedItem) < 2 || count(companion, sorterOther) < 1) {
+            return fail("I lost the carried test items before feeding the sorter");
+        }
+        if (!extract(companion, sortedItem, 2) || !extract(companion, sorterOther, 1)) {
+            return fail("I lost the carried test items before feeding the sorter");
+        }
         if (!insert(input, new ItemStack(sortedItem, 2)) || !insert(input, new ItemStack(sorterOther, 1))) {
             return fail("the sorter input chest refused the test items");
         }

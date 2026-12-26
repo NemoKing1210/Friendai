@@ -1783,6 +1783,13 @@ public class ToolTests {
                     .orElseThrow();
             h.assertValueEqual(countOf(filter, Items.DIAMOND), 41, "filter keeps its baseline diamond stack");
             h.assertValueEqual(countOf(filter, Items.STICK), 4, "filter keeps its filler");
+            h.assertValueEqual(
+                    countOf(c.inventory(), Items.DIAMOND),
+                    0,
+                    "the filter and the two test diamonds came from the carried stock");
+            h.assertValueEqual(countOf(c.inventory(), Items.STICK), 0, "the filler came from the carried stock");
+            h.assertValueEqual(
+                    countOf(c.inventory(), Items.DIRT), 0, "the overflow test item came from the carried stock");
         });
     }
 
