@@ -319,6 +319,12 @@ final class AutonomyFactsBuilder {
                 () -> maintenanceNow(companion, level, place, placeService));
     }
 
+    /** Stable identity of the body whose carried seeds, fuel and storage access the maintenance facts include. */
+    private static String companionKey(CompanionEntity companion) {
+        var id = companion.companionId().orElse(null);
+        return id != null ? id.toString() : companion.getUUID().toString();
+    }
+
     private static MaintenanceFacts maintenanceNow(
             CompanionEntity companion, ServerLevel level, Place place, PlaceService placeService) {
         var policy = AutonomyBounds.Policy.from(companion.serverSettings().autonomy());
