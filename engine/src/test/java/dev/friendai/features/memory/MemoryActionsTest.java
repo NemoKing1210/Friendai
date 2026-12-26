@@ -292,6 +292,9 @@ class MemoryActionsTest {
                 "the nether rule does not apply in the overworld");
 
         actions(ownerCaller).remember("world", "PREFERENCE", "Clear default wood");
+        actions(ownerCaller).remember("world", "PREFERENCE", "Stop keeping spruce logs in the chest at (7, 64, 9)");
+        actions(ownerCaller)
+                .remember("world", "PREFERENCE", "Stop keeping spruce logs in the nether chest at 4, 64, 5");
         actions(ownerCaller).remember("world", "PREFERENCE", "Stop keeping spruce logs in the chest at 4 64 5");
         assertEquals(Optional.empty(), OwnerAgreements.woodFor(book, "house"), "the default was cleared");
         assertTrue(OwnerAgreements.stockRules(book).isEmpty(), "the chest protection was removed");
