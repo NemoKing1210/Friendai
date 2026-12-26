@@ -14,6 +14,7 @@ import dev.friendai.features.acquisition.minecraft.search.SearchTargets;
 import dev.friendai.features.acquisition.minecraft.task.ExploreTaskFactory;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.acquisition.minecraft.task.ResourceSearchDriver;
+import dev.friendai.features.acquisition.minecraft.task.SearchResourceTask;
 import dev.friendai.features.knowledge.ResourceObservation;
 import dev.friendai.features.knowledge.search.ResourceSearchProfile;
 import dev.friendai.features.knowledge.search.SearchPlanner;
@@ -60,6 +61,32 @@ public final class ResourceSearchTests {
                         && family.blockIds().contains("minecraft:short_grass")
                         && family.blockIds().contains("minecraft:fern"),
                 "its block sources must form a surface-family plant search: " + family);
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 40)
+    public void anAdmittedSearchDeclaresTimeToReturnAfterSpendingItsWorkBudget(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        var owner =
+                GameTestSupport.onlinePlayer(h, "search-wait", 2, 2, 2, true).player();
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        companion.setOwner(owner.getUUID());
+        TaskContext context = new TaskContext(companion, h.getLevel());
+        var caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.OWNER);
+        SearchResourceTask task = new SearchResourceTask("minecraft:poppy", "surface", "local", null, caller);
+
+        h.assertValueEqual(task.waitingTicks(), -1, "an unopened search cannot claim a wait window");
+        task.start(context);
+        int searchTicks = context.resourceSearchSettings().localTicks();
+        h.assertValueEqual(task.waitingTicks(), 0, "the admitted search starts its wait clock");
+        h.assertTrue(
+                task.waitingLimitTicks() > searchTicks + ObtainTask.EXPLORE_WAIT_MARGIN_TICKS,
+                "the return may outlast the enclosing obtain step's fallback margin");
+        h.assertValueEqual(
+                task.tick(context), TaskStatus.RUNNING, "absence of an immediate find keeps the search running");
+        h.assertValueEqual(task.waitingTicks(), 1, "the deadline counts active task ticks");
+        task.stop(context);
+        h.getLevel().getServer().getPlayerList().remove(owner);
         h.succeed();
     }
 

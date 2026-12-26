@@ -21,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -34,15 +35,29 @@ public final class ExcavationGuard implements PathExecutionGuard {
     private final MiningBounds bounds;
     private final Set<Pos> protectedSupports;
     private final boolean protectBuilds;
+    private final boolean allowWaterMoves;
 
     public ExcavationGuard(MiningBounds bounds, Set<Pos> protectedSupports) {
         this(bounds, protectedSupports, false);
     }
 
     public ExcavationGuard(MiningBounds bounds, Set<Pos> protectedSupports, boolean protectBuilds) {
+        this(bounds, protectedSupports, protectBuilds, false);
+    }
+
+    public ExcavationGuard(
+            MiningBounds bounds, Set<Pos> protectedSupports, boolean protectBuilds, boolean allowWaterMoves) {
         this.bounds = bounds;
         this.protectedSupports = Set.copyOf(protectedSupports);
         this.protectBuilds = protectBuilds;
+        this.allowWaterMoves = allowWaterMoves;
+    }
+
+    /** The target route may use wet stances while the companion still has breath to traverse them. */
+    static boolean hasBreathForWater(CompanionEntity companion) {
+        return companion.canBreatheUnderwater()
+                || companion.hasEffect(MobEffects.WATER_BREATHING)
+                || companion.getAirSupply() > 80;
     }
 
     @Override
@@ -91,7 +106,8 @@ public final class ExcavationGuard implements PathExecutionGuard {
                 java.util.List.of(),
                 step.cost(),
                 step.headUnderwater());
-        return MiningSafety.reversible(view, alreadyExcavated);
+        return MiningSafety.reversible(
+                view, alreadyExcavated, allowWaterMoves && hasBreathForWater(context.companion()));
     }
 
     /** Safe for a single explicitly requested resource, even when pathing blacklists its block tag. */

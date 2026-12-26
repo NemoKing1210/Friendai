@@ -37,6 +37,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.phys.Vec3;
 
 public class MiningTests {
     private static final String ARENA = "friendai-gametest:arena_32";
@@ -205,6 +206,30 @@ public class MiningTests {
         h.assertTrue(
                 guard.allowTarget(new TaskContext(companion, h.getLevel()), target),
                 "suitable ore tool was not accepted");
+        h.succeed();
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 20)
+    public void targetRouteCanDescendIntoShallowWaterWhileExplorationStaysDry(GameTestHelper h) {
+        GameTestSupport.platform(h, 8);
+        h.setBlock(new BlockPos(2, 2, 2), Blocks.STONE);
+        h.setBlock(new BlockPos(3, 2, 2), Blocks.WATER);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 3, 2);
+        BlockPos upper = h.absolutePos(new BlockPos(2, 3, 2));
+        BlockPos lower = h.absolutePos(new BlockPos(3, 2, 2));
+        Node from = new Node(upper.getX(), upper.getY(), upper.getZ());
+        Node to = new Node(lower.getX(), lower.getY(), lower.getZ());
+        PathStep descent = new PathStep(from, to, Move.DESCEND, List.of(), List.of(), 1, 0);
+        MiningBounds bounds = new MiningBounds(from, 8);
+        ExcavationGuard extraction = new ExcavationGuard(bounds, Set.of(), true, true);
+        ExcavationGuard exploration = new ExcavationGuard(bounds, Set.of(), true);
+        TaskContext context = new TaskContext(companion, h.getLevel());
+
+        companion.setAirSupply(300);
+        h.assertTrue(extraction.allowMove(context, descent), "a reversible wet extraction step must be traversable");
+        h.assertFalse(exploration.allowMove(context, descent), "unknown exploratory excavation must stay dry");
+        companion.setAirSupply(80);
+        h.assertFalse(extraction.allowMove(context, descent), "execution must recheck the live breath allowance");
         h.succeed();
     }
 
@@ -1437,6 +1462,95 @@ public class MiningTests {
                     "the reversible mud-capped stair was refused: " + outcome.status + " " + outcome.summary + " | "
                             + outcome.debug);
             h.assertTrue(routeSize[0] > 1, "the search never descended the stair: " + outcome.debug);
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 2400)
+    public void anInterruptedDescentRejoinsItsOriginalReturnRoute(GameTestHelper h) {
+        ResourceWorkFixture.MudCave fixture = ResourceWorkFixture.mudCave(h);
+        BlockPos start = h.absolutePos(fixture.anchor());
+        Pos anchor = new Pos(start.getX(), start.getY(), start.getZ());
+        BlockPos ore = h.absolutePos(fixture.stoneTarget());
+        CompanionEntity companion = h.spawn(
+                FriendaiEntities.COMPANION,
+                fixture.anchor().getX(),
+                fixture.anchor().getY(),
+                fixture.anchor().getZ());
+        companion.inventory().addItem(Items.STONE_PICKAXE.getDefaultInstance());
+        ExploreTask explore = new ExploreTask(
+                BlockMatcher.parse("minecraft:iron_ore").orElseThrow(), true, ore.getY(), 16, 128, 1800);
+        Outcome outcome = new Outcome();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.setEventSink(outcome);
+        runner.start(explore, "explore");
+
+        int[] interruptedAtY = {Integer.MIN_VALUE};
+        boolean[] descendedAgain = {false};
+        TaskTrace.of(h, runner, companion).succeedWhen(() -> {
+            List<Pos> route = explore.returnRoute();
+            if (interruptedAtY[0] == Integer.MIN_VALUE && route.size() >= 3) {
+                Pos latest = route.getLast();
+                Pos previous = route.get(route.size() - 2);
+                BlockPos feet = companion.blockPosition();
+                if (latest.equals(new Pos(feet.getX(), feet.getY(), feet.getZ())) && previous.y() > latest.y()) {
+                    // Simulate being knocked back onto the stair already walked while the task still owns its route.
+                    companion.setPos(previous.x() + 0.5, previous.y(), previous.z() + 0.5);
+                    companion.setDeltaMovement(Vec3.ZERO);
+                    companion.setOnGround(true);
+                    interruptedAtY[0] = latest.y();
+                }
+            }
+            if (interruptedAtY[0] != Integer.MIN_VALUE
+                    && !route.isEmpty()
+                    && route.getLast().y() < interruptedAtY[0]) {
+                h.assertValueEqual(route.getFirst(), anchor, "the route retains the original expedition anchor");
+                descendedAgain[0] = true;
+                GameTestSupport.observeVisible(h, companion, ore);
+            }
+            runner.tick();
+            h.assertTrue(interruptedAtY[0] != Integer.MIN_VALUE, "the fixture never interrupted a descending stair");
+            h.assertTrue(
+                    outcome.status == TaskStatus.SUCCESS,
+                    "the search did not find the ore after the interruption: " + outcome.summary + " | "
+                            + outcome.debug);
+            h.assertTrue(descendedAgain[0], "the companion did not resume descending along the anchored route");
+            h.assertTrue(h.getLevel().getBlockState(ore).is(Blocks.IRON_ORE), "exploration must leave the ore to mine");
+        });
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 120)
+    public void explorationAnchorsOnlyAfterTheCompanionLands(GameTestHelper h) {
+        int floorY = 160;
+        GameTestSupport.platformAt(h, floorY, 12);
+        BlockPos start = h.absolutePos(new BlockPos(6, floorY + 1, 6));
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 6, floorY + 1, 6);
+        companion.inventory().addItem(Items.STONE_PICKAXE.getDefaultInstance());
+        ExploreTask explore = new ExploreTask(
+                BlockMatcher.parse("minecraft:iron_ore").orElseThrow(), true, start.getY() - 3, 10, 32, 100);
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 300, () -> false);
+        runner.start(explore, "explore");
+
+        boolean[] anchorWasInAir = {false};
+        boolean[] exercised = {false};
+        TaskTrace.of(h, runner, companion).succeedWhen(() -> {
+            if (!exercised[0]) {
+                // A step off a ledge can leave the entity's previous on-ground flag set for this frame.
+                companion.setPos(start.getX() + 0.5, start.getY() + 1, start.getZ() + 0.5);
+                companion.setOnGround(true);
+                runner.tick();
+                anchorWasInAir[0] = !explore.returnRoute().isEmpty();
+                companion.setPos(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
+                companion.setDeltaMovement(Vec3.ZERO);
+                companion.setOnGround(true);
+                exercised[0] = true;
+            }
+            runner.tick();
+            h.assertTrue(!anchorWasInAir[0], "the expedition anchored its return route to an unsupported air cell");
+            h.assertTrue(!explore.returnRoute().isEmpty(), "the expedition never anchored after landing");
+            h.assertValueEqual(
+                    explore.returnRoute().getFirst(),
+                    new Pos(start.getX(), start.getY(), start.getZ()),
+                    "the expedition anchors on the floor");
         });
     }
 

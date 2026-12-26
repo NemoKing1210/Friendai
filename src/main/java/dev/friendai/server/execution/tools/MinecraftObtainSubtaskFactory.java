@@ -5,6 +5,7 @@ import dev.friendai.features.acquisition.ObtainStep;
 import dev.friendai.features.acquisition.TradingContext;
 import dev.friendai.features.acquisition.minecraft.ObtainSubtaskFactory;
 import dev.friendai.features.acquisition.minecraft.ResourceSearchTaskFactory;
+import dev.friendai.features.acquisition.minecraft.search.ResourceResolver;
 import dev.friendai.features.acquisition.minecraft.search.WorldScan;
 import dev.friendai.features.acquisition.minecraft.task.ExploreTaskFactory;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
@@ -94,13 +95,7 @@ public final class MinecraftObtainSubtaskFactory
             case ObtainStep.Milk milk -> new MilkTask(milk.count(), null);
             case ObtainStep.Explore explore ->
                 options.caller() == null
-                        ? create(
-                                explore.block(),
-                                explore.down(),
-                                explore.depthY(),
-                                options.exploreRadius(),
-                                options.exploreBlocks(),
-                                options.exploreTicks())
+                        ? createLocalExplore(context, explore, options)
                         // Automatic still respects the step's depth: a target far below the body plans a mine, and
                         // only a known cave replaces a mine the carried pickaxe cannot finish. Forcing "mine" here
                         // made a stone-pickaxe companion repeat a departure the gate had to refuse.
@@ -187,6 +182,23 @@ public final class MinecraftObtainSubtaskFactory
             dev.friendai.perception.resource.CaveEntranceObservation caveEntrance) {
         return new SearchResourceTask(
                 fixedTarget, requestedStrategy, scope, heading, caller, this, sessionId, caveEntrance);
+    }
+
+    private MiningTask createLocalExplore(TaskContext context, ObtainStep.Explore explore, Options options) {
+        String resource = explore.block();
+        Identifier id = Identifier.tryParse(resource);
+        // Item-family steps name a drop instead of an exact block. Explicit block ids and tags keep their matcher.
+        Set<String> resolved =
+                id != null && BuiltInRegistries.ITEM.containsKey(id) && !BuiltInRegistries.BLOCK.containsKey(id)
+                        ? ResourceResolver.resolve(context.level(), resource).blockIds()
+                        : Set.of();
+        return create(
+                resolved.isEmpty() ? Set.of(resource) : resolved,
+                explore.down(),
+                explore.depthY(),
+                options.exploreRadius(),
+                options.exploreBlocks(),
+                options.exploreTicks());
     }
 
     @Override

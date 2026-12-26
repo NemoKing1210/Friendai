@@ -40,7 +40,14 @@ public record ResourceSearchProfile(
      * be near the depth, the cheap surface sweep stays first, then mining, then the cave the caller had to observe.
      */
     public Strategy autoStrategy(int bodyY) {
-        if (supports(Strategy.MINE) && targetY.isPresent() && bodyY > targetY.getAsInt() + SURFACE_VISIBILITY_DEPTH) {
+        return autoStrategy(bodyY, false);
+    }
+
+    /** Keeps an ore search underground if the companion has already reached cover at the search depth. */
+    public Strategy autoStrategy(int bodyY, boolean underground) {
+        if (supports(Strategy.MINE)
+                && targetY.isPresent()
+                && (underground || bodyY > targetY.getAsInt() + SURFACE_VISIBILITY_DEPTH)) {
             return Strategy.MINE;
         }
         if (supports(Strategy.SURFACE)) return Strategy.SURFACE;

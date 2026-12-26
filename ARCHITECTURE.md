@@ -759,7 +759,12 @@ contributor.
     is already usable here keeps its route.
   - A mining step is sized against the tool life the scan reports (`WorldFacts.toolBlocks`, `ToolCharge`): carried
     tools are spent best-worn-first, a shortfall plans up to `MAX_PLANNED_TOOLS` replacements through the ordinary
-    tool chain, and a trip away keeps `APPROACH_RESERVE` blocks of tool life for the approach.
+    tool chain, and a trip away keeps `APPROACH_RESERVE` blocks of tool life for the approach. A search for
+    unknown deep ore plans against the same durability floor as `ExpeditionKitPolicy` checks before departure. Before
+    a deep search, optional local planning supplies a stone sword and torches when feasible. Confirmed ore is collected
+    before a speculative search for the balance. Variants that supply the same ore item share a discovery target and
+    remain exact extraction steps. A search already underground stays underground at the target depth. An admitted
+    resource search declares its remaining work budget plus a bounded return window to the enclosing task.
   - A tool with no measurement is read as unlimited, so a scanner that does not look keeps the old readiness.
   - Extraction never counts what it cannot harvest: the acquisition mine step runs the count miner with `requireTool`,
     so a block whose drop needs a missing tool is not broken, and `ObtainTask.startNext` rescans and replans from the
@@ -963,9 +968,16 @@ sentence a pointed mine reports: what it mined, took and left, with cells).
     the `task/BlockSearchTaskFactory` port (implemented by `server/execution/tools/MinecraftBlockSearchFactory` with
     the acquisition search task), and a search that finds nothing fails with the existing message.
   - `MineBlocksTests` and `GatheringTools` carry the tool's one-search contract.
+  - Counted felling makes one bounded sight check near the body before committing to a distant tree, and logs the
+    selected base, distance and selection reason.
   - A descending `MiningSession` walks the whole chain of consecutive edges its `ExplorationPlanner` look-ahead
     already validated, one return-route check for the chain, instead of planning again at every landing; its
-    `searchTicks`/`walkTicks`/`settleTicks` split the pass for a failing trace and a benchmark.
+    `searchTicks`/`walkTicks`/`settleTicks` split the pass for a failing trace and a benchmark. Above its target Y,
+    the planner ranks depth progress ahead of heading, and each outbound look-ahead excludes stances already walked
+    on the current leg. The return route starts on a supported stance. A displaced body can rejoin an existing
+    breadcrumb or an adjacent verified return step. Target mining uses the same breath check when planning and walking
+    a reversible wet approach to an observed resource.
+    An executor failure records its observed reason, the attempted transition, and any relevant cell in the mining log.
 - `engine/.../features/mining/excavation/` — the region job without Minecraft: `ExcavationShape`,
 `ExcavationDirection`, `ExcavationGeometry` (box/tunnel/stair/shaft/strip, deterministic cells, 4096-cell cap),
 `ExcavationSpec`, `ExcavationGoal` (block cap and exact taken-item goal), `ExcavationProgress`, `ExcavationReport` and
@@ -1808,6 +1820,8 @@ and lets `CompanionHands.attack` apply the vanilla swing and damage only through
 hooks protect teammates and other protected entities from sweep damage and direct retaliation to the companion.
 The controller uses the body weapon's recharge, waits out the target's protected hurt window and steers around cover. Closing
 distance or dealing damage renews the pursuit window, so a failed approach or repeated ineffective swings end it.
+In automatic self-defense against a swelling creeper, the fallback retreats on a supported step or a bounded local
+path around a corner before resorting to melee.
 `HandSwap` (a temporary equipment swap whose displaced stack waits in the inventory slot the incoming stack came from,
 so death, saving and the menu still own it),
 `task/AttackPlayerTask`, `HuntTask`, `DefeatWitherTask`, `FightDragonTask` (live dragon-fight crystals, bow and melee

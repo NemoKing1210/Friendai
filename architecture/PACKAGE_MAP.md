@@ -103,7 +103,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/memory` | Memory book, facts, profiles, compaction, views and prompt rendering | `MemoryBook`, `Fact`, `MemoryCompactor`, `MemoryAudit`, `CompanionProfileRepository`, `MemoryPromptRenderer`, `MemoryView` |
 | `features/memory/retrieval` | Opt-in lexical retrieval index and cache | `MemoryRetrieval`, `RetrievalIndex`, `LexicalEmbedder`, `RetrievalCache` |
 | `features/memory/transcript` | Per-owner transcript format, policy, actions and observer | `TranscriptBook`, `TranscriptFile`, `TranscriptPolicy`, `TranscriptActions` |
-| `features/mining` | Digging safety, goals, entry, path policy, exploration and reports | `MiningGoal`, `MiningSafety`, `MiningEntry`, `ExplorationPlanner`, `ReturnAssessment`, `MineReport` |
+| `features/mining` | Digging safety, goals, entry, path policy, depth-guided exploration and reports | `MiningGoal`, `MiningSafety`, `MiningEntry`, `ExplorationPlanner`, `ReturnAssessment`, `MineReport` |
 | `features/mining/excavation` | Region shapes, specs, goals, geometry and reports | `ExcavationShape`, `ExcavationSpec`, `ExcavationGeometry`, `ExcavationReport` |
 | `features/mining/tree` | Felling order, trunk expansion, canopy rescue, candidate ranking | `FellPlanner`, `FellPlan`, `TrunkExpansion`, `CanopyRescue`, `TreeCandidateRanker` |
 | `features/placements` | Placement ledger and query model | `PlacedBook`, `PlacedFile`, `PlacedQuery`, `PlacedBlock` |

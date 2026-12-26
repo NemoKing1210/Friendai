@@ -17,6 +17,7 @@ import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.minecraft.task.AssignedFellTask;
 import dev.friendai.features.mining.minecraft.task.FellLogsTask;
+import dev.friendai.features.mining.minecraft.task.FellTreeSearchTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeTask;
 import dev.friendai.foundation.diagnostics.LogEvents;
 import dev.friendai.server.agent.perception.PerceptionContext;
@@ -1573,6 +1574,48 @@ public class TreeFellingTests {
                             c.inventory().countItem(Items.SPRUCE_LOG),
                             TaskWorkResult.Evidence.CARRIED)),
                     "verified felling work");
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 800)
+    public void countedFellingChecksForANearbyTreeBeforeWalkingToADistantSighting(GameTestHelper h) {
+        int surfaceY = 60;
+        GameTestSupport.platformAt(h, surfaceY, 24);
+        BlockPos near = new BlockPos(6, surfaceY + 1, 5);
+        BlockPos far = new BlockPos(21, surfaceY + 1, 10);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, surfaceY + 1, 5);
+        c.inventory().addItem(new ItemStack(Items.IRON_AXE));
+        for (int dy = 0; dy < 4; dy++) {
+            h.setBlock(near.above(dy), Blocks.MANGROVE_LOG);
+            h.setBlock(far.above(dy), Blocks.MANGROVE_LOG);
+            observeFromBeside(h, c, far.above(dy));
+        }
+        leaf(h, near.getX(), near.getY() + 4, near.getZ());
+        leaf(h, far.getX(), far.getY() + 4, far.getZ());
+        observeFromBeside(h, c, far.above(4));
+        Vec3 start = h.absoluteVec(new Vec3(2.5, surfaceY + 1, 5.5));
+        c.teleportTo(start.x, start.y, start.z);
+
+        BlockMatcher logs = BlockMatcher.parse("minecraft:mangrove_log").orElseThrow();
+        TaskContext context = new TaskContext(c, h.getLevel());
+        h.assertFalse(
+                context.resources().knownOrVisible(c, logs, 32, 32).contains(h.absolutePos(near)),
+                "the nearby trunk must start outside the companion's evidence");
+        FellTreeSearchTask task = new FellTreeSearchTask(logs, c.blockPosition(), 32, 1, true, true, 1, Set.of());
+        task.start(context);
+        task.tick(context);
+        h.assertTrue(task.selectedBase() == null, "committed to the distant known tree before checking nearby");
+
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(c, () -> 300, () -> false);
+        runner.setEventSink(result);
+        runner.start(task, "obtain_logs");
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
+            h.assertValueEqual(task.selectedBase(), h.absolutePos(near), "the local sight supplies the requested log");
+            h.assertValueEqual(c.inventory().countItem(Items.MANGROVE_LOG), 1, "one log was actually picked up");
+            h.assertTrue(h.getBlockState(far).is(Blocks.MANGROVE_LOG), "the distant tree remains untouched");
         });
     }
 

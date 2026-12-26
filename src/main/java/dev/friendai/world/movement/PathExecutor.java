@@ -6,6 +6,7 @@ import dev.friendai.foundation.movement.PathSteering;
 import dev.friendai.foundation.movement.StepProgress;
 import dev.friendai.foundation.spatial.BlockList;
 import dev.friendai.foundation.spatial.BodyClearance;
+import dev.friendai.foundation.spatial.Cell;
 import dev.friendai.foundation.spatial.CellView;
 import dev.friendai.foundation.spatial.CostModel;
 import dev.friendai.foundation.spatial.LeapPhysics;
@@ -20,6 +21,7 @@ import dev.friendai.foundation.spatial.Standable;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.inventory.DropSettle;
 import dev.friendai.world.block.BreakAction;
+import dev.friendai.world.block.MiningRefusal;
 import dev.friendai.world.placement.PlacementLedger;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +51,14 @@ public final class PathExecutor {
         DONE,
         FAILED
     }
+
+    /** The observed cause of a failed step, with its planned edge and any specific live cell that refused it. */
+    public record Failure(
+            String reason,
+            int stepIndex,
+            @Nullable PathStep step,
+            @Nullable Pos cell,
+            String detail) {}
 
     /** How many ticks a placement may take before the step is given up. */
     private static final int PLACE_TIMEOUT = 40;
@@ -117,6 +127,7 @@ public final class PathExecutor {
     private CellView liveView;
 
     private int index = -1;
+    private @Nullable Failure failure;
     private Phase phase = Phase.CHECK;
     private final List<Pos> breaks = new ArrayList<>();
     private final List<Pos> places = new ArrayList<>();
@@ -228,6 +239,11 @@ public final class PathExecutor {
         return Math.max(0, index);
     }
 
+    /** The terminal failure, or null until the route fails. */
+    public @Nullable Failure failure() {
+        return failure;
+    }
+
     /** Number of blocks this executor actually destroyed; vanished blocks do not count. */
     public int brokenBlocks() {
         return brokenBlocks;
@@ -273,6 +289,7 @@ public final class PathExecutor {
     }
 
     public State tick(TaskContext c) {
+        if (failure != null) return State.FAILED;
         CompanionEntity companion = c.companion();
         companion.setPathing(true);
         if (settle != null && (settlePhase++ & 1) == 0 && settle.tick(c)) {
@@ -291,7 +308,7 @@ public final class PathExecutor {
         if (waitingFor != null) {
             if (waitingStill(c, companion, step, waitingFor)) {
                 if (++blockedTicks > BLOCK_WAIT_LIMIT) {
-                    return fail(c);
+                    return fail(c, "occupant-wait-timeout", step.to().pos(), "");
                 }
                 holdStill(companion);
                 return State.RUNNING;
@@ -304,10 +321,13 @@ public final class PathExecutor {
         if (clearingPlacement) {
             // The placement cell is being cleared; PlacementClearance bounds that wait on its own.
         } else if (++stepTicks > (int) (step.cost() * 3) + 40) {
-            return fail(c);
+            if (phase == Phase.MOVE && closedDoorAhead(c, step)) {
+                return fail(c, "closed-door-timeout", step.to().pos(), "");
+            }
+            return fail(c, "step-timeout", null, phase.name());
         }
         if (companion.getY() < lowestY - 1.0) {
-            return fail(c);
+            return fail(c, "fell-below-step");
         }
         if (terrainEditsPaused) {
             if (action != null) {
@@ -404,7 +424,13 @@ public final class PathExecutor {
             if (state.isAir()) {
                 breaks.remove(i);
             } else if (!view.at(pos).breakable()) {
-                return fail(c);
+                MiningRefusal refusal =
+                        MiningRefusal.check(c, new BlockPos(pos.x(), pos.y(), pos.z()), false, protectBuilds);
+                return fail(
+                        c,
+                        "break-cell-unavailable",
+                        pos,
+                        refusal == null ? view.at(pos).kind().name() : refusal.cause());
             }
         }
         for (int i = places.size() - 1; i >= 0; i--) {
@@ -412,8 +438,14 @@ public final class PathExecutor {
             BlockPos blockPos = new BlockPos(pos.x(), pos.y(), pos.z());
             if (!stateAt(c, pos).canBeReplaced()) {
                 places.remove(i);
-            } else if (!view.at(pos).placeable() || !c.companion().hands().canInteract(blockPos)) {
-                return fail(c);
+            } else if (!view.at(pos).placeable()) {
+                return fail(
+                        c,
+                        "placement-cell-unavailable",
+                        pos,
+                        view.at(pos).kind().name());
+            } else if (!c.companion().hands().canInteract(blockPos)) {
+                return fail(c, "placement-protected", pos, "");
             }
         }
         if (!breaks.isEmpty()) {
@@ -440,7 +472,7 @@ public final class PathExecutor {
             if (action != null) {
                 action.stop(c);
             }
-            return fail(c);
+            return fail(c, "path-break-vetoed", pos, "");
         }
         if (action == null) {
             action = new BreakAction(new BlockPos(pos.x(), pos.y(), pos.z()), false, protectBuilds);
@@ -462,7 +494,10 @@ public final class PathExecutor {
                 phase = breaks.isEmpty() ? (places.isEmpty() ? Phase.MOVE : Phase.PLACE) : Phase.BREAK;
                 yield State.RUNNING;
             }
-            case BLOCKED -> fail(c);
+            case BLOCKED -> {
+                MiningRefusal refusal = action.refusal();
+                yield fail(c, "break-refused", pos, refusal == null ? "" : refusal.cause());
+            }
         };
     }
 
@@ -470,13 +505,13 @@ public final class PathExecutor {
         if (terrainEditsPaused) return State.RUNNING;
         CompanionEntity companion = c.companion();
         if (placeTicks > PLACE_TIMEOUT) {
-            return fail(c);
+            return fail(c, "placement-timeout", places.getFirst(), "");
         }
         if (step.move() == Move.LAVA_BRIDGE && !lavaBridgeChecked) {
             Optional<String> refusal = companion.verifyLavaBridge(step, false, materials);
             if (refusal.isPresent()) {
                 c.debug("lava_bridge refused: " + refusal.get());
-                return fail(c);
+                return fail(c, "lava-bridge-refused", step.to().pos(), refusal.get());
             }
             lavaBridgeChecked = true;
         }
@@ -489,7 +524,7 @@ public final class PathExecutor {
                 obstructedPlacement = place;
                 obstructedStepTo =
                         new Pos(step.to().x(), step.to().y(), step.to().z());
-                return fail(c);
+                return fail(c, "placement-obstructed", place, clear.name());
             }
             // Hold the body still on the ground until another companion steps aside or a mob is pushed clear.
             clearingPlacement = true;
@@ -500,7 +535,7 @@ public final class PathExecutor {
         }
         clearingPlacement = false;
         if (placeTicks++ > PLACE_TIMEOUT) {
-            return fail(c);
+            return fail(c, "placement-timeout", place, "");
         }
         if (step.move() == Move.PILLAR && !jumped) {
             if (!centerForPillar(companion, step)) {
@@ -508,7 +543,7 @@ public final class PathExecutor {
             }
             // The companion must be above the cell it fills: jump first, place once it has risen a block.
             if (jumpTicks++ > JUMP_TIMEOUT) {
-                return fail(c);
+                return fail(c, "pillar-jump-timeout", place, "");
             }
             if (companion.getY() < stepStartY + 1.0) {
                 if (companion.onGround()) {
@@ -520,7 +555,7 @@ public final class PathExecutor {
         }
         Optional<ItemStack> taken = materials.takeCheapest(companion.inventory());
         if (taken.isEmpty()) {
-            return fail(c);
+            return fail(c, "placement-material-unavailable", place, "");
         }
         Pos against;
         Direction face;
@@ -543,7 +578,7 @@ public final class PathExecutor {
             // Vanilla refused the placement (a protection rule, an occupied cell, a shape that does not fit). The
             // stack went back to the inventory with the fake player's remainder, so this step costs time, not
             // material, and the search re-plans around whatever is in the way.
-            return fail(c);
+            return fail(c, "placement-refused", place, "");
         }
         if (ledger != null && result.consumesAction()) {
             // Record only what this route made: a cell someone else filled is not this route's to take down.
@@ -663,18 +698,22 @@ public final class PathExecutor {
     private State move(TaskContext c, PathStep step) {
         CompanionEntity companion = c.companion();
         if (!guard.allowMove(c, step)) {
-            return fail(c);
+            return fail(
+                    c,
+                    "path-move-vetoed",
+                    step.to().pos(),
+                    "source " + stanceCells(step.from()) + ", destination " + stanceCells(step.to()));
         }
         if (step.move() == Move.CRAWL && !companion.body().crawling() && dryEntry(companion, step)) {
             if (!closeTrapdoorOver(c, step)) {
                 obstructedStepTo =
                         new Pos(step.to().x(), step.to().y(), step.to().z());
-                return fail(c);
+                return fail(c, "crawl-entry-refused", step.to().pos(), "");
             }
         }
         boolean crawlNode = step.move() == Move.CRAWL && Standable.crawlable(liveView, step.to());
         if (!MoveGenerator.standable(liveView, step.to()) && !crawlNode) {
-            return fail(c);
+            return failDestination(c, step.to());
         }
         boolean stepCrawls = step.move() == Move.CRAWL
                 || step.move() == Move.WALK
@@ -684,7 +723,7 @@ public final class PathExecutor {
             Optional<String> refusal = companion.verifyLavaBridge(step, true, materials);
             if (refusal.isPresent()) {
                 c.debug("lava_bridge step refused: " + refusal.get());
-                return fail(c);
+                return fail(c, "lava-bridge-refused", step.to().pos(), refusal.get());
             }
         }
         if (step.move() == Move.PILLAR) {
@@ -697,12 +736,12 @@ public final class PathExecutor {
         boolean mayRunUp = companion.pace().mayRunUp();
         if (step.move() == Move.JUMP_GAP && sensitiveLanding(c, step)) {
             // The world changed since the route was planned: never land on a sensitive farm cell.
-            return fail(c);
+            return fail(c, "sensitive-gap-landing", step.to().pos(), "");
         }
         if (step.move() == Move.JUMP_GAP && needsSprint(step) && !mayRunUp) {
             // A wide crossing is cleared by a running jump; a body that cannot sprint, is walking or is crouching
             // gives the step up before takeoff so the route is replanned around the gap.
-            return fail(c);
+            return fail(c, "gap-run-up-unavailable");
         }
         if (runUpDue(companion) && mayRunUp && !runUpSprint) {
             // The sprint starts a few blocks early: the leap itself leaves the ground within a few ticks. The pace
@@ -801,7 +840,7 @@ public final class PathExecutor {
                     holdStill(companion);
                     return State.RUNNING;
                 }
-                return fail(c);
+                return fail(c, companion.horizontalCollision ? "movement-stalled-at-collision" : "movement-stalled");
             }
             case MOVING -> {}
         }
@@ -811,7 +850,7 @@ public final class PathExecutor {
                     if (!centerUnderOpening(c, companion, step)) {
                         // Even the destination column has no room to rise into: replan instead of jumping into the
                         // same ceiling every tick.
-                        return fail(c);
+                        return fail(c, "ascent-clearance-blocked", step.to().head(), "");
                     }
                 } else {
                     companion.getJumpControl().jump();
@@ -824,7 +863,7 @@ public final class PathExecutor {
             if (!landingStillClear(step)) {
                 // The landing was taken away after the route was planned: stop on the edge rather than leap into
                 // whatever replaced it.
-                return fail(c);
+                return fail(c, "gap-landing-changed", step.to().pos(), "");
             }
             if (gapAcross(companion, step) > GAP_LINE_TOLERANCE
                     && gapAlong(companion, step) < GAP_EDGE
@@ -1174,7 +1213,45 @@ public final class PathExecutor {
         return landing;
     }
 
-    private State fail(TaskContext c) {
+    /** The live cells explain a guard veto without guessing which geometry the guard rejected. */
+    private String stanceCells(Node stance) {
+        return "feet=" + liveView.at(stance.pos()).kind()
+                + " head=" + liveView.at(stance.head()).kind()
+                + " footing=" + liveView.at(stance.support()).kind();
+    }
+
+    private State failDestination(TaskContext c, Node destination) {
+        Cell foot = liveView.at(destination.pos());
+        Cell head = liveView.at(destination.head());
+        Cell support = liveView.at(destination.support());
+        if (!Standable.enterable(foot)) {
+            return fail(
+                    c,
+                    "destination-foot-blocked",
+                    destination.pos(),
+                    foot.kind().name());
+        }
+        if (!Standable.enterable(head)) {
+            return fail(
+                    c,
+                    "destination-head-blocked",
+                    destination.head(),
+                    head.kind().name());
+        }
+        return fail(
+                c,
+                "destination-footing-unavailable",
+                destination.support(),
+                support.kind().name());
+    }
+
+    private State fail(TaskContext c, String reason) {
+        return fail(c, reason, null, "");
+    }
+
+    private State fail(TaskContext c, String reason, @Nullable Pos cell, String detail) {
+        PathStep step = index >= 0 && index < path.steps().size() ? path.steps().get(index) : null;
+        failure = new Failure(reason, stepIndex(), step, cell, detail);
         stop(c);
         return State.FAILED;
     }

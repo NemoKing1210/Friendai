@@ -4,13 +4,13 @@ import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.tree.TreeCandidateRanker;
 import dev.friendai.features.mining.tree.TreeCell;
 import dev.friendai.foundation.diagnostics.LogEvents;
+import dev.friendai.perception.resource.FocusedLook;
 import dev.friendai.task.ProgressWatch;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskStatus;
 import dev.friendai.world.block.BlockMatcher;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +35,7 @@ public final class FellTreeSearchTask implements Task {
     private static final int TREE_SEARCH_MAX_WAIT_TICKS = 1_200;
 
     private static final int MAX_OBSERVATIONS = 1_024;
+    private static final int NEARBY_LOOK_RADIUS = 12;
     /** Rebuilding the observation maps every tick spends the same 1024 entries for no new evidence. */
     private static final int SCAN_INTERVAL_TICKS = 5;
 
@@ -50,6 +51,7 @@ public final class FellTreeSearchTask implements Task {
     private FellTreeTask delegate;
     private int waited;
     private long lastScan;
+    private boolean lookedNearby;
     private String summary = "";
     private BlockPos selectedBase;
 
@@ -207,28 +209,55 @@ public final class FellTreeSearchTask implements Task {
         for (TreeCandidateRanker.Candidate candidate : ranked) {
             TreeFinder.TreeInfo visible = byBase.get(candidate.base());
             if (visible == null) continue;
-            Set<BlockPos> seed = new LinkedHashSet<>(visible.logs());
-            Map<BlockPos, String> seedIds = new LinkedHashMap<>();
-            for (BlockPos pos : seed) {
-                String id = observed.get(pos);
-                if (id != null) seedIds.put(pos, id);
+            RankedTree chosen = validateRankedTree(c, visible, observed, observedLeaves);
+            if (chosen == null) continue;
+            String selection = "ranked";
+            if (chosen.facts().approachCost() > NEARBY_LOOK_RADIUS) {
+                if (!lookedNearby) {
+                    lookedNearby = true;
+                    // Do not commit to a long walk on the strength of the first distant sighting alone.
+                    FocusedLook.Result look = FocusedLook.lookFor(
+                            c.level(), c.companion(), c.resources(), logs::test, Math.min(radius, NEARBY_LOOK_RADIUS));
+                    if (look.seen() > 0) {
+                        lastScan = 0;
+                        summary = "checking nearby " + logs.label() + " trees";
+                        return TaskStatus.RUNNING;
+                    }
+                }
+                // Compare one close trunk after expansion. A partial seed may have appeared too short to supply
+                // the requested logs, even though its connected tree is the best safe source.
+                TreeFinder.TreeInfo nearby = candidates.stream()
+                        .filter(tree -> tree != visible
+                                && tree.base().distSqr(c.companion().blockPosition())
+                                        <= NEARBY_LOOK_RADIUS * NEARBY_LOOK_RADIUS)
+                        .findFirst()
+                        .orElse(null);
+                if (nearby != null) {
+                    RankedTree checkedNearby = validateRankedTree(c, nearby, observed, observedLeaves);
+                    if (checkedNearby != null
+                            && TreeCandidateRanker.rank(List.of(chosen.facts(), checkedNearby.facts()), remaining)
+                                            .getFirst()
+                                    == checkedNearby.facts()) {
+                        chosen = checkedNearby;
+                        selection = "nearby_revalidated";
+                    }
+                }
+                if ("ranked".equals(selection)) selection = "distant_after_nearby_check";
+            } else if (lookedNearby) {
+                selection = "nearby_after_focused_look";
             }
-            List<TreeFinder.TreeInfo> validated =
-                    TreeFinder.findObserved((ServerLevel) c.level(), origin, seedIds, observedLeaves, 2, true);
-            TreeFinder.TreeInfo chosen = validated.stream()
-                    .filter(tree -> !treesOnly || tree.kind() != TreeFinder.Kind.LOG_STRUCTURE)
-                    .filter(tree -> tree.logs().stream()
-                            .anyMatch(pos -> logs.test(c.level().getBlockState(pos))))
-                    .findFirst()
-                    .orElse(null);
-            if (chosen == null || excluded(chosen.base())) continue;
-            if (c.companion().ownerUuid() != null && claimed(chosen, c.claimedBlockPositions(c.companion()))) {
-                continue;
-            }
-            TreeCandidateRanker.Candidate checked = FellTreeTask.rankFacts(c, chosen, logs, collect);
-            if (TreeCandidateRanker.rank(List.of(checked), remaining).isEmpty()) continue;
-            selectedBase = chosen.base().immutable();
-            delegate = new FellTreeTask(chosen, logs, limit, collect);
+            selectedBase = chosen.tree().base().immutable();
+            c.decision(
+                    LogEvents.RESOURCE_DECISION,
+                    "tree_selected",
+                    Map.of(
+                            "target", logs.label(),
+                            "base", selectedBase.toShortString(),
+                            "distance",
+                                    Double.toString(Math.sqrt(
+                                            selectedBase.distSqr(c.companion().blockPosition()))),
+                            "selection", selection));
+            delegate = new FellTreeTask(chosen.tree(), logs, limit, collect);
             delegate.start(c);
             summary = delegate.describe();
             return TaskStatus.RUNNING;
@@ -252,6 +281,31 @@ public final class FellTreeSearchTask implements Task {
                 .scheduleSweep(c.level().getServer().overworld().getGameTime());
         summary = "looking for a safe " + logs.label() + " tree within " + radius + " blocks";
         return TaskStatus.RUNNING;
+    }
+
+    private record RankedTree(TreeFinder.TreeInfo tree, TreeCandidateRanker.Candidate facts) {}
+
+    private RankedTree validateRankedTree(
+            TaskContext c, TreeFinder.TreeInfo visible, Map<BlockPos, String> observed, Set<BlockPos> observedLeaves) {
+        Map<BlockPos, String> seedIds = new LinkedHashMap<>();
+        for (BlockPos pos : visible.logs()) {
+            String id = observed.get(pos);
+            if (id != null) seedIds.put(pos, id);
+        }
+        List<TreeFinder.TreeInfo> validated =
+                TreeFinder.findObserved(c.level(), origin, seedIds, observedLeaves, 2, true);
+        TreeFinder.TreeInfo chosen = validated.stream()
+                .filter(tree -> !treesOnly || tree.kind() != TreeFinder.Kind.LOG_STRUCTURE)
+                .filter(tree ->
+                        tree.logs().stream().anyMatch(pos -> logs.test(c.level().getBlockState(pos))))
+                .findFirst()
+                .orElse(null);
+        if (chosen == null || excluded(chosen.base())) return null;
+        if (c.companion().ownerUuid() != null && claimed(chosen, c.claimedBlockPositions(c.companion()))) {
+            return null;
+        }
+        TreeCandidateRanker.Candidate checked = FellTreeTask.rankFacts(c, chosen, logs, collect);
+        return TreeCandidateRanker.rank(List.of(checked), remaining).isEmpty() ? null : new RankedTree(chosen, checked);
     }
 
     private void recordExhausted(
