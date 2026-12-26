@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.friendai.features.construction.base.BasePreview;
 import dev.friendai.features.construction.catalogue.GhostPreview;
 import dev.friendai.protocol.build.BuildGhostView;
 import java.util.List;
@@ -104,6 +105,39 @@ final class BuildGhostStateTest {
         assertTrue(BuildGhostState.active().isEmpty());
         assertTrue(BuildGhostState.lastRefusal().isEmpty());
         assertFalse(BuildGhostState.notice().isEmpty());
+    }
+
+    @Test
+    void anActiveBasePreviewKeepsItsVariantAndOutline() {
+        BasePreview preview = new BasePreview(
+                4,
+                "Riverside",
+                "minecraft:overworld",
+                9,
+                1,
+                2,
+                List.of(new BasePreview.Cell(1, 64, 1, BasePreview.Style.SITE, "HOME")));
+        BuildGhostView view = new BuildGhostView(
+                BuildGhostView.Outcome.ACTIVE,
+                Optional.of(SESSION),
+                "base:4",
+                "Riverside",
+                0,
+                64,
+                0,
+                0,
+                0,
+                "minecraft:overworld",
+                120_000L,
+                List.of(),
+                Optional.empty(),
+                Optional.of(preview));
+        BuildGhostState.useClockForTests(() -> 1_000L);
+        BuildGhostState.onView(view);
+        BuildGhostView active = BuildGhostState.active().orElseThrow();
+        assertEquals(Optional.of(preview), active.basePreview());
+        assertEquals("base:4", active.entryId());
+        assertTrue(BuildGhostState.lastRefusal().isEmpty());
     }
 
     @Test

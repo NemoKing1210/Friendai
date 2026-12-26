@@ -1369,7 +1369,9 @@
   "friendai.menu.build.empty": "Нет вариантов постройки",
   "friendai.menu.build.meta": "%s×%s×%s, %s блок(ов)",
   "friendai.menu.build.place": "Поставить призрак",
-  "friendai.menu.build.refresh": "Обновить",
+
+  "friendai.menu.build.preview_base": "Base plan",
+  "friendai.menu.build.controls.base": "R next layout · Y confirm · N cancel",  "friendai.menu.build.refresh": "Обновить",
   "friendai.menu.build.refused.bounds": "Призрак за пределами мира",
   "friendai.menu.build.refused.companion": "Нет доступного компаньона",
   "friendai.menu.build.refused.dimension": "Призрак в другом измерении",

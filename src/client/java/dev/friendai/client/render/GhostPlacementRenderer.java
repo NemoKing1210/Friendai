@@ -2,6 +2,7 @@ package dev.friendai.client.render;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.client.build.BuildGhostState;
+import dev.friendai.features.construction.base.BasePreview;
 import dev.friendai.protocol.build.BuildGhostView;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,6 +32,10 @@ public final class GhostPlacementRenderer {
     private static List<Cell> cachedCells = List.of();
     /** Cells within draw distance, rebuilt only when the view or the player's block changes. */
     private static List<Cell> nearCells = List.of();
+    private static BasePreview cachedBase;
+    private static List<BaseCell> nearBaseCells = List.of();
+
+    private record BaseCell(BlockPos pos, BasePreview.Style style, String kind) {}
 
     private static BlockPos cachedEye;
     private static long lastFailureLogNanos;
@@ -65,6 +70,8 @@ public final class GhostPlacementRenderer {
             cachedCells = parse(view);
             cachedEye = null;
             nearCells = List.of();
+            cachedBase = null;
+            nearBaseCells = List.of();
         }
         Vec3 eye = minecraft.player.getEyePosition();
         BlockPos eyeCell = minecraft.player.blockPosition();
@@ -84,6 +91,7 @@ public final class GhostPlacementRenderer {
                 }
             }
             nearCells = List.copyOf(near);
+            nearBaseCells = nearBase(view, eye);
         }
         int drawn = 0;
         for (Cell cell : nearCells) {
@@ -96,6 +104,20 @@ public final class GhostPlacementRenderer {
             Gizmos.cuboid(cell.pos(), GizmoStyle.strokeAndFill(0xFF000000 | rgb, 1.5F, 0x55000000 | rgb))
                     .setAlwaysOnTop();
             drawn++;
+        }
+        BasePreview base = view.basePreview().orElse(null);
+        if (base != null) {
+            if (cachedBase != base) {
+                cachedBase = base;
+                nearBaseCells = nearBase(view, eye);
+            }
+            for (BaseCell cell : nearBaseCells) {
+                if (drawn >= MAX_RENDER_CELLS) break;
+                int rgb = baseColor(cell.style(), cell.kind());
+                Gizmos.cuboid(cell.pos(), GizmoStyle.strokeAndFill(0xFF000000 | rgb, 1.0F, 0x33000000 | rgb))
+                        .setAlwaysOnTop();
+                drawn++;
+            }
         }
     }
 

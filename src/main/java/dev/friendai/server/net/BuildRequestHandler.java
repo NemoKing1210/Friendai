@@ -12,6 +12,7 @@ import dev.friendai.protocol.build.BuildCatalogueView;
 import dev.friendai.protocol.build.BuildGhostView;
 import dev.friendai.protocol.build.BuildProtocolViewCodec;
 import dev.friendai.protocol.build.BuildRequest;
+import dev.friendai.server.construction.BasePreviewService;
 import dev.friendai.server.construction.BuildCatalogueService;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;

@@ -999,7 +999,8 @@ skill session; the server service beside it owns persistence and prompt assembly
 
 ### Feature policies: construction, fire, farming and survival
 
-- `engine/.../features/construction/base/` — `BasePlan` (owner-scoped territory, style, facilities and corridors),
+- `engine/.../features/construction/base/` — `BasePreview` (bounded facility, entrance, route, boundary and expansion
+  outline), `BasePlan` (owner-scoped territory, style, facilities and corridors),
   `BasePlanner` (bounded terrain-aware layout and geometry/access validation), `BaseStages` (usable outcome stages and
   material estimates) and `BaseBlueprints` (facility generator specs).
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
@@ -1701,6 +1702,8 @@ blueprint persistence, material resolution, scaffold and placement helpers. `Con
 site preparation, `prepare_foundation`, blueprint and special-structure skills.
 
   `BuildCatalogueService` serves the bounded catalogue (generator presets, saved blueprints and structure templates)
+- `BasePreviewService` owns complete-base preview sessions: bounded variant outlines bound to the saved base
+  revision, rechecked before confirmation starts the matching base stage.
   and keeps server-only ghost placement sessions for an owner and companion with a two-minute expiry; updates,
   cancel and confirm recheck ownership, dimension, world bounds and range, and a confirmed selection stores the
   matching `PreviewIntent` and starts the ordinary `BuildTask`.

@@ -25,6 +25,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Ending free time with "come back" now returns the companion to following its owner even when it had a different follow target.
 
 ### Added
+- A saved base plan can now be previewed directly in the world from the companion menu: facility footprints, entrances, road corridors, territory boundary and expansion corners render in distinct colours, R switches viable layouts before approval, Y confirms the shown variant and starts its matching build, and N cancels without changing the world.
 - A provider that rejects native tool calling with a typed 400/404/422 error now gets one bounded retry using a JSON reply protocol without a tools field, and a second failure still reports the provider error.
 - Later buildings in a base now carry that base's approved wood, roof and trim style across reloads, while a one-off override such as an oak shed stays local and a second base keeps its own style.
 - Base previews now compare a water-access layout with a shorter-walk layout when both are viable, and a base builds only the stage whose materials are available before resuming later stages.

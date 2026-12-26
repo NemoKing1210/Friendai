@@ -20,7 +20,11 @@ final class BuildRequestCodecTest {
                 new BuildRequest.GhostStart("generator:house", 10, 64, -20, 2),
                 new BuildRequest.GhostUpdate(session, 1, -2, 3, 1),
                 new BuildRequest.GhostConfirm(session),
-                new BuildRequest.GhostCancel(session));
+                new BuildRequest.GhostCancel(session),
+                new BuildRequest.BasePreviewStart(" Riverside ", 1),
+                new BuildRequest.BasePreviewVariant(session, 1),
+                new BuildRequest.BasePreviewConfirm(session),
+                new BuildRequest.BasePreviewCancel(session));
 
         long id = 1;
         for (BuildRequest request : requests) {
@@ -46,6 +50,10 @@ final class BuildRequestCodecTest {
         assertThrows(IllegalArgumentException.class, () -> new BuildRequest.GhostUpdate(session, 17, 0, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> new BuildRequest.GhostUpdate(session, 0, 0, 0, 4));
         assertThrows(IllegalArgumentException.class, () -> new BuildRequest.GhostConfirm(null));
+        assertThrows(IllegalArgumentException.class, () -> new BuildRequest.BasePreviewStart("x".repeat(65), 0));
+        assertThrows(IllegalArgumentException.class, () -> new BuildRequest.BasePreviewStart("base", 16));
+        assertThrows(IllegalArgumentException.class, () -> new BuildRequest.BasePreviewVariant(null, 0));
+        assertThrows(IllegalArgumentException.class, () -> new BuildRequest.BasePreviewConfirm(null));
     }
 
     @Test

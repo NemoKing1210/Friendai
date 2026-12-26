@@ -58,6 +58,18 @@ public final class BuildGhostController {
             drain();
             return;
         }
+        var basePreview = ghost.get().basePreview();
+        if (basePreview.isPresent()) {
+            var preview = basePreview.get();
+            while (rotate.consumeClick()) {
+                int next = preview.variantCount() <= 1 ? 0 : (preview.variant() + 1) % preview.variantCount();
+                CompanionRequests.send(new BuildRequest.BasePreviewVariant(sessionId, next));
+            }
+            drainMovement();
+            while (confirm.consumeClick()) CompanionRequests.send(new BuildRequest.BasePreviewConfirm(sessionId));
+            while (cancel.consumeClick()) CompanionRequests.send(new BuildRequest.BasePreviewCancel(sessionId));
+            return;
+        }
         while (rotate.consumeClick()) sendUpdate(sessionId, 0, 0, 0, 1);
         while (north.consumeClick()) sendUpdate(sessionId, 0, -1, 0, 0);
         while (south.consumeClick()) sendUpdate(sessionId, 0, 1, 0, 0);
@@ -71,6 +83,12 @@ public final class BuildGhostController {
 
     private static void sendUpdate(UUID sessionId, int dx, int dz, int dy, int turnDelta) {
         CompanionRequests.send(new BuildRequest.GhostUpdate(sessionId, dx, dz, dy, turnDelta));
+    }
+
+    private static void drainMovement() {
+        for (KeyMapping mapping : new KeyMapping[] {north, south, west, east, raise, lower}) {
+            if (mapping != null) while (mapping.consumeClick()) {}
+        }
     }
 
     private static void drain() {

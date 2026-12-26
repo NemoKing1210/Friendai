@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import dev.friendai.features.construction.base.BasePreview;
 import dev.friendai.features.construction.catalogue.CatalogueEntry;
 import dev.friendai.features.construction.catalogue.GhostPreview;
 import dev.friendai.features.memory.MenuStatus;
@@ -112,6 +113,71 @@ final class BuildProtocolViewCodecTest {
                         .value()
                         .value()
                         .refusal());
+    }
+
+    @Test
+    void roundTripsABasePreviewOutlineAndRejectsOversizedOutlines() {
+        UUID session = UUID.fromString("00000000-0000-0000-0000-000000000789");
+        BasePreview preview = new BasePreview(
+                5,
+                "Riverside",
+                "minecraft:overworld",
+                12,
+                1,
+                2,
+                List.of(
+                        new BasePreview.Cell(1, 64, 2, BasePreview.Style.SITE, "HOME"),
+                        new BasePreview.Cell(3, 64, 2, BasePreview.Style.ENTRANCE, "HOME"),
+                        new BasePreview.Cell(4, 64, 2, BasePreview.Style.ROUTE, "ROAD"),
+                        new BasePreview.Cell(5, 64, 2, BasePreview.Style.BOUNDARY, "TERRITORY"),
+                        new BasePreview.Cell(6, 64, 2, BasePreview.Style.EXPANSION, "EXPANSION")));
+        BuildGhostView active = new BuildGhostView(
+                BuildGhostView.Outcome.ACTIVE,
+                Optional.of(session),
+                "base:5",
+                "Riverside",
+                0,
+                64,
+                0,
+                0,
+                0,
+                "minecraft:overworld",
+                120_000L,
+                List.of(),
+                Optional.empty(),
+                Optional.of(preview));
+        DecodeResult<ProtocolView<BuildGhostView>> decoded =
+                BuildProtocolViewCodec.decodeGhost(BuildProtocolViewCodec.encodeGhost(active, 11));
+        assertEquals(
+                active,
+                ((DecodeResult.Valid<ProtocolView<BuildGhostView>>) decoded)
+                        .value()
+                        .value());
+
+        List<BasePreview.Cell> cells = new ArrayList<>();
+        for (int i = 0; i < BasePreview.MAX_CELLS + 1; i++) {
+            cells.add(new BasePreview.Cell(i, 64, 0, BasePreview.Style.BOUNDARY, "TERRITORY"));
+        }
+        BasePreview oversized = new BasePreview(5, "Riverside", "minecraft:overworld", 12, 0, 1, cells);
+        assertThrows(
+                dev.friendai.protocol.ProtocolDataException.class,
+                () -> BuildProtocolViewCodec.encodeGhost(
+                        new BuildGhostView(
+                                BuildGhostView.Outcome.ACTIVE,
+                                Optional.of(session),
+                                "base:5",
+                                "Riverside",
+                                0,
+                                64,
+                                0,
+                                0,
+                                0,
+                                "minecraft:overworld",
+                                1_000L,
+                                List.of(),
+                                Optional.empty(),
+                                Optional.of(oversized)),
+                        1));
     }
 
     @Test

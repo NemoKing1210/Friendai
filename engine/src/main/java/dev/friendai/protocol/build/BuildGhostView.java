@@ -1,5 +1,6 @@
 package dev.friendai.protocol.build;
 
+import dev.friendai.features.construction.base.BasePreview;
 import dev.friendai.features.construction.catalogue.GhostPreview;
 import java.util.List;
 import java.util.Objects;
@@ -23,7 +24,8 @@ public record BuildGhostView(
         String dimension,
         long expiresInMillis,
         List<Block> blocks,
-        Optional<GhostPreview.ConfirmResult.Reason> refusal) {
+        Optional<GhostPreview.ConfirmResult.Reason> refusal,
+        Optional<BasePreview> basePreview) {
     public enum Outcome {
         ACTIVE,
         CONFIRMED,
@@ -46,7 +48,40 @@ public record BuildGhostView(
         dimension = dimension == null ? "" : dimension;
         blocks = List.copyOf(Objects.requireNonNull(blocks, "blocks"));
         refusal = refusal == null ? Optional.empty() : refusal;
+        basePreview = basePreview == null ? Optional.empty() : basePreview;
         if (expiresInMillis < 0) throw new IllegalArgumentException("expiry must not be negative");
         if (turns < 0 || turns > 3) throw new IllegalArgumentException("turns must be 0-3");
+    }
+
+    /** A view without a base layout outline; ordinary single-entry ghosts keep this shape. */
+    public BuildGhostView(
+            Outcome outcome,
+            Optional<UUID> sessionId,
+            String entryId,
+            String name,
+            int originX,
+            int originY,
+            int originZ,
+            int turns,
+            int lift,
+            String dimension,
+            long expiresInMillis,
+            List<Block> blocks,
+            Optional<GhostPreview.ConfirmResult.Reason> refusal) {
+        this(
+                outcome,
+                sessionId,
+                entryId,
+                name,
+                originX,
+                originY,
+                originZ,
+                turns,
+                lift,
+                dimension,
+                expiresInMillis,
+                blocks,
+                refusal,
+                Optional.empty());
     }
 }

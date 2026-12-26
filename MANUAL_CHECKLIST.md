@@ -657,6 +657,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 
 ## Build catalogue and ghost placement
 
+- [ ] With a saved base plan on uneven ground, open Build → Base plan: the in-world outline shows the home, farm, mine, entrances, road corridors, territory boundary and expansion corners in distinct colours; R switches between the two viable layouts before any block changes, Y confirms only the shown variant and starts its matching stage-1 build, N cancels with zero world changes, and a changed base revision refuses an old preview.
 - [ ] Open the build catalogue from the companion menu or its keybind in singleplayer: generator shapes, saved blueprints and structure templates appear with dimensions, material rows and a thumbnail or placeholder; filter text narrows the list. Place a ghost at a site, rotate it a quarter turn, nudge it along both axes and raise or lower it, and confirm with a real companion in range: the companion starts the ordinary build and places exactly the rotated, lifted layout. Cancel and re-place to check the ghost disappears; leave one unconfirmed for two minutes and confirm after it: the stale session is refused. In multiplayer, another player's confirm or a confirm from too far away is refused, while the owning player sees the same catalogue and placement.
 
 ## Build site board and site chest

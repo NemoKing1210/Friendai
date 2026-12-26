@@ -1,5 +1,6 @@
 package dev.friendai.protocol.build;
 
+import dev.friendai.features.construction.base.BasePreview;
 import dev.friendai.features.construction.catalogue.CatalogueEntry;
 import dev.friendai.features.construction.catalogue.GhostPreview;
 import dev.friendai.features.memory.MenuStatus;
@@ -24,6 +25,7 @@ public final class BuildProtocolViewCodec {
     public static final int MAX_ROWS = 64;
     public static final int MAX_MATERIALS = 64;
     public static final int MAX_BLOCKS = 8192;
+    public static final int MAX_BASE_CELLS = BasePreview.MAX_CELLS;
     private static final int MAX_ID_BYTES = 256;
     private static final int MAX_NAME_BYTES = 256;
     private static final int MAX_MATERIAL_BYTES = 128;
@@ -119,6 +121,7 @@ public final class BuildProtocolViewCodec {
             out.writeInt(block.z());
             out.writeString(block.state(), MAX_STATE_BYTES);
         }
+        writeOptional(out, view.basePreview(), BuildProtocolViewCodec::writeBasePreview);
         return out.toByteArray();
     }
 
@@ -144,9 +147,52 @@ public final class BuildProtocolViewCodec {
             blocks.add(
                     new BuildGhostView.Block(in.readInt(), in.readInt(), in.readInt(), in.readString(MAX_STATE_BYTES)));
         }
+        Optional<BasePreview> basePreview = readOptional(in, BuildProtocolViewCodec::readBasePreview);
         return new BuildGhostView(
                 outcome, sessionId, entryId, name, originX, originY, originZ, turns, lift, dimension, expires, blocks,
                 refusal);
+    }
+
+    private static void writeBasePreview(ProtocolBodyWriter out, BasePreview preview) {
+        if (preview == null || preview.cells().size() > MAX_BASE_CELLS)
+            throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        out.writeLong(preview.baseId());
+        out.writeString(preview.baseName(), MAX_NAME_BYTES);
+        out.writeString(preview.dimension(), MAX_DIMENSION_BYTES);
+        out.writeLong(preview.revision());
+        out.writeUnsignedByte(preview.variant());
+        out.writeUnsignedByte(preview.variantCount());
+        out.writeUnsignedShort(preview.cells().size());
+        for (BasePreview.Cell cell : preview.cells()) {
+            if (cell == null) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+            out.writeInt(cell.x());
+            out.writeInt(cell.y());
+            out.writeInt(cell.z());
+            out.writeUnsignedByte(cell.style().ordinal());
+            out.writeString(cell.kind(), MAX_NAME_BYTES);
+        }
+    }
+
+    private static BasePreview readBasePreview(ProtocolBodyReader in) {
+        long baseId = in.readLong();
+        String baseName = in.readString(MAX_NAME_BYTES);
+        String dimension = in.readString(MAX_DIMENSION_BYTES);
+        long revision = in.readLong();
+        int variant = in.readUnsignedByte();
+        int variantCount = in.readUnsignedByte();
+        if (variantCount < 1) throw new ProtocolDataException(DecodeResult.Reason.INVALID_FIELD);
+        int count = ProtocolViewBodies.readCount(in, MAX_BASE_CELLS);
+        List<BasePreview.Cell> cells = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            int x = in.readInt();
+            int y = in.readInt();
+            int z = in.readInt();
+            int style = in.readUnsignedByte();
+            if (style >= BasePreview.Style.values().length)
+                throw new ProtocolDataException(DecodeResult.Reason.INVALID_ENUM);
+            cells.add(new BasePreview.Cell(x, y, z, BasePreview.Style.values()[style], in.readString(MAX_NAME_BYTES)));
+        }
+        return new BasePreview(baseId, baseName, dimension, revision, variant, variantCount, cells);
     }
 
     private interface Writer<T> {

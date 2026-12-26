@@ -33,6 +33,7 @@ final class BuildTab extends StatefulMenuTab {
     private final List<FocusRow> rows = new ArrayList<>();
     private FlatButton place;
     private FlatButton refresh;
+    private FlatButton previewBase;
     private FlatButton confirm;
     private FlatButton cancel;
     private int buttonWidth;
@@ -57,7 +58,7 @@ final class BuildTab extends StatefulMenuTab {
         listWidth = width;
         listHeight = Math.max(LINE, actionY - GAP - listTop);
 
-        buttonWidth = Math.max(40, (width - 3 * GAP) / 4);
+        buttonWidth = Math.max(32, (width - 4 * GAP) / 5);
         place = host.add(new FlatButton(
                 left,
                 actionY,
@@ -74,8 +75,16 @@ final class BuildTab extends StatefulMenuTab {
                 Component.translatable("friendai.menu.build.refresh"),
                 Ui.ACCENT,
                 this::requestCatalogue));
-        confirm = host.add(new FlatButton(
+        previewBase = host.add(new FlatButton(
                 left + 2 * (buttonWidth + GAP),
+                actionY,
+                buttonWidth,
+                ROW,
+                Component.translatable("friendai.menu.build.preview_base"),
+                Ui.ACCENT,
+                this::previewBase));
+        confirm = host.add(new FlatButton(
+                left + 3 * (buttonWidth + GAP),
                 actionY,
                 buttonWidth,
                 ROW,
@@ -83,7 +92,7 @@ final class BuildTab extends StatefulMenuTab {
                 Ui.GOOD,
                 this::confirmGhost));
         cancel = host.add(new FlatButton(
-                left + 3 * (buttonWidth + GAP),
+                left + 4 * (buttonWidth + GAP),
                 actionY,
                 buttonWidth,
                 ROW,
@@ -122,6 +131,8 @@ final class BuildTab extends StatefulMenuTab {
         place.active = supported && hasSelection;
         refresh.visible = supported;
         refresh.active = supported;
+        previewBase.visible = supported;
+        previewBase.active = supported;
         boolean ghostVisible = supported && ghost.isPresent();
         confirm.visible = ghostVisible;
         confirm.active = ghostVisible;
@@ -172,16 +183,36 @@ final class BuildTab extends StatefulMenuTab {
         sync();
     }
 
+    private void previewBase() {
+        BuildGhostState.clearNotice();
+        long sent = CompanionRequests.send(new BuildRequest.BasePreviewStart("", 0));
+        waitingForGhost = sent > 0;
+        waitingSince = System.currentTimeMillis();
+        sync();
+    }
+
     private void confirmGhost() {
-        BuildGhostState.active()
-                .flatMap(view -> view.sessionId())
-                .ifPresent(id -> CompanionRequests.send(new BuildRequest.GhostConfirm(id)));
+        var active = BuildGhostState.active();
+        if (active.isEmpty()) return;
+        active.get().sessionId().ifPresent(id -> {
+            if (active.get().basePreview().isPresent()) {
+                CompanionRequests.send(new BuildRequest.BasePreviewConfirm(id));
+            } else {
+                CompanionRequests.send(new BuildRequest.GhostConfirm(id));
+            }
+        });
     }
 
     private void cancelGhost() {
-        BuildGhostState.active()
-                .flatMap(view -> view.sessionId())
-                .ifPresent(id -> CompanionRequests.send(new BuildRequest.GhostCancel(id)));
+        var active = BuildGhostState.active();
+        if (active.isEmpty()) return;
+        active.get().sessionId().ifPresent(id -> {
+            if (active.get().basePreview().isPresent()) {
+                CompanionRequests.send(new BuildRequest.BasePreviewCancel(id));
+            } else {
+                CompanionRequests.send(new BuildRequest.GhostCancel(id));
+            }
+        });
     }
 
     @Override
@@ -297,7 +328,8 @@ final class BuildTab extends StatefulMenuTab {
         var refusal = BuildGhostState.lastRefusal();
         if (refusal.isPresent()) return Component.translatable(refusalKey(refusal.get()));
         if (BuildGhostState.active().isPresent()) {
-            return Component.translatable("friendai.menu.build.controls");
+            boolean base = BuildGhostState.active().get().basePreview().isPresent();
+            return Component.translatable(base ? "friendai.menu.build.controls.base" : "friendai.menu.build.controls");
         }
         var notice = BuildGhostState.notice();
         if (notice.isEmpty()) return null;

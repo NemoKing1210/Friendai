@@ -1612,7 +1612,7 @@ Work items to implement later, newest at the bottom. Pick one by its number ("do
   **Mini-plan.** Share facility-specific facts between planning and stage settlement. Verify a roofed accessible shelter, the exact workstation and its usable stance, and reachable storage that can be opened. For #964 site acceptance, cover a plant-and-harvest cycle under a controlled fixture and a walkable route into and back out of the mine. Keep probes bounded and distinguish blocked from unknown.
   **Done when.** `FreeTimeTests` proves that one solid block does not qualify as shelter and a lone furnace or crafting table never satisfies both requirements. A furnished loaded home qualifies after its required uses are verified. Blocked storage, an unusable farm and a mine without a return route do not qualify. Unloading a facility yields unknown without forcing chunk loads.
 
-- [ ] **967. Preview complete base layouts in the world before approval.**
+- [x] **967. Preview complete base layouts in the world before approval.**
 
   **Priority:** P2. **Depends on:** #964 and #964.1.
   **Problem and observable result.** Extend the single-build ghost so the owner can inspect house, farm and mine footprints, entrances, proposed roads and expansion space directly on the terrain. When a viable second layout exists, switch variants before changing any blocks.

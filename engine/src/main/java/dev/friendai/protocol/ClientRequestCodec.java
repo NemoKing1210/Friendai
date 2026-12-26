@@ -471,6 +471,14 @@ public final class ClientRequestCodec {
             out.writeInt(update.turnDelta());
         } else if (request instanceof BuildRequest.GhostConfirm confirm) out.writeUuid(confirm.sessionId());
         else if (request instanceof BuildRequest.GhostCancel cancel) out.writeUuid(cancel.sessionId());
+        else if (request instanceof BuildRequest.BasePreviewStart start) {
+            out.writeString(start.name(), 256);
+            out.writeUnsignedByte(start.variant());
+        } else if (request instanceof BuildRequest.BasePreviewVariant variant) {
+            out.writeUuid(variant.sessionId());
+            out.writeUnsignedByte(variant.variant());
+        } else if (request instanceof BuildRequest.BasePreviewConfirm confirm) out.writeUuid(confirm.sessionId());
+        else if (request instanceof BuildRequest.BasePreviewCancel cancel) out.writeUuid(cancel.sessionId());
         else throw new IllegalArgumentException("unsupported build request");
         return out.toByteArray();
     }
@@ -486,6 +494,10 @@ public final class ClientRequestCodec {
                 new BuildRequest.GhostUpdate(in.readUuid(), in.readInt(), in.readInt(), in.readInt(), in.readInt());
             case 4 -> new BuildRequest.GhostConfirm(in.readUuid());
             case 5 -> new BuildRequest.GhostCancel(in.readUuid());
+            case 6 -> new BuildRequest.BasePreviewStart(in.readString(256), in.readUnsignedByte());
+            case 7 -> new BuildRequest.BasePreviewVariant(in.readUuid(), in.readUnsignedByte());
+            case 8 -> new BuildRequest.BasePreviewConfirm(in.readUuid());
+            case 9 -> new BuildRequest.BasePreviewCancel(in.readUuid());
             default -> throw new ProtocolDataException(DecodeResult.Reason.UNKNOWN_OPERATION);
         };
         in.requireEnd();

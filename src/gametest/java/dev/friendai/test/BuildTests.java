@@ -24,6 +24,7 @@ import dev.friendai.features.construction.minecraft.build.Site;
 import dev.friendai.features.construction.minecraft.build.SiteFinder;
 import dev.friendai.features.construction.minecraft.build.SupportNeeds;
 import dev.friendai.features.construction.minecraft.task.BuildTask;
+import dev.friendai.protocol.build.BuildGhostView;
 import dev.friendai.server.execution.ExecutionCoordinator;
 import dev.friendai.server.execution.TaskEventSink;
 import dev.friendai.server.execution.persistence.TaskRestoreRegistry;

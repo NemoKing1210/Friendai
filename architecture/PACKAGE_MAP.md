@@ -82,7 +82,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/companion` | Bounded rotation helper for roster views | `BoundedRotation` |
 | `features/companion/view` | Roster and team-plan menu views | `RosterPageView`, `TeamPlanView` |
 | `features/construction` | Placement pacing and generator payload validation | `PlacementPace`, `CobbleGenPlan`, `GeneratorArg` |
-| `features/construction/base` | Base plan model, terrain-aware layout, validation, stages and facility specs | `BasePlan`, `BasePlanner`, `BaseStages`, `BaseBlueprints` |
+| `features/construction/base` | Base plan model, terrain-aware layout, validation, stages, facility specs and bounded world outlines | `BasePlan`, `BasePlanner`, `BaseStages`, `BaseBlueprints`, `BasePreview` |
 | `features/construction/blueprint` | Blueprint model, parser, build order, generators, palette, site search, clear plan | `Blueprint`, `BlueprintParser`, `BuildOrder`, `Generators`, `ConstructionPalette`, `SiteSearch`, `ClearPlan`, `PlacementRefusal` |
 | `features/construction/clear` | Clear skip reasons and outcome counts | `ClearSkip`, `ClearOutcome` |
 | `features/construction/foundation` | Bounded foundation spec, probes, plan and typed refusals | `FoundationSpec`, `FoundationPlan`, `FoundationRefusal` |
@@ -265,7 +265,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `server/agent/tools` | Tool bootstrap and server-agent tool contributors | `FriendaiTools`, `GoalTools`, `RoutineTools`, `PerceptionTools`, `RoutingTools`, `FreeTimeTools`, `ToolDependencies` |
 | `server/cartography` | Terrain sampling service | `TerrainSamplerService` |
 | `server/companion/persistence` | Companion body and carry persistence codecs | `CompanionBodyCodec`, `CompanionCarryCodec` |
-| `server/construction` | Build site board, site chest and build catalogue/ghost server service | `BuildSiteBoardService`, `BuildCatalogueService` |
+| `server/construction` | Build site board, site chest, build catalogue/ghost and complete base preview server services | `BuildSiteBoardService`, `BuildCatalogueService`, `BasePreviewService` |
 | `server/companion` | Companion execution order, names, pickups and persistence codecs | `CompanionExecution`, `CompanionNames`, `CompanionPickup`, `OwnerPickupReceipts`, `CompanionBodyCodec`, `CompanionCarryCodec` |
 | `server/configuration` | Immutable server settings snapshot and resolution | `ServerConfiguration`, `ServerSettings`, `ServerSettingsResolver` |
 | `server/creative` | Creative mode service | `CreativeModeService` |
