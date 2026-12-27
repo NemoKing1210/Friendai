@@ -74,6 +74,8 @@ public final class MiningSession {
         EXPLORE
     }
 
+    private record RefusedEdge(Node from, Node to, Move move) {}
+
     /** How many planned steps one search may commit to; a search per block would leave the companion standing still. */
     private static final int MAX_CHAIN = 8;
 
@@ -94,6 +96,7 @@ public final class MiningSession {
     private final Set<Pos> supports = new HashSet<>();
     private final Set<Pos> excludedTargets = new HashSet<>();
     private final Set<Node> excludedStances = new HashSet<>();
+    private final Set<RefusedEdge> refusedTargetEdges = new HashSet<>();
     private final Set<Node> refusedExplorationSteps = new HashSet<>();
     /** Verified path from the last safe anchor to the companion's current exploration stance. */
     private final List<Node> verifiedReturnRoute = new ArrayList<>();
@@ -242,6 +245,7 @@ public final class MiningSession {
         this.exploration = null;
         this.excludedTargets.clear();
         this.excludedStances.clear();
+        this.refusedTargetEdges.clear();
         this.walkFailures = 0;
         this.refusedExplorationSteps.clear();
         this.explorationRetryFrom = null;
@@ -817,6 +821,10 @@ public final class MiningSession {
                 }
             }
             if (mode == Mode.TARGETS) {
+                if (lastWalkFailure != null && lastWalkFailure.step() != null) {
+                    PathStep failed = lastWalkFailure.step();
+                    refusedTargetEdges.add(new RefusedEdge(failed.from(), failed.to(), failed.move()));
+                }
                 // The route to this target failed: exclude it, or at least the stance it aimed for, so the next
                 // plan tries another remaining candidate instead of walking the same way three times.
                 Pos attempted = walkingTarget;
@@ -1454,6 +1462,10 @@ public final class MiningSession {
                 allowWater);
         MiningPathPolicy miningPolicy = new MiningPathPolicy(view, bounds, supports, CostModel.DEFAULTS, allowWater);
         PathPolicy policy = (freshView, step) -> {
+            if (!refusedTargetEdges.isEmpty()
+                    && refusedTargetEdges.contains(new RefusedEdge(step.from(), step.to(), step.move()))) {
+                return java.util.Optional.empty();
+            }
             // A body standing on one of its targets has to leave that cell before it can be mined, and the move
             // generator never offers a step that breaks the block under the feet. Refusing every dig from the first
             // stance instead walls the companion into a stone layer: it may neither walk out nor open the neighbour

@@ -47,6 +47,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - The companion prepares enough pickaxe durability and chooses routes that make progress downhill. It mines confirmed ore before looking for the rest of the order, and searches for ordinary and deepslate variants together.
 - Mining searches start their return route on solid footing, can reconnect after an interruption, and have time to walk home when the search budget runs out. If a mining step fails, the log identifies the failed transition and its reason.
 - When approaching known ore, the companion can follow a reversible route through shallow water while it has enough air.
+- If an approach to ore is refused, the next route avoids the failed transition even when it targets a different block.
 - A companion cornered by a swelling creeper can retreat around a nearby turn when the way straight back is blocked.
 - Counted wood gathering checks nearby trees before walking to a distant trunk and records the choice in the log.
 
