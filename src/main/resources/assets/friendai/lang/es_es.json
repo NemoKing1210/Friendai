@@ -1369,7 +1369,9 @@
   "friendai.menu.build.empty": "No build entries",
   "friendai.menu.build.meta": "%s×%s×%s, %s blocks",
   "friendai.menu.build.place": "Place ghost",
-  "friendai.menu.build.refresh": "Refresh",
+
+  "friendai.menu.build.preview_base": "Base plan",
+  "friendai.menu.build.controls.base": "R next layout · Y confirm · N cancel",  "friendai.menu.build.refresh": "Refresh",
   "friendai.menu.build.refused.bounds": "Ghost is outside the world",
   "friendai.menu.build.refused.companion": "No companion available",
   "friendai.menu.build.refused.dimension": "Ghost is in another dimension",

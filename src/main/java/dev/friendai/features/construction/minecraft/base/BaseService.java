@@ -118,6 +118,57 @@ public final class BaseService {
         return new Planned(stored, options);
     }
 
+    /** Recomputes the viable layouts for a saved base so the owner can compare and switch variants in world. */
+    public List<BasePlanner.Option> optionsFor(CompanionEntity companion, BasePlan base) {
+        if (base == null) return List.of();
+        ServerLevel level = (ServerLevel) companion.level();
+        String dimension = level.dimension().identifier().toString();
+        PlaceRegistry book = places.book(companion);
+        List<BasePlan.Facility> fixed = base.facilities().stream()
+                .filter(facility -> facility.stage() != BasePlan.Stage.PLANNED)
+                .toList();
+        Set<String> reusedNames = new HashSet<>();
+        for (BasePlan.Facility facility : fixed) reusedNames.add(facility.name().toLowerCase(Locale.ROOT));
+        BasePlanner.Request request = new BasePlanner.Request(
+                base.name(),
+                base.dimension(),
+                base.anchor(),
+                base.radius(),
+                base.below(),
+                base.above(),
+                base.wood(),
+                base.roof(),
+                base.trim(),
+                base.facility(BasePlan.FacilityKind.FARM).isPresent(),
+                base.facility(BasePlan.FacilityKind.MINE).isPresent(),
+                !base.corridors().isEmpty(),
+                fixed);
+        List<BasePlanner.Option> options =
+                BasePlanner.planOptions(request, terrain(companion, level, book, dimension, reusedNames));
+        if (options.isEmpty()) return List.of(new BasePlanner.Option(base, 0, 0, "current layout"));
+        return options;
+    }
+
+    /** Rechecks terrain, protection and access for one proposed base before an approved preview starts work. */
+    public List<String> validate(CompanionEntity companion, BasePlan plan) {
+        if (plan == null) return List.of("a base plan is required");
+        ServerLevel level = (ServerLevel) companion.level();
+        String dimension = level.dimension().identifier().toString();
+        PlaceRegistry book = places.book(companion);
+        Set<String> reusedNames = new HashSet<>();
+        for (BasePlan.Facility facility : plan.facilities()) {
+            if (facility.stage() != BasePlan.Stage.PLANNED) {
+                reusedNames.add(facility.name().toLowerCase(Locale.ROOT));
+            }
+        }
+        return BasePlanner.validate(plan, terrain(companion, level, book, dimension, reusedNames));
+    }
+
+    /** Replaces the saved base with the owner-confirmed variant, keeping its identity and advancing the revision. */
+    public BasePlan saveVariant(CompanionEntity companion, BasePlan selected) {
+        return places.book(companion).rememberBase(selected, companion.level().getGameTime());
+    }
+
     /** One line per viable layout with walking, terrain work, materials and the priority it serves. */
     public String optionsText(List<BasePlanner.Option> options) {
         if (options == null || options.isEmpty()) return "no viable layout";

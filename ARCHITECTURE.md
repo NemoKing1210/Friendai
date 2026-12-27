@@ -1011,7 +1011,9 @@ skill session; the server service beside it owns persistence and prompt assembly
 
 ### Feature policies: construction, fire, farming and survival
 
-- `engine/.../features/construction/base/` — `BasePlan` (owner-scoped territory, style, facilities and corridors),
+- `engine/.../features/construction/base/` — `BasePreview` (bounded facility, entrance, route, boundary and expansion
+  outline), `RenovationPlan` (occupied-facility removals, approved moves and retained route), `BasePlan` (owner-scoped
+  territory, style, facilities and corridors),
   `BasePlanner` (bounded terrain-aware layout and geometry/access validation), `BaseStages` (usable outcome stages and
   material estimates) and `BaseBlueprints` (facility generator specs).
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
@@ -1121,6 +1123,8 @@ loop are kernel code in `world/food/`.
   and optional voice, versioned keybind transfer validation with unknown-control skipping and atomic rollback (never
   exporting secret-like values), and a base-URL change confirmation that names only the new host when a stored key exists.
 
+- `agent/llm/ToolFallbackPolicy` recognizes a typed 400/404/422 tool-unsupported refusal and maps one tools-less JSON
+  reply into ordered `ToolCall`s through the existing planner parser and tool validation.
 - `agent/llm/ReasoningPolicy` maps per-profile reasoning effort (off/low/medium/high) to known provider fields only
   (OpenRouter/OpenAI chat/Responses, Anthropic thinking, Gemini thinkingBudget; unknown protocols send none), detects a
   typed reasoning-field rejection for one fallback without the field, and retries an empty or truncated response at
@@ -1711,6 +1715,8 @@ blueprint persistence, material resolution, scaffold and placement helpers. `Con
 site preparation, `prepare_foundation`, blueprint and special-structure skills.
 
   `BuildCatalogueService` serves the bounded catalogue (generator presets, saved blueprints and structure templates)
+- `BasePreviewService` owns complete-base preview sessions: bounded variant outlines bound to the saved base
+  revision, rechecked before confirmation starts the matching base stage.
   and keeps server-only ghost placement sessions for an owner and companion with a two-minute expiry; updates,
   cancel and confirm recheck ownership, dimension, world bounds and range, and a confirmed selection stores the
   matching `PreviewIntent` and starts the ordinary `BuildTask`.
@@ -1882,6 +1888,7 @@ the world disagrees), `Harvestable`, `CropIndex` (registries → `CropBook`), `F
 ### Shared task helpers
 
 - `task/interact/` — `CompanionHands` (one Fabric fake player per companion: vanilla placement/right-click, protection
+  `RenovationTask` composes ordinary container moves and verified-empty source removal for base renovations.
 checks, and `openStorage`, which asks the block's menu provider whether the block may be opened at all — a blocked lid
 or a lock refuses there, both halves of a double chest are checked — before the session touches the merged container),
 `ContainerAccess` (including `withdrawals`, the ranked bounded candidate view for a take), `ContainerSession`

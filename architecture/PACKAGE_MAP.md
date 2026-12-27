@@ -52,7 +52,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
 | `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims, crew formation and shared-objective save shape | `TeamAssignment`, `TeamAdmission`, `TeamObjective`, `ObjectiveSave`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
-| `agent/llm` | HTTP transport ports and request telemetry types | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry` |
+| `agent/llm` | HTTP transport ports, request telemetry and bounded fallback policies | `JsonHttpTransport`, `StreamingHttpTransport`, `RequestAttempt`, `RequestTelemetry`, `ReasoningPolicy`, `ToolFallbackPolicy` |
 | `agent/llm/model` | Provider-neutral messages, tool calls, requests/responses, usage, system prompts | `Message`, `ToolCall`, `LlmRequest`, `LlmResponse`, `SystemPrompt`, `Usage` |
 | `agent/llm/protocol` | One codec per wire format (OpenAI chat/responses, Anthropic, Gemini, Ollama) | `OpenAiChatProtocol`, `AnthropicMessagesProtocol`, `GeminiProtocol`, `OllamaProtocol`, `ProtocolSupport` |
 | `agent/llm/provider` | Provider presets, routing rules, context windows and registry | `ProviderRegistry`, `ProviderPreset`, `RoutingRule`, `Route`, `ContextWindows` |
@@ -82,7 +82,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/companion` | Bounded rotation helper for roster views | `BoundedRotation` |
 | `features/companion/view` | Roster and team-plan menu views | `RosterPageView`, `TeamPlanView` |
 | `features/construction` | Placement pacing and generator payload validation | `PlacementPace`, `CobbleGenPlan`, `GeneratorArg` |
-| `features/construction/base` | Base plan model, terrain-aware layout, validation, stages and facility specs | `BasePlan`, `BasePlanner`, `BaseStages`, `BaseBlueprints` |
+| `features/construction/base` | Base plan model, terrain-aware layout, validation, stages, facility specs, world outlines and renovation scope | `BasePlan`, `BasePlanner`, `BaseStages`, `BaseBlueprints`, `BasePreview`, `RenovationPlan` |
 | `features/construction/blueprint` | Blueprint model, parser, build order, generators, palette, site search, clear plan | `Blueprint`, `BlueprintParser`, `BuildOrder`, `Generators`, `ConstructionPalette`, `SiteSearch`, `ClearPlan`, `PlacementRefusal` |
 | `features/construction/clear` | Clear skip reasons and outcome counts | `ClearSkip`, `ClearOutcome` |
 | `features/construction/foundation` | Bounded foundation spec, probes, plan and typed refusals | `FoundationSpec`, `FoundationPlan`, `FoundationRefusal` |
@@ -265,7 +265,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `server/agent/tools` | Tool bootstrap and server-agent tool contributors | `FriendaiTools`, `GoalTools`, `RoutineTools`, `PerceptionTools`, `RoutingTools`, `FreeTimeTools`, `ToolDependencies` |
 | `server/cartography` | Terrain sampling service | `TerrainSamplerService` |
 | `server/companion/persistence` | Companion body and carry persistence codecs | `CompanionBodyCodec`, `CompanionCarryCodec` |
-| `server/construction` | Build site board, site chest and build catalogue/ghost server service | `BuildSiteBoardService`, `BuildCatalogueService` |
+| `server/construction` | Build site board, site chest, build catalogue/ghost and complete base preview server services | `BuildSiteBoardService`, `BuildCatalogueService`, `BasePreviewService` |
 | `server/companion` | Companion execution order, names, pickups and persistence codecs | `CompanionExecution`, `CompanionNames`, `CompanionPickup`, `OwnerPickupReceipts`, `CompanionBodyCodec`, `CompanionCarryCodec` |
 | `server/configuration` | Immutable server settings snapshot and resolution | `ServerConfiguration`, `ServerSettings`, `ServerSettingsResolver` |
 | `server/creative` | Creative mode service | `CreativeModeService` |
@@ -279,7 +279,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `server/trading` | Idle trader refresh service | `TraderRefreshService` |
 | `task` | Task contract, context, state and ports | `Task`, `TaskContext`, `TaskState`, `TaskStatus`, `TaskExecutionPort`, `BlockSearchTaskFactory`, `PlaceLookup`, `EndPresence`, `PortalTrips` |
 | `task/autonomy` | Place guard and protection text | `PlaceGuard`, `ProtectionText` |
-| `task/interact` | Fake-player hands and melee hooks, container sessions/transfers, menu-block and placement helpers | `CompanionHands`, `ContainerSession`, `ContainerTransfer`, `ContainerAccess`, `ContainerTour`, `MenuBlockTask`, `PlaceSpot`, `MakeRoomTask` |
+| `task/interact` | Fake-player hands and melee hooks, container sessions/transfers, menu-block and placement helpers | `CompanionHands`, `ContainerSession`, `ContainerTransfer`, `ContainerAccess`, `ContainerTour`, `MenuBlockTask`, `PlaceSpot`, `MakeRoomTask`, `RenovationTask` |
 | `task/inventory` | Inventory operations, drop collection, item matching | `InventoryOps`, `ItemMatcher`, `DropCollector`, `DropSettle`, `KeepPolicy`, `CreativeItemLease` |
 | `task/plan` | Sequential plans and step factories | `SequenceTask`, `PlanSave`, `PlanEntry`, `StepFactory`, `PlanStepFactory` |
 | `task/queue` | Queue guard facts from the world | `CompanionGuardFacts` |

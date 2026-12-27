@@ -179,7 +179,7 @@ Keep API keys out of the file by referencing an environment variable:
 "apiKey": "env:ANTHROPIC_API_KEY"
 ```
 
-The key is never written to logs or chat. "Test connection" in the settings screen checks that the provider answers and that the model supports tool calling.
+The key is never written to logs or chat. "Test connection" in the settings screen checks that the provider answers and that the model supports tool calling. If a provider rejects tool calling with a typed 400, 404 or 422 refusal, Friendai retries once with a compact JSON reply protocol and no `tools` field; a second failure reports the provider error.
 
 On the `openrouter` preset, a profile may also set optional upstream-provider routing preferences. They are sent as OpenRouter's `provider` object only for that preset; when absent (or empty) the request body is unchanged, and other presets never send the field:
 

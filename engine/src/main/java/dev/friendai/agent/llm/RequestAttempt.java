@@ -10,6 +10,7 @@ public record RequestAttempt(
     public static final String FINISH = "finish";
     public static final String RETRY = "retry";
     public static final String FIRST_DELTA = "first_delta";
+    public static final String TOOL_FALLBACK = "tool_fallback";
 
     public RequestAttempt {
         stage = stage == null || stage.isBlank() ? START : stage;

@@ -2,6 +2,7 @@ package dev.friendai.client.render;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.client.build.BuildGhostState;
+import dev.friendai.features.construction.base.BasePreview;
 import dev.friendai.protocol.build.BuildGhostView;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -31,6 +32,11 @@ public final class GhostPlacementRenderer {
     private static List<Cell> cachedCells = List.of();
     /** Cells within draw distance, rebuilt only when the view or the player's block changes. */
     private static List<Cell> nearCells = List.of();
+
+    private static BasePreview cachedBase;
+    private static List<BaseCell> nearBaseCells = List.of();
+
+    private record BaseCell(BlockPos pos, BasePreview.Style style, String kind) {}
 
     private static BlockPos cachedEye;
     private static long lastFailureLogNanos;
@@ -65,6 +71,8 @@ public final class GhostPlacementRenderer {
             cachedCells = parse(view);
             cachedEye = null;
             nearCells = List.of();
+            cachedBase = null;
+            nearBaseCells = List.of();
         }
         Vec3 eye = minecraft.player.getEyePosition();
         BlockPos eyeCell = minecraft.player.blockPosition();
@@ -84,6 +92,7 @@ public final class GhostPlacementRenderer {
                 }
             }
             nearCells = List.copyOf(near);
+            nearBaseCells = nearBase(view, eye);
         }
         int drawn = 0;
         for (Cell cell : nearCells) {
@@ -97,6 +106,52 @@ public final class GhostPlacementRenderer {
                     .setAlwaysOnTop();
             drawn++;
         }
+        BasePreview base = view.basePreview().orElse(null);
+        if (base != null) {
+            if (cachedBase != base) {
+                cachedBase = base;
+                nearBaseCells = nearBase(view, eye);
+            }
+            for (BaseCell cell : nearBaseCells) {
+                if (drawn >= MAX_RENDER_CELLS) break;
+                int rgb = baseColor(cell.style(), cell.kind());
+                Gizmos.cuboid(cell.pos(), GizmoStyle.strokeAndFill(0xFF000000 | rgb, 1.0F, 0x33000000 | rgb))
+                        .setAlwaysOnTop();
+                drawn++;
+            }
+        }
+    }
+
+    private static List<BaseCell> nearBase(BuildGhostView view, Vec3 eye) {
+        BasePreview base = view.basePreview().orElse(null);
+        if (base == null || base.cells().isEmpty()) return List.of();
+        double maxDistanceSquared = MAX_RENDER_DISTANCE * MAX_RENDER_DISTANCE;
+        List<BaseCell> near = new ArrayList<>();
+        for (BasePreview.Cell cell : base.cells()) {
+            BlockPos pos = new BlockPos(cell.x(), cell.y(), cell.z());
+            if (eye.distanceToSqr(cell.x() + 0.5, cell.y() + 0.5, cell.z() + 0.5) <= maxDistanceSquared) {
+                near.add(new BaseCell(pos, cell.style(), cell.kind()));
+            }
+        }
+        return List.copyOf(near);
+    }
+
+    private static int baseColor(BasePreview.Style style, String kind) {
+        if (style == null) return FALLBACK_RGB;
+        return switch (style) {
+            case ENTRANCE -> 0xFFEE55;
+            case ROUTE -> 0x55DDFF;
+            case BOUNDARY -> 0x5577FF;
+            case EXPANSION -> 0xAA77FF;
+            case SITE ->
+                switch (kind == null ? "" : kind) {
+                    case "HOME" -> 0x66CCFF;
+                    case "FARM" -> 0x66DD66;
+                    case "MINE" -> 0xDDBB66;
+                    case "STORAGE" -> 0xFFCC66;
+                    default -> FALLBACK_RGB;
+                };
+        };
     }
 
     private static List<Cell> parse(BuildGhostView view) {

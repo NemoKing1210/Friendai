@@ -125,6 +125,16 @@ class OpenAiChatProtocolTest {
     }
 
     @Test
+    void toWireOmitsToolsForAFallbackRequest() {
+        LlmRequest fallback = new LlmRequest("gpt-x", "SYS", List.of(Message.user("go")), List.of(), null, 1024, true);
+        JsonObject body = protocol.toWire(fallback);
+        assertFalse(body.has("tools"), "a tools-less fallback request must not send a tools field");
+        assertEquals(
+                "json_object",
+                body.getAsJsonObject("response_format").get("type").getAsString());
+    }
+
+    @Test
     void toWireRequestsJsonObjectOnlyWhenEnabled() {
         LlmRequest request = new LlmRequest("gpt-x", "SYS", List.of(), List.of(), null, 1024, true);
         JsonObject responseFormat = protocol.toWire(request).getAsJsonObject("response_format");

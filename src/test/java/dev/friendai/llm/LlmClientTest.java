@@ -6,16 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalStatus;
 import dev.friendai.agent.llm.JsonHttpTransport;
 import dev.friendai.agent.llm.ReasoningPolicy;
+import dev.friendai.agent.llm.RequestAttempt;
+import dev.friendai.agent.llm.RequestTelemetry;
 import dev.friendai.agent.llm.model.LlmErrorKind;
 import dev.friendai.agent.llm.model.LlmException;
 import dev.friendai.agent.llm.model.LlmResponse;
 import dev.friendai.agent.llm.model.Message;
+import dev.friendai.agent.llm.model.StopReason;
+import dev.friendai.agent.llm.model.ToolCall;
+import dev.friendai.agent.llm.model.ToolSpec;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.ProviderPreferences;
 import dev.friendai.agent.llm.provider.ProviderRegistry;
@@ -23,6 +29,12 @@ import dev.friendai.agent.plan.LlmPlanner;
 import dev.friendai.agent.plan.PlanFailure;
 import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.agent.plan.PlannerInput;
+import dev.friendai.execution.tool.AccessLevel;
+import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.Tool;
+import dev.friendai.execution.tool.ToolExecutor;
+import dev.friendai.execution.tool.ToolRegistry;
+import dev.friendai.execution.tool.ToolResult;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.llm.http.HttpTransport;
 import dev.friendai.testutil.MockHttpServer;
@@ -35,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -362,6 +375,181 @@ class LlmClientTest {
         schema.add("properties", new JsonObject());
         return new PlannerInput(
                 goal, "", "", "", Optional.empty(), List.of(), "", Map.of("jump", schema), Set.of("jump"));
+    }
+
+    private static final String TOOL_REJECTION =
+            "{\"error\":{\"code\":\"unsupported_parameter\",\"message\":\"tools is not supported\"}}";
+
+    private static String jsonContentReply(String content) {
+        JsonObject message = new JsonObject();
+        message.addProperty("content", content);
+        JsonObject choice = new JsonObject();
+        choice.add("message", message);
+        choice.addProperty("finish_reason", "stop");
+        JsonArray choices = new JsonArray();
+        choices.add(choice);
+        JsonObject root = new JsonObject();
+        root.add("choices", choices);
+        return root.toString();
+    }
+
+    private static ToolSpec spec(String name) {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        schema.add("properties", new JsonObject());
+        return new ToolSpec(name, name, schema);
+    }
+
+    private static Tool<Object> tool(String name, AtomicInteger count) {
+        return new Tool<>() {
+            @Override
+            public String name() {
+                return name;
+            }
+
+            @Override
+            public String description() {
+                return name;
+            }
+
+            @Override
+            public JsonObject schema() {
+                return spec(name).parametersSchema();
+            }
+
+            @Override
+            public ToolResult execute(Object ctx, JsonObject args) {
+                count.incrementAndGet();
+                return ToolResult.ok("ok");
+            }
+        };
+    }
+
+    @Test
+    void toolUnsupportedRefusalRetriesOnceWithJsonReplyAndOrderedCalls() throws Exception {
+        server.enqueue(400, TOOL_REJECTION);
+        server.enqueue(
+                200,
+                jsonContentReply("{\"reply\":\"on it\",\"steps\":[{\"tool\":\"stay\",\"args\":{}},"
+                        + "{\"tool\":\"mine_blocks\",\"args\":{\"count\":2}}]}"));
+        List<ToolSpec> tools = List.of(spec("stay"), spec("mine_blocks"));
+        List<RequestAttempt> attempts = new java.util.ArrayList<>();
+        RequestTelemetry telemetry = new RequestTelemetry(1L, 1L, 1, attempts::add);
+        LlmResponse reply = client.complete("SYS", List.of(Message.user("go")), tools, telemetry)
+                .get();
+        assertEquals("on it", reply.text());
+        assertEquals(StopReason.TOOL_USE, reply.stopReason());
+        assertEquals(
+                List.of("stay", "mine_blocks"),
+                reply.toolCalls().stream().map(ToolCall::name).toList());
+        assertEquals(2, reply.toolCalls().get(1).arguments().get("count").getAsInt());
+        assertEquals(2, server.requests().size(), "exactly one fallback request");
+        JsonObject first = requestBody(0);
+        JsonObject second = requestBody(1);
+        assertTrue(first.has("tools"));
+        assertFalse(second.has("tools"), "the fallback wire body omits tools");
+        assertEquals(
+                "json_object",
+                second.getAsJsonObject("response_format").get("type").getAsString());
+        assertTrue(
+                second.getAsJsonArray("messages")
+                        .get(0)
+                        .getAsJsonObject()
+                        .get("content")
+                        .getAsString()
+                        .contains("Tool calling is unavailable"),
+                "the fallback system prompt carries the compact JSON instruction");
+        assertTrue(
+                attempts.stream().anyMatch(a -> RequestAttempt.TOOL_FALLBACK.equals(a.stage())),
+                "the fallback emits a redacted telemetry event: " + attempts);
+
+        AtomicInteger stay = new AtomicInteger();
+        AtomicInteger mine = new AtomicInteger();
+        ToolRegistry<Object> registry = new ToolRegistry<>();
+        registry.register(tool("stay", stay));
+        registry.register(tool("mine_blocks", mine));
+        ToolExecutor executor = registry.bind(new Object());
+        Caller caller = new Caller(UUID.randomUUID(), "owner", AccessLevel.OWNER);
+        for (ToolCall call : reply.toolCalls()) {
+            assertFalse(executor.execute(call, caller).error());
+        }
+        assertEquals(1, stay.get());
+        assertEquals(1, mine.get());
+    }
+
+    @Test
+    void toolFallbackIsBoundedAndNormalOrToollessRequestsDoNotRetry() throws Exception {
+        server.enqueue(200, """
+                {"choices":[{"message":{"content":null,"tool_calls":[
+                  {"id":"c1","type":"function","function":{"name":"stay","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}""");
+        assertFalse(client.complete("SYS", List.of(Message.user("go")), List.of(spec("stay")))
+                .get()
+                .toolCalls()
+                .isEmpty());
+        assertEquals(1, server.requests().size(), "a normal tool response sends no fallback");
+
+        server.enqueue(400, TOOL_REJECTION);
+        server.enqueue(400, TOOL_REJECTION);
+        ExecutionException repeated = assertThrows(
+                ExecutionException.class,
+                () -> client.complete("SYS", List.of(Message.user("go")), List.of(spec("stay")))
+                        .get());
+        assertEquals(LlmErrorKind.BAD_REQUEST, ((LlmException) repeated.getCause()).kind());
+        assertEquals(3, server.requests().size(), "a second failure ends with the typed provider error");
+
+        server.enqueue(400, TOOL_REJECTION);
+        ExecutionException toolless = assertThrows(
+                ExecutionException.class,
+                () -> client.complete("SYS", List.of(Message.user("go")), List.of())
+                        .get());
+        assertEquals(LlmErrorKind.BAD_REQUEST, ((LlmException) toolless.getCause()).kind());
+        assertEquals(4, server.requests().size(), "a tool-less request never retries");
+    }
+
+    @Test
+    void malformedFallbackJsonUnofferedToolAndMalformedArgumentsBecomeErrorResults() throws Exception {
+        List<ToolSpec> offered = List.of(spec("stay"));
+        server.enqueue(400, TOOL_REJECTION);
+        server.enqueue(200, jsonContentReply("not json"));
+        LlmResponse malformed =
+                client.complete("SYS", List.of(Message.user("go")), offered).get();
+        assertEquals(1, malformed.toolCalls().size());
+        assertEquals(ToolCall.UNNAMED, malformed.toolCalls().getFirst().name());
+
+        server.enqueue(400, TOOL_REJECTION);
+        server.enqueue(200, jsonContentReply("{\"reply\":\"\",\"steps\":[{\"tool\":\"mine_blocks\",\"args\":{}}]}"));
+        LlmResponse unoffered =
+                client.complete("SYS", List.of(Message.user("go")), offered).get();
+        assertEquals("mine_blocks", unoffered.toolCalls().getFirst().name());
+
+        server.enqueue(400, TOOL_REJECTION);
+        server.enqueue(200, jsonContentReply("{\"reply\":\"\",\"steps\":[{\"tool\":\"stay\",\"args\":\"{bad\"}]}"));
+        LlmResponse badArgs =
+                client.complete("SYS", List.of(Message.user("go")), offered).get();
+        assertEquals("stay", badArgs.toolCalls().getFirst().name());
+        assertEquals(null, badArgs.toolCalls().getFirst().arguments());
+
+        AtomicInteger stay = new AtomicInteger();
+        ToolRegistry<Object> registry = new ToolRegistry<>();
+        registry.register(tool("stay", stay));
+        ToolExecutor executor = registry.bind(new Object());
+        Caller caller = new Caller(UUID.randomUUID(), "owner", AccessLevel.OWNER);
+        assertTrue(executor.execute(malformed.toolCalls().getFirst(), caller).error());
+        assertTrue(executor.execute(unoffered.toolCalls().getFirst(), caller).error());
+        assertTrue(executor.execute(badArgs.toolCalls().getFirst(), caller).error());
+        assertEquals(0, stay.get(), "invalid fallback calls never execute the offered tool");
+    }
+
+    @Test
+    void cancellingTheCallerDropsALateToolFallback() throws Exception {
+        server.enqueue(400, TOOL_REJECTION);
+        var late = slowResponse(200);
+        CompletableFuture<LlmResponse> reply =
+                client.complete("SYS", List.of(Message.user("go")), List.of(spec("stay")));
+        assertTrue(awaitRequests(2, Duration.ofSeconds(3)), "the fallback request must reach the provider");
+        assertTrue(reply.cancel(true));
+        assertAborted(late);
+        assertFalse(awaitRequests(3, Duration.ofMillis(500)), "a cancelled fallback sends no further request");
     }
 
     @Test

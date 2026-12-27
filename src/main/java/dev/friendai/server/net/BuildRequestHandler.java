@@ -12,6 +12,7 @@ import dev.friendai.protocol.build.BuildCatalogueView;
 import dev.friendai.protocol.build.BuildGhostView;
 import dev.friendai.protocol.build.BuildProtocolViewCodec;
 import dev.friendai.protocol.build.BuildRequest;
+import dev.friendai.server.construction.BasePreviewService;
 import dev.friendai.server.construction.BuildCatalogueService;
 import dev.friendai.server.runtime.ServerRuntime;
 import java.util.List;
@@ -57,6 +58,35 @@ public final class BuildRequestHandler {
                     start.turns(),
                     now);
             sendGhost(runtime, player, ghostView(outcome, Optional.empty(), start.entryId(), now), requestId);
+            return;
+        }
+        if (request instanceof BuildRequest.BasePreviewStart start) {
+            CompanionEntity companion = resolveCompanion(runtime, player);
+            sendGhost(
+                    runtime,
+                    player,
+                    BasePreviewService.start(runtime, level, player, companion, start.name(), start.variant(), now),
+                    requestId);
+            return;
+        }
+        if (request instanceof BuildRequest.BasePreviewVariant variant) {
+            sendGhost(
+                    runtime,
+                    player,
+                    BasePreviewService.switchVariant(level, player, variant.sessionId(), variant.variant(), now),
+                    requestId);
+            return;
+        }
+        if (request instanceof BuildRequest.BasePreviewConfirm confirm) {
+            sendGhost(
+                    runtime,
+                    player,
+                    BasePreviewService.confirm(runtime, level, player, confirm.sessionId(), now),
+                    requestId);
+            return;
+        }
+        if (request instanceof BuildRequest.BasePreviewCancel cancel) {
+            sendGhost(runtime, player, BasePreviewService.cancel(level, player, cancel.sessionId()), requestId);
             return;
         }
         if (request instanceof BuildRequest.GhostUpdate update) {

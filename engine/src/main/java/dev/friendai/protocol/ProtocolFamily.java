@@ -19,7 +19,7 @@ public enum ProtocolFamily {
     TRADING(5, 16_384, 65_536, Set.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), Set.of(128)),
     DEBUG(6, 1_024, 65_536, Set.of(1, 2, 3), Set.of(128, 129, 130)),
     SPEECH(7, 2_048, 16_384, Set.of(1), Set.of(128, 129, 130, 131)),
-    BUILD(8, 8_192, 1 << 20, Set.of(1, 2, 3, 4, 5), Set.of(128, 129));
+    BUILD(8, 8_192, 1 << 20, Set.of(1, 2, 3, 4, 5, 6, 7, 8, 9), Set.of(128, 129));
 
     private final int id;
     private final int clientToServerMaxFrameBytes;

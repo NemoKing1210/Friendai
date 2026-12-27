@@ -15,7 +15,11 @@ public sealed interface BuildRequest extends ClientRequest
                 BuildRequest.GhostStart,
                 BuildRequest.GhostUpdate,
                 BuildRequest.GhostConfirm,
-                BuildRequest.GhostCancel {
+                BuildRequest.GhostCancel,
+                BuildRequest.BasePreviewStart,
+                BuildRequest.BasePreviewVariant,
+                BuildRequest.BasePreviewConfirm,
+                BuildRequest.BasePreviewCancel {
     @Override
     default ProtocolFamily family() {
         return ProtocolFamily.BUILD;
@@ -84,6 +88,55 @@ public sealed interface BuildRequest extends ClientRequest
         @Override
         public int operationId() {
             return 4;
+        }
+    }
+
+    /** Starts an unconfirmed world outline of a saved base layout, optionally selecting one variant. */
+    record BasePreviewStart(String name, int variant) implements BuildRequest {
+        public BasePreviewStart {
+            name = name == null ? "" : name.strip();
+            if (name.length() > 64) throw new IllegalArgumentException("base name is too long");
+            if (variant < 0 || variant > 15) throw new IllegalArgumentException("base variant is out of range");
+        }
+
+        @Override
+        public int operationId() {
+            return 6;
+        }
+    }
+
+    /** Switches one active base layout preview to another viable variant before approval. */
+    record BasePreviewVariant(UUID sessionId, int variant) implements BuildRequest {
+        public BasePreviewVariant {
+            if (sessionId == null) throw new IllegalArgumentException("session id is required");
+            if (variant < 0 || variant > 15) throw new IllegalArgumentException("base variant is out of range");
+        }
+
+        @Override
+        public int operationId() {
+            return 7;
+        }
+    }
+
+    record BasePreviewConfirm(UUID sessionId) implements BuildRequest {
+        public BasePreviewConfirm {
+            if (sessionId == null) throw new IllegalArgumentException("session id is required");
+        }
+
+        @Override
+        public int operationId() {
+            return 8;
+        }
+    }
+
+    record BasePreviewCancel(UUID sessionId) implements BuildRequest {
+        public BasePreviewCancel {
+            if (sessionId == null) throw new IllegalArgumentException("session id is required");
+        }
+
+        @Override
+        public int operationId() {
+            return 9;
         }
     }
 
