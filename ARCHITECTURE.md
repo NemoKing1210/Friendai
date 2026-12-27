@@ -725,8 +725,10 @@ then unknown capacity, and never a counted-full container without one; deposit o
 set with each need's candidate ids; selected batch branches share carried materials and one reusable station),
 `CraftPlan`, `CraftStep`, `StationLease` (600-tick lease, opaque packed position), `CraftText`, `StationPolicy`,
 `StationFallback` (one batch pass decides `Next`, `Blocked` or `Done` when a station is neither nearby, carried nor
-craftable from obtainable materials, so the pass tries the next recipe route or names the shortfall). Minecraft
-adapters: `features/crafting/minecraft/RecipeIndex`, `Stations`, `task/CraftTask`, and the `CraftingTools`
+craftable from obtainable materials, so the pass tries the next recipe route or names the shortfall), and
+`GearAdvice` (the bounded list of tool and armor upgrades the companion can craft right now from usable carried
+stock, shown to the planner as one world-fact line; gear already owned at the same or a better tier is skipped).
+Minecraft adapters: `features/crafting/minecraft/RecipeIndex`, `Stations`, `task/CraftTask`, and the `CraftingTools`
 contributor.
 - `features/acquisition/` — acquisition planning: `ObtainPlanner` (inventory → ground drops → containers →
   craft/smelt/mine/hunt/harvest/shear/milk/explore, depth ≤ 8), `ObtainStep` (sealed; 14 kinds, including a `Travel` step that carries an acquisition to another dimension
@@ -760,6 +762,9 @@ contributor.
   - A mining step is sized against the tool life the scan reports (`WorldFacts.toolBlocks`, `ToolCharge`): carried
     tools are spent best-worn-first, a shortfall plans up to `MAX_PLANNED_TOOLS` replacements through the ordinary
     tool chain, and a trip away keeps `APPROACH_RESERVE` blocks of tool life for the approach.
+  - For a gathering job of `OPTIONAL_TOOL_MIN_BLOCKS` blocks or more, every higher tool tier whose recipe or carried
+    tool is available is priced with its whole craft chain and break/wear cost, and the cheapest total wins; a small
+    job keeps the required tier or bare hands.
   - A tool with no measurement is read as unlimited, so a scanner that does not look keeps the old readiness.
   - Extraction never counts what it cannot harvest: the acquisition mine step runs the count miner with `requireTool`,
     so a block whose drop needs a missing tool is not broken, and `ObtainTask.startNext` rescans and replans from the
@@ -1584,6 +1589,9 @@ reads at most 8192 block states per search), `CompanionBody` (crouch/sit posture
 water instead of a mob's float goal), `CompanionFacing` (the only writer of the body's `yRot`/`yBodyRot`, head
 `yHeadRot` and pitch `xRot`: every task feeds it a claim and it applies the bounded policy once per tick, including
 the turn toward the listener a reply was addressed to; the client derives the rendered torso from the synced `yRot`),
+`CompanionEntity.tick` checks the armor hash every 20 ticks and wears a strictly better carried piece
+(`Equipment.equipBestArmor`) unless an elytra is worn or the body is underwater, so crafted or received armor is
+used without a combat or an explicit equip order.
 `CompanionManager` (several loaded companions per owner, indexed by `CompanionId`; the owner's roster primary stays
 the adapter every legacy owner-keyed lookup resolves to; explicit create/call/dismiss/rename return typed results;
 captures the carried state at death and restores it on respawn, a call or the next summon; a second body that loads

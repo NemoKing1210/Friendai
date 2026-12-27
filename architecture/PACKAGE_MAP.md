@@ -91,7 +91,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/construction/special` | Special structure registry and planner | `StructureBook`, `StructurePlanner`, `SpecialStructure`, `StructureSnapshot` |
 | `features/conversation` | Address detection, companion picker, conversation focus and precedence, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `ConversationFocus`, `ConversationPolicy`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher`, `ActivityOfferPolicy` |
 | `features/conversation/music` | Pure campfire music library and mood/next selection | `MusicLibrary` |
-| `features/crafting` | Recipes, stations, crafting plans and station fallback | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText` |
+| `features/crafting` | Recipes, stations, crafting plans, station fallback and craftable gear upgrades | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText`, `GearAdvice` |
 | `features/creative` | Creative ruleset, permissions and command allowlist | `CreativePolicy`, `CreativePermissions`, `CreativeCommandPolicy`, `CreativeMode` |
 | `features/farming` | Crop book, farm planning, steps and reports | `FarmPlanner`, `FarmGoal`, `FarmPlan`, `CropBook`, `FarmSnapshot`, `FarmReport` |
 | `features/fire` | Fire extinguish planning | `FirePlanner`, `FireFacts`, `FireTarget`, `ExtinguishPlan` |

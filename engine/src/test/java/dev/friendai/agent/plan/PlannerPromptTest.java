@@ -122,6 +122,13 @@ class PlannerPromptTest {
     }
 
     @Test
+    void systemPromptGuidesSelfProvisioningFromCraftableGear() {
+        String system = PlannerPrompt.system();
+        assertTrue(system.contains("Gear upgrades craftable from usable carried stock now"), system);
+        assertTrue(system.contains("never spend protected stock or the owner's floors"), system);
+    }
+
+    @Test
     void systemPromptAsksForOneBoundedStageWithATypedResult() {
         String system = PlannerPrompt.system();
         assertTrue(system.contains("Plan one bounded stage of the objective at a time"), system);

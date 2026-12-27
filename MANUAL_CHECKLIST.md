@@ -44,6 +44,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] "Friendai, chop that tree" next to a tall tree: it is felled from the lowest log up, the logs are collected and the result is reported.
 - [ ] In a forest, ask for a wooden pickaxe: one tree is felled completely before the next is touched, and no half-cut trunk is left behind.
 - [ ] In a forest, ask for a set of stone tools and time the first dig: the companion mines stone instead of first crafting a wooden pickaxe from the scarce logs, and the first dig lands within a few seconds.
+- [ ] With a real provider and no axe, ask for a large wood order (16+ logs) with starter logs and a crafting table nearby: the companion gathers the few starter logs, crafts and uses a wooden or better axe for the rest; a small order of 2-4 logs skips the axe. Give it a carried iron chestplate and confirm it wears it without an equip order.
 - [ ] In a savanna with only acacia and no oak, ask for stone tools: the companion uses the acacia logs at hand instead of walking away to find oak.
 - [ ] Observe a tree, wait about five seconds, then ask it to chop the tree: the recent sighting is still used.
 - [ ] Fill the companion's inventory, then ask it to chop one log: the log stays in place and the reply says the inventory is full.

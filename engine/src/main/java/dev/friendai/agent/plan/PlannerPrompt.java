@@ -31,6 +31,7 @@ public final class PlannerPrompt {
                 + "- For a stock of wood, omit fell_tree limit so whole trees are felled; never repeat a one-log fell_tree climb. Set a repeat's until on the measured carried count (has_item) and give it enough max_iterations for the remaining logs.\n"
                 + "- fell_tree near is only me or place:<remembered name>; omit it to search around the companion. Never use a block or item id for near.\n"
                 + "- Stone and ores need the right pickaxe; obtain_item plans that tool chain. Never plan mine_blocks for a hard block before the companion has a suitable pickaxe.\n"
+                + "- When the world facts list \"Gear upgrades craftable from usable carried stock now\", consider crafting and equipping one of those tools or armor pieces before substantial gathering, mining, building or dangerous work, but only when it clearly saves time or keeps the companion safe for this job. Skip it for small jobs, and never spend protected stock or the owner's floors.\n"
                 + "- Use a conditional for a world-checkable branch and repeat/until for bounded retry work; the server chooses branches deterministically.\n"
                 + "- Lessons list what already failed or was tried: do not repeat an approach that failed; choose a different one.\n"
                 + "- When an action needs a carried item, state it with a has_item condition or guard instead of inventing a gathering chain; a missing guarded item can be repaired once.\n"

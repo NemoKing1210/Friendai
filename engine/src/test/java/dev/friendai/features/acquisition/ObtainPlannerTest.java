@@ -193,6 +193,100 @@ class ObtainPlannerTest {
         assertTrue(axe >= 0 && finalMine > axe, "the axe is crafted before the axe-speed gathering: " + plan.steps());
     }
 
+    private static FakeSourceBook toolSources() {
+        return FakeSourceBook.vanillaLike()
+                .tool(new ToolNeed(ToolKind.AXE, Tier.STONE), "minecraft:stone_axe")
+                .tool(new ToolNeed(ToolKind.AXE, Tier.IRON), "minecraft:iron_axe")
+                .toolOf("minecraft:stone_axe", new ToolNeed(ToolKind.AXE, Tier.STONE))
+                .toolOf("minecraft:iron_axe", new ToolNeed(ToolKind.AXE, Tier.IRON));
+    }
+
+    private static FakeRecipeBook gearBook() {
+        Ingredient planks = Ingredient.tag(
+                "minecraft:planks", "minecraft:oak_planks", "minecraft:birch_planks", "minecraft:acacia_planks");
+        Ingredient cobble = Ingredient.of(COBBLESTONE);
+        Ingredient stick = Ingredient.of(STICK);
+        return book().add(new Recipe(
+                        "minecraft:wooden_axe",
+                        "minecraft:wooden_axe",
+                        1,
+                        List.of(planks, planks, planks, stick, stick),
+                        Station.CRAFTING_TABLE))
+                .add(new Recipe(
+                        "minecraft:stone_axe",
+                        "minecraft:stone_axe",
+                        1,
+                        List.of(cobble, cobble, cobble, stick, stick),
+                        Station.CRAFTING_TABLE));
+    }
+
+    @Test
+    void aSubstantialLogOrderCraftsAnAffordableStoneAxeInsteadOfAWoodenOne() {
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(OAK_LOG, 24), false);
+        ObtainPlan plan = ObtainPlanner.plan(OAK_LOG, 16, Map.of(COBBLESTONE, 3), gearBook(), toolSources(), facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertTrue(
+                hasCraft(plan, "minecraft:stone_axe"),
+                "the faster affordable axe is chosen over a wooden one: " + plan.steps());
+        assertFalse(
+                hasCraft(plan, "minecraft:wooden_axe"), "a wooden axe is not crafted when stone wins: " + plan.steps());
+        ObtainStep.Mine axeMine = plan.steps().stream()
+                .filter(ObtainStep.Mine.class::isInstance)
+                .map(ObtainStep.Mine.class::cast)
+                .filter(mine -> mine.tool().kind() == ToolKind.AXE)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no axe gathering step: " + plan.steps()));
+        assertEquals(Tier.STONE, axeMine.tool().tier(), "the stone axe does the gathering: " + plan.steps());
+    }
+
+    @Test
+    void aSubstantialStoneOrderCraftsAStonePickaxeFromTheFirstMinedStone() {
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(STONE, 40), false);
+        Map<String, Integer> inventory = Map.of(WOODEN_PICKAXE, 1, OAK_LOG, 4);
+        ObtainPlan plan = ObtainPlanner.plan(COBBLESTONE, 32, inventory, gearBook(), sourcesWithStoneBlock(), facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        int craft = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft craftStep
+                        && craftStep.item().equals(STONE_PICKAXE));
+        int starterMine = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Mine mine
+                        && mine.block().equals(STONE)
+                        && mine.tool().tier() == Tier.WOOD);
+        int fasterMine = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Mine mine
+                        && mine.block().equals(STONE)
+                        && mine.tool().tier() == Tier.STONE);
+        assertTrue(craft >= 0, "the stone pickaxe is crafted from the first mined stone: " + plan.steps());
+        assertTrue(
+                starterMine >= 0 && starterMine < craft && craft < fasterMine,
+                "starter stone is mined with the wooden pickaxe, then the rest with the crafted stone one: "
+                        + plan.steps());
+    }
+
+    @Test
+    void aCarriedStoneAxeIsReusedWithoutCraftingOne() {
+        WorldFacts facts = worldWith(Set.of(Station.CRAFTING_TABLE.noun()), Map.of(OAK_LOG, 24), false);
+        ObtainPlan plan =
+                ObtainPlanner.plan(OAK_LOG, 16, Map.of("minecraft:stone_axe", 1), gearBook(), toolSources(), facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertFalse(hasCraft(plan, "minecraft:stone_axe"), "the carried axe is not crafted twice: " + plan.steps());
+        assertFalse(
+                hasCraft(plan, "minecraft:wooden_axe"),
+                "a carried better tool needs no wooden downgrade: " + plan.steps());
+        assertTrue(
+                plan.steps().stream()
+                        .anyMatch(step -> step instanceof ObtainStep.Mine mine
+                                && mine.tool().kind() == ToolKind.AXE
+                                && mine.tool().tier() == Tier.STONE),
+                "the carried stone axe does the gathering at its own speed: " + plan.steps());
+    }
+
     @Test
     void aShortLogCollectionSkipsUnnecessaryToolCraftingAndReusesACarriedAxe() {
         FakeSourceBook sources = FakeSourceBook.vanillaLike();

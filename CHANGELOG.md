@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Companions now prepare better gear on their own: substantial gathering compares every affordable higher tool tier and crafts the faster one when it wins on total time, armor arriving in the bag is worn within a second, and the planner is shown which tool or armor upgrades it can craft from usable carried stock so it can prepare before long or dangerous work; small jobs and protected stock stay untouched.
 - Base supply routing now plans category-matched deliveries across a primary warehouse and fallback while keeping protected stock floors, and teammate help matching chooses a spare or affordable crafted tool without promising reserved stock or repeating an offer.
 - Named bases now support larger territories up to 512 blocks, renamed and expanded bases with overlap checks, an assigned manager, bounded land-use zones, outpost routes, and pause/resume activity controls with travel limits; autonomous work enforces the base zones and pauses.
 - `fell_trees` clears every eligible tree inside a box or radius in one queued job while preserving protected and out-of-area trees and reporting unloaded areas.
