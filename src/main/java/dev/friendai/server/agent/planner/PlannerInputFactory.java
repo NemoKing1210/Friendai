@@ -6,6 +6,7 @@ import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeService;
 import dev.friendai.agent.autonomy.Shift;
 import dev.friendai.agent.autonomy.ShiftStopWhen;
+import dev.friendai.agent.autonomy.SpendingFloors;
 import dev.friendai.agent.goal.Goal;
 import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.agent.goal.GoalStatus;
@@ -25,6 +26,9 @@ import dev.friendai.execution.queue.PlanRecord;
 import dev.friendai.execution.queue.QueueText;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.features.crafting.GearAdvice;
+import dev.friendai.features.crafting.minecraft.RecipeIndex;
+import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.places.PlaceQuery;
 import dev.friendai.features.places.PlaceText;
 import dev.friendai.foundation.places.Place;
@@ -46,6 +50,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Builds every planner input from one place. The brain, recovery and free time differ only in the objective and the
@@ -321,9 +329,12 @@ public final class PlannerInputFactory {
         }
         // allTools is the parser's "known" list and stays the full usable set, while schemas is what this occasion may
         // actually use: a real tool outside a repair's scope is then reported as unusable, not as unknown.
+        String world = new CompanionPerception(companion, perception).describe(caller, Optional.ofNullable(referent));
+        String gearAdvice = gearAdvice();
+        if (!gearAdvice.isEmpty()) world = world + "\n" + gearAdvice;
         return new PlannerInput(
                 objective,
-                new CompanionPerception(companion, perception).describe(caller, Optional.ofNullable(referent)),
+                world,
                 PlannerToolDigest.build(described),
                 PlaceText.planner(known, settings.places.plannerLimit),
                 Optional.of(queue),
@@ -341,6 +352,47 @@ public final class PlannerInputFactory {
                 tail(dialogue.dialogue(), 12),
                 bounded(dialogue.remembered(), 2400),
                 shape(subject));
+    }
+
+    /**
+     * The bounded gear upgrades the companion can craft right now from usable carried stock. Owner floors and the
+     * current work's material reserve are excluded so a suggestion never spends protected stock; the planner decides
+     * whether preparation is worth it for this job.
+     */
+    private String gearAdvice() {
+        if (!(companion.level() instanceof ServerLevel level)) return "";
+        try {
+            Map<String, Integer> carried = new LinkedHashMap<>();
+            for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+                addCarried(carried, companion.inventory().getItem(slot));
+            }
+            addCarried(carried, companion.getMainHandItem());
+            if (!ItemStack.isSameItemSameComponents(companion.getMainHandItem(), companion.getOffhandItem())) {
+                addCarried(carried, companion.getOffhandItem());
+            }
+            Map<String, Integer> usable = SpendingFloors.usableInventory(
+                    carried,
+                    companion.materialReserve().asMap(),
+                    SpendingFloors.of(config.get().autonomy.toSettings()));
+            if (usable.isEmpty()) return "";
+            List<String> owned = new ArrayList<>(carried.keySet());
+            for (EquipmentSlot slot :
+                    new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+                    }) {
+                ItemStack worn = companion.getItemBySlot(slot);
+                if (!worn.isEmpty())
+                    owned.add(BuiltInRegistries.ITEM.getKey(worn.getItem()).toString());
+            }
+            return GearAdvice.promptLine(
+                    GearAdvice.craftable(usable, owned, RecipeIndex.of(level), Stations.available(level, companion)));
+        } catch (RuntimeException unavailable) {
+            return "";
+        }
+    }
+
+    private static void addCarried(Map<String, Integer> carried, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return;
+        carried.merge(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString(), stack.getCount(), Integer::sum);
     }
 
     /** The most recent lines of a long exchange, keeping the current referents without replaying all history. */
