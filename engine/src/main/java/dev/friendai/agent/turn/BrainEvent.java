@@ -477,8 +477,11 @@ public sealed interface BrainEvent {
          */
         public String toPromptLine(boolean choicePending) {
             StringBuilder sb = new StringBuilder(
-                    "[event] free time: you decide what to do next. Act like a survival "
-                            + "player working for the base: keep the companion safe and fed, improve the gear, bring loot home.");
+                    "[event] free time: you decide what to do next. Think several steps ahead: the development "
+                            + "milestone and roadmap below show where you are headed, so choose the activity that "
+                            + "advances the first incomplete step while the later steps stay reachable. Act like a "
+                            + "survival player working for the base: keep the companion safe and fed, improve the gear, "
+                            + "bring loot home.");
             sb.append("\nAgenda:");
             agenda.forEach(line -> sb.append('\n').append(line));
             if (!ladder.isBlank()) {

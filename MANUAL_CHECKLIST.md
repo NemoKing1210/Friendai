@@ -139,6 +139,7 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] With a storage place and a full bag, the companion unloads like with like and keeps its tools and food.
 - [ ] An owner order during free time runs first; free time resumes about a minute after the owner goes quiet.
 - [ ] Leave the companion idle for five minutes: it says it will get on with its own things and starts free time.
+- [ ] Set `agent.initiative` to `autonomous` with free time enabled and leave the companion idle for two minutes: it starts its own free time and does not ask what to do next; check the free-time planning log includes the development milestone and the next few roadmap steps.
 - [ ] Log out during free time and log back in: the "While you were away" summary arrives once.
 - [ ] Ask for a routine ("every morning feed the cows and mine ten logs"): `set_routine` accepts one phase or interval, `list_routines` shows the next due in game ticks, and the menu's **Routine** row shows the same.
 - [ ] Let the phase arrive: the routine's plan enters the normal queue, the companion does the work, and exactly one outcome line appears. Repeating ticks and a restart do not repeat the work or the line.

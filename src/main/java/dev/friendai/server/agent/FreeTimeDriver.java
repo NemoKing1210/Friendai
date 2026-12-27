@@ -1860,6 +1860,19 @@ public final class FreeTimeDriver {
         awaitingSince.put(new BodyKey(owner, companionId), nowMillis);
         budget(owner, companionId).record(nowMillis);
         DevelopmentPlan.State development = state.developmentFor(companionId);
+        String developmentLine = DevelopmentPlan.promptLine(development);
+        if (development != null && development.active()) {
+            try {
+                DevelopmentPlan.Facts devFacts =
+                        DevelopmentFactsBuilder.build(crewFacts(companion, owner, nowMillis), f, s, state.priority());
+                String roadmap = DevelopmentPlan.roadmapLine(devFacts, development);
+                if (!roadmap.isEmpty()) {
+                    developmentLine = developmentLine.isBlank() ? roadmap : developmentLine + "\n" + roadmap;
+                }
+            } catch (RuntimeException unavailable) {
+                // A missing facility probe leaves the single active milestone line instead of failing the turn.
+            }
+        }
         brains.post(
                 owner,
                 companion.companionId().orElseThrow(),
@@ -1869,7 +1882,7 @@ public final class FreeTimeDriver {
                         FreeTimeText.recent(state),
                         state.lessons(),
                         state.wish(),
-                        DevelopmentPlan.promptLine(development),
+                        developmentLine,
                         state.priority().active() ? state.priority().label() : ""));
     }
 

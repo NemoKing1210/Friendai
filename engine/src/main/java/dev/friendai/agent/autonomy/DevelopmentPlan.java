@@ -15,6 +15,8 @@ import java.util.Set;
 public final class DevelopmentPlan {
     public static final int MAX_NEXT = 160;
     public static final int MAX_BLOCKER = 120;
+    /** How many upcoming milestones the planner-facing roadmap names. */
+    public static final int MAX_ROADMAP = 3;
 
     /**
      * Facts read on the server thread for one decision.
@@ -397,6 +399,43 @@ public final class DevelopmentPlan {
             return !stage.equals(facts.gearStage()) || facts.missingGear().isEmpty();
         }
         return false;
+    }
+
+    /**
+     * The next few development milestones in order, starting with the active commitment, so the planner can see
+     * several steps ahead instead of only the current step. Complete, disallowed and home-blocked milestones are
+     * omitted; one blocked requirement never hides independent useful work.
+     */
+    public static List<String> roadmap(Facts facts, State stored) {
+        if (facts == null || facts.facilities() == null) return List.of();
+        List<String> goals = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (stored != null && stored.active()) {
+            Milestone active = milestone(stored.milestoneId(), facts);
+            if (active != null
+                    && !isComplete(active.id(), facts)
+                    && allowedForRoadmap(active, facts)
+                    && seen.add(active.id())) {
+                goals.add(active.goal());
+            }
+        }
+        for (Milestone candidate : FreeTimePriority.orderMilestones(candidates(facts), facts.priority())) {
+            if (goals.size() >= MAX_ROADMAP) break;
+            if (isComplete(candidate.id(), facts) || !allowedForRoadmap(candidate, facts)) continue;
+            if (seen.add(candidate.id())) goals.add(candidate.goal());
+        }
+        return List.copyOf(goals);
+    }
+
+    /** The bounded roadmap line for the planner, or empty when no permitted milestone remains. */
+    public static String roadmapLine(Facts facts, State stored) {
+        List<String> roadmap = roadmap(facts, stored);
+        return roadmap.isEmpty() ? "" : "Development roadmap: " + String.join(" -> ", roadmap);
+    }
+
+    private static boolean allowedForRoadmap(Milestone milestone, Facts facts) {
+        if (milestone.building() && !facts.allowBuilding()) return false;
+        return !(facts.homePlacementBlocked() && needsHomePlacement(milestone.id()));
     }
 
     /** A short player/model-facing goal label for the milestone id. */

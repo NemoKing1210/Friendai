@@ -55,8 +55,8 @@ public final class GoalTickPolicy {
     }
 
     /**
-     * An autonomous companion with no goal and nothing to do may ask its owner a question, never act on its own.
-     * Only the {@code AUTONOMOUS} level ever does this.
+     * An autonomous companion with no goal and nothing to do may ask its owner a question when free time cannot
+     * take over the idle spell itself. Only the {@code AUTONOMOUS} level ever does this.
      */
     public static boolean shouldAskWhatNext(TickFacts f) {
         return f.autonomy() == Autonomy.AUTONOMOUS
@@ -66,6 +66,14 @@ public final class GoalTickPolicy {
                 && !f.inCombatOrPaused()
                 && !f.turnInFlight()
                 && f.nowMillis() - f.lastTickMillis() >= f.intervalSec() * 1000L * IDLE_ASK_FACTOR;
+    }
+
+    /**
+     * The same question gated by whether free time itself will own this idle spell. When free time can start, the
+     * companion begins its own agenda instead of interrupting the owner to ask what to do next.
+     */
+    public static boolean shouldAskWhatNext(TickFacts f, boolean freeTimeHandlesIdle) {
+        return !freeTimeHandlesIdle && shouldAskWhatNext(f);
     }
 
     /** True only when every condition holds; a passive companion never starts anything by itself. */

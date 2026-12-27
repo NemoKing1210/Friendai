@@ -49,6 +49,7 @@ class FreeTimeShiftEventTest {
     void promptLineListsAgendaAndAsksForOneCall() {
         String line = event().toPromptLine();
         assertTrue(line.startsWith("[event] free time: you decide what to do next."), line);
+        assertTrue(line.contains("Think several steps ahead"), line);
         assertTrue(line.contains("Agenda:\n- GEAR: gear for stage STONE"), line);
         assertTrue(line.contains("Development: stage STONE"), line);
         assertTrue(line.contains("Recent shifts:\n- chop wood: ok, 16 logs"), line);

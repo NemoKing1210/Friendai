@@ -389,7 +389,8 @@ plan; there is no second scheduler.
     beside each cap error, so no consumer matches English wording; `PlanPatchPolicy.reject`/`rejectPlan` name what an
     edit may touch — a flat pending or failed step, or a structured tree that never started — and are the one rule
     both the preflight and the patch apply), `tick/` (`GoalTickPolicy` decides when an idle companion with an
-    unfinished goal is nudged; only `autonomous` may also ask what to do next), `LookaheadPolicy` and `GoalRevision`
+    unfinished goal is nudged; only `autonomous` would ask what to do next, and that question is suppressed whenever
+    free time can own the idle spell and start the companion's own agenda), `LookaheadPolicy` and `GoalRevision`
     decide without Minecraft whether an active goal in its plan tail, a free-time shift in its tail or near idle-spell
     expiry with a deterministic template, or a team run with an outstanding wave may have its next work prepared;
     one subject at a time (goal before shift before team) under the same owner, pause, stop, combat, budget and quiet
@@ -404,7 +405,9 @@ plan; there is no second scheduler.
     shortfall plus the reached stage's own reserve, never an earlier stage's fixed list); `ShiftPolicy` (once a second: reflex, director, fallback template or wait; an
     expired shift closes; `FALLBACK_ORDER` builds the base and storage before ladder stock; owner work on that
     body, an active owner goal plan it carries and the quiet spell after a line addressed to it come first),
-    `ShiftBudget` (director shifts per hour online and offline per companion, doubling backoff), `IdleStartPolicy`, `DefaultActivityPolicy` (the idle fallback follows the owner
+    `ShiftBudget` (director shifts per hour online and offline per companion, doubling backoff), `IdleStartPolicy`
+    (free time starts after `idleMinutes` of owner quiet; an `autonomous` ceiling caps that wait at two minutes so it
+    starts its own work instead of asking), `DefaultActivityPolicy` (the idle fallback follows the owner
     only when the follow mode is on and free time is not the companion's own business), `IdleWatchdog`, `ReflexPlans`
     (hunger, sleep, unload, shelter, farm creation, collect and the spent-budget fallbacks; the BUILD fallback caps
     its queued `obtain_item` target at 64 and marks the `build_structure` step `gather:true` so the build gathers the
@@ -416,7 +419,8 @@ plan; there is no second scheduler.
     `AwaySummary`, `DevelopmentPlan` (one durable milestone per companion from `BaseAgenda` facilities and
     `ProgressionLadder` gear, with measurable completion, bounded material target and next step; sibling claims skip
     shared facilities, construction permissions filter building steps, and unavailable prerequisites keep a concrete
-    blocker; `FreeTimePriority` is the owner's lasting free-time preference (none, food and farming, or base and
+    blocker; `roadmap`/`roadmapLine` show the next few permitted milestones so the free-time director can plan several
+    steps ahead; `FreeTimePriority` is the owner's lasting free-time preference (none, food and farming, or base and
     workshop) that only ranks eligible non-urgent needs and milestones, while safety reflexes, owner orders, wishes
     and permissions stay first; `FreeTimeSave` stores the optional `development` map and `priority` with backward
     loading), `FreeTimeStatus`/`FreeTimeText` (owner and model lines, including the milestone, next step, blocker,
