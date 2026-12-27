@@ -381,6 +381,10 @@ public final class PathExecutor {
     private void begin(TaskContext c, int next) {
         index = next;
         PathStep step = path.steps().get(next);
+        if (step.move() == Move.DIG_DESCEND && !step.breaks().isEmpty()) {
+            // Until the tread is removed, the previous walk's momentum can put the body over its own next break.
+            holdStill(c.companion());
+        }
         if (runUpSprint && !runsUpFrom(next)) {
             // The leap is behind us; whoever owns the pace decides again from the next tick.
             releaseRunUp(c.companion());
@@ -615,7 +619,7 @@ public final class PathExecutor {
         holdStill(companion);
     }
 
-    /** Stops horizontal drive while waiting for another companion to leave the next cell. */
+    /** Stops horizontal drive without removing vertical momentum. */
     private static void holdStill(CompanionEntity companion) {
         companion.getMoveControl().setWait();
         companion.setZza(0.0f);
@@ -891,6 +895,7 @@ public final class PathExecutor {
         }
         int next = index + 1;
         if (next >= path.steps().size()) {
+            if (path.steps().get(index).move() == Move.DIG_DESCEND) holdStill(c.companion());
             index = next;
             c.companion().getNavigation().stop();
             c.companion().body().setCrawling(false);
