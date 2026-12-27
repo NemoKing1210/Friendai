@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- A planner reply cut off at the output token limit now gets one bounded smaller compact-reply retry within the same deadline instead of always failing to the template, and the parser's 12,000-character bound matches the planner prompt.
 - remember_place now says the stored radius and the 64-block maximum in its description and result, so a base asked to be larger than 64 blocks is remembered and reported as 64 blocks rather than a larger area.
 - manage_skill now lists the exact allowed turn kinds in its schema and error message, so a procedure update with turnKinds is accepted without retries.
 - Queue plans now document the exact closed condition fields and required repeat shape in their schema and plan_help, and name the fell_tree type argument, so model-written repeats and conditions are accepted on the first try.

@@ -101,6 +101,7 @@ class PlannerFailuresTest {
     void truncationWinsOverEvenAValidObject() {
         FakeGateway gateway = new FakeGateway();
         gateway.enqueue(new LlmResponse(GOOD, List.of(), StopReason.MAX_TOKENS, new Usage(1, 1)));
+        gateway.enqueue(new LlmResponse(GOOD, List.of(), StopReason.MAX_TOKENS, new Usage(1, 1)));
         List<LlmPlanner.Event> events = new ArrayList<>();
         var error = assertThrows(
                 ExecutionException.class,
@@ -109,7 +110,8 @@ class PlannerFailuresTest {
                         .get());
         assertTrue(error.getCause() instanceof PlannerException, String.valueOf(error.getCause()));
         assertEquals(PlanFailure.Code.TRUNCATED, events.getFirst().failure().code());
-        assertEquals(1, gateway.jsonRequests.size(), "a cut reply is not asked again");
+        assertEquals(2, gateway.jsonRequests.size(), "one compact retry, then the truncation is final");
+        assertTrue(events.stream().anyMatch(e -> "repair".equals(e.disposition())));
     }
 
     @Test
@@ -186,7 +188,8 @@ class PlannerFailuresTest {
             gateway.enqueue(new LlmResponse(
                     replies[i], List.of(), i == 2 ? StopReason.MAX_TOKENS : StopReason.END, new Usage(0, 0)));
             // A second, equally malformed answer, so the single allowed repair is also rejected.
-            gateway.enqueue(new LlmResponse(replies[i], List.of(), StopReason.END, new Usage(0, 0)));
+            gateway.enqueue(new LlmResponse(
+                    replies[i], List.of(), i == 2 ? StopReason.MAX_TOKENS : StopReason.END, new Usage(0, 0)));
             List<LlmPlanner.Event> events = new ArrayList<>();
             var error = assertThrows(
                     ExecutionException.class,
@@ -200,9 +203,7 @@ class PlannerFailuresTest {
                     .orElseThrow();
             assertEquals(codes[i], terminal.failure().code());
             assertEquals(replies[i], terminal.reply());
-            // A truncation is not repairable, so that shape is rejected once; the rest spend one repair.
-            int expectedSends = codes[i] == PlanFailure.Code.TRUNCATED ? 1 : 2;
-            assertEquals(expectedSends, gateway.jsonRequests.size(), "at most one repair, then final");
+            assertEquals(2, gateway.jsonRequests.size(), "at most one repair, then final");
         }
     }
 
