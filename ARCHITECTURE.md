@@ -2212,7 +2212,10 @@ top of the window, with room for paging and a fixed create button) and its tabs 
 for skill/description/portable-text editing; `DropdownSelect` (the select control with a painted popup),
 `CompanionRequests`, `ClientRosterSource` (the paged roster behind `RosterSource`; the Tasks tab also draws the
 owner's crew plan section and its Stop control), `CompanionInventoryScreen`, `PauseMenuButton`, `ClientKeys` (key
-category), `ClientToasts`. Pure geometry/theme lives in engine presentation (`SideNavLayout`, `MenuStripLayout`).
+category), `ClientToasts`. `CompanionViewScreen` uses the selected companion's synced client entity as the vanilla
+camera and keeps the world running. Closing it restores the player's camera and previous perspective. The view
+ends when the client loses the entity, and it uses the client's normal chunk and entity tracking.
+Pure geometry/theme lives in engine presentation (`SideNavLayout`, `MenuStripLayout`).
 - `client/companion/session/` — `CompanionClientSession` owns one connection's `CompanionViewState`; payload receivers
 capture its ID before scheduling client-thread updates, and disconnect closes it so queued responses are discarded.
 - `client/voice/` — `MicCapture` (16 kHz/16-bit/mono; one session object per capture holds its token, level, pre-roll,

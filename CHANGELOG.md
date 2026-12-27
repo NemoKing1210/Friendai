@@ -69,6 +69,11 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - Shared observations, sorter verification and storage upkeep now avoid repeated per-tick scans, and storage upkeep skips destinations that cannot accept the moved item.
 
+## [0.508.0] - 2026-12-27
+
+### Added
+- Watch an in-range companion in first person from its Overview page. Press Escape or use the return button to go back to your view.
+
 ## [0.507.0] - 2026-12-27
 
 ### Added

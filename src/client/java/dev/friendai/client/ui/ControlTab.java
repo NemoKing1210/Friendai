@@ -3,6 +3,7 @@ package dev.friendai.client.ui;
 import dev.friendai.agent.goal.GoalBoard;
 import dev.friendai.agent.plan.PendingPlanView;
 import dev.friendai.client.debug.DebugLabelKeys;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.history.TaskRecord;
 import dev.friendai.execution.queue.RetryPolicy;
 import dev.friendai.foundation.companion.CompanionId;
@@ -25,7 +26,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * The companion at a glance (identity, state, vitals, current work) and its four actions. Each action addresses the
+ * The companion at a glance (identity, state, vitals, current work) and its actions. Each action addresses the
  * companion the strip selected when the connection negotiates the roster, and the owner's primary otherwise, so the
  * buttons always act on the body the panel describes. Per-companion switches live on {@link TogglesTab}.
  */
@@ -43,6 +44,7 @@ final class ControlTab extends StatefulMenuTab {
     private static final String[] BUTTON_KEYS = {
         "friendai.menu.summon",
         "friendai.menu.teleport",
+        "friendai.menu.companion_view",
         "friendai.menu.make_leader",
         "friendai.menu.dismiss",
         "friendai.menu.stop",
@@ -62,6 +64,7 @@ final class ControlTab extends StatefulMenuTab {
 
     private FlatButton summon;
     private FlatButton teleport;
+    private FlatButton companionView;
     private FlatButton leader;
     private FlatButton dismiss;
     private FlatButton stop;
@@ -79,7 +82,7 @@ final class ControlTab extends StatefulMenuTab {
     @Override
     public void init(Host host, int left, int top, int width, int height) {
         // Every button, laid out by how many fit side by side; each must hold its own translated label.
-        int buttons = 11;
+        int buttons = 12;
         int perButton = widestLabel(host) + BUTTON_TEXT_PAD;
         int columns = columnsFor(width, buttons, perButton);
         int rows = (buttons + columns - 1) / columns;
@@ -109,6 +112,8 @@ final class ControlTab extends StatefulMenuTab {
         summon = place(host, columns, buttonWidth, "friendai.menu.summon", Ui.GOOD, left, index++, this::summon);
         teleport =
                 place(host, columns, buttonWidth, "friendai.menu.teleport", Ui.ACCENT, left, index++, this::teleport);
+        companionView = place(
+                host, columns, buttonWidth, "friendai.menu.companion_view", Ui.ACCENT, left, index++, this::watch);
         leader = place(
                 host, columns, buttonWidth, "friendai.menu.make_leader", Ui.ACCENT, left, index++, this::makeLeader);
         dismiss = place(host, columns, buttonWidth, "friendai.menu.dismiss", Ui.WARN, left, index++, this::dismiss);
@@ -378,6 +383,18 @@ final class ControlTab extends StatefulMenuTab {
         return Component.translatable(pausedNow() ? "friendai.menu.resume" : "friendai.menu.pause");
     }
 
+    private CompanionEntity watchedBody(Minecraft client) {
+        CompanionId target =
+                CompanionRequests.rosterSupported() ? state.rosterTabModel().selectedId() : null;
+        return CompanionRequests.trackedBody(client, target);
+    }
+
+    private void watch() {
+        Minecraft client = Minecraft.getInstance();
+        CompanionEntity target = watchedBody(client);
+        if (target != null) CompanionViewScreen.open(client, target);
+    }
+
     private static FlatButton button(
             Host host, String key, ControlRequest request, int color, int x, int y, int width) {
         return host.add(new FlatButton(
@@ -391,6 +408,7 @@ final class ControlTab extends StatefulMenuTab {
         boolean connected = CompanionRequests.serverSupported() && !state.isStale();
         summon.active = connected && !present;
         teleport.active = connected && present;
+        companionView.active = connected && present && watchedBody(Minecraft.getInstance()) != null;
         leader.visible = CompanionRequests.rosterSupported();
         leader.active =
                 leader.visible && connected && present && CompanionRequests.leaderSupported() && !selectedIsLeader();

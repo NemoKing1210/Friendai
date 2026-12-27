@@ -349,21 +349,7 @@ final class AppearanceTab extends StatefulMenuTab {
 
     /** The client-side synced body for the selected companion, when it is loaded and owned by this player. */
     private CompanionEntity selectedBody(CompanionId target) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || minecraft.player == null) return null;
-        String owner = minecraft.player.getUUID().toString();
-        CompanionEntity only = null;
-        for (var entity : minecraft.level.entitiesForRendering()) {
-            if (!(entity instanceof CompanionEntity companion) || !owner.equals(companion.syncedOwner())) continue;
-            if (target != null) {
-                // The client entity's own companionId is server-only; the synced identity is what the client knows.
-                if (target.equals(companion.syncedCompanionId())) return companion;
-            } else {
-                if (only != null) return null;
-                only = companion;
-            }
-        }
-        return target == null ? only : null;
+        return CompanionRequests.trackedBody(Minecraft.getInstance(), target);
     }
 
     private void syncShape(CompanionId target, CompanionEntity body) {

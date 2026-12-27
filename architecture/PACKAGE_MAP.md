@@ -311,7 +311,7 @@ Paths are relative to `src/client/java/dev/friendai/client/`.
 | `runtime` | Client lifecycle | `ClientRuntime`, `ClientLifecycle` |
 | `skin` | Client skin cache and sources | `SkinCache`, `SkinSources` |
 | `tts` | Client speech synthesis, playback and keybind | `SpeechRuntime`, `SpeechOutput`, `SpeechPlayback`, `SpeechBackend`, `SpeechKeybind` |
-| `ui` | Companion menu, tabs, HUD, keybinds, toasts | `CompanionControlScreen`, `CompanionStrip`, `CompanionInventoryScreen`, `ClientKeys`, `ClientToasts`, `ControlTab`, `QueuePanel`, `ClientRosterSource` |
+| `ui` | Companion menu, first-person view, tabs, HUD, keybinds, toasts | `CompanionControlScreen`, `CompanionViewScreen`, `CompanionStrip`, `CompanionInventoryScreen`, `ClientKeys`, `ClientToasts`, `ControlTab`, `QueuePanel`, `ClientRosterSource` |
 | `voice` | Microphone capture, push-to-talk, cloud/local STT, wake word | `VoiceRuntime`, `MicCapture`, `PushToTalkHandler`, `CloudStt`, `WhisperLocalStt`, `SherpaStt`, `WakeWordHandler` |
 | `voicechat` | Optional voice-chat capture and playback | `VoiceChatPlayback`, `VoiceChatMicrophone` |
 
