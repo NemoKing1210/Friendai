@@ -509,6 +509,37 @@ public class PlaceTests {
         h.succeed();
     }
 
+    @GameTest(structure = GameTestArenas.ARENA_16)
+    public void place_tests_remember_reports_the_64_block_radius_max(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        ServerPlayer owner = GameTestSupport.mockPlayerAt(h, 2, 2, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 3, 2, 3);
+        companion.setOwner(owner.getUUID());
+        ToolExecutor tools = tools(companion);
+        Caller caller = new Caller(owner.getUUID(), owner.getName().getString(), AccessLevel.TRUSTED);
+
+        ToolResult remembered =
+                runAs(tools, "remember_place", "{\"name\":\"radiusbase\",\"kind\":\"house\",\"radius\":64}", caller);
+        h.assertTrue(!remembered.error(), "remember failed: " + remembered.content());
+        h.assertTrue(
+                remembered.content().contains("stored radius of 64 blocks")
+                        && remembered.content().contains("maximum 64"),
+                "the result must state the stored radius and the 64-block cap: " + remembered.content());
+        Place stored = placeService(companion).book(companion).all().stream()
+                .filter(place -> place.name().equals("radiusbase"))
+                .findFirst()
+                .orElseThrow();
+        h.assertValueEqual(stored.radius(), 64, "stored radius");
+
+        ToolResult refused =
+                runAs(tools, "remember_place", "{\"name\":\"radiusbig\",\"kind\":\"house\",\"radius\":200}", caller);
+        h.assertTrue(refused.error(), "a 200-block radius must be refused: " + refused.content());
+        h.assertTrue(
+                refused.content().contains("at most 64"),
+                "the refusal must name the 64-block cap: " + refused.content());
+        h.succeed();
+    }
+
     private static String current(CompanionEntity companion) {
         return companion
                 .executionCoordinator()

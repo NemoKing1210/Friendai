@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- remember_place now says the stored radius and the 64-block maximum in its description and result, so a base asked to be larger than 64 blocks is remembered and reported as 64 blocks rather than a larger area.
 - manage_skill now lists the exact allowed turn kinds in its schema and error message, so a procedure update with turnKinds is accepted without retries.
 - Queue plans now document the exact closed condition fields and required repeat shape in their schema and plan_help, and name the fell_tree type argument, so model-written repeats and conditions are accepted on the first try.
 - A newly queued repeat or condition that waits on time_elapsed now starts its clock when queued instead of treating earlier queue time as already elapsed, so valid future waits are admitted.

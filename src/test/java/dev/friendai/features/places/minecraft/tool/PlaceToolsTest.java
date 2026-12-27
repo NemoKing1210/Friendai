@@ -46,6 +46,22 @@ class PlaceToolsTest {
     }
 
     @Test
+    void rememberPlaceAdvertisesAndReportsThe64BlockRadiusCap() {
+        ToolRegistry<CompanionEntity> tools = new ToolRegistry<>();
+        FeatureToolRegistry contributions = new FeatureToolRegistry(tools, PlaceToolsTest::taskTool);
+        new PlaceTools(dev.friendai.features.places.minecraft.PlaceService.unavailable()).register(contributions);
+        var remember = tools.specs().stream()
+                .filter(spec -> spec.name().equals("remember_place"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(remember.description().contains("64"), remember.description());
+        JsonObject radius =
+                remember.parametersSchema().getAsJsonObject("properties").getAsJsonObject("radius");
+        assertEquals(64, radius.get("maximum").getAsInt());
+        assertTrue(radius.get("description").getAsString().contains("64"), radius.toString());
+    }
+
+    @Test
     void goToPlaceKeepsItsPlannableRestorableTaskContract() {
         ToolRegistry<CompanionEntity> tools = new ToolRegistry<>();
         FeatureToolRegistry contributions = new FeatureToolRegistry(tools, PlaceToolsTest::taskTool);

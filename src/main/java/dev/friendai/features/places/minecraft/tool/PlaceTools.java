@@ -51,7 +51,9 @@ public final class PlaceTools implements FeatureToolContributor {
                 registry,
                 "remember_place",
                 "Remember a place the owner cares about, so it can be found and walked to later. "
-                        + "Use the name the owner used; here:true stores the speaker's position and false yours.",
+                        + "Use the name the owner used; here:true stores the speaker's position and false yours. "
+                        + "The radius is at most 64 blocks in each horizontal direction; when the owner asks for a "
+                        + "larger area, remember the 64-block maximum and tell them the place covers 64 blocks, not more.",
                 rememberSchema(),
                 AccessLevel.TRUSTED,
                 (companion, caller, args) -> remember(places, companion, caller, args));
@@ -104,7 +106,12 @@ public final class PlaceTools implements FeatureToolContributor {
                 .string("label", "Optional short detail, such as the crop or the building style")
                 .string("note", "Optional one-line remark")
                 .string("aliases", "Optional other names, separated by commas")
-                .integer("radius", "How many blocks around the anchor the place covers", 1, Place.RADIUS_MAX)
+                .integer(
+                        "radius",
+                        "How many blocks around the anchor the place covers, 1-" + Place.RADIUS_MAX + " (maximum "
+                                + Place.RADIUS_MAX + "); report the stored radius to the owner",
+                        1,
+                        Place.RADIUS_MAX)
                 .integer(
                         "below",
                         "How far below the anchor the place reaches; default 1 (its floor, not the rock under it)",
@@ -148,8 +155,10 @@ public final class PlaceTools implements FeatureToolContributor {
                     places.remember(companion, caller, values, companion.level().getGameTime());
             return ToolResult.ok("remembered " + place.name() + " as place #" + place.id() + " at "
                     + place.anchor().x() + " " + place.anchor().y() + " "
-                    + place.anchor().z()
-                    + "; find_place lists it and go_to_place walks there");
+                    + place.anchor().z() + " with a stored radius of " + place.radius()
+                    + " blocks in each horizontal direction (maximum " + Place.RADIUS_MAX
+                    + "); state the stored radius to the owner and never claim a larger one; find_place lists it "
+                    + "and go_to_place walks there");
         } catch (IllegalArgumentException rejected) {
             return ToolResult.error(rejected.getMessage());
         }
