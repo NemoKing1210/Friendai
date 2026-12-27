@@ -230,11 +230,22 @@ public final class ToolCatalog {
                 ToolGroup.QUEUE);
     }
 
-    /** A player-facing repair also keeps the record tools a diagnosis may need; an event already carries the facts. */
+    /**
+     * The narrower schema floor for a recovery turn: queue repair, read, inventory and movement plus the
+     * common repair families. Place-book editing and resource surveys stay one {@code request_tools} call away,
+     * while {@link #recoveryGroups()} still gives the repair planner its full prerequisite scope.
+     */
     public static Set<ToolGroup> recoveryTurnGroups() {
-        Set<ToolGroup> groups = recoveryGroups();
-        groups.add(ToolGroup.MEMORY);
-        return groups;
+        return EnumSet.of(
+                ToolGroup.MOVEMENT,
+                ToolGroup.INFO,
+                ToolGroup.INVENTORY,
+                ToolGroup.GATHERING,
+                ToolGroup.BUILDING,
+                ToolGroup.CRAFTING,
+                ToolGroup.OBTAIN,
+                ToolGroup.QUEUE,
+                ToolGroup.MEMORY);
     }
 
     public static ToolCatalog defaults() {

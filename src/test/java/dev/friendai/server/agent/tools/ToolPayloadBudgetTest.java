@@ -45,17 +45,20 @@ class ToolPayloadBudgetTest {
      * Tools a player message may send. Every player message starts from the same bounded catalogue: the reading,
      * movement, inventory and crew floor plus the queue controls and the two routing tools.
      */
-    static final int ACTION_TOOLS = 62;
+    static final int ACTION_TOOLS = 65;
     /** Model-facing bytes (name + description + schema) a player message may send. */
     static final int ACTION_BYTES = 50_000;
     /** News that needs no work: the event floor, nothing more. */
-    static final int LIGHT_TURN_TOOLS = 51;
+    static final int LIGHT_TURN_TOOLS = 48;
 
-    static final int LIGHT_TURN_BYTES = 37_000;
-    /** A repair keeps its whole kit, because the cause is unknown until the diagnosis is read. */
-    static final int RECOVERY_TOOLS = 88;
+    static final int LIGHT_TURN_BYTES = 35_000;
+    /**
+     * A repair keeps its planning prerequisites, but its schema floor omits place-book and storage groups; those
+     * remain one request_tools call away and the planner keeps its full recovery scope.
+     */
+    static final int RECOVERY_TOOLS = 80;
 
-    static final int RECOVERY_BYTES = 77_000;
+    static final int RECOVERY_BYTES = 70_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
     static final int ACTION_NOTES = 6_900;
 
@@ -195,6 +198,31 @@ class ToolPayloadBudgetTest {
             case EVENT -> new Limit(mode, LIGHT_TURN_TOOLS, LIGHT_TURN_BYTES, 0);
             case RECOVERY -> new Limit(mode, RECOVERY_TOOLS, RECOVERY_BYTES, 0);
         };
+    }
+
+    @Test
+    void theDefaultAndRecoverySchemaFloorsKeepTheirNarrowShape() {
+        assertEquals(
+                Set.of(
+                        ToolGroup.INFO,
+                        ToolGroup.MOVEMENT,
+                        ToolGroup.MEMORY,
+                        ToolGroup.INVENTORY,
+                        ToolGroup.TEAM,
+                        ToolGroup.QUEUE),
+                ToolCatalog.playerGroups());
+        assertEquals(
+                Set.of(
+                        ToolGroup.MOVEMENT,
+                        ToolGroup.INFO,
+                        ToolGroup.INVENTORY,
+                        ToolGroup.GATHERING,
+                        ToolGroup.BUILDING,
+                        ToolGroup.CRAFTING,
+                        ToolGroup.OBTAIN,
+                        ToolGroup.QUEUE,
+                        ToolGroup.MEMORY),
+                ToolCatalog.recoveryTurnGroups());
     }
 
     @Test

@@ -102,7 +102,7 @@ public final class QueueTools implements FeatureToolContributor {
                         "plan_validate",
                         "Dry-run a structured plan with conditions or repeats without adding it to the queue. Use this for an explicit validation-only request or to inspect a complex tree without committing it. queue_add validates ordinary and structured plans itself; a plan about to be queued does not need a separate dry run.",
                         SchemaBuilder.object()
-                                .array("steps", "Plan nodes to validate", stepSchema, 1, 64)
+                                .array("steps", "Plan nodes to validate", compactNodeItemSchema(), 1, 64)
                                 .bool("auto_repair", "Report repair consent the queue_add would carry")
                                 .required("steps")
                                 .build(),
@@ -172,7 +172,7 @@ public final class QueueTools implements FeatureToolContributor {
                                 .string("args", "Replacement JSON arguments")
                                 .string("reason", "Optional reason for pause or defer")
                                 .integer("delay", "Deferral in queue ticks", 1, (int) QueueHold.MAX_DELAY_TICKS)
-                                .array("steps", "Replacement steps", stepSchema, 1, 64)
+                                .array("steps", "Replacement steps", compactNodeItemSchema(), 1, 64)
                                 .string("expected", "Fingerprint from queue_show; rejects a stale patch")
                                 .required("action")
                                 .build(),
@@ -193,7 +193,7 @@ public final class QueueTools implements FeatureToolContributor {
                                 .string("route", "Parent route as comma-separated indices, empty for the root")
                                 .integer("index", "First node index in the sequence", 0, 64)
                                 .integer("remove", "How many nodes to remove", 0, 64)
-                                .array("steps", "Replacement flat actions", stepSchema, 1, 64)
+                                .array("steps", "Replacement flat actions", compactNodeItemSchema(), 1, 64)
                                 .required("plan", "expected", "steps")
                                 .build(),
                         AccessLevel.TRUSTED,
@@ -218,16 +218,9 @@ public final class QueueTools implements FeatureToolContributor {
         props.add("args", argsPropertySchema());
         JsonObject when = new JsonObject();
         when.addProperty(
-                "description", "Action node: array of guard conditions. Conditional node: one guard condition object.");
-        JsonArray whenShapes = new JsonArray();
-        JsonObject guards = new JsonObject();
-        guards.addProperty("type", "array");
-        guards.addProperty("description", "Action guards: every listed condition must hold");
-        guards.add("items", condition.deepCopy());
-        guards.addProperty("maxItems", 8);
-        whenShapes.add(guards);
-        whenShapes.add(condition.deepCopy());
-        when.add("oneOf", whenShapes);
+                "description",
+                "Action node: array of up to 8 guard conditions (every listed condition must hold). "
+                        + "Conditional node: one guard condition object. Guard types and fields are listed in plan_help.");
         props.add("when", when);
         JsonObject after = new JsonObject();
         after.addProperty("type", "array");
@@ -242,8 +235,7 @@ public final class QueueTools implements FeatureToolContributor {
         props.add("repeat", repeatPropertySchema(condition, summary));
         schema.addProperty(
                 "description",
-                "One plan node: exactly one shape — action {tool,args?,...}, conditional {when,then,else?}, "
-                        + "or repeat {repeat:{steps,until,max_iterations}}. Never mix action, conditional or repeat keys.");
+                "One plan node: action {tool,...}, conditional {when,then,else?}, or repeat {repeat}; never mix shapes.");
         schema.addProperty("additionalProperties", false);
         schema.add("oneOf", nodeShapeBranches());
         return schema;
@@ -256,7 +248,7 @@ public final class QueueTools implements FeatureToolContributor {
         action.addProperty("title", "action");
         action.addProperty(
                 "description",
-                "Action node: {tool, args?, priority?, when?, after?, on_unmet?, on_failure?, max_attempts?}");
+                "Action: {tool, args?, priority?, when?, after?, on_unmet?, on_failure?, max_attempts?}");
         JsonArray actionRequired = new JsonArray();
         actionRequired.add("tool");
         action.add("required", actionRequired);
@@ -264,7 +256,7 @@ public final class QueueTools implements FeatureToolContributor {
         JsonObject conditional = new JsonObject();
         conditional.addProperty("type", "object");
         conditional.addProperty("title", "conditional");
-        conditional.addProperty("description", "Conditional node: {when: condition, then: [nodes], else?: [nodes]}");
+        conditional.addProperty("description", "Conditional: {when, then, else?}");
         JsonArray conditionalRequired = new JsonArray();
         conditionalRequired.add("when");
         conditionalRequired.add("then");
@@ -273,7 +265,7 @@ public final class QueueTools implements FeatureToolContributor {
         JsonObject repeat = new JsonObject();
         repeat.addProperty("type", "object");
         repeat.addProperty("title", "repeat");
-        repeat.addProperty("description", "Repeat node: only {repeat: {steps, until, max_iterations}}");
+        repeat.addProperty("description", "Repeat: {repeat: {steps, until, max_iterations}}");
         JsonArray repeatRequired = new JsonArray();
         repeatRequired.add("repeat");
         repeat.add("required", repeatRequired);
@@ -296,6 +288,19 @@ public final class QueueTools implements FeatureToolContributor {
     }
 
     /** The parser's closed guard vocabulary: one type enum and every field with its exact JSON type. */
+    private static JsonObject compactNodeItemSchema() {
+        JsonObject item = new JsonObject();
+        item.addProperty("type", "object");
+        item.addProperty(
+                "description",
+                "Plan node: action, conditional or repeat; queue_add lists the closed node shape and plan_help "
+                        + "lists every condition type and field.");
+        JsonObject props = new JsonObject();
+        props.add("args", argsPropertySchema());
+        item.add("properties", props);
+        return item;
+    }
+
     private static JsonObject conditionSchema() {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
@@ -347,80 +352,7 @@ public final class QueueTools implements FeatureToolContributor {
     private static JsonObject nodeSummarySchema() {
         JsonObject schema = new JsonObject();
         schema.addProperty("type", "object");
-        schema.addProperty(
-                "description",
-                "Nested plan node: exactly one of an action, conditional or repeat (same fields as a top-level step).");
-        JsonObject props = new JsonObject();
-        JsonObject tool = new JsonObject();
-        tool.addProperty("type", "string");
-        tool.addProperty("description", "Action node only: task tool name from the closed tool enum");
-        props.add("tool", tool);
-        props.add("args", argsPropertySchema());
-        JsonObject priority = new JsonObject();
-        priority.addProperty("type", "integer");
-        props.add("priority", priority);
-        JsonObject onUnmet = new JsonObject();
-        onUnmet.addProperty("type", "string");
-        onUnmet.add("enum", strings("wait", "skip"));
-        props.add("on_unmet", onUnmet);
-        JsonObject onFailure = new JsonObject();
-        onFailure.addProperty("type", "string");
-        onFailure.add("enum", strings("ask", "skip", "stop_plan"));
-        props.add("on_failure", onFailure);
-        JsonObject attempts = new JsonObject();
-        attempts.addProperty("type", "integer");
-        props.add("max_attempts", attempts);
-        JsonObject when = new JsonObject();
-        when.addProperty("description", "Action: array of guard conditions. Conditional: one guard condition object.");
-        JsonArray whenShapes = new JsonArray();
-        JsonObject array = new JsonObject();
-        array.addProperty("type", "array");
-        JsonObject arrayItem = new JsonObject();
-        arrayItem.addProperty("type", "object");
-        arrayItem.addProperty("description", "Guard condition (same closed shape as in top-level steps)");
-        array.add("items", arrayItem);
-        whenShapes.add(array);
-        JsonObject object = new JsonObject();
-        object.addProperty("type", "object");
-        object.addProperty("description", "Guard condition (same closed shape as in top-level steps)");
-        whenShapes.add(object);
-        when.add("oneOf", whenShapes);
-        props.add("when", when);
-        JsonObject after = new JsonObject();
-        after.addProperty("type", "array");
-        JsonObject integer = new JsonObject();
-        integer.addProperty("type", "integer");
-        after.add("items", integer);
-        props.add("after", after);
-        props.add("then", nodeArraySchema(null, 1, "Conditional then branch"));
-        props.add("else", nodeArraySchema(null, 0, "Optional conditional else branch"));
-        JsonObject repeat = new JsonObject();
-        repeat.addProperty("type", "object");
-        repeat.addProperty(
-                "description",
-                "Repeat node only: {steps, until, max_iterations}; all three fields are required and no other fields are accepted.");
-        JsonObject repeatProps = new JsonObject();
-        repeatProps.add("steps", nodeArraySchema(null, 1, "Plan nodes to run each iteration"));
-        JsonObject until = new JsonObject();
-        until.addProperty("type", "object");
-        until.addProperty("description", "Guard condition (same closed shape as in top-level steps)");
-        repeatProps.add("until", until);
-        JsonObject iterations = new JsonObject();
-        iterations.addProperty("type", "integer");
-        iterations.addProperty("minimum", 1);
-        iterations.addProperty("maximum", 64);
-        repeatProps.add("max_iterations", iterations);
-        repeat.add("properties", repeatProps);
-        JsonArray repeatRequired = new JsonArray();
-        repeatRequired.add("steps");
-        repeatRequired.add("until");
-        repeatRequired.add("max_iterations");
-        repeat.add("required", repeatRequired);
-        repeat.addProperty("additionalProperties", false);
-        props.add("repeat", repeat);
-        schema.add("properties", props);
-        schema.addProperty("additionalProperties", false);
-        schema.add("oneOf", nodeShapeBranches());
+        schema.addProperty("description", "Nested plan node: action, conditional or repeat");
         return schema;
     }
 
@@ -429,7 +361,7 @@ public final class QueueTools implements FeatureToolContributor {
         repeat.addProperty("type", "object");
         repeat.addProperty(
                 "description",
-                "Repeat node only: {\"repeat\":{\"steps\":[nodes],\"until\":condition,\"max_iterations\":1..64}}; all three inner fields are required and no other fields are accepted.");
+                "Repeat {\"repeat\":{\"steps\":[nodes],\"until\":condition,\"max_iterations\":1..64}}; all three required.");
         JsonObject props = new JsonObject();
         props.add("steps", nodeArraySchema(childNode, 1, "Plan nodes to run each iteration"));
         props.add("until", condition.deepCopy());

@@ -1902,7 +1902,7 @@ public final class CompanionBrain {
             knownTask = true;
         }
         if (!knownTask && named.isEmpty()) return routed;
-        Set<ToolGroup> groups = knownTask ? ToolCatalog.recoveryGroups() : EnumSet.copyOf(routed.groups());
+        Set<ToolGroup> groups = knownTask ? ToolCatalog.recoveryTurnGroups() : EnumSet.copyOf(routed.groups());
         groups.addAll(named);
         return new RouteDecision(routed.mode(), groups, routed.planning(), routed.reason());
     }

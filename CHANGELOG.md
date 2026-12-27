@@ -6,6 +6,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Changed
+- Ordinary and recovery turns now send a smaller tool schema payload: queue edit, validation and patch tools reuse one compact node shape, and recovery starts without place-book, resource and storage schemas until request_tools loads them.
+
 ### Fixed
 - A planner reply cut off at the output token limit now gets one bounded smaller compact-reply retry within the same deadline instead of always failing to the template, and the parser's 12,000-character bound matches the planner prompt.
 - remember_place now says the stored radius and the 64-block maximum in its description and result, so a base asked to be larger than 64 blocks is remembered and reported as 64 blocks rather than a larger area.
