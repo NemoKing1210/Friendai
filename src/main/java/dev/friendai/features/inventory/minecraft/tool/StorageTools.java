@@ -19,6 +19,7 @@ import dev.friendai.features.inventory.minecraft.task.SortChestsTask;
 import dev.friendai.features.inventory.minecraft.task.StoreItemsTask;
 import dev.friendai.features.inventory.minecraft.task.SweepContainersTask;
 import dev.friendai.features.inventory.minecraft.task.TakeItemsTask;
+import dev.friendai.features.inventory.minecraft.task.TransferItemsTask;
 import dev.friendai.features.storage.StorageText;
 import dev.friendai.features.storage.StoredCandidate;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
@@ -264,6 +265,50 @@ public final class StorageTools implements FeatureToolContributor {
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS);
         registry.registerTask(moveItems.withCheckpoint("move_items", MoveItemsCheckpoints::move));
         registry.registerTask(task(
+                        "transfer_items",
+                        "Move one or more items (ids, #tags or an item list) from a source container to a target "
+                                + "container, honouring a keep floor left in the source; preview reports the plan "
+                                + "without moving anything.",
+                        SchemaBuilder.object()
+                                .string("item", "Item id or #tag")
+                                .array("items", "Item ids or tags to move", ToolContract.selectorItemSchema(), 1, 32)
+                                .enumeration("policy", "Match any or all selected items", "any", "all")
+                                .integer("count", "Maximum pieces per item kind to move", 1, 2304)
+                                .integer("keep", "Pieces of each item to leave in the source", 0, 2304)
+                                .bool("all", "Move every matching piece above keep")
+                                .bool("preview", "Report the plan without moving anything")
+                                .integer("from_x", "Source X")
+                                .integer("from_y", "Source Y")
+                                .integer("from_z", "Source Z")
+                                .integer("to_x", "Target X")
+                                .integer("to_y", "Target Y")
+                                .integer("to_z", "Target Z")
+                                .bool("from_ender_chest", "Use the owner's ender chest as the source")
+                                .bool("to_ender_chest", "Use the owner's ender chest as the target")
+                                .build(),
+                        (c, a) -> {
+                            ItemSelectors.Selection selection = ItemSelectors.selection(a, "item");
+                            Endpoint from = endpoint(a, "from_", true);
+                            Endpoint to = endpoint(a, "to_", true);
+                            return new TransferItemsTask(
+                                    selection.candidates(),
+                                    a.has("count") && !a.get("count").isJsonNull()
+                                            ? a.get("count").getAsInt()
+                                            : 2304,
+                                    a.has("keep") && !a.get("keep").isJsonNull()
+                                            ? a.get("keep").getAsInt()
+                                            : 0,
+                                    bool(a, "all"),
+                                    from.block(),
+                                    to.block(),
+                                    null,
+                                    null,
+                                    from.enderChest(),
+                                    to.enderChest(),
+                                    bool(a, "preview"));
+                        })
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.NEEDS_PROGRESS));
+        registry.registerTask(task(
                         "sort_chests",
                         "Sort nearby ordinary chests and barrels by item kind using real transfers: merge partial"
                                 + " stacks, move items to the deterministic group layout and report counts. Up to"
@@ -369,6 +414,15 @@ public final class StorageTools implements FeatureToolContributor {
                     false,
                     "- When an item may be in the chests here but you have not looked in them for a while, use"
                             + " check_containers before deciding to craft, mine or hunt it.",
+                    List.of(),
+                    Cost.MEDIUM);
+        }
+        if (name.equals("transfer_items")) {
+            return new ToolMeta(
+                    name,
+                    ToolGroup.STORAGE,
+                    false,
+                    "- Use transfer_items to move tags or several item kinds between two containers with an optional keep floor or preview.",
                     List.of(),
                     Cost.MEDIUM);
         }

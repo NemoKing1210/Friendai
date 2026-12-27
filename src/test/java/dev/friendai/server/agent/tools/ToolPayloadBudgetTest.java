@@ -51,14 +51,14 @@ class ToolPayloadBudgetTest {
     /** News that needs no work: the event floor, nothing more. */
     static final int LIGHT_TURN_TOOLS = 48;
 
-    static final int LIGHT_TURN_BYTES = 35_000;
+    static final int LIGHT_TURN_BYTES = 37_000;
     /**
      * A repair keeps its planning prerequisites, but its schema floor omits place-book and storage groups; those
      * remain one request_tools call away and the planner keeps its full recovery scope.
      */
-    static final int RECOVERY_TOOLS = 80;
+    static final int RECOVERY_TOOLS = 85;
 
-    static final int RECOVERY_BYTES = 70_000;
+    static final int RECOVERY_BYTES = 74_000;
     /** Prompt bytes the per-tool guidance adds to the system prompt on an ordinary action turn. */
     static final int ACTION_NOTES = 6_900;
 

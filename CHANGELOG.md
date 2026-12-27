@@ -7,6 +7,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- `fell_trees` clears every eligible tree inside a box or radius in one queued job while preserving protected and out-of-area trees and reporting unloaded areas.
+- `fill_blocks` fills, hollows, outlines or replaces an inclusive box with one carried block in one job, and `light_area` accepts target coordinates and any carried light block up to 64 lights.
+- `transfer_items` moves tags or item lists between containers with an optional keep floor and a preview mode; `farm` accepts a `crops` list, and composter/egg chores accept wider bounded counts and radii.
 - `find_blocks` and `find_trees` can search a named place or box, page beyond ten results, and `find_blocks` takes several block ids or tags; `known_resources` honours its limit up to 20 and accepts a point or box, and `survey_area` can be centred on coordinates.
 - Tools now share one documented target (`self`, `me`, `place:<name>`, `x y z`), item selector and count convention through a common contract helper.
 - `obtain_item`, `obtain_items`, `plan_obtain` and `craft_item` accept item `#tag`s and an `alternatives` list, choosing carried stock first and reporting the concrete item, with counts up to 1024 and up to 16 batch targets.

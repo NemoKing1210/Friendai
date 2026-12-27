@@ -348,6 +348,7 @@ public final class ToolCatalog {
                 ToolGroup.GATHERING,
                 Cost.HIGH,
                 "fell_tree",
+                "fell_trees",
                 "mine_blocks",
                 "mine_block_at",
                 "excavate",
@@ -370,6 +371,7 @@ public final class ToolCatalog {
                 "light_area",
                 "clear_area",
                 "prepare_foundation",
+                "fill_blocks",
                 "build_cobblestone_generator");
         group(
                 metas,
@@ -381,7 +383,8 @@ public final class ToolCatalog {
                 "check_containers",
                 "sweep_structure_containers",
                 "loot_containers",
-                "deposit_items");
+                "deposit_items",
+                "transfer_items");
         hint(
                 metas,
                 "check_containers",
@@ -573,6 +576,15 @@ public final class ToolCatalog {
                 "- To chop a tree, call find_trees when the kind or the exact tree is unclear, then fell_tree. It climbs the trunk once and cuts the tree from the crown down, so the logs fall to the foot. limit takes the top N logs and leaves the trunk standing; it is a cap, not a shortcut. Pass collect:false only when speed matters more than the drops.\n"
                         + "- A named block id may also match a log building; pass structures:false to refuse one. A tag or no type never touches a building.\n"
                         + "- Chopping, mining and a tree search start around you: near is not needed when nobody is named. near \"me\" is only the player's own position. When the player points at a tree or a block, pass the coordinates they mean, not a moved search origin.");
+        hint(
+                metas,
+                "fell_trees",
+                "- Use fell_trees to clear several trees inside a named box or radius in one queued job; protected blocks and out-of-area trees stay intact.");
+        hint(metas, "fill_blocks", "- Use fill_blocks to lay a floor, wall or shell in one job from carried blocks.");
+        hint(
+                metas,
+                "transfer_items",
+                "- Use transfer_items to move tags or several item kinds between two containers with an optional keep floor or preview.");
         hint(
                 metas,
                 "mine_blocks",

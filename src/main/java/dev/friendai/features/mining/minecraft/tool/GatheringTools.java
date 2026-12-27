@@ -9,11 +9,13 @@ import dev.friendai.entity.CompanionEntity;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
+import dev.friendai.features.inventory.minecraft.tool.ToolContract;
 import dev.friendai.features.mining.minecraft.mining.BlockFilter;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
 import dev.friendai.features.mining.minecraft.task.AssignedFellTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeSearchTask;
 import dev.friendai.features.mining.minecraft.task.FellTreeTask;
+import dev.friendai.features.mining.minecraft.task.FellTreesTask;
 import dev.friendai.features.mining.minecraft.task.MineBlockAtTask;
 import dev.friendai.features.mining.minecraft.task.MineBlocksCheckpoints;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
@@ -164,6 +166,25 @@ public final class GatheringTools implements FeatureToolContributor {
                 // A felling re-finds the same trunk and skips logs already gone, so a restart cannot fell twice.
                 .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE)
                 .withCheckpoint("fell_tree", TreeCheckpoints::fell));
+        registry.registerTask(task(
+                        "fell_trees",
+                        "Clear all eligible standing trees inside an inclusive box or radius from one queued job, using "
+                                + "the normal felling, protection, drop and checkpoint path. Protected blocks, out-of-area "
+                                + "trees and unloaded cells are left intact and reported.",
+                        ToolContract.targetSchema(ToolContract.boxSchema(SchemaBuilder.object()))
+                                .string("type", "Optional log block id or #tag (default #minecraft:logs)")
+                                .integer("radius", "When box is absent: radius around the target", 1, 64)
+                                .bool("collect", "Pick up the drops afterwards; default follows the server setting")
+                                .integer(
+                                        "limit",
+                                        "Cut at most this many logs per tree; omit to fell whole trees",
+                                        1,
+                                        256)
+                                .build(),
+                        (c, a) -> createFellTreesTask(c, a),
+                        (c, caller, a) -> createFellTreesTask(c, a),
+                        TaskToolDefinition.QueueTraits.DEFAULT)
+                .withRestartPolicy(TaskToolDefinition.RestartPolicy.REPEATABLE));
         JsonObject excludeItem = new JsonObject();
         excludeItem.addProperty("type", "string");
         registry.registerTask(task(
@@ -378,6 +399,40 @@ public final class GatheringTools implements FeatureToolContributor {
     /** The search composition this instance was built with; {@link BlockSearchTaskFactory#NONE} disables it. */
     BlockSearchTaskFactory blockSearchFactory() {
         return blockSearch;
+    }
+
+    private static FellTreesTask createFellTreesTask(CompanionEntity c, JsonObject a) {
+        JsonObject normalized = ToolContract.normalizeTarget(a);
+        ToolContract.Box box = ToolContract.parseBox(a);
+        if (box == null) {
+            BlockPos center = normalized.has("x") && normalized.has("y") && normalized.has("z")
+                    ? new BlockPos(
+                            normalized.get("x").getAsInt(),
+                            normalized.get("y").getAsInt(),
+                            normalized.get("z").getAsInt())
+                    : c.blockPosition();
+            int r = normalized.has("radius") ? normalized.get("radius").getAsInt() : 16;
+            box = new ToolContract.Box(
+                    center.getX() - r,
+                    center.getY() - 8,
+                    center.getZ() - r,
+                    center.getX() + r,
+                    center.getY() + 24,
+                    center.getZ() + r);
+        }
+        BlockMatcher type = normalized.has("type") && !normalized.get("type").isJsonNull()
+                ? BlockMatcher.parse(normalized.get("type").getAsString())
+                        .orElseThrow(() -> new IllegalArgumentException("unknown block or tag: "
+                                + normalized.get("type").getAsString()))
+                : null;
+        boolean collect =
+                normalized.has("collect") && !normalized.get("collect").isJsonNull()
+                        ? normalized.get("collect").getAsBoolean()
+                        : true;
+        int limit = normalized.has("limit") && !normalized.get("limit").isJsonNull()
+                ? normalized.get("limit").getAsInt()
+                : 0;
+        return new FellTreesTask(box, type, collect, limit);
     }
 
     private Task createFellTask(CompanionEntity c, Caller caller, JsonObject a) {
@@ -707,6 +762,8 @@ public final class GatheringTools implements FeatureToolContributor {
                 "- To chop a tree, call find_trees when the kind or the exact tree is unclear, then fell_tree. It climbs the trunk once and cuts the tree from the crown down, so the logs fall to the foot. limit takes the top N logs and leaves the trunk standing; it is a cap, not a shortcut. Pass collect:false only when speed matters more than the drops.\n"
                         + "- A named block id may also match a log building; pass structures:false to refuse one. A tag or no type never touches a building.\n"
                         + "- Chopping, mining and a tree search start around you: near is not needed when nobody is named. near \"me\" is only the player's own position. When the player points at a tree or a block, pass the coordinates they mean, not a moved search origin.";
+            case "fell_trees" ->
+                "- Use fell_trees to clear several trees inside a named box or radius in one queued job; protected blocks and out-of-area trees stay intact.";
             case "mine_blocks" ->
                 "- Use mine_blocks for a kind of block (ore, stone, a named log type); use fell_tree when the player asks for a tree.\n"
                         + "- When the player names no number (\"pick the flowers\", \"clear this sand away\", \"take the bushes\"), they mean all of them here: call mine_blocks with all_nearby:true and count 64, never count 1.\n"

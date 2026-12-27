@@ -137,6 +137,14 @@ public final class ToolContract {
         }
     }
 
+    /** A schema array item for one item selector: an item id or #tag. */
+    public static JsonObject selectorItemSchema() {
+        JsonObject item = new JsonObject();
+        item.addProperty("type", "string");
+        item.addProperty("description", "Item id or #tag");
+        return item;
+    }
+
     /** Parses a JSON argument that may be an object or a JSON-encoded object string. */
     public static JsonObject objectArg(JsonObject args, String name) {
         if (!args.has(name) || args.get(name).isJsonNull()) return null;

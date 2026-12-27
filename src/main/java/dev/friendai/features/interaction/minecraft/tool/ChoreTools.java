@@ -54,7 +54,7 @@ public final class ChoreTools implements FeatureToolContributor {
                         .integer("x", "Composter X coordinate")
                         .integer("y", "Composter Y coordinate")
                         .integer("z", "Composter Z coordinate")
-                        .integer("count", "Maximum items to feed", 1, 32)
+                        .integer("count", "Maximum items to feed", 1, 256)
                         .build(),
                 (c, a) -> new ComposterTask(
                         optionalPos(a), a.has("count") ? a.get("count").getAsInt() : 32)));
@@ -188,7 +188,7 @@ public final class ChoreTools implements FeatureToolContributor {
                 "collect_eggs",
                 "Collect real laid egg item entities around the companion, bounded by free inventory room.",
                 SchemaBuilder.object()
-                        .integer("radius", "Search radius in blocks", 1, 16)
+                        .integer("radius", "Search radius in blocks", 1, 32)
                         .build(),
                 (c, a) -> new CollectEggsTask(a.has("radius") ? a.get("radius").getAsInt() : 8)));
         registry.registerTask(task(

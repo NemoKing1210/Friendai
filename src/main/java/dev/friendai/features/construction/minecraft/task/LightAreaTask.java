@@ -16,20 +16,22 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.LightLayer;
-import net.minecraft.world.level.block.Blocks;
 
 /** Places torches from the inventory in dark spots around where the task started. */
 public final class LightAreaTask implements Task {
-    public static final int MAX_TORCHES = 16;
+    public static final int MAX_TORCHES = 64;
     public static final int DARK_BELOW = 8;
     public static final int WAIT_TICKS = 5;
     /** Cells one tick may inspect while looking for the next dark spot, so a wide area never stalls one tick. */
     public static final int SCAN_CELLS_PER_TICK = 512;
 
     private final int radius;
-    private final ItemMatcher torch = ItemMatcher.parse("minecraft:torch").orElseThrow();
+    private final ItemMatcher torch;
+    private final BlockPos requestedOrigin;
+    private final int maxLights;
     private final List<BlockPos> placed = new ArrayList<>();
     private final Set<BlockPos> skipped = new HashSet<>();
     private BlockPos origin;
@@ -45,7 +47,14 @@ public final class LightAreaTask implements Task {
     private double scanBestDistance;
 
     public LightAreaTask(int radius) {
+        this(radius, null, ItemMatcher.parse("minecraft:torch").orElseThrow(), MAX_TORCHES);
+    }
+
+    public LightAreaTask(int radius, BlockPos requestedOrigin, ItemMatcher light, int maxLights) {
         this.radius = Math.clamp(radius, 1, 16);
+        this.requestedOrigin = requestedOrigin;
+        this.torch = light;
+        this.maxLights = Math.clamp(maxLights, 1, MAX_TORCHES);
     }
 
     @Override
@@ -59,7 +68,7 @@ public final class LightAreaTask implements Task {
     @Override
     public TaskStatus tick(TaskContext c) {
         if (origin == null) {
-            origin = c.companion().blockPosition();
+            origin = requestedOrigin != null ? requestedOrigin : c.companion().blockPosition();
         }
         if (waitTicks > 0) {
             waitTicks--;
@@ -86,8 +95,8 @@ public final class LightAreaTask implements Task {
                     : "placed " + placed.size() + " torches; no dark spots left within " + radius + " blocks";
             return TaskStatus.SUCCESS;
         }
-        if (placed.size() >= MAX_TORCHES) {
-            summary = "placed " + MAX_TORCHES + " torches (the maximum for one task)";
+        if (placed.size() >= maxLights) {
+            summary = "placed " + maxLights + " lights (the maximum for one task)";
             return TaskStatus.SUCCESS;
         }
         if (torchesHeld(c.companion()) == 0) {
@@ -127,10 +136,11 @@ public final class LightAreaTask implements Task {
             return placed.isEmpty() ? TaskStatus.FAILED : TaskStatus.SUCCESS;
         }
         companion.hands().place(taken, spot.below(), Direction.UP);
-        if (c.level().getBlockState(spot).is(Blocks.TORCH)) {
-            placed.add(spot);
-        } else {
+        if (!(taken.getItem() instanceof BlockItem placedBlock)
+                || !c.level().getBlockState(spot).is(placedBlock.getBlock())) {
             skipped.add(spot);
+        } else {
+            placed.add(spot);
         }
         approach = null;
         spot = null;
