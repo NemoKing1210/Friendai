@@ -23,7 +23,7 @@ public final class NeedsAssessor {
 
     private NeedsAssessor() {}
 
-    public static List<Need> assess(AutonomyFacts f, FreeTime state, AutonomySettings s) {
+    public static List<Need> assess(AutonomyFacts f, FreeTime state, FreeTimeSettings s) {
         return candidates(f, s).stream()
                 .filter(need -> !isBlocked(f, state, need.kind()))
                 .sorted(Comparator.comparingInt(Need::urgency)
@@ -33,11 +33,11 @@ public final class NeedsAssessor {
                 .toList();
     }
 
-    static boolean hasCoolingNeed(AutonomyFacts f, FreeTime state, AutonomySettings s) {
+    static boolean hasCoolingNeed(AutonomyFacts f, FreeTime state, FreeTimeSettings s) {
         return candidates(f, s).stream().anyMatch(need -> isBlocked(f, state, need.kind()));
     }
 
-    private static List<Need> candidates(AutonomyFacts f, AutonomySettings s) {
+    private static List<Need> candidates(AutonomyFacts f, FreeTimeSettings s) {
         List<Need> needs = new ArrayList<>();
         if (f.health() * 10 < f.maxHealth() * 4) {
             needs.add(new Need(
@@ -201,7 +201,10 @@ public final class NeedsAssessor {
                     "only " + f.count(StockKind.TORCHES) + " torches; craft more from coal"));
         }
         boolean storageLacking = f.storageHere().isEmpty() || f.storageFreeSlots() == 0;
-        if (s.allowBuilding() && home.isPresent() && storageLacking) {
+        if (s.allowBuilding()
+                && home.isPresent()
+                && storageLacking
+                && f.homeBuildBlocker().isEmpty()) {
             needs.add(new Need(
                     NeedKind.STORAGE,
                     37,

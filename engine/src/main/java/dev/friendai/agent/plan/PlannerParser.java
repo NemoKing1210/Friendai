@@ -20,7 +20,7 @@ public final class PlannerParser {
     /** The compact planner reply bound: roughly 3,200 output tokens / 12,000 characters. */
     static final int MAX_REPLY_TOKENS = 3200;
 
-    static final int MAX_REPLY_CHARS = 12_288;
+    static final int MAX_REPLY_CHARS = 12_000;
     static final int MAX_COMPACT_ACTIONS = 8;
     private static final Gson STRICT =
             new GsonBuilder().setStrictness(Strictness.STRICT).create();

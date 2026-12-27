@@ -43,13 +43,13 @@ public final class AutonomyBounds {
             travelLimitBlocks = Math.max(0, travelLimitBlocks);
         }
 
-        public static Policy from(AutonomySettings settings) {
+        public static Policy from(FreeTimeSettings settings) {
             if (settings == null) return new Policy(List.of(), List.of(), List.of(), 0);
             return new Policy(
                     settings.approvedBuildPlaces(),
                     settings.approvedGatherPlaces(),
                     settings.approvedMinePlaces(),
-                    settings.freeTimeTravelLimitBlocks());
+                    settings.travelLimitBlocks());
         }
 
         public boolean restricted() {
@@ -114,6 +114,12 @@ public final class AutonomyBounds {
             return WorkKind.MINING;
         }
         return WorkKind.NONE;
+    }
+
+    /** Whether the place is named (by its name or an alias) in the owner's approved list for this tool's work kind. */
+    public static boolean approvedPlace(Policy policy, Place place, String tool) {
+        if (policy == null || place == null) return false;
+        return named(place, Set.copyOf(policy.placesFor(workKind(tool))));
     }
 
     /**

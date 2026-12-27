@@ -156,7 +156,11 @@ public final class ResourceTools implements FeatureToolContributor {
                 SchemaBuilder.object()
                         .string("resource", "Block id, block tag such as #minecraft:ores, or item id")
                         .integer("max_distance", "Maximum straight-line distance in blocks", 1, MAX_DISTANCE)
-                        .integer("limit", "Requested maximum sites; model results are capped at three", 1, 20)
+                        .integer("limit", "Requested maximum sites (1-20)", 1, 20)
+                        .integer("x", "Original seat X")
+                        .integer("y", "Original seat Y")
+                        .integer("z", "Original seat Z")
+                        .string("box", "Optional inclusive box \"x1,y1,z1,x2,y2,z2\" filtering results")
                         .bool("include_stale", "Include stale and depleted historical sites (default true)")
                         .required("resource")
                         .build(),
@@ -430,13 +434,18 @@ public final class ResourceTools implements FeatureToolContributor {
         if (!resolution.executable() && resolution.reason().startsWith("unknown"))
             return ToolResult.error(resolution.reason());
         int limit =
-                args.has("limit") ? Math.max(1, Math.min(3, args.get("limit").getAsInt())) : DEFAULT_LIMIT;
+                args.has("limit") ? Math.max(1, Math.min(20, args.get("limit").getAsInt())) : DEFAULT_LIMIT;
         int maxDistance = args.has("max_distance")
                 ? Math.max(1, Math.min(MAX_DISTANCE, args.get("max_distance").getAsInt()))
                 : MAX_DISTANCE;
         boolean includeStale =
                 !args.has("include_stale") || args.get("include_stale").getAsBoolean();
-        var origin = companion.blockPosition();
+        var origin = args.has("x") && args.has("y") && args.has("z")
+                ? new BlockPos(
+                        args.get("x").getAsInt(),
+                        args.get("y").getAsInt(),
+                        args.get("z").getAsInt())
+                : companion.blockPosition();
         var book = context(companion).ownerKnowledge();
         ResourceQuery.Request request = new ResourceQuery.Request(
                 resolution.blockIds(),
@@ -447,6 +456,16 @@ public final class ResourceTools implements FeatureToolContributor {
                 includeStale);
         long now = level.getServer().overworld().getGameTime();
         var results = ResourceQuery.find(book, request, now);
+        dev.friendai.features.inventory.minecraft.tool.ToolContract.Box filter =
+                dev.friendai.features.inventory.minecraft.tool.ToolContract.parseBox(args);
+        if (filter != null) {
+            results = results.stream()
+                    .filter(result -> {
+                        var rep = result.site().representative();
+                        return filter.contains(rep.x(), rep.y(), rep.z());
+                    })
+                    .toList();
+        }
         JsonObject response = new JsonObject();
         response.addProperty("resource", resource);
         response.addProperty("scope", level.dimension().identifier().toString());

@@ -1,6 +1,6 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.List;
 import java.util.Set;
 
@@ -90,8 +90,8 @@ public final class ShiftPolicy {
     public static Decision decide(ShiftInputs in, ShiftBudget budget) {
         FreeTime state = in.state();
         AutonomyFacts f = in.facts();
-        AutonomySettings s = in.settings();
-        if (!state.on() || !s.enabled() || in.ceiling() == Autonomy.PASSIVE) {
+        FreeTimeSettings s = in.settings();
+        if (!state.on() || !s.enabled() || in.ceiling() == Initiative.PASSIVE) {
             return new None(WaitReason.DISABLED);
         }
         Shift shift = state.shift();

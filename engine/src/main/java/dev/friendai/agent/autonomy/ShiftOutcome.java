@@ -18,7 +18,7 @@ public final class ShiftOutcome {
      * @param diagnosis the recovery advisor's line for a failure, or empty
      */
     public static Result of(
-            Shift shift, boolean success, String summary, String diagnosis, long nowMillis, AutonomySettings s) {
+            Shift shift, boolean success, String summary, String diagnosis, long nowMillis, FreeTimeSettings s) {
         return of(shift, success, summary, diagnosis, nowMillis, s, ShiftStopWhen.DONE);
     }
 
@@ -29,7 +29,7 @@ public final class ShiftOutcome {
             String summary,
             String diagnosis,
             long nowMillis,
-            AutonomySettings s,
+            FreeTimeSettings s,
             ShiftStopWhen stopWhen) {
         String text = summary == null ? "" : summary;
         ShiftRecord record =
@@ -55,7 +55,7 @@ public final class ShiftOutcome {
     }
 
     /** A timeout and an execution failure both wait before repeating the same need. */
-    public static long retryAt(long nowMillis, AutonomySettings s) {
+    public static long retryAt(long nowMillis, FreeTimeSettings s) {
         return nowMillis + Math.max(1, s.failCooldownMin()) * 60_000L;
     }
 }

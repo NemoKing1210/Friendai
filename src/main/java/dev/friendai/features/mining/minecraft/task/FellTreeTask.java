@@ -110,7 +110,6 @@ public final class FellTreeTask implements Task {
 
     private final TreeFinder.TreeInfo tree;
     private final BlockMatcher matcher;
-    private final int limit;
     private final boolean collect;
     private final String label;
     /** The log item this felling produces, so only its own drops are recorded; set at start. */
@@ -190,13 +189,13 @@ public final class FellTreeTask implements Task {
     private boolean replanted;
 
     /**
-     * @param limit how many logs to cut at most, crown first; 0 means the whole tree
+     * @param ignoredLimit accepted for older callers and saved checkpoints; a started tree is always felled whole so
+     *     no upper trunk with its leaves is left behind
      * @param collect whether to walk around picking the drops up afterwards; drops at the feet are always taken
      */
-    public FellTreeTask(TreeFinder.TreeInfo tree, BlockMatcher matcher, int limit, boolean collect) {
+    public FellTreeTask(TreeFinder.TreeInfo tree, BlockMatcher matcher, int ignoredLimit, boolean collect) {
         this.tree = tree;
         this.matcher = matcher;
-        this.limit = limit;
         this.collect = collect;
         this.remaining = new LinkedHashSet<>(tree.logs());
         this.known = new HashSet<>(tree.logs());
@@ -232,12 +231,12 @@ public final class FellTreeTask implements Task {
     FellTreeTask(
             TreeFinder.TreeInfo tree,
             BlockMatcher matcher,
-            int limit,
+            int ignoredLimit,
             boolean collect,
             int cutCount,
             Set<BlockPos> remaining,
             int total) {
-        this(tree, matcher, limit, collect);
+        this(tree, matcher, ignoredLimit, collect);
         this.remaining.clear();
         this.remaining.addAll(remaining);
         this.known.addAll(remaining);
@@ -273,7 +272,7 @@ public final class FellTreeTask implements Task {
             TreeCell feet = cell(c.companion().blockPosition());
             List<TreeCell> planningLogs = sample(usable, 64);
             int baseY = usable.stream().mapToInt(TreeCell::y).min().orElse(feet.y());
-            estimate.plan = FellPlanner.plan(planningLogs, feet, 0, groundLookup(c, baseY));
+            estimate.plan = FellPlanner.plan(planningLogs, feet, groundLookup(c, baseY));
             estimate.scaffold = new Scaffold(c.companion());
             int available = estimate.scaffold.available(c);
             FellPlan.Climb viable = estimate.plan.climbs().stream()
@@ -342,7 +341,7 @@ public final class FellTreeTask implements Task {
     }
 
     int limit() {
-        return limit;
+        return 0;
     }
 
     boolean collect() {
@@ -401,7 +400,6 @@ public final class FellTreeTask implements Task {
         plan = FellPlanner.plan(
                 usable.stream().map(FellTreeTask::cell).toList(),
                 new TreeCell(feet.getX(), feet.getY(), feet.getZ()),
-                limit,
                 groundLookup(c, baseY));
         if (plan.climbs().isEmpty()) {
             refuse("there is no clear side to climb the " + label + " tree at " + coords(tree.base()));
@@ -901,9 +899,6 @@ public final class FellTreeTask implements Task {
         }
         left.sort(Comparator.comparingInt(BlockPos::getY));
         for (BlockPos target : left) {
-            if (limit > 0 && cutCount >= limit) {
-                break;
-            }
             if (breaker == null) {
                 supportRetry = false;
                 breaking = blockerFirst(c, target);
@@ -957,10 +952,6 @@ public final class FellTreeTask implements Task {
                     blacklist.put(aimed, "out of sight");
                 }
             }
-        }
-        if (limit > 0 && cutCount >= limit) {
-            return finish(
-                    c, resultStatus(cutCount), "felled " + cutCount + " of " + total + " " + label + " logs (limit)");
         }
         if (settleTicks < RESCUE_SETTLE_TICKS) {
             settleTicks++;

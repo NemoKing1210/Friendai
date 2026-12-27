@@ -6,7 +6,6 @@ import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.AutonomousWork;
 import dev.friendai.agent.autonomy.AutonomyBounds;
 import dev.friendai.agent.autonomy.AutonomyFacts;
-import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.AwaySummary;
 import dev.friendai.agent.autonomy.DevelopmentPlan;
 import dev.friendai.agent.autonomy.Executor;
@@ -14,6 +13,7 @@ import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimePriority;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.autonomy.FreeTimeStatus;
 import dev.friendai.agent.autonomy.FreeTimeText;
 import dev.friendai.agent.autonomy.IdleStartPolicy;
@@ -40,7 +40,7 @@ import dev.friendai.agent.plan.PlannerScope;
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.agent.route.PlanningPolicy;
 import dev.friendai.agent.tools.ToolGroup;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -160,6 +160,10 @@ public final class FreeTimeDriver {
     private final Map<BodyKey, Integer> planEpoch = new HashMap<>();
 
     private final AutonomyFactsBuilder facts = new AutonomyFactsBuilder();
+    /** Owner-wide place probe shared by siblings deciding in the same idle pass. */
+    private record CachedCrewFacts(DevelopmentFactsBuilder.CrewFacts facts, long atMillis) {}
+
+    private final Map<UUID, CachedCrewFacts> crewFacts = new HashMap<>();
     /** Each body keeps its own director allowance and backoff: one sibling's spent hour never silences another. */
     private final Map<BodyKey, ShiftBudget> budgets = new HashMap<>();
     /** A hunger cooldown observed without food, per body; another sibling's food never clears it. */
@@ -247,7 +251,7 @@ public final class FreeTimeDriver {
 
                     @Override
                     public void factsInvalidated(UUID owner) {
-                        facts.invalidate(owner);
+                        invalidateOwnerFacts(owner);
                     }
                 },
                 freeTimeService,
@@ -297,8 +301,8 @@ public final class FreeTimeDriver {
                         ServerConfig cfg = config.get();
                         return PlanAdmission.admit(
                                 service().state(owner),
-                                cfg.autonomy.toSettings(),
-                                Autonomy.parse(cfg.agent.autonomy),
+                                cfg.freeTime.toSettings(),
+                                Initiative.parse(cfg.agent.initiative),
                                 companion.owner().isPresent());
                     }
                 },
@@ -325,7 +329,7 @@ public final class FreeTimeDriver {
                         companion.companionId().orElse(null),
                         need,
                         facts.build(companion, owner, nowMillis, placeService),
-                        ShiftOutcome.retryAt(nowMillis, config.get().autonomy.toSettings())),
+                        ShiftOutcome.retryAt(nowMillis, config.get().freeTime.toSettings())),
                 new ShiftPlanRequester.Queuer() {
                     @Override
                     public FreeTimeQueueResult queueJson(
@@ -372,10 +376,10 @@ public final class FreeTimeDriver {
                 this::finishShift);
     }
 
-    /** Free time is switched off on this server ({@code autonomy.enabled} or a passive {@code agent.autonomy}). */
+    /** Free time is switched off on this server ({@code freeTime.enabled} or a passive {@code agent.initiative}). */
     public boolean disabled() {
         ServerConfig cfg = config.get();
-        return !cfg.autonomy.enabled || Autonomy.parse(cfg.agent.autonomy) == Autonomy.PASSIVE;
+        return !cfg.freeTime.enabled || Initiative.parse(cfg.agent.initiative) == Initiative.PASSIVE;
     }
 
     private FreeTimeService service() {
@@ -454,7 +458,7 @@ public final class FreeTimeDriver {
         }
         ServerConfig cfg = config.get();
         boolean online = wasOnline.getOrDefault(owner, true);
-        int perHour = online ? cfg.autonomy.maxShiftsPerHour : cfg.autonomy.offlineShiftsPerHour;
+        int perHour = online ? cfg.freeTime.maxShiftsPerHour : cfg.freeTime.offlineShiftsPerHour;
         long now = now();
         // The status line shows the busiest body's hour; each body still has its own full allowance.
         int used = 0;
@@ -480,11 +484,11 @@ public final class FreeTimeDriver {
         long now = now();
         String hint = wish == null ? "" : wish.strip();
         if (origin == FreeTime.Origin.COMMAND) {
-            ownerWideActivity.put(owner, now - config.get().autonomy.resumeAfterSec * 1000L);
+            ownerWideActivity.put(owner, now - config.get().freeTime.resumeAfterSec * 1000L);
             // The owner asking for free time is new work: it ends the stop their last order began.
             companion.executionCoordinator().releaseStopForOwnerWork();
         }
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
         brains.ensureBrain(companion); // this body's task listener reports how its plans end
         FreeTime state = service().start(owner, origin, hint, now);
         if (origin == FreeTime.Origin.COMMAND
@@ -498,7 +502,7 @@ public final class FreeTimeDriver {
     /** The owner's wish is the shift's goal: the planner drafts it directly, without a director turn. */
     private void startWishShift(CompanionEntity companion, String wish, long nowMillis) {
         UUID owner = companion.ownerUuid();
-        AutonomySettings s = config.get().autonomy.toSettings();
+        FreeTimeSettings s = config.get().freeTime.toSettings();
         AutonomyFacts f = facts.build(companion, owner, nowMillis, placeService);
         NeedKind need =
                 NeedsAssessor.kindNamed("", NeedsAssessor.assess(f, service().state(owner), s));
@@ -650,7 +654,7 @@ public final class FreeTimeDriver {
         }
         finishShift(owner, companion, shift, false, reason, stopWhen, now(), true);
         release(companion, shift, reason);
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
     }
 
     /**
@@ -793,7 +797,7 @@ public final class FreeTimeDriver {
         companion.executionCoordinator().unmarkAutonomousPlan(planId);
         long now = now();
         Shift shift = service().state(owner).shiftFor(companion.companionId().orElse(null));
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
         AutonomyFacts settledFacts = facts.build(companion, owner, now, placeService);
         updateDevelopmentBlocker(owner, companion, settledSuccess, shift, settledFacts);
         var diagnosis = success
@@ -812,7 +816,7 @@ public final class FreeTimeDriver {
                 settledSummary,
                 diagnosisLine,
                 now,
-                config.get().autonomy.toSettings(),
+                config.get().freeTime.toSettings(),
                 stopWhen);
         finishShift(
                 owner,
@@ -841,7 +845,7 @@ public final class FreeTimeDriver {
                     companion.companionId().orElse(null),
                     NeedKind.LIGHT,
                     settledFacts,
-                    ShiftOutcome.retryAt(now, config.get().autonomy.toSettings()));
+                    ShiftOutcome.retryAt(now, config.get().freeTime.toSettings()));
         }
         CompanionId body = companion.companionId().orElse(null);
         if (settledSuccess) {
@@ -890,7 +894,7 @@ public final class FreeTimeDriver {
                     false,
                     "CANCELLED");
         }
-        facts.invalidate(owner);
+        invalidateOwnerFacts(owner);
         return true;
     }
 
@@ -975,8 +979,8 @@ public final class FreeTimeDriver {
             return;
         }
         ServerConfig cfg = config.get();
-        AutonomySettings s = cfg.autonomy.toSettings();
-        Autonomy ceiling = Autonomy.parse(cfg.agent.autonomy);
+        FreeTimeSettings s = cfg.freeTime.toSettings();
+        Initiative ceiling = Initiative.parse(cfg.agent.initiative);
         FreeTimeService service = service();
         CompanionId bodyId = companion.companionId().orElse(null);
         FreeTime raw = service.state(owner);
@@ -1072,6 +1076,14 @@ public final class FreeTimeDriver {
         boolean ownerWork = runner.busyWithOther()
                 || runner.queue().jobs().stream()
                         .anyMatch(job -> !JobQueue.terminal(job) && (shiftPlan == 0 || job.planId() != shiftPlan));
+        if ((ownerWork || ownerGoalActive)
+                && bodyId != null
+                && service().state(owner).awaitingChoiceFor(bodyId)) {
+            // The owner's work took over: the pending director choice can no longer run and would block the
+            // recovery turn that has to repair the owner's plan.
+            clearPendingChoice(owner, bodyId);
+            state = service().state(owner).forCompanion(bodyId);
+        }
         if (!online && s.whileOffline() && runner.suspended() && !ownerWork) {
             runner.resume(); // free time may work while the owner is away; owner work stays suspended
         }
@@ -1217,6 +1229,7 @@ public final class FreeTimeDriver {
             case ShiftPolicy.None ignored -> {}
             case ShiftPolicy.WaitBudget ignored -> {}
         }
+        coordinateCrewDevelopment(owner, companion, bodyId, development, s, nowMillis);
         String waitReason = switch (decision) {
             case ShiftPolicy.None none ->
                 none.reason() == ShiftPolicy.WaitReason.ACTIVE_SHIFT
@@ -1316,11 +1329,18 @@ public final class FreeTimeDriver {
                 || !service()
                         .state(owner)
                         .awaitingChoiceFor(companion.companionId().orElse(null))
-                || !drives(owner, companion, now())) {
+                || !drives(owner, companion, now())
+                || ownerWorkActive(companion)) {
             return Optional.empty();
         }
         return Optional.of(
                 "in free time, choose the activity with choose_activity; " + tool + " runs only as part of its plan");
+    }
+
+    /** Whether the companion's own owner work is queued or running, which outranks a pending free-time choice. */
+    private boolean ownerWorkActive(CompanionEntity companion) {
+        var runner = companion.executionCoordinator();
+        return liveOwnerGoal(companion) || runner.busyWithOther() || runner.ownerWorkQueued();
     }
 
     /** A planner request for any of this owner's companions has not answered yet. */
@@ -1402,10 +1422,10 @@ public final class FreeTimeDriver {
             CompanionId bodyId,
             FreeTime state,
             AutonomyFacts f,
-            AutonomySettings s,
+            FreeTimeSettings s,
             long nowMillis) {
         DevelopmentPlan.Facts devFacts =
-                DevelopmentFactsBuilder.build(server, placeService, companion, f, s, state.priority());
+                DevelopmentFactsBuilder.build(crewFacts(companion, owner, nowMillis), f, s, state.priority());
         Set<String> claimed = new java.util.LinkedHashSet<>();
         for (CompanionEntity other : CompanionManager.get(server).loadedForOwner(owner)) {
             if (other == companion) continue;
@@ -1432,6 +1452,19 @@ public final class FreeTimeDriver {
      * The parked note carries the facts relevant to that milestone so a later change (a placed station, granted
      * permission or changed gear) wakes it again while unrelated progress leaves it parked.
      */
+    private void invalidateOwnerFacts(UUID owner) {
+        facts.invalidate(owner);
+        crewFacts.remove(owner);
+    }
+
+    private DevelopmentFactsBuilder.CrewFacts crewFacts(CompanionEntity companion, UUID owner, long nowMillis) {
+        CachedCrewFacts cached = crewFacts.get(owner);
+        if (cached != null && cached.atMillis() == nowMillis) return cached.facts();
+        DevelopmentFactsBuilder.CrewFacts probed = DevelopmentFactsBuilder.probeCrew(server, placeService, companion);
+        crewFacts.put(owner, new CachedCrewFacts(probed, nowMillis));
+        return probed;
+    }
+
     private void updateDevelopmentBlocker(
             UUID owner, CompanionEntity companion, boolean success, Shift shift, AutonomyFacts settledFacts) {
         if (owner == null || companion == null) return;
@@ -1450,11 +1483,9 @@ public final class FreeTimeDriver {
             return;
         }
         DevelopmentPlan.Facts devFacts = DevelopmentFactsBuilder.build(
-                server,
-                placeService,
-                companion,
+                crewFacts(companion, owner, settledFacts.nowMillis()),
                 settledFacts,
-                config.get().autonomy.toSettings(),
+                config.get().freeTime.toSettings(),
                 state.priority());
         DevelopmentPlan.Milestone milestone = DevelopmentPlan.milestone(development.milestoneId(), devFacts);
         if (shift == null || milestone == null || shift.need() != milestone.need()) return;
@@ -1503,13 +1534,18 @@ public final class FreeTimeDriver {
         var attemptHistory = developmentObjectiveAttempts.get(owner);
         int attempts = attemptHistory != null && attemptHistory.key().equals(key) ? attemptHistory.attempts() : 0;
         if (attempts >= MAX_DEVELOPMENT_ATTEMPTS) return;
+        List<CompanionEntity> free = new ArrayList<>();
+        for (CompanionEntity body : crew) {
+            if (freeForObjective(body)) free.add(body);
+        }
+        if (free.isEmpty()) return;
         String itemMatcherLabel = dev.friendai.task.inventory.ItemMatcher.parse(
                         development.milestone().targetItem())
                 .map(dev.friendai.task.inventory.ItemMatcher::label)
                 .orElse(development.milestone().targetItem());
         CompanionEntity supplier = null;
         int bestCarried = -1;
-        for (CompanionEntity body : crew) {
+        for (CompanionEntity body : free) {
             int carried = 0;
             for (int slot = 0; slot < body.inventory().getContainerSize(); slot++) {
                 ItemStack stack = body.inventory().getItem(slot);
@@ -1526,14 +1562,23 @@ public final class FreeTimeDriver {
                 supplier = body;
             }
         }
+        if (supplier == null) supplier = free.getFirst();
         CompanionEntity builder = null;
-        for (CompanionEntity body : crew) {
+        for (CompanionEntity body : free) {
             if (body != supplier) {
                 builder = body;
                 break;
             }
         }
-        if (supplier == null || builder == null) return;
+        if (builder == null) {
+            for (CompanionEntity body : crew) {
+                if (body != supplier) {
+                    builder = body;
+                    break;
+                }
+            }
+        }
+        if (builder == null) return;
         String supplierName = supplier.getName().getString();
         String builderName = builder.getName().getString();
         var craftArgs = new JsonObject();
@@ -1593,9 +1638,125 @@ public final class FreeTimeDriver {
     }
 
     /**
+     * Lets the owner's leader keep idle crew busy while the leader works on a development milestone: each free
+     * same-dimension sibling resolves its own unclaimed milestone and receives a normal free-time shift and planner
+     * request at once, so the crew advances different parts of the base in parallel instead of the leader acting alone.
+     * Paused, stopped, busy, cooling or already-shifting bodies are skipped, and only the leader may enlist the crew.
+     */
+    private void coordinateCrewDevelopment(
+            UUID owner,
+            CompanionEntity leader,
+            CompanionId leaderId,
+            DevelopmentPlan.Resolution development,
+            FreeTimeSettings settings,
+            long nowMillis) {
+        if (leaderId == null
+                || development == null
+                || development.milestone() == null
+                || disabled()
+                || !settings.enabled()
+                || Initiative.parse(config.get().agent.initiative) == Initiative.PASSIVE) {
+            return;
+        }
+        var manager = CompanionManager.get(server);
+        if (!leaderId.equals(manager.roster().roster().primaryId(owner).orElse(null))) return;
+        FreeTime fresh = service().state(owner);
+        if (!fresh.on()) return;
+        Shift leaderShift = fresh.shiftFor(leaderId);
+        if (leaderShift == null || ShiftPolicy.cancelsRunningShift(leaderShift.need())) return;
+        List<CompanionEntity> crew = manager.loadedForOwner(owner);
+        if (crew.size() < 2) return;
+        if (!leader.owner().isPresent() && !settings.whileOffline()) return;
+        int minutes = settings.shiftMinutes();
+        for (CompanionEntity other : crew) {
+            if (other == leader) continue;
+            CompanionId otherId = other.companionId().orElse(null);
+            if (otherId == null
+                    || !other.isAlive()
+                    || other.isRemoved()
+                    || other.level() != leader.level()
+                    || other.getTarget() != null) {
+                continue;
+            }
+            var runner = other.executionCoordinator();
+            if (runner.paused()
+                    || runner.suspended()
+                    || runner.stoppedByOrder()
+                    || !runner.holdReason().isEmpty()
+                    || runner.hasWork()
+                    || !runner.queue().jobs().isEmpty()
+                    || !runner.queue().plans().isEmpty()
+                    || fresh.shiftFor(otherId) != null
+                    || fresh.awaitingChoiceFor(otherId)
+                    || planningInFlight(owner, otherId)
+                    || liveOwnerGoal(other)) {
+                continue;
+            }
+            if (PlanAdmission.admit(
+                            fresh.forCompanion(otherId),
+                            settings,
+                            Initiative.parse(config.get().agent.initiative),
+                            other.owner().isPresent())
+                    instanceof PlanAdmission.Refused) {
+                continue;
+            }
+            AutonomyFacts otherFacts = facts.build(other, owner, nowMillis, placeService);
+            DevelopmentPlan.Resolution otherDevelopment =
+                    resolveDevelopment(other, owner, otherId, fresh, otherFacts, settings, nowMillis);
+            if (otherDevelopment == null || otherDevelopment.milestone() == null) continue;
+            Long until =
+                    fresh.cooldownFor(otherId).get(otherDevelopment.milestone().need());
+            if (until != null && until > nowMillis) continue;
+            DevelopmentPlan.State previous = fresh.developmentFor(otherId);
+            if (!java.util.Objects.equals(previous, otherDevelopment.state())) {
+                fresh = service().setDevelopment(owner, otherId, otherDevelopment.state());
+                brains.logFreeTime(FreeTimeLogEvents.development(
+                        owner,
+                        other.getUUID(),
+                        brains.logSession(other),
+                        0L,
+                        DevelopmentPlan.goal(otherDevelopment.milestone().id()),
+                        otherDevelopment.nextStep(),
+                        otherDevelopment.blocker(),
+                        otherDevelopment.completed()));
+            }
+            Shift created = service()
+                    .beginShift(
+                            owner,
+                            otherId,
+                            DevelopmentPlan.goal(otherDevelopment.milestone().id()),
+                            otherDevelopment.milestone().criteria(),
+                            "crew development with " + leader.getName().getString() + ": "
+                                    + DevelopmentPlan.goal(
+                                            development.milestone().id()),
+                            otherDevelopment.milestone().need(),
+                            false,
+                            nowMillis,
+                            nowMillis + minutes * 60_000L)
+                    .shiftFor(otherId);
+            if (created == null) continue;
+            brains.ensureBrain(other);
+            requestPlan(owner, other, created.id(), minutes, false);
+        }
+    }
+
+    /** Whether a companion is free to receive a new autonomous objective branch right now. */
+    private static boolean freeForObjective(CompanionEntity body) {
+        if (body == null || !body.isAlive() || body.isRemoved() || body.getTarget() != null) return false;
+        var runner = body.executionCoordinator();
+        return !runner.paused()
+                && !runner.suspended()
+                && !runner.stoppedByOrder()
+                && runner.holdReason().isEmpty()
+                && !runner.hasWork()
+                && runner.queue().jobs().isEmpty()
+                && runner.queue().plans().isEmpty();
+    }
+
+    /**
      * Deterministic free, supported, usable cells near the remembered base for one milestone's target block. Cells
      * inside owner places are skipped unless the owner approved that place for autonomous construction, and every
-     * candidate respects the live autonomy travel and approved-place bounds before the objective is generated.
+     * candidate respects the live free-time travel and approved-place bounds before the objective is generated.
      */
     private List<BlockPos> developmentPlacementSpots(
             CompanionEntity companion, DevelopmentPlan.Milestone milestone, int wanted) {
@@ -1623,7 +1784,7 @@ public final class FreeTimeDriver {
                 || block == Blocks.BLAST_FURNACE
                 || block == Blocks.STONECUTTER;
         boolean storage = block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST || block == Blocks.BARREL;
-        var policy = AutonomyBounds.Policy.from(config.get().autonomy.toSettings());
+        var policy = AutonomyBounds.Policy.from(config.get().freeTime.toSettings());
         var player = server.getPlayerList().getPlayer(owner);
         List<BlockPos> candidates = new ArrayList<>();
         for (int dx = -6; dx <= 6; dx++) {
@@ -1705,7 +1866,7 @@ public final class FreeTimeDriver {
             CompanionEntity companion,
             FreeTime state,
             AutonomyFacts f,
-            AutonomySettings s,
+            FreeTimeSettings s,
             DevelopmentPlan.Resolution development) {
         if (!state.wish().isBlank()) return Optional.empty();
         if (!(companion.level() instanceof net.minecraft.server.level.ServerLevel level)) return Optional.empty();
@@ -1791,7 +1952,7 @@ public final class FreeTimeDriver {
         return Optional.empty();
     }
 
-    private static Map<String, Integer> usableInventory(CompanionEntity companion, AutonomySettings s) {
+    private static Map<String, Integer> usableInventory(CompanionEntity companion, FreeTimeSettings s) {
         Map<String, Integer> held = new LinkedHashMap<>();
         var inv = companion.inventory();
         for (int slot = 0; slot < inv.getContainerSize(); slot++) {
@@ -1807,7 +1968,7 @@ public final class FreeTimeDriver {
     }
 
     private static boolean hasUsableFuel(
-            CompanionEntity companion, Map<String, Integer> inventory, AutonomySettings s) {
+            CompanionEntity companion, Map<String, Integer> inventory, FreeTimeSettings s) {
         var inv = companion.inventory();
         for (int slot = 0; slot < inv.getContainerSize(); slot++) {
             ItemStack stack = inv.getItem(slot);
@@ -1822,7 +1983,7 @@ public final class FreeTimeDriver {
     void askDirector(UUID owner, CompanionEntity companion, AutonomyFacts f, long nowMillis) {
         CompanionId companionId = companion.companionId().orElseThrow();
         FreeTime state = service().state(owner).forCompanion(companionId);
-        AutonomySettings s = config.get().autonomy.toSettings();
+        FreeTimeSettings s = config.get().freeTime.toSettings();
         List<String> agenda = FreeTimePriority.orderNeeds(NeedsAssessor.assess(f, state, s), state.priority()).stream()
                 .map(need -> "- " + need.kind().name() + ": " + need.text() + " (urgency " + need.urgency() + ")")
                 .toList();
@@ -1830,6 +1991,19 @@ public final class FreeTimeDriver {
         awaitingSince.put(new BodyKey(owner, companionId), nowMillis);
         budget(owner, companionId).record(nowMillis);
         DevelopmentPlan.State development = state.developmentFor(companionId);
+        String developmentLine = DevelopmentPlan.promptLine(development);
+        if (development != null && development.active()) {
+            try {
+                DevelopmentPlan.Facts devFacts =
+                        DevelopmentFactsBuilder.build(crewFacts(companion, owner, nowMillis), f, s, state.priority());
+                String roadmap = DevelopmentPlan.roadmapLine(devFacts, development);
+                if (!roadmap.isEmpty()) {
+                    developmentLine = developmentLine.isBlank() ? roadmap : developmentLine + "\n" + roadmap;
+                }
+            } catch (RuntimeException unavailable) {
+                // A missing facility probe leaves the single active milestone line instead of failing the turn.
+            }
+        }
         brains.post(
                 owner,
                 companion.companionId().orElseThrow(),
@@ -1839,7 +2013,7 @@ public final class FreeTimeDriver {
                         FreeTimeText.recent(state),
                         state.lessons(),
                         state.wish(),
-                        DevelopmentPlan.promptLine(development),
+                        developmentLine,
                         state.priority().active() ? state.priority().label() : ""));
     }
 
@@ -1882,9 +2056,14 @@ public final class FreeTimeDriver {
         }
         Optional<String> refused = refusalToStart(companion, false, List.of());
         if (refused.isPresent()) {
+            if ("the owner's work comes first".equals(refused.get())
+                    || "the owner paused the work".equals(refused.get())
+                    || "the owner stopped the work".equals(refused.get())) {
+                clearPendingChoice(owner, requester);
+            }
             return ToolResult.error(refused.get());
         }
-        AutonomySettings s = config.get().autonomy.toSettings();
+        FreeTimeSettings s = config.get().freeTime.toSettings();
         int length = Math.max(3, Math.min(minutes, s.shiftMinutes()));
         AutonomyFacts f = facts.build(companion, owner, now, placeService);
         List<Need> agenda = NeedsAssessor.assess(f, bodyState, s);
@@ -1949,7 +2128,7 @@ public final class FreeTimeDriver {
             CompanionEntity companion,
             Need need,
             Optional<List<ReflexStep>> steps,
-            AutonomySettings s,
+            FreeTimeSettings s,
             long nowMillis,
             boolean ownerGoalActive) {
         return reflexQueue.template(owner, companion, need, steps, s, nowMillis, ownerGoalActive);
@@ -1962,7 +2141,7 @@ public final class FreeTimeDriver {
             UUID owner,
             CompanionEntity companion,
             AutonomyFacts f,
-            AutonomySettings s,
+            FreeTimeSettings s,
             long nowMillis,
             boolean ownerGoalActive) {
         return reflexQueue.firstTemplate(owner, companion, f, s, nowMillis, ownerGoalActive);
@@ -2002,7 +2181,7 @@ public final class FreeTimeDriver {
         args.addProperty("priority", -10);
         args.addProperty("on_failure", "stop_plan");
         args.addProperty("time_limit_min", minutes);
-        // The shift and the autonomy mark are recorded inside the enqueue, before its first job can start: a first
+        // The shift and the free-time mark are recorded inside the enqueue, before its first job can start: a first
         // step whose factory refuses synchronously then settles this shift instead of reaching the owner as a plan
         // nobody owns, which would trigger a recovery turn and leave the shift reporting a vanished plan.
         ToolResult result = QueueTools.addPlan(
@@ -2047,7 +2226,7 @@ public final class FreeTimeDriver {
 
     /**
      * The tools this free-time enqueue must refuse. The permanent rails always apply; while
-     * {@code autonomy.allowBuilding} is off every building tool joins them, read at enqueue time so a proposal drafted
+     * {@code freeTime.allowBuilding} is off every building tool joins them, read at enqueue time so a proposal drafted
      * before the setting changed is refused here rather than run.
      */
     private java.util.Set<String> deniedForFreeTime(Map<String, TaskToolDefinition> tools) {
@@ -2058,7 +2237,7 @@ public final class FreeTimeDriver {
             if (definition.queueTraits().builds()) building.add(name);
         });
         return AutonomousWork.denied(
-                DENIED, PlannerScope.buildingTools(groups, building), config.get().autonomy.allowBuilding);
+                DENIED, PlannerScope.buildingTools(groups, building), config.get().freeTime.allowBuilding);
     }
 
     void onOwnerLeft(UUID owner) {
@@ -2126,7 +2305,7 @@ public final class FreeTimeDriver {
     boolean quietAllows(UUID owner, CompanionEntity companion, long nowMillis) {
         BodyKey key = new BodyKey(owner, companion.companionId().orElse(null));
         return nowMillis - lastOwnerActivity(owner, key, nowMillis)
-                >= config.get().autonomy.toSettings().resumeAfterSec() * 1000L;
+                >= config.get().freeTime.toSettings().resumeAfterSec() * 1000L;
     }
 
     /**
@@ -2141,12 +2320,12 @@ public final class FreeTimeDriver {
             boolean online,
             long nowMillis) {
         FreeTime state = service().state(owner);
-        AutonomySettings s = config.get().autonomy.toSettings();
+        FreeTimeSettings s = config.get().freeTime.toSettings();
         var runner = companion.executionCoordinator();
         if (state.on()
                 || !s.enabled()
                 || !s.idleStart()
-                || Autonomy.parse(config.get().agent.autonomy) == Autonomy.PASSIVE) {
+                || Initiative.parse(config.get().agent.initiative) == Initiative.PASSIVE) {
             return -1;
         }
         if (ownerGoalActive
@@ -2175,8 +2354,8 @@ public final class FreeTimeDriver {
         FreeTime current = service().state(owner);
         CompanionId body = companion.companionId().orElse(null);
         if (!current.on() || current.shiftFor(body) != null) return false;
-        AutonomySettings s = config.get().autonomy.toSettings();
-        Autonomy ceiling = Autonomy.parse(config.get().agent.autonomy);
+        FreeTimeSettings s = config.get().freeTime.toSettings();
+        Initiative ceiling = Initiative.parse(config.get().agent.initiative);
         if (PlanAdmission.admit(current, s, ceiling, companion.owner().isPresent()) instanceof PlanAdmission.Refused) {
             return false;
         }

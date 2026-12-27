@@ -10,7 +10,7 @@ import java.util.Set;
 /**
  * What a companion keeps when it unloads at storage, the way a player keeps a hotbar: every carried tool (so a spare
  * pickaxe is not left in the chest), enough food, a few cheap blocks for bridging, and whatever the server lists in
- * {@code autonomy.keepItems}. Pure: the caller describes the bag as {@link Slot}s.
+ * {@code freeTime.keepItems}. Pure: the caller describes the bag as {@link Slot}s.
  */
 public final class KeepPolicy {
     public static final int FOOD_POINTS = 20;

@@ -3,7 +3,7 @@ package dev.friendai.agent.eval;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.friendai.agent.turn.AgentSettings;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.List;
 
 /**
@@ -115,9 +115,9 @@ public record Scenario(
                 null);
     }
 
-    /** The autonomy ceiling, parsed from the same case-insensitive words the server config accepts. */
-    public Autonomy autonomyLevel() {
-        return Autonomy.parse(autonomy);
+    /** The initiative level, parsed from the same case-insensitive words the server config accepts. */
+    public Initiative initiativeLevel() {
+        return Initiative.parse(autonomy);
     }
 
     /** The effective prompt budget: the fixture's value, or the shipped default when it does not name one. */

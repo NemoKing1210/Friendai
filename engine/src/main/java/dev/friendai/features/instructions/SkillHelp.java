@@ -1,7 +1,6 @@
 package dev.friendai.features.instructions;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 /** The authoring checklist from the shipped procedure plus limits generated from constants and config. */
 public final class SkillHelp {
@@ -28,9 +27,7 @@ public final class SkillHelp {
                 + " characters each. Plain text only: no code fences, links, addresses, shell commands or"
                 + " credentials.\n"
                 + "turnKinds: "
-                + Arrays.stream(InstructionSkill.Kind.values())
-                        .map(kind -> kind.name().toLowerCase(Locale.ROOT))
-                        .collect(Collectors.joining(", "))
+                + String.join(", ", InstructionSkill.Kind.wireNames())
                 + ".\n"
                 + "manage_skill actions: create, update (send the current expectedVersion), disable, delete. It is"
                 + " offered only after a finished goal or a failed shift.\n"

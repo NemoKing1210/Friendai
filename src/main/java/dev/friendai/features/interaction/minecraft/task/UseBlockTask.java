@@ -232,7 +232,7 @@ public final class UseBlockTask implements Task {
             return TaskStatus.FAILED;
         }
         Map<String, Integer> floors = c.autonomous()
-                ? SpendingFloors.of(c.companion().serverSettings().autonomy())
+                ? SpendingFloors.of(c.companion().serverSettings().freeTime())
                 : Map.of();
         int perItem = FuelPolicy.burnTicks(level, pos, prototype);
         long wantedTicks = (long) prototype.getMaxStackSize() * Math.max(1, perItem);

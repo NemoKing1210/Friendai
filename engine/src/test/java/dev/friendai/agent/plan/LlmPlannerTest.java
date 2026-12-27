@@ -508,7 +508,7 @@ class LlmPlannerTest {
     }
 
     @Test
-    void aTruncatedReplyIsFinalWithTheTypedReasonAndNoCutTextIsResent() {
+    void aTruncatedReplyGetsOneCompactCorrectiveSendWithoutTheCutText() throws Exception {
         ScriptedGateway scripted = new ScriptedGateway();
         List<LlmPlanner.Event> events = new ArrayList<>();
         LlmPlanner truncating = new LlmPlanner(() -> scripted, text -> text, 30, 12, 8192, 49152, 2, events::add);
@@ -517,16 +517,45 @@ class LlmPlannerTest {
                 cut, List.of(), StopReason.MAX_TOKENS, new dev.friendai.agent.llm.model.Usage(100, 3200)));
         scripted.enqueue(FakeGateway.text(GOOD));
 
+        PlanProposal proposal = truncating.propose(input()).get(5, TimeUnit.SECONDS);
+
+        assertEquals("r", proposal.rationale());
+        assertEquals(2, scripted.jsonRequests.size(), "one compact corrective send follows the cut reply");
+        String corrective = scripted.jsonRequests.get(1).getLast().text();
+        assertTrue(corrective.contains("cut at the output token limit"), corrective);
+        assertTrue(corrective.contains("smaller compact JSON object"), corrective);
+        assertTrue(
+                scripted.jsonRequests.get(1).stream()
+                        .noneMatch(message -> message.text().contains("\"cut\"")),
+                "the partial cut text is not sent back");
+        assertEquals("repair", events.getFirst().disposition());
+        assertEquals(PlanFailure.Code.TRUNCATED, events.getFirst().failure().code());
+        assertEquals("validated", events.getLast().disposition());
+    }
+
+    @Test
+    void aSecondTruncatedReplyIsFinal() {
+        ScriptedGateway scripted = new ScriptedGateway();
+        List<LlmPlanner.Event> events = new ArrayList<>();
+        LlmPlanner truncating = new LlmPlanner(() -> scripted, text -> text, 30, 12, 8192, 49152, 2, events::add);
+        String cut = "{\"rationale\":\"cut\",\"steps\":[{\"tool\":\"jump\"}";
+        for (int i = 0; i < 2; i++) {
+            scripted.enqueue(new LlmResponse(
+                    cut, List.of(), StopReason.MAX_TOKENS, new dev.friendai.agent.llm.model.Usage(100, 3200)));
+        }
+
         ExecutionException error = assertThrows(
                 ExecutionException.class, () -> truncating.propose(input()).get(5, TimeUnit.SECONDS));
 
         PlanFailure failure = ((PlannerException) error.getCause()).failure();
         assertEquals(PlanFailure.Code.TRUNCATED, failure.code());
-        assertEquals(1, scripted.jsonRequests.size(), "a cut reply is not asked again");
-        assertEquals(1, events.size(), "the truncation closes the consultation once: " + events);
-        assertEquals("given up", events.getFirst().disposition());
-        assertEquals(PlanFailure.Code.TRUNCATED, events.getFirst().failure().code());
-        assertEquals(cut, events.getFirst().reply().substring(0, cut.length()));
+        assertEquals(2, scripted.jsonRequests.size(), "at most one compact retry, then final");
+        LlmPlanner.Event terminal = events.stream()
+                .filter(event -> "given up".equals(event.disposition()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(PlanFailure.Code.TRUNCATED, terminal.failure().code());
+        assertEquals(cut, terminal.reply().substring(0, cut.length()));
     }
 
     @Test

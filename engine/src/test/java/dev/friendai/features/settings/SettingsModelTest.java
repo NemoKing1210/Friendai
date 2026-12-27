@@ -113,7 +113,7 @@ class SettingsModelTest {
                 "friendai.config.model",
                 "friendai.config.companion.name",
                 "friendai.config.voice.tts.volume",
-                "friendai.config.autonomy.enabled")) {
+                "friendai.config.free_time.enabled")) {
             assertTrue(SettingsModel.show(key, false), key);
         }
     }
@@ -134,7 +134,7 @@ class SettingsModelTest {
                                     "world",
                                     "trading",
                                     "resources",
-                                    "autonomy",
+                                    "free_time",
                                     "memory",
                                     "mining",
                                     "display",
@@ -157,7 +157,7 @@ class SettingsModelTest {
                         "world",
                         "trading",
                         "resources",
-                        "autonomy",
+                        "free_time",
                         "memory",
                         "mining",
                         "display",

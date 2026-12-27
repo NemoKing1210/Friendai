@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 /** The free-time rails: no player attacks, no owner-following, no owner-item moves or command execution. */
 class FreeTimeRailsTest {
-    private static final AutonomySettings S = AutonomySettings.DEFAULTS;
+    private static final FreeTimeSettings S = FreeTimeSettings.DEFAULTS;
 
     @Test
     void theDenyListCoversPlayerHarmAndOwnerMoves() {

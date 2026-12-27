@@ -6,7 +6,37 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+- Companions now prepare better gear on their own: substantial gathering compares every affordable higher tool tier and crafts the faster one when it wins on total time, armor arriving in the bag is worn within a second, and the planner is shown which tool or armor upgrades it can craft from usable carried stock so it can prepare before long or dangerous work; small jobs and protected stock stay untouched.
+- An autonomous companion now starts its own free-time work after at most two minutes idle instead of asking you what to do next, and its free-time planning receives a bounded development roadmap of the next several milestones so it chooses work that advances the chain rather than one isolated task; when free time is disabled or idle start is off it still only asks.
+- Base supply routing now plans category-matched deliveries across a primary warehouse and fallback while keeping protected stock floors, and teammate help matching chooses a spare or affordable crafted tool without promising reserved stock or repeating an offer.
+- Named bases now support larger territories up to 512 blocks, renamed and expanded bases with overlap checks, an assigned manager, bounded land-use zones, outpost routes, and pause/resume activity controls with travel limits; autonomous work enforces the base zones and pauses.
+- `fell_trees` clears every eligible tree inside a box or radius in one queued job while preserving protected and out-of-area trees and reporting unloaded areas.
+- `fill_blocks` fills, hollows, outlines or replaces an inclusive box with one carried block in one job, and `light_area` accepts target coordinates and any carried light block up to 64 lights.
+- `transfer_items` moves tags or item lists between containers with an optional keep floor and a preview mode; `farm` accepts a `crops` list, and composter/egg chores accept wider bounded counts and radii.
+- `find_blocks` and `find_trees` can search a named place or box, page beyond ten results, and `find_blocks` takes several block ids or tags; `known_resources` honours its limit up to 20 and accepts a point or box, and `survey_area` can be centred on coordinates.
+- Tools now share one documented target (`self`, `me`, `place:<name>`, `x y z`), item selector and count convention through a common contract helper.
+- `obtain_item`, `obtain_items`, `plan_obtain` and `craft_item` accept item `#tag`s and an `alternatives` list, choosing carried stock first and reporting the concrete item, with counts up to 1024 and up to 16 batch targets.
+- `excavate` accepts a `block` or `#tag` filter with up to eight `exclude` entries, so a mixed area can be mined while the other blocks stay intact; `mine_blocks` now mines up to 1024 blocks in one job and points larger regions to `excavate`.
+
+### Changed
+- Your leader companion now keeps idle teammates working with it: the crew tools are always available on a clear work order, `assign_task` reaches any idle teammate of yours in the same dimension even far away, free time starts idle siblings on their own separate base-development milestones while the leader works, and shared building chains prefer free helpers instead of busy ones.
+- The companion's settings now use two clearly separate names: **Initiative** decides how much it starts between your orders, and **Free time** holds the controls for its own shifts; `config/friendai-server.json` renames `agent.autonomy` to `agent.initiative`, the `autonomy` section to `freeTime`, and `freeTimeTravelLimitBlocks` to `travelLimitBlocks`, while existing files upgrade automatically and keep every chosen value.
+- Ordinary and recovery turns now send a smaller tool schema payload: queue edit, validation and patch tools reuse one compact node shape, and recovery starts without place-book, resource and storage schemas until request_tools loads them.
+- Companions now keep a planned base's landscape intact: while working on their own they no longer dig dirt, sand, stone or trees inside the base or leave holes there, take underground resources at the base's mine entrance instead of starting new pits, gather sand, dirt and rock outside the base, and always fell a tree completely so no upper trunk with leaves is left standing even when an older plan asked for a limit.
+
 ### Fixed
+- A planner reply cut off at the output token limit now gets one bounded smaller compact-reply retry within the same deadline instead of always failing to the template, and the parser's 12,000-character bound matches the planner prompt.
+- remember_place now says the stored radius and the 64-block maximum in its description and result, so a base asked to be larger than 64 blocks is remembered and reported as 64 blocks rather than a larger area.
+- manage_skill now lists the exact allowed turn kinds in its schema and error message, so a procedure update with turnKinds is accepted without retries.
+- Queue plans now document the exact closed condition fields and required repeat shape in their schema and plan_help, and name the fell_tree type argument, so model-written repeats and conditions are accepted on the first try.
+- A newly queued repeat or condition that waits on time_elapsed now starts its clock when queued instead of treating earlier queue time as already elapsed, so valid future waits are admitted.
+- The once-per-second idle companion pass is now split into small slices across server ticks and shares one base-facility probe per owner, removing a periodic server tick spike.
+- Repairing a failed gather or craft step now keeps that step after its new prerequisites when later steps still need what it supplies, so a delivery cannot run before the item exists.
+- When the owner's work starts while free time is waiting for an activity choice, the stale choice is withdrawn so the recovery turn can repair the owner's plan, and choose_activity is not offered while that work is queued.
+- Free time no longer plans a storage chest or workshop station inside a protected home place: the goal waits with a concrete blocker unless the home is an approved build place, and free-time placement inside a protected place is refused before queueing.
+- An autonomous search inside a protected place now stops once with a place-protection reason instead of planning digs it cannot make and retrying them as unreachable.
+- A companion that confirmed a remembered resource site now gathers from it instead of revisiting the same site and aborting the order.
 - Followers can now select a promoted leader without a false cycle refusal, a dismissed named target no longer leaves a companion waiting in place, and leader-role followers built through different paths regroup together.
 - Stopping a shared objective now cancels its in-flight handovers without moving any items, and a restored owner-ordered objective dispatches once its owner joins.
 - Owner agreements now understand negated project wood choices, comma or parenthesized chest coordinates, and spoken dimensions such as the Nether.
@@ -23,6 +53,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Building an item sorter now takes its two matching test items and one overflow test item from the companion's carried stock instead of creating them, failing before feeding when the stock is short.
 - Choosing a per-companion follow target in the companion menu now reaches the server and takes effect, and changing the follow switch on one companion no longer clears the follow targets of its siblings.
 - Ending free time with "come back" now returns the companion to following its owner even when it had a different follow target.
+- A companion brought back by auto-respawn or a later summon now returns with full health and hunger instead of the food it died at.
 
 ### Added
 - An occupied base workshop or storage room can now be renovated: the preview lists cells to remove, containers that must move and their eligible replacement storage, and the route that stays usable; contents move through ordinary container interactions before only verified empty sources are removed.
@@ -38,7 +69,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ### Changed
 - Shared observations, sorter verification and storage upkeep now avoid repeated per-tick scans, and storage upkeep skips destinations that cannot accept the moved item.
 
-## [0.499.0] - 2026-12-27
+## [0.507.0] - 2026-12-27
 
 ### Added
 - Before digging for deep ore, the companion makes a stone sword if it lacks a usable weapon and prepares torches when it can get the ingredients nearby.

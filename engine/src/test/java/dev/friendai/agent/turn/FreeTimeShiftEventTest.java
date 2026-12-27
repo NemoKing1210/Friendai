@@ -49,6 +49,7 @@ class FreeTimeShiftEventTest {
     void promptLineListsAgendaAndAsksForOneCall() {
         String line = event().toPromptLine();
         assertTrue(line.startsWith("[event] free time: you decide what to do next."), line);
+        assertTrue(line.contains("Think several steps ahead"), line);
         assertTrue(line.contains("Agenda:\n- GEAR: gear for stage STONE"), line);
         assertTrue(line.contains("Development: stage STONE"), line);
         assertTrue(line.contains("Recent shifts:\n- chop wood: ok, 16 logs"), line);
@@ -136,7 +137,7 @@ class FreeTimeShiftEventTest {
         ManualScheduler scheduler = new ManualScheduler();
         CompanionBrain brain = brain(gateway, tools, scheduler, false);
         brain.setAgentSettings(
-                () -> new AgentSettings(true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, PlannerMode.AUTO));
+                () -> new AgentSettings(true, AgentSettings.Initiative.ASSISTIVE, 3, 30, 0, 20, PlannerMode.AUTO));
         JsonObject args = new JsonObject();
         args.addProperty("group", "autonomy");
         gateway.enqueue(calls("", new ToolCall("r1", "request_tools", args, args.toString(), null)));

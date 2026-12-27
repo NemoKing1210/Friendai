@@ -20,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -112,6 +113,19 @@ public class CompanionEntityTests {
         h.assertTrue(player.getUUID().equals(b.ownerUuid()), "owner not restored");
         h.assertTrue(b.inventory().countItem(Items.OAK_LOG) == 5, "inventory not restored");
         h.succeed();
+    }
+
+    @GameTest
+    public void carriedArmorIsWornWithoutAnOrder(GameTestHelper h) {
+        ServerPlayer player = mockPlayerHere(h);
+        CompanionEntity companion =
+                CompanionManager.get(h.getLevel().getServer()).summon(player);
+        companion.inventory().addItem(new ItemStack(Items.IRON_CHESTPLATE));
+
+        h.succeedWhen(() -> h.assertTrue(
+                companion.getItemBySlot(EquipmentSlot.CHEST).is(Items.IRON_CHESTPLATE),
+                "a crafted or received armor piece should be worn automatically, got "
+                        + companion.getItemBySlot(EquipmentSlot.CHEST)));
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)

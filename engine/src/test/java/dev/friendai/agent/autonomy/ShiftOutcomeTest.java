@@ -8,7 +8,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ShiftOutcomeTest {
-    private static final AutonomySettings S = AutonomySettings.DEFAULTS;
+    private static final FreeTimeSettings S = FreeTimeSettings.DEFAULTS;
     private static final Shift SHIFT = new Shift(4, "mine iron", List.of(), "", 9, 0, 0, false, NeedKind.GEAR);
 
     @Test

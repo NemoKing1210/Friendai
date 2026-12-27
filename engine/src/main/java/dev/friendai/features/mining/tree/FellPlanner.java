@@ -44,17 +44,16 @@ public final class FellPlanner {
     /**
      * @param input every log of the tree, in any order
      * @param stand the cell the companion stands in; its height is the ground when it is below the trunk's base
-     * @param limit how many logs to cut at most; {@code 0} for the whole tree
      */
-    public static FellPlan plan(List<TreeCell> input, TreeCell stand, int limit) {
-        return plan(input, stand, limit, STAND_AT_NEAR);
+    public static FellPlan plan(List<TreeCell> input, TreeCell stand) {
+        return plan(input, stand, STAND_AT_NEAR);
     }
 
     /**
      * @param ground the feet cell each candidate column can stand in, so a tree whose base stands above the
      *               companion is climbed from the column's own ground instead of the companion's height
      */
-    public static FellPlan plan(List<TreeCell> input, TreeCell stand, int limit, ColumnGround ground) {
+    public static FellPlan plan(List<TreeCell> input, TreeCell stand, ColumnGround ground) {
         List<TreeCell> logs = input.stream().distinct().sorted().toList();
         if (logs.isEmpty()) {
             return new FellPlan(List.of(), List.of(), 0, 0);
@@ -67,7 +66,7 @@ public final class FellPlanner {
         for (TreeCell candidate : candidateColumns(logs, baseY, groundFeetY, stand)) {
             int feetY = ground.feetY(candidate.x(), candidate.z(), groundFeetY);
             TreeCell column = new TreeCell(candidate.x(), feetY, candidate.z());
-            Built built = build(logs, column, topY, baseY, limit);
+            Built built = build(logs, column, topY, baseY);
             if (built != null) {
                 usable.add(built);
             }
@@ -89,7 +88,7 @@ public final class FellPlanner {
      * Builds one climb, or returns null when the column cannot be used: a log stands in the band the companion would
      * climb through, so the scaffold would have to grow through the trunk or a branch.
      */
-    private static Built build(List<TreeCell> logs, TreeCell column, int topY, int baseY, int limit) {
+    private static Built build(List<TreeCell> logs, TreeCell column, int topY, int baseY) {
         int groundFeetY = column.y();
         Set<TreeCell> unreachable = new LinkedHashSet<>();
         int climbFeet = groundFeetY;
@@ -139,25 +138,7 @@ public final class FellPlanner {
         if (!current.isEmpty()) {
             stages.add(new FellPlan.Stage(currentFeet, current));
         }
-        return new Built(new FellPlan.Climb(column, groundFeetY, capped(stages, limit)), unreachable.size());
-    }
-
-    /** The cut stops after {@code limit} logs; the stages below the cut disappear with it. */
-    private static List<FellPlan.Stage> capped(List<FellPlan.Stage> stages, int limit) {
-        if (limit <= 0) {
-            return stages;
-        }
-        List<FellPlan.Stage> limited = new ArrayList<>();
-        int left = limit;
-        for (FellPlan.Stage stage : stages) {
-            if (left <= 0) {
-                break;
-            }
-            int take = Math.min(left, stage.logs().size());
-            limited.add(new FellPlan.Stage(stage.feetY(), stage.logs().subList(0, take)));
-            left -= take;
-        }
-        return limited;
+        return new Built(new FellPlan.Climb(column, groundFeetY, stages), unreachable.size());
     }
 
     /** One layer, nearest log first, so the near face of a 2x2 trunk is removed before the far one. */

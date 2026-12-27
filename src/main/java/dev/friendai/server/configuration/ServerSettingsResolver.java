@@ -64,7 +64,7 @@ public final class ServerSettingsResolver {
                 pathing,
                 breakList,
                 placeList,
-                config.autonomy.toSettings(),
+                config.freeTime.toSettings(),
                 trading,
                 config.places.autoMineMinBlocks,
                 mining,

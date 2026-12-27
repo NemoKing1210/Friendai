@@ -5,13 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ShiftPolicyTest {
-    private static final AutonomySettings S = AutonomySettings.DEFAULTS;
+    private static final FreeTimeSettings S = FreeTimeSettings.DEFAULTS;
     private static final long QUIET = Facts.NOW - 120_000;
 
     private static FreeTime on() {
@@ -36,7 +36,7 @@ class ShiftPolicyTest {
 
     private static ShiftInputs in(FreeTime state, Facts facts) {
         return new ShiftInputs(
-                state, facts.build(), S, Autonomy.ASSISTIVE, false, true, false, false, false, QUIET, false);
+                state, facts.build(), S, Initiative.ASSISTIVE, false, true, false, false, false, QUIET, false);
     }
 
     private static ShiftPolicy.Decision decide(ShiftInputs in) {
@@ -51,15 +51,15 @@ class ShiftPolicyTest {
     @Test
     void passiveCeilingIsNone() {
         var in = new ShiftInputs(
-                on(), Facts.base().build(), S, Autonomy.PASSIVE, false, true, false, false, false, QUIET, false);
+                on(), Facts.base().build(), S, Initiative.PASSIVE, false, true, false, false, false, QUIET, false);
         assertInstanceOf(ShiftPolicy.None.class, decide(in));
     }
 
     @Test
     void disabledIsNone() {
-        var off = new AutonomySettings(false, true, 5, 60, true, 20, 6, 2, 10, true, true, List.of());
+        var off = new FreeTimeSettings(false, true, 5, 60, true, 20, 6, 2, 10, true, true, List.of());
         var in = new ShiftInputs(
-                on(), Facts.base().build(), off, Autonomy.ASSISTIVE, false, true, false, false, false, QUIET, false);
+                on(), Facts.base().build(), off, Initiative.ASSISTIVE, false, true, false, false, false, QUIET, false);
         assertInstanceOf(ShiftPolicy.None.class, decide(in));
     }
 
@@ -69,7 +69,7 @@ class ShiftPolicyTest {
                 withShift(false, NeedKind.GEAR),
                 Facts.base().build(),
                 S,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 false,
                 false,
@@ -86,7 +86,7 @@ class ShiftPolicyTest {
                 withShift(false, NeedKind.GEAR),
                 Facts.base().build(),
                 S,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 false,
                 true,
@@ -130,21 +130,21 @@ class ShiftPolicyTest {
     @Test
     void ownerWorkWaits() {
         var in = new ShiftInputs(
-                on(), Facts.base().build(), S, Autonomy.ASSISTIVE, false, true, false, true, false, QUIET, false);
+                on(), Facts.base().build(), S, Initiative.ASSISTIVE, false, true, false, true, false, QUIET, false);
         assertInstanceOf(ShiftPolicy.None.class, decide(in));
     }
 
     @Test
     void activeOwnerGoalBlocksShifts() {
         var in = new ShiftInputs(
-                on(), Facts.base().build(), S, Autonomy.ASSISTIVE, true, true, false, false, false, QUIET, false);
+                on(), Facts.base().build(), S, Initiative.ASSISTIVE, true, true, false, false, false, QUIET, false);
         assertInstanceOf(ShiftPolicy.None.class, decide(in));
     }
 
     @Test
     void thinkingOrAwaitingOrCombatWaits() {
         var thinking = new ShiftInputs(
-                on(), Facts.base().build(), S, Autonomy.ASSISTIVE, false, true, false, false, true, QUIET, false);
+                on(), Facts.base().build(), S, Initiative.ASSISTIVE, false, true, false, false, true, QUIET, false);
         assertInstanceOf(ShiftPolicy.None.class, decide(thinking));
         var awaiting = new FreeTime(
                 true, FreeTime.Origin.COMMAND, "", 0, null, true, 1, List.of(), List.of(), Map.of(), List.of());
@@ -158,7 +158,7 @@ class ShiftPolicyTest {
                 on(),
                 Facts.base().build(),
                 S,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 true,
                 false,
@@ -171,7 +171,7 @@ class ShiftPolicyTest {
                 on(),
                 Facts.base().build(),
                 S,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 true,
                 false,
@@ -188,7 +188,7 @@ class ShiftPolicyTest {
                 withShift(false, NeedKind.GEAR),
                 Facts.base().build(),
                 S,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 true,
                 false,
@@ -204,7 +204,7 @@ class ShiftPolicyTest {
         Facts facts = Facts.base().freeSlots(1).storage("s", 9).storageFreeSlots(9);
         assertInstanceOf(ShiftPolicy.Reflex.class, decide(in(on(), facts)));
         var in = new ShiftInputs(
-                on(), facts.build(), S, Autonomy.ASSISTIVE, false, true, false, false, false, QUIET, true);
+                on(), facts.build(), S, Initiative.ASSISTIVE, false, true, false, false, false, QUIET, true);
         assertInstanceOf(ShiftPolicy.None.class, decide(in));
     }
 
@@ -223,7 +223,7 @@ class ShiftPolicyTest {
                 Map.of(),
                 List.of());
         var in = new ShiftInputs(
-                expired, Facts.base().build(), S, Autonomy.ASSISTIVE, false, true, false, false, false, QUIET, false);
+                expired, Facts.base().build(), S, Initiative.ASSISTIVE, false, true, false, false, false, QUIET, false);
         assertInstanceOf(ShiftPolicy.Expired.class, decide(in));
     }
 
@@ -285,7 +285,7 @@ class ShiftPolicyTest {
 
     @Test
     void offlineWithoutPermissionIsNone() {
-        var noOffline = new AutonomySettings(true, true, 5, 60, false, 20, 6, 2, 10, true, true, List.of());
+        var noOffline = new FreeTimeSettings(true, true, 5, 60, false, 20, 6, 2, 10, true, true, List.of());
         var in = new ShiftInputs(
                 on(),
                 Facts.base()
@@ -295,7 +295,7 @@ class ShiftPolicyTest {
                         .storageFreeSlots(9)
                         .build(),
                 noOffline,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 true,
                 false,

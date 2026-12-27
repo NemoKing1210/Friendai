@@ -41,6 +41,90 @@ class DevelopmentPlanTest {
     }
 
     @Test
+    void protectedHomeDefersStorageAndWorkshopWithANonRetryingBlocker() {
+        var onlyStorage = new BaseAgenda.Facilities(true, 2, 2, 6, 2, 0, 2);
+        String blocker = "home is inside the protected place \"home\"; autonomous placement there is refused";
+        var blocked = new DevelopmentPlan.Facts(
+                onlyStorage, 2, "DIAMOND", List.of(), true, true, true, 1000L, FreeTimePriority.NONE, blocker);
+        var stored = new DevelopmentPlan.State("STORAGE", 500L, "craft and place a chest at home", "");
+        var resolution = DevelopmentPlan.resolve(blocked, stored, Set.of(), Set.of());
+        assertEquals("STORAGE", resolution.state().milestoneId());
+        assertEquals(500L, resolution.state().startedMillis());
+        assertTrue(resolution.state().nextStep().isEmpty());
+        assertEquals(blocker, resolution.blocker());
+        assertTrue(resolution.nextStep().isEmpty());
+        assertEquals(
+                blocker,
+                DevelopmentPlan.resolve(blocked, resolution.state(), Set.of(), Set.of())
+                        .blocker());
+
+        var fresh = DevelopmentPlan.resolve(blocked, null, Set.of(), Set.of());
+        assertNotNull(fresh.milestone());
+        assertEquals("STORAGE", fresh.state().milestoneId());
+        assertEquals(1000L, fresh.state().startedMillis());
+        assertEquals(blocker, fresh.blocker());
+        assertTrue(fresh.state().active());
+        var freshAgain = DevelopmentPlan.resolve(blocked, fresh.state(), Set.of(), Set.of());
+        assertEquals("STORAGE", freshAgain.state().milestoneId());
+        assertEquals(1000L, freshAgain.state().startedMillis());
+        assertEquals(blocker, freshAgain.blocker());
+
+        var workshop = new BaseAgenda.Facilities(true, 2, 2, 6, 2, 12, 0);
+        var blockedWorkshop = new DevelopmentPlan.Facts(
+                workshop, 2, "DIAMOND", List.of(), true, false, false, 1000L, FreeTimePriority.NONE, blocker);
+        var workshopResolution = DevelopmentPlan.resolve(blockedWorkshop, null, Set.of(), Set.of());
+        assertEquals(blocker, workshopResolution.blocker());
+
+        var permitted = new DevelopmentPlan.Facts(
+                onlyStorage, 2, "DIAMOND", List.of(), true, true, true, 1000L, FreeTimePriority.NONE, "");
+        var resumed = DevelopmentPlan.resolve(permitted, resolution.state(), Set.of(), Set.of());
+        assertEquals("STORAGE", resumed.state().milestoneId());
+        assertTrue(resumed.nextStep().contains("place a chest at home"), resumed.nextStep());
+    }
+
+    @Test
+    void roadmapShowsTheActiveMilestoneThenTheNextUsefulSteps() {
+        var bare = new BaseAgenda.Facilities(false, 0, 1, 0, 0, 0, 0);
+        var facts = facts(bare, 1, "WOOD", List.of("minecraft:wooden_pickaxe"), true);
+        var active = new DevelopmentPlan.State("BEDS", 500L, "place a bed", "");
+
+        var roadmap = DevelopmentPlan.roadmap(facts, active);
+
+        assertEquals("place beds for the whole crew", roadmap.getFirst(), "the active commitment comes first");
+        assertTrue(roadmap.size() <= DevelopmentPlan.MAX_ROADMAP, roadmap.toString());
+        assertEquals(roadmap.size(), Set.copyOf(roadmap).size(), "no repeated milestones: " + roadmap);
+        assertTrue(roadmap.contains("build a safe roofed shelter"), roadmap.toString());
+        assertTrue(DevelopmentPlan.roadmapLine(facts, active).startsWith("Development roadmap: "));
+        assertTrue(DevelopmentPlan.roadmapLine(facts, active).contains(" -> "));
+    }
+
+    @Test
+    void roadmapSkipsBuildingWhenConstructionIsDisabledAndHomePlacementWhenBlocked() {
+        var bare = new BaseAgenda.Facilities(false, 0, 1, 0, 0, 0, 0);
+        var noBuild = facts(bare, 1, "DIAMOND", List.of("minecraft:diamond_pickaxe"), false);
+        var roadmap = DevelopmentPlan.roadmap(noBuild, null);
+        assertFalse(roadmap.contains("build a safe roofed shelter"), roadmap.toString());
+        assertFalse(roadmap.contains("place beds for the whole crew"), roadmap.toString());
+        assertTrue(roadmap.contains("improve personal gear to DIAMOND"), roadmap.toString());
+
+        var homeFacilities = new BaseAgenda.Facilities(true, 2, 2, 6, 2, 0, 2);
+        var blockedHome = new DevelopmentPlan.Facts(
+                homeFacilities,
+                2,
+                "DIAMOND",
+                List.of(),
+                true,
+                true,
+                true,
+                1000L,
+                FreeTimePriority.NONE,
+                "home is inside the protected place \"home\"; autonomous placement there is refused");
+        assertFalse(
+                DevelopmentPlan.roadmap(blockedHome, null).contains("add storage for shared stock"),
+                "blocked home placement is not promised on the roadmap");
+    }
+
+    @Test
     void anAlreadyEquippedCompanionWithACompleteBaseHasNoMilestoneLeft() {
         var facts = facts(completeBase(), 2, "DIAMOND", List.of(), true);
         var result = DevelopmentPlan.resolve(facts, null, Set.of(), Set.of());

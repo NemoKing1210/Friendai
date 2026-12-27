@@ -297,7 +297,7 @@ public final class SocialDirector {
             }
             boolean online = companion.owner().isPresent();
             ServerPlayer player = companion.owner().orElse(null);
-            if (!online && !runtime.config().autonomy.whileOffline) {
+            if (!online && !runtime.config().freeTime.whileOffline) {
                 continue;
             }
             if (online && runtime.memory().book(owner).ownerLanguage(owner).isEmpty()) {

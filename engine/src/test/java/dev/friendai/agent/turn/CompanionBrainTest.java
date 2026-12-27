@@ -192,7 +192,7 @@ class CompanionBrainTest {
         tools.available.addAll(
                 List.of(spec("stop"), spec("stay"), spec("mine_blocks"), spec("request_tools"), spec("request_plan")));
         brain.setAgentSettings(() -> new AgentSettings(
-                routing, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
+                routing, AgentSettings.Initiative.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
     }
 
     @Test
@@ -355,7 +355,7 @@ class CompanionBrainTest {
         tools.available.clear();
         tools.available.addAll(List.of(spec("stop"), spec("mine_blocks")));
         brain.setAgentSettings(() -> new AgentSettings(
-                true, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
+                true, AgentSettings.Initiative.ASSISTIVE, 3, 30, 0, 20, dev.friendai.agent.route.PlannerMode.AUTO));
         gateway.enqueue(calls("", call("m1", "mine_blocks")));
         gateway.enqueue(text("I did not mine anything."));
 

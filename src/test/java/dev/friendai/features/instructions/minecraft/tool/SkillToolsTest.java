@@ -106,6 +106,17 @@ class SkillToolsTest {
                         .toList());
         assertEquals(0, properties.getAsJsonObject("turnKinds").get("minItems").getAsInt());
         assertEquals(6, properties.getAsJsonObject("turnKinds").get("maxItems").getAsInt());
+        assertEquals(
+                List.of("chat", "event", "planning", "free_time", "building", "combat"),
+                properties
+                        .getAsJsonObject("turnKinds")
+                        .getAsJsonObject("items")
+                        .getAsJsonArray("enum")
+                        .asList()
+                        .stream()
+                        .map(value -> value.getAsString())
+                        .toList(),
+                "turnKinds advertises the closed lowercase enum");
         assertEquals(12, properties.getAsJsonObject("triggers").get("maxItems").getAsInt());
         assertEquals(12, properties.getAsJsonObject("tags").get("maxItems").getAsInt());
     }

@@ -44,6 +44,7 @@ import dev.friendai.server.runtime.ServerRuntimeRegistry;
 import dev.friendai.task.Task;
 import dev.friendai.task.TaskExecutionPort;
 import dev.friendai.task.interact.CompanionHands;
+import dev.friendai.world.equipment.Equipment;
 import dev.friendai.world.food.EatingController;
 import dev.friendai.world.movement.Pace;
 import dev.friendai.world.movement.PassageYield;
@@ -85,6 +86,7 @@ import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -301,6 +303,8 @@ public class CompanionEntity extends PathfinderMob {
     private int petWatchTicks;
     private int orbScanTicks;
     private int automaticBedSearchTicks;
+    private int equipmentWatchTicks;
+    private int lastArmorHash;
     /** How many players have the companion's inventory window open; the runner stands still while it is above zero. */
     private int inventoryViewers;
 
@@ -485,8 +489,8 @@ public class CompanionEntity extends PathfinderMob {
                 getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE;
         return dev.friendai.agent.autonomy.DefaultActivityPolicy.shouldFollow(
                 runtime.freeTime().state(ownerUuid),
-                cfg.autonomy.toSettings(),
-                dev.friendai.agent.turn.AgentSettings.Autonomy.parse(cfg.agent.autonomy),
+                cfg.freeTime.toSettings(),
+                dev.friendai.agent.turn.AgentSettings.Initiative.parse(cfg.agent.initiative),
                 followMode(),
                 executionCoordinator.busyWithOther() || executionCoordinator.ownerWorkQueued(),
                 inCombat);
@@ -603,8 +607,8 @@ public class CompanionEntity extends PathfinderMob {
                 getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE;
         return dev.friendai.agent.autonomy.DefaultActivityPolicy.shouldFollow(
                 runtime.freeTime().state(ownerUuid),
-                cfg.autonomy.toSettings(),
-                dev.friendai.agent.turn.AgentSettings.Autonomy.parse(cfg.agent.autonomy),
+                cfg.freeTime.toSettings(),
+                dev.friendai.agent.turn.AgentSettings.Initiative.parse(cfg.agent.initiative),
                 true,
                 executionCoordinator.busyWithOther() || executionCoordinator.ownerWorkQueued(),
                 inCombat);
@@ -922,6 +926,9 @@ public class CompanionEntity extends PathfinderMob {
             if (++hungerWatchTicks % 20 == 0) {
                 hungerWatcher.tick();
             }
+            if (++equipmentWatchTicks % 20 == 0) {
+                tickAutoArmor();
+            }
             if (++stationWatchTicks % STATION_WATCH_INTERVAL == 0) {
                 fetchBackLeftStations();
             }
@@ -931,6 +938,22 @@ public class CompanionEntity extends PathfinderMob {
                         .tick(this);
             }
         }
+    }
+
+    /**
+     * Wears a strictly better carried armor piece within a second of it arriving, so crafted or received gear is used
+     * without waiting for combat or a separate equip order. An elytra being worn or an underwater head piece stays put.
+     */
+    private void tickAutoArmor() {
+        if (isUnderWater() || getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA)) {
+            return;
+        }
+        int hash = Equipment.armorHash(this);
+        if (hash == lastArmorHash) {
+            return;
+        }
+        Equipment.equipBestArmor(this);
+        lastArmorHash = Equipment.armorHash(this);
     }
 
     private void tickAutomaticBedRest(ServerLevel level) {
@@ -1670,7 +1693,7 @@ public class CompanionEntity extends PathfinderMob {
 
     /** Whether free time may let the companion work on its own; a plain flag, so features never name server types. */
     public boolean autonomyEnabled() {
-        return serverSettings().autonomy().enabled();
+        return serverSettings().freeTime().enabled();
     }
 
     /** The tier the bond has reached; loaded lazily so a body without an owner costs nothing. */
@@ -2490,10 +2513,16 @@ public class CompanionEntity extends PathfinderMob {
         return output.buildResult();
     }
 
-    /** Applies a capture from {@link #captureCarry()} to this fresh body. */
+    /**
+     * Applies a capture from {@link #captureCarry()} to this fresh body. The revived body comes back rested and
+     * fully fed rather than with the health and hunger it died at.
+     */
     public void restoreCarry(CompoundTag carry) {
         ValueInput input = TagValueInput.create(ProblemReporter.DISCARDING, level().registryAccess(), carry.copy());
         CompanionCarryCodec.read(this, input, taskPersistence());
+        hunger.reset();
+        entityData.set(DATA_FOOD, hunger.food());
+        setHealth(getMaxHealth());
     }
 
     /**

@@ -18,6 +18,7 @@ import dev.friendai.features.farming.minecraft.FarmWorkHint;
 import dev.friendai.features.farming.minecraft.task.BonemealTask;
 import dev.friendai.features.farming.minecraft.task.EstablishFarmTask;
 import dev.friendai.features.farming.minecraft.task.FarmCheckpoints;
+import dev.friendai.features.farming.minecraft.task.FarmSequenceTask;
 import dev.friendai.features.farming.minecraft.task.FarmTask;
 import dev.friendai.features.farming.minecraft.task.TendFarmTask;
 import dev.friendai.features.places.minecraft.PlaceService;
@@ -77,6 +78,12 @@ public final class FarmingTools implements FeatureToolContributor {
                                         "crop",
                                         "Seed or crop to sow on empty farmland, like minecraft:wheat_seeds, "
                                                 + "minecraft:carrot or wheat")
+                                .array(
+                                        "crops",
+                                        "Several crops to sow over the same area, one pass each in order (up to 8)",
+                                        cropItemSchema(),
+                                        1,
+                                        8)
                                 .bool("till", "Also till soil next to water; defaults to true when a crop is named")
                                 .bool(
                                         "bonemeal",
@@ -84,15 +91,28 @@ public final class FarmingTools implements FeatureToolContributor {
                                 .build(),
                         (c, a) -> {
                             Optional<Place> place = place(places, c, a);
-                            FarmTask task = new FarmTask(
-                                    center(c, a, place),
-                                    radius(a, place, 8),
-                                    crop(a, (ServerLevel) c.level()),
-                                    till(a),
-                                    flag(a, "bonemeal"));
+                            ServerLevel level = (ServerLevel) c.level();
+                            BlockPos center = center(c, a, place);
+                            int radius = radius(a, place, 8);
+                            boolean till = till(a);
+                            boolean bonemeal = flag(a, "bonemeal");
+                            boolean moving = place.isEmpty() && optionalPos(a).isEmpty();
+                            if (a.has("crops") && !a.get("crops").isJsonNull()) {
+                                List<FarmTask> passes = new java.util.ArrayList<>();
+                                for (var entry : a.getAsJsonArray("crops")) {
+                                    JsonObject one = a.deepCopy();
+                                    one.remove("crops");
+                                    one.addProperty("crop", entry.getAsString());
+                                    FarmTask pass = new FarmTask(center, radius, crop(one, level), till, bonemeal);
+                                    if (moving) pass.movingToNearestWork();
+                                    passes.add(pass);
+                                }
+                                return new FarmSequenceTask(passes);
+                            }
+                            FarmTask task = new FarmTask(center, radius, crop(a, level), till, bonemeal);
                             // Explicit coordinates and remembered places bound the work. Only an unspecified centre may
                             // follow nearby work beyond its initial radius.
-                            return place.isEmpty() && optionalPos(a).isEmpty() ? task.movingToNearestWork() : task;
+                            return moving ? task.movingToNearestWork() : task;
                         },
                         true,
                         TaskToolDefinition.QueueTraits.DEFAULT.building(),
@@ -250,7 +270,8 @@ public final class FarmingTools implements FeatureToolContributor {
     private static boolean till(JsonObject args) {
         if (args.has("till") && !args.get("till").isJsonNull())
             return args.get("till").getAsBoolean();
-        return args.has("crop") && !args.get("crop").isJsonNull();
+        return (args.has("crop") && !args.get("crop").isJsonNull())
+                || (args.has("crops") && !args.get("crops").isJsonNull());
     }
 
     private static boolean flag(JsonObject args, String name) {
@@ -279,6 +300,13 @@ public final class FarmingTools implements FeatureToolContributor {
         // guessed radius does not read as "there is no soil here".
         if (described.equals("nothing to do")) described += FarmWorkHint.nearest(context, centre, radius, till(args));
         return ToolResult.ok(described);
+    }
+
+    private static JsonObject cropItemSchema() {
+        JsonObject item = new JsonObject();
+        item.addProperty("type", "string");
+        item.addProperty("description", "Seed or crop like minecraft:wheat_seeds or wheat");
+        return item;
     }
 
     private static @Nullable Item crop(JsonObject args, ServerLevel level) {

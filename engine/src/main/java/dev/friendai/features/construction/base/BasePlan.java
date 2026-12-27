@@ -26,7 +26,122 @@ public record BasePlan(
         String trim,
         List<Facility> facilities,
         List<Corridor> corridors,
-        long revision) {
+        long revision,
+        String manager,
+        List<Zone> zones,
+        List<Route> routes,
+        ActivityPolicy activity) {
+    /** Horizontal margin around a MINE facility where autonomous mining is allowed inside its base. */
+    public static final int MINE_SITE_MARGIN = 4;
+
+    /** Activities that take natural material from the base terrain; allowed only in a zone or at the mine. */
+    public static final java.util.Set<String> PRESERVED_ACTIVITIES = java.util.Set.of("mining", "gathering");
+
+    /** One bounded land-use zone inside a base; empty allowed means preserve the area untouched. */
+    public record Zone(String name, Pos min, Pos max, java.util.Set<String> allowed) {
+        public Zone {
+            name = name == null ? "" : name.strip();
+            if (min == null || max == null) throw new IllegalArgumentException("a zone needs two corners");
+            allowed = allowed == null ? java.util.Set.of() : java.util.Set.copyOf(allowed);
+            min = new Pos(Math.min(min.x(), max.x()), Math.min(min.y(), max.y()), Math.min(min.z(), max.z()));
+            max = new Pos(Math.max(min.x(), max.x()), Math.max(min.y(), max.y()), Math.max(min.z(), max.z()));
+        }
+
+        public boolean contains(Pos pos) {
+            return pos != null
+                    && pos.x() >= min.x()
+                    && pos.x() <= max.x()
+                    && pos.y() >= min.y()
+                    && pos.y() <= max.y()
+                    && pos.z() >= min.z()
+                    && pos.z() <= max.z();
+        }
+
+        public boolean allows(String activity) {
+            return allowed.contains("*")
+                    || allowed.contains(activity == null ? "" : activity.strip().toLowerCase(Locale.ROOT));
+        }
+    }
+
+    /** One owner-approved route between base entrances with ordered bounded waypoints. */
+    public record Route(
+            String name,
+            String fromDimension,
+            Pos from,
+            String toDimension,
+            Pos to,
+            List<Pos> waypoints,
+            boolean paused) {
+        public Route {
+            name = name == null ? "" : name.strip();
+            if (fromDimension == null || fromDimension.isBlank()) fromDimension = "minecraft:overworld";
+            if (toDimension == null || toDimension.isBlank()) toDimension = fromDimension;
+            if (from == null || to == null) throw new IllegalArgumentException("a route needs two endpoints");
+            waypoints = waypoints == null ? List.of() : List.copyOf(waypoints);
+        }
+    }
+
+    /** Per-base controls for autonomous work; paused activities block new work, budget and worker limits cap it. */
+    public record ActivityPolicy(java.util.Set<String> paused, int budget, int maxWorkers, int travelLimit) {
+        public ActivityPolicy {
+            paused = paused == null ? java.util.Set.of() : java.util.Set.copyOf(paused);
+            budget = Math.max(0, budget);
+            maxWorkers = Math.max(0, maxWorkers);
+            travelLimit = Math.max(0, travelLimit);
+        }
+
+        public static ActivityPolicy defaults() {
+            return new ActivityPolicy(java.util.Set.of(), 0, 0, 0);
+        }
+
+        public boolean paused(String activity) {
+            return paused.contains(activity == null ? "" : activity.strip().toLowerCase(Locale.ROOT));
+        }
+
+        public ActivityPolicy withPaused(String activity, boolean value) {
+            java.util.Set<String> next = new java.util.LinkedHashSet<>(paused);
+            String key = activity.strip().toLowerCase(Locale.ROOT);
+            if (value) next.add(key);
+            else next.remove(key);
+            return new ActivityPolicy(next, budget, maxWorkers, travelLimit);
+        }
+    }
+
+    /** Compatibility constructor for callers that predate the territory-management fields. */
+    public BasePlan(
+            long id,
+            String name,
+            String dimension,
+            Pos anchor,
+            int radius,
+            int below,
+            int above,
+            String wood,
+            String roof,
+            String trim,
+            List<Facility> facilities,
+            List<Corridor> corridors,
+            long revision) {
+        this(
+                id,
+                name,
+                dimension,
+                anchor,
+                radius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                "",
+                List.of(),
+                List.of(),
+                ActivityPolicy.defaults());
+    }
+
     public enum FacilityKind {
         HOME,
         STORAGE,
@@ -196,7 +311,7 @@ public record BasePlan(
         name = name == null ? "" : name.strip();
         dimension = dimension == null ? "" : dimension.strip();
         anchor = anchor == null ? new Pos(0, 0, 0) : anchor;
-        radius = Math.clamp(radius, 1, 64);
+        radius = Math.clamp(radius, 1, 512);
         below = Math.max(0, below);
         above = Math.max(0, above);
         wood = wood == null || wood.isBlank() ? "oak" : wood.strip().toLowerCase(Locale.ROOT);
@@ -204,6 +319,233 @@ public record BasePlan(
         trim = trim == null || trim.isBlank() ? "oak_log" : trim.strip().toLowerCase(Locale.ROOT);
         facilities = facilities == null ? List.of() : List.copyOf(facilities);
         corridors = corridors == null ? List.of() : List.copyOf(corridors);
+        manager = manager == null ? "" : manager.strip();
+        zones = zones == null ? List.of() : List.copyOf(zones);
+        routes = routes == null ? List.of() : List.copyOf(routes);
+        activity = activity == null ? ActivityPolicy.defaults() : activity;
+    }
+
+    /** Why an activity is refused at a point by the base's zones and pause policy, or empty when allowed. */
+    public String activityRefusal(Pos pos, String activityName) {
+        if (pos == null) return "no position";
+        if (!contains(pos)) return "outside base " + name;
+        String key = activityName == null ? "" : activityName.strip().toLowerCase(Locale.ROOT);
+        if (activity.paused(key)) return key + " is paused at base " + name;
+        if (travelLimit() > 0) {
+            double distance = Math.sqrt(Math.pow(pos.x() - anchor.x(), 2) + Math.pow(pos.z() - anchor.z(), 2));
+            if (distance > travelLimit()) return "outside the base travel limit of " + travelLimit() + " blocks";
+        }
+        boolean allowedByZone = false;
+        for (Zone zone : zones) {
+            if (!zone.contains(pos)) continue;
+            if (!zone.allows(key)) return "zone " + zone.name() + " does not allow " + key;
+            allowedByZone = true;
+        }
+        if (!allowedByZone && PRESERVED_ACTIVITIES.contains(key) && !(key.equals("mining") && inMineSite(pos))) {
+            String where = mineApproach().isPresent() ? " or at the base mine" : "";
+            return "the landscape of base " + name + " is preserved; " + key + " is allowed only in an approved zone"
+                    + where + " or outside the base";
+        }
+        return "";
+    }
+
+    /** The base's mine facility, when the plan reserves one. */
+    public java.util.Optional<Facility> mineFacility() {
+        return facilities.stream().filter(f -> f.kind() == FacilityKind.MINE).findFirst();
+    }
+
+    /** Where a companion stands at the base mine entrance; empty when the plan has no mine facility. */
+    public java.util.Optional<Pos> mineApproach() {
+        return mineFacility().map(Facility::entranceApproach);
+    }
+
+    /**
+     * Whether {@code pos} lies in the base mine's work site: the MINE facility footprint expanded by
+     * {@link #MINE_SITE_MARGIN} blocks horizontally and up to two blocks above its roof. The base territory bounds
+     * the vertical band, so a shaft beneath the mine stays inside the work site for as deep as the territory reaches.
+     */
+    public boolean inMineSite(Pos pos) {
+        if (pos == null) return false;
+        for (Facility facility : facilities) {
+            if (facility.kind() != FacilityKind.MINE) continue;
+            if (pos.x() >= facility.minX() - MINE_SITE_MARGIN
+                    && pos.x() <= facility.maxX() + MINE_SITE_MARGIN
+                    && pos.z() >= facility.minZ() - MINE_SITE_MARGIN
+                    && pos.z() <= facility.maxZ() + MINE_SITE_MARGIN
+                    && pos.y() <= facility.maxY() + 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public int travelLimit() {
+        return activity.travelLimit();
+    }
+
+    public Optional<Route> route(String routeName) {
+        if (routeName == null) return Optional.empty();
+        return routes.stream()
+                .filter(r -> r.name().equalsIgnoreCase(routeName.strip()))
+                .findFirst();
+    }
+
+    public BasePlan withManager(String companion) {
+        return new BasePlan(
+                id,
+                name,
+                dimension,
+                anchor,
+                radius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                companion == null ? "" : companion.strip(),
+                zones,
+                routes,
+                activity);
+    }
+
+    public BasePlan withZone(Zone zone, boolean remove) {
+        Map<String, Zone> byName = new LinkedHashMap<>();
+        for (Zone existing : zones) byName.put(existing.name().toLowerCase(Locale.ROOT), existing);
+        String key = zone.name().toLowerCase(Locale.ROOT);
+        if (remove) byName.remove(key);
+        else byName.put(key, zone);
+        return new BasePlan(
+                id,
+                name,
+                dimension,
+                anchor,
+                radius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                manager,
+                List.copyOf(byName.values()),
+                routes,
+                activity);
+    }
+
+    public BasePlan withRoute(Route route, boolean remove) {
+        Map<String, Route> byName = new LinkedHashMap<>();
+        for (Route existing : routes) byName.put(existing.name().toLowerCase(Locale.ROOT), existing);
+        String key = route.name().toLowerCase(Locale.ROOT);
+        if (remove) byName.remove(key);
+        else byName.put(key, route);
+        return new BasePlan(
+                id,
+                name,
+                dimension,
+                anchor,
+                radius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                manager,
+                zones,
+                List.copyOf(byName.values()),
+                activity);
+    }
+
+    public BasePlan withActivity(ActivityPolicy next) {
+        return new BasePlan(
+                id,
+                name,
+                dimension,
+                anchor,
+                radius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                manager,
+                zones,
+                routes,
+                next == null ? ActivityPolicy.defaults() : next);
+    }
+
+    public BasePlan expanded(int amount) {
+        if (amount == 0) return this;
+        return new BasePlan(
+                id,
+                name,
+                dimension,
+                anchor,
+                radius + amount,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
+    }
+
+    public BasePlan withName(String nextName) {
+        return new BasePlan(
+                id,
+                nextName,
+                dimension,
+                anchor,
+                radius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
+    }
+
+    public BasePlan withRadius(int nextRadius) {
+        return new BasePlan(
+                id,
+                name,
+                dimension,
+                anchor,
+                nextRadius,
+                below,
+                above,
+                wood,
+                roof,
+                trim,
+                facilities,
+                corridors,
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
     }
 
     public boolean contains(Pos pos) {
@@ -243,7 +585,11 @@ public record BasePlan(
                 trim,
                 List.copyOf(byName.values()),
                 corridors,
-                revision);
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
     }
 
     public BasePlan withCorridor(Corridor corridor) {
@@ -264,7 +610,11 @@ public record BasePlan(
                 trim,
                 facilities,
                 List.copyOf(byName.values()),
-                revision);
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
     }
 
     public BasePlan withStage(int stageNumber, Stage stage) {
@@ -289,7 +639,11 @@ public record BasePlan(
                 trim,
                 nextFacilities,
                 nextCorridors,
-                revision);
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
     }
 
     public BasePlan withIdentity(long nextId, long nextRevision) {
@@ -306,7 +660,11 @@ public record BasePlan(
                 trim,
                 facilities,
                 corridors,
-                nextRevision);
+                nextRevision,
+                manager,
+                zones,
+                routes,
+                activity);
     }
 
     public BasePlan withStyle(String nextWood, String nextRoof, String nextTrim) {
@@ -323,6 +681,10 @@ public record BasePlan(
                 nextTrim,
                 facilities,
                 corridors,
-                revision);
+                revision,
+                manager,
+                zones,
+                routes,
+                activity);
     }
 }

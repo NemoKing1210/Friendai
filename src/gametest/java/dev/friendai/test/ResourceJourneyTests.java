@@ -844,4 +844,97 @@ public final class ResourceJourneyTests {
             h.assertTrue(logs >= 2, "visit must be followed by real mining; inventory held " + logs);
         });
     }
+
+    @GameTest(structure = GameTestArenas.ARENA_64, maxTicks = 2400)
+    public void anObtainNeverRevisitsASiteItJustVerifiedPresent(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 100, 64);
+        var owner = GameTestSupport.mockPlayerAt(h, 2, 101, 2);
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 2, 101, 2);
+        companion.setOwner(owner.getUUID());
+        h.setBlock(8, 101, 2, Blocks.OAK_LOG);
+        h.setBlock(9, 101, 2, Blocks.OAK_LOG);
+        // A wall hides the logs from the starting stance but not from the remembered approach at x=4.
+        for (int z = 0; z <= 4; z++) {
+            for (int y = 101; y <= 102; y++) {
+                h.setBlock(3, y, z, Blocks.STONE);
+            }
+        }
+        var state = GameTestSupport.runtime(h.getLevel().getServer());
+        dev.friendai.entity.CompanionManager.get(h.getLevel().getServer()).register(companion);
+        state.observations().register(companion);
+        String dimension = h.getLevel().dimension().identifier().toString();
+        var logA = h.absolutePos(new net.minecraft.core.BlockPos(8, 101, 2));
+        var logB = h.absolutePos(new net.minecraft.core.BlockPos(9, 101, 2));
+        var viewpoint = h.absolutePos(new net.minecraft.core.BlockPos(4, 101, 2));
+        long observed = Math.max(0, h.getLevel().getGameTime() - 1);
+        state.knowledge()
+                .book(owner.getUUID())
+                .observe(
+                        new ResourceObservation(
+                                "minecraft:oak_log",
+                                new ResourceObservation.Location(
+                                        dimension, new Pos(logA.getX(), logA.getY(), logA.getZ())),
+                                new Pos(viewpoint.getX(), viewpoint.getY(), viewpoint.getZ()),
+                                observed),
+                        "minecraft:oak_log");
+        state.knowledge()
+                .book(owner.getUUID())
+                .observe(
+                        new ResourceObservation(
+                                "minecraft:oak_log",
+                                new ResourceObservation.Location(
+                                        dimension, new Pos(logB.getX(), logB.getY(), logB.getZ())),
+                                new Pos(viewpoint.getX(), viewpoint.getY(), viewpoint.getZ()),
+                                observed),
+                        "minecraft:oak_log");
+        var facts = WorldScan.scan(h.getLevel(), companion, 32, false, true);
+        h.assertTrue(
+                facts.resourceCandidates().stream()
+                        .anyMatch(candidate -> "minecraft:oak_log".equals(candidate.blockId())),
+                "the hidden logs must be remembered as a site");
+        var plan = dev.friendai.features.acquisition.ObtainPlanner.plan(
+                "minecraft:oak_log",
+                2,
+                java.util.Map.of(),
+                dev.friendai.features.crafting.minecraft.RecipeIndex.of(h.getLevel()),
+                DropIndex.of(h.getLevel()),
+                facts);
+        h.assertTrue(
+                !plan.steps().isEmpty()
+                        && plan.steps().get(0) instanceof dev.friendai.features.acquisition.ObtainStep.VisitResource,
+                "expected remembered visit plan, got "
+                        + dev.friendai.features.acquisition.ObtainText.planText(plan, "minecraft:oak_log", 2));
+        Result result = new Result();
+        ExecutionCoordinator runner = new ExecutionCoordinator(companion, () -> 2400, () -> false);
+        runner.setEventSink(result);
+        runner.start(
+                new ObtainTask(
+                        "minecraft:oak_log",
+                        2,
+                        false,
+                        true,
+                        12,
+                        2_000,
+                        64,
+                        64,
+                        1_200,
+                        "local",
+                        null,
+                        null,
+                        new dev.friendai.server.execution.tools.MinecraftObtainSubtaskFactory()),
+                "obtain_item");
+        h.succeedWhen(() -> {
+            runner.tick();
+            if (result.status == null || result.status == TaskStatus.RUNNING) return;
+            h.assertTrue(
+                    result.status == TaskStatus.SUCCESS,
+                    "obtain did not finish: " + result.status + " " + result.summary);
+            int logs = 0;
+            for (int slot = 0; slot < companion.inventory().getContainerSize(); slot++) {
+                if (companion.inventory().getItem(slot).is(Items.OAK_LOG))
+                    logs += companion.inventory().getItem(slot).getCount();
+            }
+            h.assertTrue(logs >= 2, "the verified site must be mined; inventory held " + logs);
+        });
+    }
 }

@@ -12,26 +12,19 @@ class CrewTextTest {
 
     @Test
     void theLeaderSeesTheCrewAndItsOwnRole() {
+        String leaderRules = " Keep your crew working: when the owner's order or your own work has an independent part,"
+                + " such as developing the base, gathering, building or crafting, hand a concrete task to an idle"
+                + " teammate right away with assign_task, or split a multi-part order into branches with"
+                + " start_shared_objective; hand out one teammate per step, keep your own share, and do not do"
+                + " everything yourself. Use tell_teammate and team_status.";
         assertEquals(
-                "Crew: you are the leader of your owner's companions (Ada, Bo). When the owner's order has independent"
-                        + " parts and an idle teammate is nearby, split the work: hand one part at a time to a"
-                        + " teammate with assign_task, one teammate per step so they start after hearing your order,"
-                        + " and keep your own share, instead of doing everything yourself; use tell_teammate and"
-                        + " team_status.",
+                "Crew: you are the leader of your owner's companions (Ada, Bo)." + leaderRules,
                 CrewText.line(true, "Ada", List.of("Ada", "Bo")));
         assertEquals(
-                "Crew: you are your owner's only companion and its leader. When the owner's order has independent"
-                        + " parts and an idle teammate is nearby, split the work: hand one part at a time to a"
-                        + " teammate with assign_task, one teammate per step so they start after hearing your order,"
-                        + " and keep your own share, instead of doing everything yourself; use tell_teammate and"
-                        + " team_status.",
+                "Crew: you are your owner's only companion and its leader." + leaderRules,
                 CrewText.line(true, "Ada", List.of()));
         assertEquals(
-                "Crew: you are the leader of your owner's companions (Ada, Bo). When the owner's order has independent"
-                        + " parts and an idle teammate is nearby, split the work: hand one part at a time to a"
-                        + " teammate with assign_task, one teammate per step so they start after hearing your order,"
-                        + " and keep your own share, instead of doing everything yourself; use tell_teammate and"
-                        + " team_status. Idle nearby: Bo.",
+                "Crew: you are the leader of your owner's companions (Ada, Bo)." + leaderRules + " Idle teammates: Bo.",
                 CrewText.line(true, "Ada", List.of("Ada", "Bo"), "", List.of("Bo")));
     }
 

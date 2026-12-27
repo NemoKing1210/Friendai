@@ -95,8 +95,16 @@ public final class PlanInterpreter {
      * queuing work for an order refuses it instead. Without facts nothing can be settled and the answer is false.
      */
     public static boolean finishesIdle(PlanDefinition plan, GuardFacts facts) {
+        return finishesIdle(plan, facts, 0, 0);
+    }
+
+    /**
+     * The same check for a plan that would start at the given queue frame: elapsed conditions are measured from that
+     * prospective start, not from zero, so an unrelated early clock cannot make a future wait look already done.
+     */
+    public static boolean finishesIdle(PlanDefinition plan, GuardFacts facts, long startTick, long startDistance) {
         if (plan == null || facts == null) return false;
-        return advance(plan, PlanCursor.start(0, 0), facts, new ActionResult.None())
+        return advance(plan, PlanCursor.start(startTick, startDistance), facts, new ActionResult.None())
                         .event()
                 instanceof Event.Complete;
     }

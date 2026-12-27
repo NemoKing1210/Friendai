@@ -1,9 +1,12 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 
 /** Decides when a companion left without work starts free time by itself. */
 public final class IdleStartPolicy {
+    /** An autonomous companion does not wait the full owner-order idle spell before starting its own work. */
+    public static final int AUTONOMOUS_IDLE_MINUTES = 2;
+
     private IdleStartPolicy() {}
 
     /**
@@ -12,8 +15,8 @@ public final class IdleStartPolicy {
      */
     public static boolean shouldStart(
             FreeTime state,
-            AutonomySettings s,
-            Autonomy ceiling,
+            FreeTimeSettings s,
+            Initiative ceiling,
             boolean ownerGoalActive,
             boolean queueIdle,
             boolean inCombatOrPaused,
@@ -21,13 +24,17 @@ public final class IdleStartPolicy {
             long nowMillis,
             long lastOwnerActivityMillis,
             long lastFreeTimeEndMillis) {
-        if (state.on() || !s.enabled() || !s.idleStart() || ceiling == Autonomy.PASSIVE) {
+        if (state.on() || !s.enabled() || !s.idleStart() || ceiling == Initiative.PASSIVE) {
             return false;
         }
         if (ownerGoalActive || !queueIdle || inCombatOrPaused || (!ownerOnline && !s.whileOffline())) {
             return false;
         }
         long quietSince = Math.max(lastOwnerActivityMillis, lastFreeTimeEndMillis);
-        return nowMillis - quietSince >= s.idleMinutes() * 60_000L;
+        long idleMinutes = s.idleMinutes();
+        if (ceiling == Initiative.AUTONOMOUS) {
+            idleMinutes = Math.min(idleMinutes, AUTONOMOUS_IDLE_MINUTES);
+        }
+        return nowMillis - quietSince >= idleMinutes * 60_000L;
     }
 }

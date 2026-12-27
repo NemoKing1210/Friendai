@@ -15,6 +15,8 @@ import java.util.Set;
 public final class DevelopmentPlan {
     public static final int MAX_NEXT = 160;
     public static final int MAX_BLOCKER = 120;
+    /** How many upcoming milestones the planner-facing roadmap names. */
+    public static final int MAX_ROADMAP = 3;
 
     /**
      * Facts read on the server thread for one decision.
@@ -32,11 +34,41 @@ public final class DevelopmentPlan {
             boolean hasCraftingTable,
             boolean hasFurnace,
             long nowMillis,
-            FreeTimePriority priority) {
+            FreeTimePriority priority,
+            String homeBuildBlocker) {
         public Facts {
             gearStage = gearStage == null ? "" : gearStage;
             missingGear = missingGear == null ? List.of() : List.copyOf(missingGear);
             priority = priority == null ? FreeTimePriority.NONE : priority;
+            homeBuildBlocker = homeBuildBlocker == null ? "" : homeBuildBlocker.strip();
+        }
+
+        /** The shape before the protected-home placement fact was added. */
+        public Facts(
+                BaseAgenda.Facilities facilities,
+                int crewSize,
+                String gearStage,
+                List<String> missingGear,
+                boolean allowBuilding,
+                boolean hasCraftingTable,
+                boolean hasFurnace,
+                long nowMillis,
+                FreeTimePriority priority) {
+            this(
+                    facilities,
+                    crewSize,
+                    gearStage,
+                    missingGear,
+                    allowBuilding,
+                    hasCraftingTable,
+                    hasFurnace,
+                    nowMillis,
+                    priority,
+                    "");
+        }
+
+        public boolean homePlacementBlocked() {
+            return !homeBuildBlocker.isBlank();
         }
 
         public Facts(
@@ -57,7 +89,8 @@ public final class DevelopmentPlan {
                     hasCraftingTable,
                     hasFurnace,
                     nowMillis,
-                    FreeTimePriority.NONE);
+                    FreeTimePriority.NONE,
+                    "");
         }
     }
 
@@ -119,6 +152,7 @@ public final class DevelopmentPlan {
         }
         Set<String> claimed = claimedByOthers == null ? Set.of() : claimedByOthers;
         Set<String> blocked = unavailable == null ? Set.of() : unavailable;
+        String homeBlocker = facts.homeBuildBlocker();
         boolean completed = false;
         boolean activeBlocked = false;
         State activeBlockedState = null;
@@ -137,6 +171,9 @@ public final class DevelopmentPlan {
             } else if (!facts.allowBuilding() && active.building()) {
                 State state = new State(active.id(), stored.startedMillis(), "", "construction is disabled");
                 return new Resolution(state, active, "", state.blocker(), false);
+            } else if (!homeBlocker.isEmpty() && needsHomePlacement(active.id())) {
+                State state = new State(active.id(), stored.startedMillis(), "", homeBlocker);
+                return new Resolution(state, active, "", homeBlocker, false);
             } else if (active.sharedFacility() && claimed.contains(active.id())) {
                 // A duplicate claim cannot survive: release it and choose another permitted milestone.
             } else {
@@ -154,8 +191,15 @@ public final class DevelopmentPlan {
         boolean sawBuilding = false;
         boolean sawClaimed = false;
         boolean sawUnavailable = false;
+        boolean sawHomeBlocked = false;
+        Milestone homeBlockedMilestone = null;
         for (Milestone candidate : FreeTimePriority.orderMilestones(candidates(facts), facts.priority())) {
             if (isComplete(candidate.id(), facts)) continue;
+            if (!homeBlocker.isEmpty() && needsHomePlacement(candidate.id())) {
+                sawHomeBlocked = true;
+                if (homeBlockedMilestone == null) homeBlockedMilestone = candidate;
+                continue;
+            }
             if (candidate.sharedFacility() && claimed.contains(candidate.id())) {
                 sawClaimed = true;
                 continue;
@@ -174,6 +218,16 @@ public final class DevelopmentPlan {
         if (activeBlocked && activeBlockedState != null) {
             return new Resolution(activeBlockedState, blockedMilestone, "", activeBlockedState.blocker(), completed);
         }
+        if (sawHomeBlocked && !sawBuilding && !sawClaimed && !sawUnavailable && homeBlockedMilestone != null) {
+            State blockedState = new State(
+                    homeBlockedMilestone.id(),
+                    stored != null && stored.milestoneId().equals(homeBlockedMilestone.id())
+                            ? stored.startedMillis()
+                            : facts.nowMillis(),
+                    "",
+                    homeBlocker);
+            return new Resolution(blockedState, homeBlockedMilestone, "", homeBlocker, completed);
+        }
         String reason;
         if (sawBuilding) {
             reason = "construction is disabled";
@@ -191,12 +245,18 @@ public final class DevelopmentPlan {
         for (Milestone candidate : candidates(facts)) {
             if (!facts.priority().favorsMilestone(candidate.id())) continue;
             if (isComplete(candidate.id(), facts)) continue;
+            if (facts.homePlacementBlocked() && needsHomePlacement(candidate.id())) continue;
             if (candidate.sharedFacility() && claimed.contains(candidate.id())) continue;
             if (blocked.contains(candidate.id())) continue;
             if (candidate.building() && !facts.allowBuilding()) continue;
             return candidate;
         }
         return null;
+    }
+
+    /** Milestones whose concrete next step places a facility at or near home. */
+    private static boolean needsHomePlacement(String milestoneId) {
+        return "STORAGE".equals(milestoneId) || "WORKSHOP".equals(milestoneId);
     }
 
     /** Every milestone that may be needed from these facts, in the early-survival order. */
@@ -277,7 +337,7 @@ public final class DevelopmentPlan {
                     NeedKind.STORAGE,
                     "add storage for shared stock",
                     List.of((people * 4) + " storage slots in a remembered storage place"),
-                    "craft and place a chest at home and remember it as storage",
+                    facts.homePlacementBlocked() ? "" : "craft and place a chest at home and remember it as storage",
                     "minecraft:chest",
                     1,
                     true,
@@ -292,7 +352,7 @@ public final class DevelopmentPlan {
                     NeedKind.BUILD,
                     "set up a usable workshop",
                     List.of("two usable crafting or smelting stations near home"),
-                    "craft or obtain " + item + " and place it near home",
+                    facts.homePlacementBlocked() ? "" : "craft or obtain " + item + " and place it near home",
                     item,
                     1,
                     true,
@@ -341,6 +401,43 @@ public final class DevelopmentPlan {
         return false;
     }
 
+    /**
+     * The next few development milestones in order, starting with the active commitment, so the planner can see
+     * several steps ahead instead of only the current step. Complete, disallowed and home-blocked milestones are
+     * omitted; one blocked requirement never hides independent useful work.
+     */
+    public static List<String> roadmap(Facts facts, State stored) {
+        if (facts == null || facts.facilities() == null) return List.of();
+        List<String> goals = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (stored != null && stored.active()) {
+            Milestone active = milestone(stored.milestoneId(), facts);
+            if (active != null
+                    && !isComplete(active.id(), facts)
+                    && allowedForRoadmap(active, facts)
+                    && seen.add(active.id())) {
+                goals.add(active.goal());
+            }
+        }
+        for (Milestone candidate : FreeTimePriority.orderMilestones(candidates(facts), facts.priority())) {
+            if (goals.size() >= MAX_ROADMAP) break;
+            if (isComplete(candidate.id(), facts) || !allowedForRoadmap(candidate, facts)) continue;
+            if (seen.add(candidate.id())) goals.add(candidate.goal());
+        }
+        return List.copyOf(goals);
+    }
+
+    /** The bounded roadmap line for the planner, or empty when no permitted milestone remains. */
+    public static String roadmapLine(Facts facts, State stored) {
+        List<String> roadmap = roadmap(facts, stored);
+        return roadmap.isEmpty() ? "" : "Development roadmap: " + String.join(" -> ", roadmap);
+    }
+
+    private static boolean allowedForRoadmap(Milestone milestone, Facts facts) {
+        if (milestone.building() && !facts.allowBuilding()) return false;
+        return !(facts.homePlacementBlocked() && needsHomePlacement(milestone.id()));
+    }
+
     /** A short player/model-facing goal label for the milestone id. */
     public static String goal(String id) {
         if (id == null || id.isBlank()) return "";
@@ -382,11 +479,12 @@ public final class DevelopmentPlan {
         return switch (milestoneId) {
             case "WORKSHOP" ->
                 "stations=" + f.craftingStations() + ";table=" + facts.hasCraftingTable() + ";furnace="
-                        + facts.hasFurnace() + ";build=" + facts.allowBuilding();
+                        + facts.hasFurnace() + ";build=" + facts.allowBuilding() + ";home="
+                        + facts.homeBuildBlocker();
             case "BEDS" -> "beds=" + f.beds() + ";crew=" + people;
             case "FOOD" -> "food=" + f.foodServings() + ";crew=" + people;
             case "LIGHTING" -> "lights=" + f.lightSources() + ";crew=" + people;
-            case "STORAGE" -> "slots=" + f.storageSlots() + ";crew=" + people;
+            case "STORAGE" -> "slots=" + f.storageSlots() + ";crew=" + people + ";home=" + facts.homeBuildBlocker();
             case "SHELTER" -> "sheltered=" + f.sheltered() + ";build=" + facts.allowBuilding();
             default ->
                 "sheltered=" + f.sheltered() + ";beds=" + f.beds() + ";food=" + f.foodServings()

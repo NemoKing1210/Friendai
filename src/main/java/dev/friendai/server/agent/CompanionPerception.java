@@ -9,7 +9,6 @@ import dev.friendai.entity.CompanionManager;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.companion.CompanionRoster;
-import dev.friendai.server.agent.chat.CompanionSpeaker;
 import dev.friendai.server.agent.perception.PerceptionBuilder;
 import dev.friendai.server.agent.perception.PerceptionContext;
 import java.util.ArrayList;
@@ -105,7 +104,6 @@ public final class CompanionPerception implements PerceptionSource {
             if (runtime != null) {
                 if (self.equals(leader)) {
                     teamSummary = runtime.coordination().teamSummary(owner);
-                    int hearing = runtime.config().chat.hearingRadius;
                     for (CompanionEntity body : manager.loadedForOwner(owner)) {
                         if (body == companion
                                 || !body.isAlive()
@@ -115,15 +113,14 @@ public final class CompanionPerception implements PerceptionSource {
                             continue;
                         }
                         CompanionId otherId = body.companionId().orElse(null);
-                        if (otherId == null
-                                || otherId.equals(self)
-                                || !CompanionSpeaker.canHearTeammate(companion, body, hearing)) {
+                        if (otherId == null || otherId.equals(self)) {
                             continue;
                         }
                         var runner = body.executionCoordinator();
                         if (!runner.hasWork()
                                 && !runner.paused()
                                 && !runner.suspended()
+                                && !runner.stoppedByOrder()
                                 && runner.holdReason().isEmpty()
                                 && runner.queue().jobs().isEmpty()
                                 && runner.queue().plans().isEmpty()) {

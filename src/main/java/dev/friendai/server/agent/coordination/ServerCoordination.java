@@ -1638,10 +1638,10 @@ public final class ServerCoordination {
     }
 
     /**
-     * Divides a simple owner-delivery acquisition plan between the owner's leader and idle companions nearby before
-     * the leader's plan enters its queue. Each idle teammate receives an ordinary plan of its own (its share plus the
-     * owner hand-over), while the leader keeps its own share and retained stock. Any unsupported shape, busy leader or
-     * missing idle teammate returns the plan unchanged.
+     * Divides a simple owner-delivery acquisition plan between the owner's leader and idle companions in the same
+     * dimension before the leader's plan enters its queue. Each idle teammate receives an ordinary plan of its own (its
+     * share plus the owner hand-over), while the leader keeps its own share and retained stock. Any unsupported shape,
+     * busy leader or missing idle teammate returns the plan unchanged.
      */
     public PlanDefinition splitLeaderPlan(CompanionEntity leader, Caller caller, PlanDefinition plan) {
         if (leader == null || caller == null || plan == null) return plan;
@@ -1668,7 +1668,6 @@ public final class ServerCoordination {
         }
         if (steps.isEmpty()) return plan;
 
-        int hearing = runtime.config().chat.hearingRadius;
         List<IdleTeammate> teammates = new ArrayList<>();
         for (CompanionEntity body : runtime.companions().loadedForOwner(owner)) {
             if (body == leader
@@ -1679,7 +1678,7 @@ public final class ServerCoordination {
                 continue;
             }
             CompanionId id = body.companionId().orElse(null);
-            if (id == null || !CompanionSpeaker.canHearTeammate(leader, body, hearing)) continue;
+            if (id == null) continue;
             ExecutionCoordinator runner = body.executionCoordinator();
             if (runner.paused()
                     || runner.suspended()
@@ -1905,10 +1904,13 @@ public final class ServerCoordination {
             return ToolResult.error("assigning work to yourself is a direct order; call the tool yourself");
         }
         CompanionEntity worker = runtime.companions().findById(target.id()).orElse(null);
-        int hearing = runtime.config().chat.hearingRadius;
-        if (worker == null || !CompanionSpeaker.canHearTeammate(sender, worker, hearing)) {
-            return ToolResult.error(target.name() + " is out of earshot");
+        if (worker == null || !worker.isAlive() || worker.isRemoved()) {
+            return ToolResult.error(target.name() + " is not here right now");
         }
+        if (worker.level() != sender.level()) {
+            return ToolResult.error(target.name() + " is in another dimension right now");
+        }
+        int hearing = runtime.config().chat.hearingRadius;
         String spokenOrder = message == null ? "" : message.strip();
         if (dev.friendai.agent.coordination.TeammateText.length(spokenOrder) > BrainEvent.TeammateSaid.MAX_TEXT) {
             return ToolResult.error(
@@ -3758,8 +3760,8 @@ public final class ServerCoordination {
     public ToolResult startAutonomousObjective(UUID owner, String objective, List<ObjectiveBranch> branches) {
         if (owner == null) return ToolResult.error("the owner is not available");
         var config = runtime.config();
-        if (!config.autonomy.enabled) return ToolResult.error("free time is disabled");
-        if (!config.autonomy.allowBuilding
+        if (!config.freeTime.enabled) return ToolResult.error("free time is disabled");
+        if (!config.freeTime.allowBuilding
                 && branches != null
                 && branches.stream().anyMatch(branch -> branch != null && isBuildTool(branch.tool()))) {
             return ToolResult.error("autonomous building is switched off");
@@ -4196,7 +4198,7 @@ public final class ServerCoordination {
             }
             if (index < 0 || index >= run.branches.size()) continue;
             ObjectiveBranch spec = run.branches.get(index);
-            if (run.autonomous && isBuildTool(spec.tool()) && !runtime.config().autonomy.allowBuilding) {
+            if (run.autonomous && isBuildTool(spec.tool()) && !runtime.config().freeTime.allowBuilding) {
                 run.board.block(branch.id(), "autonomous building is switched off");
                 continue;
             }
@@ -4475,7 +4477,7 @@ public final class ServerCoordination {
         UUID owner = body.ownerUuid();
         if (owner == null) return false;
         var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(
-                runtime.config().autonomy.toSettings());
+                runtime.config().freeTime.toSettings());
         var places = runtime.placeService().book(body).all();
         var point = new dev.friendai.foundation.spatial.Pos(at.getX(), at.getY(), at.getZ());
         String dimension = level.dimension().identifier().toString();
@@ -4506,7 +4508,7 @@ public final class ServerCoordination {
         if (first.isEmpty()) return false;
         CompanionEntity body = first.getFirst();
         var config = runtime.config();
-        var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(config.autonomy.toSettings());
+        var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(config.freeTime.toSettings());
         if (policy.travelLimitBlocks() <= 0) return true;
         var places = runtime.placeService().book(body).all();
         String dimension = body.level().dimension().identifier().toString();

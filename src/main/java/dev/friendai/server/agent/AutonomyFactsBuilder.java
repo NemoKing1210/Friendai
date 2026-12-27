@@ -164,7 +164,7 @@ final class AutonomyFactsBuilder {
             if (stack.is(Items.DIRT)) dirt += stack.getCount();
             wear = Math.min(wear, wear(stack));
         }
-        var configuredFloors = SpendingFloors.of(companion.serverSettings().autonomy());
+        var configuredFloors = SpendingFloors.of(companion.serverSettings().freeTime());
         if (!configuredFloors.isEmpty()) {
             for (Map.Entry<String, Integer> floor : configuredFloors.entrySet()) {
                 var id = net.minecraft.resources.Identifier.tryParse(floor.getKey());
@@ -267,6 +267,7 @@ final class AutonomyFactsBuilder {
                 .map(r -> readyFurnaces(level, r.place()))
                 .orElse(0);
         MaintenanceFacts maintenance = maintenance(companion, level, homeHere.orElse(null), placeService);
+        String homeBuildBlocker = homeBuildBlocker(companion, level, homeHere, placeService);
 
         return new AutonomyFacts(
                 free,
@@ -297,7 +298,32 @@ final class AutonomyFactsBuilder {
                 tradeRefs,
                 portalKnown,
                 nowMillis,
-                maintenance);
+                maintenance,
+                homeBuildBlocker);
+    }
+
+    /**
+     * Why free time may not place blocks at home: the home anchor is inside a protected place and that place is not
+     * an owner-approved build place. Owner orders are unaffected; resolving the place here keeps both the free-time
+     * agenda and the development milestone from asking the planner for an impossible placement.
+     */
+    private static String homeBuildBlocker(
+            CompanionEntity companion,
+            ServerLevel level,
+            Optional<PlaceQuery.Result> homeHere,
+            PlaceService placeService) {
+        if (homeHere.isEmpty()) return "";
+        var settings = companion.serverSettings().freeTime();
+        if (!settings.protectPlaces()) return "";
+        Place home = homeHere.get().place();
+        List<Place> places = placeService.book(companion).all();
+        String dimension = level.dimension().identifier().toString();
+        Pos anchor = new Pos(home.anchor().x(), home.anchor().y(), home.anchor().z());
+        Place blocker = PlaceProtection.blocker(places, dimension, anchor, "place_block", true)
+                .orElse(null);
+        if (blocker == null) return "";
+        if (AutonomyBounds.approvedPlace(AutonomyBounds.Policy.from(settings), blocker, "place_block")) return "";
+        return "home is inside the protected place \"" + blocker.name() + "\"; autonomous placement there is refused";
     }
 
     /** Known dark spots inside the home estate; unloaded or unapproved areas stay uninspected and unrefined. */
@@ -315,7 +341,7 @@ final class AutonomyFactsBuilder {
                         anchor.getY(),
                         anchor.getZ(),
                         Math.min(6, place.radius()),
-                        String.valueOf(companion.serverSettings().autonomy()) + "|" + companionKey(companion)),
+                        String.valueOf(companion.serverSettings().freeTime()) + "|" + companionKey(companion)),
                 () -> maintenanceNow(companion, level, place, placeService));
     }
 
@@ -327,7 +353,7 @@ final class AutonomyFactsBuilder {
 
     private static MaintenanceFacts maintenanceNow(
             CompanionEntity companion, ServerLevel level, Place place, PlaceService placeService) {
-        var policy = AutonomyBounds.Policy.from(companion.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(companion.serverSettings().freeTime());
         if (!policy.buildPlaces().isEmpty() && !named(policy.buildPlaces(), place)) {
             return new MaintenanceFacts(java.util.List.of(), true, false);
         }

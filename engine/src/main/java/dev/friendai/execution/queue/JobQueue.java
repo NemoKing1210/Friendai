@@ -1144,8 +1144,15 @@ public final class JobQueue {
         if (index < 0 || index >= definition.nodes().size()) {
             return Result.error("plan #" + plan.id() + " cursor is not on a replaceable step");
         }
-        List<PlanNode> replacement =
-                steps.stream().map(step -> (PlanNode) new PlanNode.Action(step)).toList();
+        List<QueuedStep> remaining = new ArrayList<>();
+        for (int i = index + 1; i < definition.nodes().size(); i++) {
+            remaining.add(((PlanNode.Action) definition.nodes().get(i)).step());
+        }
+        List<QueuedStep> effective = PlanPatchPolicy.stabilizedReplacement(
+                ((PlanNode.Action) definition.nodes().get(index)).step(), steps, remaining);
+        List<PlanNode> replacement = effective.stream()
+                .map(step -> (PlanNode) new PlanNode.Action(step))
+                .toList();
         PlanDefinition patched;
         try {
             patched = PlanPatch.replace(definition, List.of(), index, 1, replacement);
@@ -1188,7 +1195,7 @@ public final class JobQueue {
                         patched,
                         rewound,
                         plan.autoRepair()));
-        return Result.ok("replaced #" + old.id() + " with " + steps.size() + " step(s) in plan #" + plan.id());
+        return Result.ok("replaced #" + old.id() + " with " + effective.size() + " step(s) in plan #" + plan.id());
     }
 
     private void repointDependents(long from, long to, List<Long> skip) {

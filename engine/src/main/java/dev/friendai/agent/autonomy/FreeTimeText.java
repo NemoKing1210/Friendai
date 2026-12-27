@@ -91,7 +91,8 @@ public final class FreeTimeText {
             case "friendai.freetime.no_plan.invalid_steps" ->
                 "the plan was rejected because its actions were invalid or unavailable";
             case "friendai.routine.exhausted" -> "routine \"" + first + "\" finished its planned runs";
-            case "friendai.routine.paused" -> "routine \"" + first + "\" is paused because autonomy is off";
+            case "friendai.routine.paused" ->
+                "routine \"" + first + "\" is paused because free time is off or initiative is passive";
             case "friendai.routine.done" -> "routine \"" + first + "\" finished its run";
             case "friendai.routine.failed" ->
                 "routine \"" + first + "\" failed" + (second.isBlank() ? "" : ": " + second);

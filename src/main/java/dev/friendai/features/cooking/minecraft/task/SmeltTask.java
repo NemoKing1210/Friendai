@@ -751,7 +751,7 @@ public final class SmeltTask implements Task {
         int remaining = count;
         SimpleContainer inventory = companion.inventory();
         Map<String, Integer> floors =
-                c.autonomous() ? SpendingFloors.of(companion.serverSettings().autonomy()) : Map.of();
+                c.autonomous() ? SpendingFloors.of(companion.serverSettings().freeTime()) : Map.of();
         Map<String, Integer> heldById = new LinkedHashMap<>();
         if (!floors.isEmpty()) {
             for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
@@ -1090,7 +1090,7 @@ public final class SmeltTask implements Task {
                     fuel,
                     reservedFor(queue, first),
                     c.autonomous()
-                            ? SpendingFloors.of(c.companion().serverSettings().autonomy())
+                            ? SpendingFloors.of(c.companion().serverSettings().freeTime())
                             : Map.of());
             if (pick.stacks().isEmpty()) {
                 summary = fuel == null ? "I have no fuel I'm allowed to burn" : "I don't have " + fuel.label();
@@ -1407,7 +1407,7 @@ public final class SmeltTask implements Task {
                         reserved,
                         c.autonomous()
                                 ? SpendingFloors.of(
-                                        c.companion().serverSettings().autonomy())
+                                        c.companion().serverSettings().freeTime())
                                 : Map.of());
                 if (pick.stacks().isEmpty()) {
                     summary = "ran out of fuel; " + collected + " " + outputName() + " collected, "

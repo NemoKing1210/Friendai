@@ -1,5 +1,6 @@
 package dev.friendai.features.instructions.minecraft.tool;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.agent.tools.Cost;
@@ -11,6 +12,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.instructions.InstructionSkill;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import java.util.List;
@@ -92,9 +94,9 @@ public final class SkillTools implements FeatureToolContributor {
                                 .string("body", "Plain English instructions, at most 4000 characters")
                                 .array(
                                         "turnKinds",
-                                        "Applicable kinds",
-                                        JsonParser.parseString("{\"type\":\"string\"}")
-                                                .getAsJsonObject(),
+                                        "Applicable turn kinds: one or more of "
+                                                + String.join(", ", InstructionSkill.Kind.wireNames()),
+                                        turnKindSchema(),
                                         0,
                                         6)
                                 .array(
@@ -115,6 +117,16 @@ public final class SkillTools implements FeatureToolContributor {
                                 .build(),
                         this::manageSkill),
                 metadata("manage_skill"));
+    }
+
+    private static JsonObject turnKindSchema() {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "string");
+        JsonArray kinds = new JsonArray();
+        for (String kind : InstructionSkill.Kind.wireNames()) kinds.add(kind);
+        schema.add("enum", kinds);
+        schema.addProperty("description", "One of " + String.join(", ", InstructionSkill.Kind.wireNames()));
+        return schema;
     }
 
     ToolResult requestSkill(

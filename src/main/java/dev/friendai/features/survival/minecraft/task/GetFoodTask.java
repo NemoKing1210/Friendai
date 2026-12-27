@@ -297,7 +297,7 @@ public final class GetFoodTask implements Task {
     private static Optional<BlockPos> nearestFoodContainer(TaskContext c, boolean protectFloors) {
         java.util.Map<String, Integer> floors = protectFloors
                 ? dev.friendai.agent.autonomy.SpendingFloors.of(
-                        c.companion().serverSettings().autonomy())
+                        c.companion().serverSettings().freeTime())
                 : java.util.Map.of();
         for (BlockPos pos : ContainerAccess.known(c, CONTAINER_RADIUS)) {
             Optional<Container> container = ContainerAccess.at(c.level(), pos);
@@ -478,7 +478,7 @@ public final class GetFoodTask implements Task {
             FoodProperties best = null;
             java.util.Map<String, Integer> floors = protectFloors && c.autonomous()
                     ? dev.friendai.agent.autonomy.SpendingFloors.of(
-                            c.companion().serverSettings().autonomy())
+                            c.companion().serverSettings().freeTime())
                     : java.util.Map.of();
             java.util.Map<String, Integer> totals = new java.util.LinkedHashMap<>();
             if (!floors.isEmpty()) {

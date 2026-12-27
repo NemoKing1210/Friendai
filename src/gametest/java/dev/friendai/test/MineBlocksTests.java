@@ -907,6 +907,197 @@ public class MineBlocksTests {
         });
     }
 
+    /** A count order below the tree's height still fells the whole tree, leaving no upper logs with leaves. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void countBelowTheTrunkStillFellsTheWholeTree(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        for (int y = 2; y <= 6; y++) {
+            h.setBlock(new BlockPos(6, y, 6), Blocks.OAK_LOG);
+        }
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(java.util.UUID.randomUUID());
+        h.assertTrue(
+                GameTestSupport.observeVisible(h, c, h.absolutePos(new BlockPos(6, 2, 6))),
+                "the base log should be visible");
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        runner.start(new MineBlocksTask(BlockMatcher.parse("minecraft:oak_log").orElseThrow(), 2, 10), "mine_blocks");
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
+            for (int y = 2; y <= 6; y++) {
+                h.assertTrue(h.getBlockState(new BlockPos(6, y, 6)).isAir(), "log left at y " + y);
+            }
+        });
+    }
+
+    private static CompanionEntity autonomousCompanion(GameTestHelper h) {
+        var online = GameTestSupport.onlinePlayer(h, "base-beauty", 3, 2, 3, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
+        c.setOwner(online.player().getUUID());
+        dev.friendai.entity.CompanionManager.get(h.getLevel().getServer()).register(c);
+        return c;
+    }
+
+    private static void rememberBase(
+            GameTestHelper h,
+            CompanionEntity c,
+            int relX,
+            int relY,
+            int relZ,
+            int radius,
+            List<dev.friendai.features.construction.base.BasePlan.Facility> facilities) {
+        BlockPos anchor = h.absolutePos(new BlockPos(relX, relY, relZ));
+        var book = GameTestSupport.runtime(h).placeService().book(c);
+        book.rememberBase(
+                new dev.friendai.features.construction.base.BasePlan(
+                        0,
+                        "Yard",
+                        h.getLevel().dimension().identifier().toString(),
+                        new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                        radius,
+                        2,
+                        8,
+                        "oak",
+                        "oak_stairs",
+                        "oak_log",
+                        facilities,
+                        List.of(),
+                        0),
+                h.getLevel().getGameTime());
+    }
+
+    private static dev.friendai.features.construction.base.BasePlan.Facility mineAt(
+            GameTestHelper h, int relX, int relY, int relZ) {
+        BlockPos anchor = h.absolutePos(new BlockPos(relX, relY, relZ));
+        return new dev.friendai.features.construction.base.BasePlan.Facility(
+                "Yard mine",
+                dev.friendai.features.construction.base.BasePlan.FacilityKind.MINE,
+                new dev.friendai.foundation.spatial.Pos(anchor.getX(), anchor.getY(), anchor.getZ()),
+                3,
+                3,
+                4,
+                "west",
+                dev.friendai.features.construction.base.BasePlan.Stage.PLANNED,
+                "mine_entrance",
+                "");
+    }
+
+    private static long autonomousPlan(GameTestHelper h, CompanionEntity c, String stepJson) {
+        var builtins = FriendaiTools.build(() -> 16, MemoryAccess.DISABLED);
+        var caller = new dev.friendai.execution.tool.Caller(
+                c.ownerUuid(), "", dev.friendai.execution.tool.AccessLevel.OWNER);
+        var plan = JsonParser.parseString(
+                        "{\"goal\":\"base beauty test\",\"priority\":-10,\"on_failure\":\"stop_plan\",\"steps\":["
+                                + stepJson + "]}")
+                .getAsJsonObject();
+        var result = GameTestToolRegistry.addPlan(c, caller, plan, builtins.taskTools(), false, java.util.Set.of());
+        h.assertTrue(!result.error(), "the autonomous plan should queue: " + result.content());
+        var matcher = Pattern.compile("plan #(\\d+)").matcher(result.content());
+        long id = matcher.find()
+                ? Long.parseLong(matcher.group(1))
+                : c.executionCoordinator().queue().plans().stream()
+                        .mapToLong(dev.friendai.execution.queue.PlanRecord::id)
+                        .max()
+                        .orElseThrow();
+        c.executionCoordinator().markAutonomousPlan(id);
+        c.executionCoordinator().setBuildTools(builtins.taskTools());
+        return id;
+    }
+
+    private static String mineAtStep(GameTestHelper h, int relX, int relY, int relZ) {
+        BlockPos at = h.absolutePos(new BlockPos(relX, relY, relZ));
+        return "{\"tool\":\"mine_block_at\",\"args\":{\"x\":" + at.getX() + ",\"y\":" + at.getY() + ",\"z\":"
+                + at.getZ() + "}}";
+    }
+
+    /** Autonomous dirt gathering is refused inside the base and allowed on natural ground outside it. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
+    public void autonomousDirtGatheringInsideBaseIsRefusedAndAllowedOutside(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        CompanionEntity c = autonomousCompanion(h);
+        rememberBase(h, c, 2, 2, 2, 5, List.of());
+        h.setBlock(new BlockPos(4, 2, 3), Blocks.DIRT);
+        h.setBlock(new BlockPos(10, 2, 10), Blocks.DIRT);
+        long inside = autonomousPlan(h, c, mineAtStep(h, 4, 2, 3));
+        boolean[] phase = {false};
+        long[] outside = {0};
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            if (!phase[0]) {
+                var archived = c.executionCoordinator().queue().archives().stream()
+                        .filter(record -> record.id() == inside)
+                        .findFirst()
+                        .orElse(null);
+                if (archived == null) return;
+                h.assertTrue(!archived.success(), "mining inside the base must be refused: " + archived);
+                h.assertTrue(
+                        archived.summary().contains("preserved"), "the refusal names the base landscape: " + archived);
+                h.assertTrue(h.getBlockState(new BlockPos(4, 2, 3)).is(Blocks.DIRT), "the base block stays intact");
+                phase[0] = true;
+                outside[0] = autonomousPlan(h, c, mineAtStep(h, 10, 2, 10));
+                return;
+            }
+            var archived = c.executionCoordinator().queue().archives().stream()
+                    .filter(record -> record.id() == outside[0])
+                    .findFirst()
+                    .orElse(null);
+            if (archived == null) return;
+            h.assertTrue(archived.success(), "mining natural ground outside the base is allowed: " + archived);
+            h.assertTrue(h.getBlockState(new BlockPos(10, 2, 10)).is(Blocks.AIR), "the outside block is mined");
+        });
+    }
+
+    /** An autonomous underground search inside a base walks to the base mine entrance before digging. */
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
+    public void autonomousUndergroundSearchRoutesToTheBaseMineEntrance(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 200, 16);
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                h.setBlock(new BlockPos(x, 200, z), Blocks.OAK_PLANKS);
+            }
+        }
+        for (int x = 12; x <= 14; x++) {
+            for (int z = 12; z <= 14; z++) {
+                for (int y = 197; y <= 199; y++) {
+                    h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+                }
+            }
+        }
+        var online = GameTestSupport.onlinePlayer(h, "base-mine", 3, 201, 3, true);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 201, 2);
+        c.setOwner(online.player().getUUID());
+        dev.friendai.entity.CompanionManager.get(h.getLevel().getServer()).register(c);
+        c.inventory().addItem(new ItemStack(Items.WOODEN_PICKAXE));
+        rememberBase(h, c, 8, 201, 8, 7, List.of(mineAt(h, 12, 201, 12)));
+        long plan = autonomousPlan(
+                h,
+                c,
+                "{\"tool\":\"search_resource\",\"args\":{\"resource\":\"minecraft:stone\","
+                        + "\"strategy\":\"mine\",\"scope\":\"local\"}}");
+        BlockPos approach = h.absolutePos(new BlockPos(11, 201, 13));
+        BlockPos originFloor = h.absolutePos(new BlockPos(2, 200, 2));
+        h.succeedWhen(() -> {
+            c.executionCoordinator().tick();
+            var archived = c.executionCoordinator().queue().archives().stream()
+                    .filter(record -> record.id() == plan)
+                    .findFirst()
+                    .orElse(null);
+            if (archived == null) return;
+            h.assertTrue(archived.success(), "the search digs at the base mine instead of failing: " + archived);
+            BlockPos at = c.blockPosition();
+            double dx = at.getX() - approach.getX();
+            double dz = at.getZ() - approach.getZ();
+            h.assertTrue(
+                    dx * dx + dz * dz <= 100,
+                    "the companion walked to the mine entrance, ended at " + at.getX() + " " + at.getY() + " "
+                            + at.getZ());
+            h.assertTrue(
+                    h.getLevel().getBlockState(originFloor).is(Blocks.OAK_PLANKS),
+                    "the base floor where the search started stays intact");
+        });
+    }
+
     /** A pointed log is the whole trunk, not one block: mine_block_at must take the column down. */
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 2400)
     public void mineAtLogFellsTheWholeTrunk(GameTestHelper h) {
@@ -961,10 +1152,11 @@ public class MineBlocksTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
-            for (int y = 2; y <= 4; y++) {
-                h.assertTrue(h.getBlockState(new BlockPos(7, y, 7)).isAir(), "first trunk log left at y " + y);
+            for (int y = 2; y <= 5; y++) {
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(7, y, 7)).isAir(),
+                        "the count reached mid-trunk must still finish the whole first trunk at y " + y);
             }
-            h.assertTrue(h.getBlockState(new BlockPos(7, 5, 7)).is(Blocks.OAK_LOG), "the third log stops the count");
             for (int y = 2; y <= 5; y++) {
                 h.assertTrue(
                         h.getBlockState(new BlockPos(10, y, 3)).is(Blocks.OAK_LOG),

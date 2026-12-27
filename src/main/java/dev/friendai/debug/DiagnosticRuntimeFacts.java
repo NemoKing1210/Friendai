@@ -31,7 +31,7 @@ public final class DiagnosticRuntimeFacts {
             facts.put("plannerTimeoutSec", Integer.toString(config.agent.plannerTimeoutSec));
             facts.put("plannerMode", String.valueOf(config.agent.plannerMode));
             facts.put("plannerBudget", Integer.toString(config.agent.promptBudget));
-            facts.put("autonomy", String.valueOf(config.agent.autonomy));
+            facts.put("initiative", String.valueOf(config.agent.initiative));
             facts.put("maxReplans", Integer.toString(config.agent.maxReplans));
         }
         if (config.brain != null) {

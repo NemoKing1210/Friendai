@@ -50,7 +50,7 @@ class CompanionBrainAnnouncementTest {
         tools.available.clear();
         tools.available.addAll(List.of(spec("assign_task"), spec("queue_add"), spec("stay")));
         brain.setAgentSettings(
-                () -> new AgentSettings(false, AgentSettings.Autonomy.ASSISTIVE, 3, 30, 0, 20, PlannerMode.AUTO));
+                () -> new AgentSettings(false, AgentSettings.Initiative.ASSISTIVE, 3, 30, 0, 20, PlannerMode.AUTO));
     }
 
     @Test

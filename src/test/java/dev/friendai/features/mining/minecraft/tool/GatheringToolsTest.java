@@ -42,6 +42,12 @@ class GatheringToolsTest {
         assertTrue(properties.has("until_count"));
         assertTrue(properties.has("require_tool"));
         assertTrue(properties.has("explore"));
+        assertEquals(4096, properties.getAsJsonObject("count").get("maximum").getAsInt());
+        assertTrue(properties
+                .getAsJsonObject("count")
+                .get("description")
+                .getAsString()
+                .contains("1024"));
     }
 
     /**

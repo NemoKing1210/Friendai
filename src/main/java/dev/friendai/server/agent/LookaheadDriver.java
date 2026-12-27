@@ -2,10 +2,10 @@ package dev.friendai.server.agent;
 
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.AutonomyFacts;
-import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.autonomy.Need;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.NeedsAssessor;
@@ -26,7 +26,7 @@ import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.route.PlannerMode;
 import dev.friendai.agent.tick.LookaheadPolicy;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import dev.friendai.agent.turn.PlannerAttempt;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -168,14 +168,20 @@ final class LookaheadDriver {
         ServerConfig cfg = config.get();
         if (cfg == null) return;
         for (CompanionEntity companion : CompanionManager.get(server).all()) {
-            if (companion == null || companion.isRemoved() || !companion.isAlive()) continue;
-            UUID owner = companion.ownerUuid();
-            if (owner == null) continue;
-            try {
-                check(owner, companion, wallNow, cfg);
-            } catch (RuntimeException failure) {
-                FriendaiMod.LOGGER.warn("Lookahead check failed for {}", owner, failure);
-            }
+            tickCompanion(wallNow, companion);
+        }
+    }
+
+    /** One companion's slice of the lookahead pass, so the idle pass can spread companions across ticks. */
+    void tickCompanion(long wallNow, CompanionEntity companion) {
+        ServerConfig cfg = config.get();
+        if (cfg == null || companion == null || companion.isRemoved() || !companion.isAlive()) return;
+        UUID owner = companion.ownerUuid();
+        if (owner == null) return;
+        try {
+            check(owner, companion, wallNow, cfg);
+        } catch (RuntimeException failure) {
+            FriendaiMod.LOGGER.warn("Lookahead check failed for {}", owner, failure);
         }
     }
 
@@ -250,9 +256,9 @@ final class LookaheadDriver {
         boolean ownerTurnPending = session != null && (session.isThinking() || session.hasPendingWork());
         boolean planning = requests.containsKey(owner) || freeTime.planningInFlight(owner);
         return new LookaheadPolicy.Gate(
-                Autonomy.parse(cfg.agent.autonomy),
+                Initiative.parse(cfg.agent.initiative),
                 online,
-                cfg.autonomy.toSettings().whileOffline(),
+                cfg.freeTime.toSettings().whileOffline(),
                 pausedOrStopped,
                 runner.suspended(),
                 combatOrAsleep,
@@ -270,7 +276,7 @@ final class LookaheadDriver {
             JobQueue queue,
             long wallNow,
             ServerConfig cfg) {
-        if (!cfg.autonomy.enabled) return null;
+        if (!cfg.freeTime.enabled) return null;
         FreeTime state = freeTimeService.state(owner);
         boolean running = state.on() && state.shiftFor(body) != null;
         Shift shift = running ? state.shiftFor(body) : null;
@@ -295,7 +301,7 @@ final class LookaheadDriver {
         boolean idleDue = !running && idleRemaining >= 0 && idleRemaining <= LookaheadPolicy.IDLE_LEAD_MILLIS;
         if (!tail && !idleDue) return null;
         AutonomyFacts facts = freeTime.factsFor(companion, owner, wallNow);
-        AutonomySettings settings = cfg.autonomy.toSettings();
+        FreeTimeSettings settings = cfg.freeTime.toSettings();
         Option option = deterministicOption(owner, companion, body, facts, state, settings, wallNow, online);
         boolean quiet = freeTime.quietAllows(owner, companion, wallNow);
         boolean ownerWish = running && !state.wish().isBlank() && state.wish().equals(shift.goal());
@@ -321,7 +327,7 @@ final class LookaheadDriver {
             CompanionId body,
             AutonomyFacts facts,
             FreeTime state,
-            AutonomySettings settings,
+            FreeTimeSettings settings,
             long nowMillis,
             boolean online) {
         List<Need> agenda = NeedsAssessor.assess(facts, state.forCompanion(body), settings);
@@ -617,13 +623,13 @@ final class LookaheadDriver {
         }
         if (!GoalRevision.same(live, plan.goalSnapshot())) return "goal-changed";
         if (gate.pausedOrStopped() || gate.suspended() || gate.combatOrAsleep()) return "gate-changed";
-        if (gate.autonomy() == null || gate.autonomy() == Autonomy.PASSIVE) return "gate-changed";
+        if (gate.initiative() == null || gate.initiative() == Initiative.PASSIVE) return "gate-changed";
         if (!QueueEpoch.of(queue, plan.subject().planId()).equals(plan.queueEpoch())) return "queue-changed";
         return "";
     }
 
     private boolean answersStillAllowed(UUID owner, CompanionEntity companion, LookaheadPolicy.Gate gate) {
-        if (gate.autonomy() == null || gate.autonomy() == Autonomy.PASSIVE) return false;
+        if (gate.initiative() == null || gate.initiative() == Initiative.PASSIVE) return false;
         if (gate.pausedOrStopped() || gate.suspended() || gate.combatOrAsleep()) return false;
         if (gate.ownerTurnPending() || freeTime.planningInFlight(owner)) return false;
         if (PlannerMode.parse(config.get().agent.plannerMode) == PlannerMode.OFF) return false;
@@ -766,11 +772,11 @@ final class LookaheadDriver {
             UUID owner, CompanionEntity companion, PreparedTemplate template, long planId, long nowMillis) {
         FreeTime state = freeTimeService.state(owner);
         if (!state.on() || state.shiftFor(companion.companionId().orElse(null)) != null) return false;
-        AutonomySettings settings = config.get().autonomy.toSettings();
+        FreeTimeSettings settings = config.get().freeTime.toSettings();
         var admission = dev.friendai.agent.autonomy.PlanAdmission.admit(
                 state,
                 settings,
-                Autonomy.parse(config.get().agent.autonomy),
+                Initiative.parse(config.get().agent.initiative),
                 companion.owner().isPresent());
         if (admission instanceof dev.friendai.agent.autonomy.PlanAdmission.Refused) return false;
         if (!freeTime.quietAllows(owner, companion, nowMillis)) return false;
@@ -850,7 +856,7 @@ final class LookaheadDriver {
         if (!freeTimeService.state(owner).on()) return false;
         CompanionId body = companion.companionId().orElse(null);
         AutonomyFacts facts = freeTime.factsFor(companion, owner, nowMillis);
-        AutonomySettings settings = config.get().autonomy.toSettings();
+        FreeTimeSettings settings = config.get().freeTime.toSettings();
         FreeTime state = freeTime.stateFor(owner, companion);
         List<Need> agenda = NeedsAssessor.assess(facts, state, settings);
         for (Need need : agenda) {

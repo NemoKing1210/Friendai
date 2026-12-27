@@ -330,7 +330,7 @@ class ServerConfigTest {
     void agentDefaults() {
         ServerConfig c = ServerConfig.defaults();
         assertTrue(c.agent.toolRouting);
-        assertEquals("assistive", c.agent.autonomy);
+        assertEquals("assistive", c.agent.initiative);
         assertEquals(3, c.agent.maxReplans);
         assertEquals(30, c.agent.goalTickSec);
         assertEquals(24_000, c.agent.promptBudget);
@@ -392,15 +392,15 @@ class ServerConfigTest {
         c.agent.promptBudget = 500;
         c.agent.plannerTimeoutSec = 1;
         c.agent.plannerRetries = 99;
-        c.agent.autonomy = "reckless";
+        c.agent.initiative = "reckless";
         List<String> problems = c.validate();
         assertEquals(10, c.agent.maxReplans);
         assertEquals(10, c.agent.goalTickSec);
         assertEquals(2_000, c.agent.promptBudget);
         assertEquals(5, c.agent.plannerTimeoutSec);
         assertEquals(4, c.agent.plannerRetries);
-        assertEquals("assistive", c.agent.autonomy);
-        assertTrue(problems.stream().anyMatch(p -> p.contains("agent.autonomy")), problems.toString());
+        assertEquals("assistive", c.agent.initiative);
+        assertTrue(problems.stream().anyMatch(p -> p.contains("agent.initiative")), problems.toString());
         assertTrue(problems.stream().anyMatch(p -> p.contains("agent.plannerRetries")), problems.toString());
     }
 

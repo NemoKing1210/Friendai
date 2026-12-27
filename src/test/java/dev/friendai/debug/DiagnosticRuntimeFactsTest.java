@@ -20,6 +20,8 @@ class DiagnosticRuntimeFactsTest {
         assertTrue(before.containsKey("maxToolStepsPerTurn"));
         assertTrue(before.containsKey("provider"));
         assertTrue(before.containsKey("logLevel"));
+        assertTrue(before.containsKey("initiative"));
+        assertFalse(before.containsKey("autonomy"));
         assertFalse(before.keySet().stream().anyMatch(key -> key.toLowerCase().contains("key")));
         assertNotEquals(DiagnosticFingerprint.compute(before), DiagnosticFingerprint.compute(after));
     }

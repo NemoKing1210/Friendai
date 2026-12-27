@@ -2,7 +2,7 @@ package dev.friendai.agent.tick;
 
 import dev.friendai.agent.goal.Criterion;
 import dev.friendai.agent.goal.Goal;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import dev.friendai.execution.queue.Guard;
 
 /** Decides when an idle companion with an unfinished goal gets a nudge to carry on. */
@@ -55,11 +55,11 @@ public final class GoalTickPolicy {
     }
 
     /**
-     * An autonomous companion with no goal and nothing to do may ask its owner a question, never act on its own.
-     * Only the {@code AUTONOMOUS} level ever does this.
+     * An autonomous companion with no goal and nothing to do may ask its owner a question when free time cannot
+     * take over the idle spell itself. Only the {@code AUTONOMOUS} level ever does this.
      */
     public static boolean shouldAskWhatNext(TickFacts f) {
-        return f.autonomy() == Autonomy.AUTONOMOUS
+        return f.initiative() == Initiative.AUTONOMOUS
                 && !f.activeGoal()
                 && f.queueIdleOrBlocked()
                 && f.ownerOnline()
@@ -68,9 +68,17 @@ public final class GoalTickPolicy {
                 && f.nowMillis() - f.lastTickMillis() >= f.intervalSec() * 1000L * IDLE_ASK_FACTOR;
     }
 
+    /**
+     * The same question gated by whether free time itself will own this idle spell. When free time can start, the
+     * companion begins its own agenda instead of interrupting the owner to ask what to do next.
+     */
+    public static boolean shouldAskWhatNext(TickFacts f, boolean freeTimeHandlesIdle) {
+        return !freeTimeHandlesIdle && shouldAskWhatNext(f);
+    }
+
     /** True only when every condition holds; a passive companion never starts anything by itself. */
     public static boolean shouldTick(TickFacts f) {
-        return f.autonomy() != Autonomy.PASSIVE
+        return f.initiative() != Initiative.PASSIVE
                 && f.activeGoal()
                 && f.queueIdleOrBlocked()
                 && f.ownerOnline()

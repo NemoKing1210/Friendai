@@ -604,6 +604,51 @@ public class ExcavationTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 1600)
+    public void aBlockFilteredBoxPreservesOtherBlocks(GameTestHelper h) {
+        CompanionEntity c = companion(h);
+        BlockPos[] cells = {new BlockPos(4, 2, 2), new BlockPos(5, 2, 2), new BlockPos(4, 2, 3), new BlockPos(5, 2, 3)};
+        h.setBlock(cells[0], Blocks.STONE);
+        h.setBlock(cells[1], Blocks.DIRT);
+        h.setBlock(cells[2], Blocks.STONE);
+        h.setBlock(cells[3], Blocks.DIRT);
+        Result result = new Result();
+        ExecutionCoordinator runner = runner(c, result);
+        ExcavationSpec filtered = ExcavationSpec.of(
+                        box(h, cells[0], cells[3]),
+                        4,
+                        null,
+                        0,
+                        true,
+                        false,
+                        false,
+                        true,
+                        0,
+                        "minecraft:stone",
+                        List.of())
+                .orElseThrow();
+        runner.start(new ExcavateTask(filtered, 4), "excavate");
+
+        h.succeedWhen(() -> {
+            runner.tick();
+            h.assertTrue(
+                    result.status != null && result.status != TaskStatus.RUNNING,
+                    "the filtered box job is still running: " + result.summary);
+            h.assertTrue(result.status == TaskStatus.SUCCESS, "filtered box failed: " + result.summary);
+            h.assertTrue(
+                    h.getBlockState(cells[0]).isAir()
+                            && h.getBlockState(cells[2]).isAir(),
+                    "matching stone cells should be gone: " + result.summary);
+            h.assertTrue(
+                    h.getBlockState(cells[1]).is(Blocks.DIRT)
+                            && h.getBlockState(cells[3]).is(Blocks.DIRT),
+                    "nonmatching dirt cells must stay intact: " + result.summary);
+            h.assertTrue(
+                    c.inventory().countItem(Items.COBBLESTONE) >= 2,
+                    "cobblestone collected: " + c.inventory().countItem(Items.COBBLESTONE));
+        });
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_24, maxTicks = 1600)
     public void boxMinesEveryCellAndCollectsDrops(GameTestHelper h) {
         CompanionEntity c = companion(h);
         BlockPos[] cells = {new BlockPos(4, 2, 2), new BlockPos(5, 2, 2), new BlockPos(4, 2, 3), new BlockPos(5, 2, 3)};

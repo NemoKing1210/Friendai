@@ -149,7 +149,7 @@ public final class CreativeSurvivalTests {
                 current.pathing(),
                 BlockList.parse(java.util.List.of(), ignored -> {}),
                 current.placeList(),
-                current.autonomy(),
+                current.freeTime(),
                 current.trading());
         TaskContext context =
                 new TaskContext(companion, h.getLevel(), companion.executionCoordinator(), null, testSettings);

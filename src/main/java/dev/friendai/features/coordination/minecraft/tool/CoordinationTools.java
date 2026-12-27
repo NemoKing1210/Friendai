@@ -151,11 +151,13 @@ public final class CoordinationTools implements FeatureToolContributor {
                 tool(
                         "assign_task",
                         "As the owner's leader, hand one plannable task to a named teammate. It runs on that companion's "
-                                + "normal queue; a refused call changes nothing. When the owner gives multi-part work and "
-                                + "idle teammates are nearby, split the independent parts and keep your own share, but "
-                                + "hand out one teammate per step: make one assign_task call, wait for its result, then "
-                                + "tell the next teammate in the following step so each leaves only after hearing its "
-                                + "order. Address the spoken message to that teammate by name.",
+                                + "normal queue with the owner's authority; any live same-owner teammate in your "
+                                + "dimension can take it, not only one in earshot, and a refused call changes nothing. "
+                                + "Keep the crew busy: when the owner gives multi-part work or asks to develop the base, "
+                                + "split the independent parts across idle teammates and keep your own share, but hand out"
+                                + " one teammate per step: make one assign_task call, wait for its result, then tell the"
+                                + " next teammate in the following step so each starts after its order. Address the "
+                                + "spoken message to that teammate by name.",
                         SchemaBuilder.object()
                                 .string("name", "Teammate name")
                                 .string("tool", "A queueable task tool name, such as mine_blocks or obtain_item")
@@ -190,11 +192,11 @@ public final class CoordinationTools implements FeatureToolContributor {
                 tool(
                         "start_shared_objective",
                         "As the owner's leader, commission one shared objective of 1 to 8 branches, each an independent or "
-                                + "prerequisite-linked queueable task handed to a live teammate through that teammate's "
-                                + "normal queue. A dependent branch starts only after its prerequisite's verified evidence; "
-                                + "stock each quantity needs is reserved up front, so a second order sees the remainder. A "
-                                + "refused call changes nothing. Prefer assign_task for a single hand-off and this for "
-                                + "several parts of one order.",
+                                + "prerequisite-linked queueable task handed to a live teammate in your dimension through "
+                                + "that teammate's normal queue. A dependent branch starts only after its prerequisite's "
+                                + "verified evidence; stock each quantity needs is reserved up front, so a second order "
+                                + "sees the remainder. A refused call changes nothing. Use it for base development or any "
+                                + "multi-part order that needs several workers; prefer assign_task for one hand-off.",
                         SchemaBuilder.object()
                                 .string("objective", "One short sentence naming the shared objective")
                                 .array(
@@ -683,7 +685,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use assign_task as the owner's leader to hand one queueable task to a named teammate, addressing the spoken message to that teammate by name. Prefer it when an order has independent parts and idle teammates are nearby: give one teammate a part per step, waiting for the result before telling the next, and keep your own share. It queues on that companion's normal queue and a refused call changes nothing.",
+                        "- Use assign_task as the owner's leader to hand one queueable task to any live same-owner teammate in your dimension. Keep idle teammates working: when the owner gives multi-part work or asks to develop the base, give one teammate a part per step, waiting for the result before the next, and keep your own share. It queues on that companion's normal queue and a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.LOW);
             case "lead_follow" ->
@@ -707,7 +709,7 @@ public final class CoordinationTools implements FeatureToolContributor {
                         name,
                         ToolGroup.TEAM,
                         false,
-                        "- Use start_shared_objective as the owner's leader to commission several parts of one order as branches: independent branches run in parallel and a dependent one waits for its prerequisite's verified evidence. It reserves shared stock up front and queues every branch through a teammate's normal queue; a refused call changes nothing.",
+                        "- Use start_shared_objective as the owner's leader to commission parts of a base development or other multi-part order as branches: independent branches run in parallel and a dependent one waits for its prerequisite's verified evidence. It reserves stock up front and queues every branch through a teammate's normal queue; a refused call changes nothing.",
                         java.util.List.of(),
                         Cost.MEDIUM);
             case "share_items" ->

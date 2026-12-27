@@ -82,22 +82,37 @@ class QueueToolIdleFrameTest {
     @Test
     void aTimeElapsedConditionUsesTheQueueClockFrameNotZero() {
         PlanDefinition plan = planWith(new Guard.TimeElapsed(100));
-        assertTrue(
-                QueueTools.finishesIdleAt(at(150, 0), plan),
-                "150 ticks already elapsed against the queue frame, so the plan finishes at once");
         assertFalse(
-                QueueTools.finishesIdleAt(at(0, 0), plan),
-                "against a fresh frame the condition is not yet met and the else arm would run");
+                QueueTools.finishesIdleAt(at(150, 0), plan, 150, 0),
+                "a fresh plan at queue clock 150 has not waited 100 ticks yet");
+        assertTrue(
+                QueueTools.finishesIdleAt(at(150, 0), plan, 50, 0),
+                "a plan started at queue clock 50 has already waited 100 ticks");
+    }
+
+    @Test
+    void aFutureRepeatIsNotIdleAtALargeQueueClock() {
+        PlanDefinition repeat = new PlanDefinition(
+                List.of(new PlanNode.Repeat(List.of(new PlanNode.Action(step())), new Guard.TimeElapsed(2400), 24)));
+        assertFalse(
+                QueueTools.finishesIdleAt(at(5000, 0), repeat, 5000, 0),
+                "a repeat waiting 2400 future ticks runs its body instead of finishing idle");
+        assertTrue(
+                QueueTools.finishesIdleAt(at(5000, 0), repeat, 2000, 0),
+                "a repeat whose wait already elapsed finishes idle");
     }
 
     @Test
     void aDistanceConditionUsesTheQueueOdometerNotZero() {
         PlanDefinition plan = planWith(new Guard.DistanceTravelled(40));
         assertTrue(
-                QueueTools.finishesIdleAt(at(0, 40), plan),
+                QueueTools.finishesIdleAt(at(0, 40), plan, 0, 0),
                 "40 of the required 40 blocks already travelled on the queue odometer");
         assertFalse(
-                QueueTools.finishesIdleAt(at(0, 5), plan),
+                QueueTools.finishesIdleAt(at(0, 40), plan, 0, 40_000),
+                "a fresh plan at odometer 40 blocks has not travelled yet");
+        assertFalse(
+                QueueTools.finishesIdleAt(at(0, 5), plan, 0, 0),
                 "only 5 blocks travelled, so the condition is not yet met and the else arm would run");
     }
 }

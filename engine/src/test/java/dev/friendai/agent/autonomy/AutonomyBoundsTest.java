@@ -79,7 +79,7 @@ class AutonomyBoundsTest {
 
     @Test
     void anUnrestrictedPolicyAllowsWorkAndTheOldSettingsShapeStaysUnrestricted() {
-        var empty = AutonomyBounds.Policy.from(AutonomySettings.DEFAULTS);
+        var empty = AutonomyBounds.Policy.from(FreeTimeSettings.DEFAULTS);
         assertFalse(empty.restricted());
         assertNull(AutonomyBounds.refusal(empty, List.of(), "minecraft:overworld", pos(0, 0, 0), "build_structure"));
         assertNull(AutonomyBounds.travelRefusal(empty, List.of(), "minecraft:overworld", pos(9999, 64, 9999)));

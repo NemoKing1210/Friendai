@@ -4,14 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-import dev.friendai.agent.autonomy.AutonomySettings;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class KeepPolicyTest {
-    private static final List<String> KEEP = AutonomySettings.DEFAULT_KEEP;
+    private static final List<String> KEEP = FreeTimeSettings.DEFAULT_KEEP;
 
     private static KeepPolicy.Slot tool(int index, String id, String tag, String kind, int tier) {
         return new KeepPolicy.Slot(index, id, Set.of(tag), 1, kind, tier, 0, -1);

@@ -4485,6 +4485,161 @@ public class TeamDelegationTests {
         h.succeed();
     }
 
+    /** A clear work order keeps the crew tools available to the leader on its very first request. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void leaderKeepsCrewToolsOnAClearWorkOrder(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner =
+                GameTestSupport.onlinePlayer(h, "leader-tools", 2, 2, 2, true).player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        List<List<String>> offered = java.util.Collections.synchronizedList(new ArrayList<>());
+        runtime.sessions().setGatewayOverride(leader.companionId().orElseThrow(), (system, messages, tools) -> {
+            offered.add(tools.stream()
+                    .map(dev.friendai.agent.llm.model.ToolSpec::name)
+                    .toList());
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        runtime.sessions()
+                .post(
+                        owner.getUUID(),
+                        leader.companionId().orElseThrow(),
+                        new BrainEvent.PlayerSaid(
+                                owner.getUUID(),
+                                owner.getName().getString(),
+                                "mine some stone",
+                                BrainEvent.Source.CHAT));
+        h.succeedWhen(() -> {
+            leader.executionCoordinator().tick();
+            synchronized (offered) {
+                if (offered.isEmpty()) return;
+                List<String> first = offered.getFirst();
+                h.assertTrue(first.contains("assign_task"), "the leader sees assign_task on a clear order: " + first);
+                h.assertTrue(
+                        first.contains("start_shared_objective"),
+                        "the leader sees start_shared_objective on a clear order: " + first);
+                h.assertTrue(first.contains("team_status"), "the leader sees team_status on a clear order: " + first);
+            }
+        });
+    }
+
+    /** The leader can hand work to an idle same-dimension teammate outside its hearing radius. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 300)
+    public void leaderAssignsWorkToAFarSameDimensionTeammate(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "leader-far-assign", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity worker = manager.create(owner, "FarWorker").body().orElseThrow();
+        var workerId = worker.companionId().orElseThrow();
+        runtime.sessions()
+                .setGatewayOverride(
+                        workerId,
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        GameTestSupport.keepLoaded(h, 2, 2, 76, 4);
+        var far = h.absoluteVec(new Vec3(74.0, 2.0, 2.0));
+        worker.teleportTo(far.x, far.y, far.z);
+        h.assertFalse(
+                CompanionSpeaker.canHearTeammate(leader, worker, runtime.config().chat.hearingRadius),
+                "precondition: the teammate is out of hearing range");
+        h.assertTrue(manager.findById(workerId).isPresent(), "precondition: the far teammate stays loaded");
+        JsonObject wait = new JsonObject();
+        wait.addProperty("seconds", 30);
+        ToolResult assigned = run(runtime, leader, "assign_task", assignArgs("FarWorker", "wait", wait), owner);
+        h.assertFalse(assigned.error(), "a far loaded teammate accepts the assignment: " + assigned.content());
+        h.assertTrue(
+                worker.executionCoordinator().queue().jobs().stream()
+                        .anyMatch(job -> "wait".equals(job.tool()) && !JobQueue.terminal(job)),
+                "the far teammate queued the assigned job");
+        runtime.coordination().stopSharedObjective(owner.getUUID());
+        h.succeed();
+    }
+
+    /** The leader's active free-time development shift immediately enlists an idle sibling on another milestone. */
+    @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
+    public void leaderFreeTimeDevelopmentEnlistsAnIdleSibling(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        ServerRuntime runtime = GameTestSupport.runtime(h);
+        ServerPlayer owner = GameTestSupport.onlinePlayer(h, "leader-crew-dev", 2, 2, 2, true)
+                .player();
+        CompanionManager manager = CompanionManager.get(h.getLevel().getServer());
+        CompanionEntity leader = manager.summon(owner);
+        CompanionEntity sibling = manager.create(owner, "Helper").body().orElseThrow();
+        int[] proposals = {0};
+        runtime.sessions().setPlannerOverride(owner.getUUID(), input -> {
+            proposals[0]++;
+            return CompletableFuture.completedFuture(waitProposal());
+        });
+        runtime.sessions()
+                .setGatewayOverride(
+                        leader.companionId().orElseThrow(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        runtime.sessions()
+                .setGatewayOverride(
+                        sibling.companionId().orElseThrow(),
+                        (system, messages, tools) -> CompletableFuture.completedFuture(
+                                new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0))));
+        var driver = runtime.sessions().freeTime();
+        var leaderId = leader.companionId().orElseThrow();
+        var siblingId = sibling.companionId().orElseThrow();
+        driver.start(leader, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
+        long now = System.currentTimeMillis() + 120_000L;
+        dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, leader, now);
+        h.assertTrue(
+                driver.state(owner.getUUID()).awaitingChoiceFor(leaderId),
+                "the leader chooses its first free-time activity");
+        ToolResult chosen = driver.choose(leader, "build a shelter", List.of(), "", 5, "BUILD");
+        h.assertFalse(chosen.error(), "the leader starts its development shift: " + chosen.content());
+        h.succeedWhen(() -> {
+            dev.friendai.server.agent.FreeTimeTickTestAccess.tick(driver, leader, now + 1_000L);
+            var state = driver.state(owner.getUUID());
+            var leaderMilestone = state.developmentFor(leaderId);
+            var siblingMilestone = state.developmentFor(siblingId);
+            h.assertTrue(leaderMilestone != null, "the leader resolved its milestone: " + state);
+            h.assertTrue(siblingMilestone != null, "the idle sibling got its own milestone: " + state);
+            h.assertTrue(
+                    !leaderMilestone.milestoneId().equals(siblingMilestone.milestoneId()),
+                    "the crew advances different milestones: " + leaderMilestone + " / " + siblingMilestone);
+            h.assertTrue(
+                    state.shiftFor(siblingId) != null, "the idle sibling received a free-time shift at once: " + state);
+            h.assertTrue(proposals[0] >= 2, "both the leader and the sibling got planner work: " + proposals[0]);
+            driver.stop(owner.getUUID(), "test over");
+            runtime.sessions().setPlannerOverride(owner.getUUID(), null);
+        });
+    }
+
+    /** One wait step, the smallest plan a free-time shift can queue in tests. */
+    private static dev.friendai.agent.plan.PlanProposal waitProposal() {
+        JsonObject args = new JsonObject();
+        args.addProperty("seconds", 30);
+        var step = new dev.friendai.execution.queue.QueuedStep(
+                "wait",
+                args.deepCopy(),
+                null,
+                List.of(),
+                dev.friendai.execution.queue.GuardAction.WAIT,
+                null,
+                1,
+                List.of());
+        JsonArray steps = new JsonArray();
+        JsonObject node = new JsonObject();
+        node.addProperty("tool", "wait");
+        node.add("args", args.deepCopy());
+        steps.add(node);
+        return new dev.friendai.agent.plan.PlanProposal(
+                new dev.friendai.execution.queue.PlanDefinition(
+                        List.of(new dev.friendai.execution.queue.PlanNode.Action(step))),
+                steps,
+                "",
+                "");
+    }
+
     /** An idle worker's work request reaches its leader, who can queue one authorized task for it. */
     @GameTest(environment = "friendai-gametest:crew_order_area", structure = GameTestArenas.ARENA_16, maxTicks = 400)
     public void workRequestReachesLeaderAndQueuesOneAssignment(GameTestHelper h) {

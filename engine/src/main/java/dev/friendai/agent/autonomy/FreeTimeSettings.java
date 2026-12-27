@@ -4,14 +4,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The free-time settings the agent layer reads, mirrored from the server config's {@code autonomy} section.
+ * The free-time settings the agent layer reads, mirrored from the server config's {@code freeTime} section.
  *
  * @param idleMinutes how long an idle companion waits before it starts free time by itself
  * @param resumeAfterSec how long the owner must stay quiet before a new shift begins
  * @param shiftMinutes the time limit of one shift's plan
  * @param keepItems item ids or {@code #tags} a deposit never puts away
  */
-public record AutonomySettings(
+public record FreeTimeSettings(
         boolean enabled,
         boolean idleStart,
         int idleMinutes,
@@ -27,13 +27,13 @@ public record AutonomySettings(
         List<String> approvedBuildPlaces,
         List<String> approvedGatherPlaces,
         List<String> approvedMinePlaces,
-        int freeTimeTravelLimitBlocks,
+        int travelLimitBlocks,
         Map<String, Integer> spendFloors) {
 
     public static final List<String> DEFAULT_KEEP = List.of(
             "#minecraft:pickaxes", "#minecraft:axes", "#minecraft:swords", "minecraft:torch", "minecraft:shield");
 
-    public static final AutonomySettings DEFAULTS = new AutonomySettings(
+    public static final FreeTimeSettings DEFAULTS = new FreeTimeSettings(
             true,
             true,
             5,
@@ -52,8 +52,8 @@ public record AutonomySettings(
             0,
             Map.of());
 
-    /** The older shape without owner autonomy bounds: no approved places and no travel limit. */
-    public AutonomySettings(
+    /** The older shape without free-time bounds: no approved places and no travel limit. */
+    public FreeTimeSettings(
             boolean enabled,
             boolean idleStart,
             int idleMinutes,
@@ -87,7 +87,7 @@ public record AutonomySettings(
     }
 
     /** The shape before spending floors were added. */
-    public AutonomySettings(
+    public FreeTimeSettings(
             boolean enabled,
             boolean idleStart,
             int idleMinutes,
@@ -103,7 +103,7 @@ public record AutonomySettings(
             List<String> approvedBuildPlaces,
             List<String> approvedGatherPlaces,
             List<String> approvedMinePlaces,
-            int freeTimeTravelLimitBlocks) {
+            int travelLimitBlocks) {
         this(
                 enabled,
                 idleStart,
@@ -120,16 +120,16 @@ public record AutonomySettings(
                 approvedBuildPlaces,
                 approvedGatherPlaces,
                 approvedMinePlaces,
-                freeTimeTravelLimitBlocks,
+                travelLimitBlocks,
                 Map.of());
     }
 
-    public AutonomySettings {
+    public FreeTimeSettings {
         keepItems = keepItems == null ? List.of() : List.copyOf(keepItems);
         approvedBuildPlaces = approvedBuildPlaces == null ? List.of() : List.copyOf(approvedBuildPlaces);
         approvedGatherPlaces = approvedGatherPlaces == null ? List.of() : List.copyOf(approvedGatherPlaces);
         approvedMinePlaces = approvedMinePlaces == null ? List.of() : List.copyOf(approvedMinePlaces);
-        freeTimeTravelLimitBlocks = Math.max(0, freeTimeTravelLimitBlocks);
+        travelLimitBlocks = Math.max(0, travelLimitBlocks);
         spendFloors = SpendingFloors.normalize(spendFloors);
     }
 }

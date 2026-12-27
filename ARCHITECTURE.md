@@ -389,7 +389,8 @@ plan; there is no second scheduler.
     beside each cap error, so no consumer matches English wording; `PlanPatchPolicy.reject`/`rejectPlan` name what an
     edit may touch — a flat pending or failed step, or a structured tree that never started — and are the one rule
     both the preflight and the patch apply), `tick/` (`GoalTickPolicy` decides when an idle companion with an
-    unfinished goal is nudged; only `autonomous` may also ask what to do next), `LookaheadPolicy` and `GoalRevision`
+    unfinished goal is nudged; only `autonomous` would ask what to do next, and that question is suppressed whenever
+    free time can own the idle spell and start the companion's own agenda), `LookaheadPolicy` and `GoalRevision`
     decide without Minecraft whether an active goal in its plan tail, a free-time shift in its tail or near idle-spell
     expiry with a deterministic template, or a team run with an outstanding wave may have its next work prepared;
     one subject at a time (goal before shift before team) under the same owner, pause, stop, combat, budget and quiet
@@ -404,7 +405,9 @@ plan; there is no second scheduler.
     shortfall plus the reached stage's own reserve, never an earlier stage's fixed list); `ShiftPolicy` (once a second: reflex, director, fallback template or wait; an
     expired shift closes; `FALLBACK_ORDER` builds the base and storage before ladder stock; owner work on that
     body, an active owner goal plan it carries and the quiet spell after a line addressed to it come first),
-    `ShiftBudget` (director shifts per hour online and offline per companion, doubling backoff), `IdleStartPolicy`, `DefaultActivityPolicy` (the idle fallback follows the owner
+    `ShiftBudget` (director shifts per hour online and offline per companion, doubling backoff), `IdleStartPolicy`
+    (free time starts after `idleMinutes` of owner quiet; an `autonomous` ceiling caps that wait at two minutes so it
+    starts its own work instead of asking), `DefaultActivityPolicy` (the idle fallback follows the owner
     only when the follow mode is on and free time is not the companion's own business), `IdleWatchdog`, `ReflexPlans`
     (hunger, sleep, unload, shelter, farm creation, collect and the spent-budget fallbacks; the BUILD fallback caps
     its queued `obtain_item` target at 64 and marks the `build_structure` step `gather:true` so the build gathers the
@@ -416,7 +419,8 @@ plan; there is no second scheduler.
     `AwaySummary`, `DevelopmentPlan` (one durable milestone per companion from `BaseAgenda` facilities and
     `ProgressionLadder` gear, with measurable completion, bounded material target and next step; sibling claims skip
     shared facilities, construction permissions filter building steps, and unavailable prerequisites keep a concrete
-    blocker; `FreeTimePriority` is the owner's lasting free-time preference (none, food and farming, or base and
+    blocker; `roadmap`/`roadmapLine` show the next few permitted milestones so the free-time director can plan several
+    steps ahead; `FreeTimePriority` is the owner's lasting free-time preference (none, food and farming, or base and
     workshop) that only ranks eligible non-urgent needs and milestones, while safety reflexes, owner orders, wishes
     and permissions stay first; `FreeTimeSave` stores the optional `development` map and `priority` with backward
     loading), `FreeTimeStatus`/`FreeTimeText` (owner and model lines, including the milestone, next step, blocker,
@@ -431,7 +435,12 @@ plan; there is no second scheduler.
     an allowed site, `TeamObjective.admitExternal` tracks the handover branch, and only the remaining deficit is
     retried under a bounded attempt count; available siblings are picked once per branch, unavailable workers defer
     with a concrete blocker and are retried on a bounded tick, and `stopAutonomousObjective` cancels only that
-    autonomous board and its jobs; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
+    autonomous board and its jobs; the supplier and builder are chosen from free eligible bodies in the same
+    dimension first, so a shared facility chain does not wait on a busy leader; while the owner's leader has an active
+    non-safety free-time shift on a development milestone, `FreeTimeDriver.coordinateCrewDevelopment` gives every idle
+    loaded same-dimension sibling its own unclaimed milestone shift and planner request at once (skipping paused,
+    stopped, busy, cooling, owner-work and already-shifting bodies), so the crew advances separate base parts in
+    parallel instead of the leader acting alone; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
     body plays it through the existing gesture path when free and near the giver, honouring idleGestures and a cooldown.
     Navigator pauses PathExecutor terrain edits when a new goal starts a replacement search, keeping safe walking momentum
     while stopping obsolete uncommitted breaks and placements. EntityApproach tries a bounded ring of reachable contact stances when the direct entity position is blocked and
@@ -605,22 +614,28 @@ plan; there is no second scheduler.
     Autonomous approved-place bounds apply on mining and gathering candidates and at the final interaction through the
     same concrete work-kind check: an approved quarry/grove/build site is a work area rather than a protected build,
     nested `obtain_item` steps derive their kind from the target block (log gathering vs mining), the bounds apply
-    independently of the legacy `autonomy.protectPlaces` toggle, and an unapproved target inside the travel limit is
-    refused with a typed outside-bounds cause. Owner orders keep normal access. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
+    independently of the legacy `freeTime.protectPlaces` toggle, and an unapproved target inside the travel limit is
+    refused with a typed outside-bounds cause. A named base's landscape is preserved by default for autonomous work:
+    `mining` and `gathering` inside its territory are refused unless a covering zone allows the activity or mining is
+    at the base's MINE facility work site (footprint plus `BasePlan.MINE_SITE_MARGIN`, down through the territory),
+    while construction, farming, delivery and maintenance keep their policy, so sand, dirt and stone come from
+    outside the base or the designated mine. Owner orders keep normal access. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
     both the current named-list payload and a legacy single routine as one entry, `RoutineDriver` evaluates each due
     routine in stable order while the normal queue and owner work keep precedence, and `set_routine`/`cancel_routine`
     replace or remove one name without touching the others. `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an
     approved, loaded home; unknown or unapproved areas produce none); `NeedsAssessor` adds one bounded light
     maintenance need, `ReflexPlans` places a carried torch at the exact site, and a completed maintenance shift cools
     the light need so the companion moves on after the effect is verified; `SpendingFloors` holds the owner's optional
-    minimum carried stock per item (`autonomy.spendFloors`), exposed as usable surplus in autonomy inventory facts and
+    minimum carried stock per item (`freeTime.spendFloors`), exposed as usable surplus in autonomy inventory facts and
     enforced for autonomous craft, smelt input and fuel, container withdrawals and deposits, while owner orders,
     handovers and urgent self-care stay on their existing paths; at most two model requests per shift, and a failed
     shift is not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
     `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread; resolves and persists the
     companion's development milestone each tick from live facilities and sibling claims, emits `shift.development` on a
-    change and includes the milestone line in the director's `FreeTimeShift` event), `DevelopmentFactsBuilder` (bounded
+    change and includes the milestone and bounded development-roadmap lines in the director's `FreeTimeShift` event;
+    the leader's active development
+    shift enlists idle same-dimension siblings on separate unclaimed milestones), `DevelopmentFactsBuilder` (bounded
     house/bed/light/storage/station/food scan) and `AutonomyFactsBuilder` (world → `AutonomyFacts`, cached 5 s).
   - Goal tools: `set_goal`, `update_goal`, `finish_goal` (OWNER only: a goal is replayed with the owner's authority).
 
@@ -725,8 +740,10 @@ then unknown capacity, and never a counted-full container without one; deposit o
 set with each need's candidate ids; selected batch branches share carried materials and one reusable station),
 `CraftPlan`, `CraftStep`, `StationLease` (600-tick lease, opaque packed position), `CraftText`, `StationPolicy`,
 `StationFallback` (one batch pass decides `Next`, `Blocked` or `Done` when a station is neither nearby, carried nor
-craftable from obtainable materials, so the pass tries the next recipe route or names the shortfall). Minecraft
-adapters: `features/crafting/minecraft/RecipeIndex`, `Stations`, `task/CraftTask`, and the `CraftingTools`
+craftable from obtainable materials, so the pass tries the next recipe route or names the shortfall), and
+`GearAdvice` (the bounded list of tool and armor upgrades the companion can craft right now from usable carried
+stock, shown to the planner as one world-fact line; gear already owned at the same or a better tier is skipped).
+Minecraft adapters: `features/crafting/minecraft/RecipeIndex`, `Stations`, `task/CraftTask`, and the `CraftingTools`
 contributor.
 - `features/acquisition/` — acquisition planning: `ObtainPlanner` (inventory → ground drops → containers →
   craft/smelt/mine/hunt/harvest/shear/milk/explore, depth ≤ 8), `ObtainStep` (sealed; 14 kinds, including a `Travel` step that carries an acquisition to another dimension
@@ -765,6 +782,9 @@ contributor.
     before a speculative search for the balance. Variants that supply the same ore item share a discovery target and
     remain exact extraction steps. A search already underground stays underground at the target depth. An admitted
     resource search declares its remaining work budget plus a bounded return window to the enclosing task.
+  - For a gathering job of `OPTIONAL_TOOL_MIN_BLOCKS` blocks or more, every higher tool tier whose recipe or carried
+    tool is available is priced with its whole craft chain and break/wear cost, and the cheapest total wins; a small
+    job keeps the required tier or bare hands.
   - A tool with no measurement is read as unlimited, so a scanner that does not look keeps the old readiness.
   - Extraction never counts what it cannot harvest: the acquisition mine step runs the count miner with `requireTool`,
     so a block whose drop needs a missing tool is not broken, and `ObtainTask.startNext` rescans and replans from the
@@ -912,15 +932,17 @@ that must be plugged before its first break, typed `WATER`/`LAVA` with an unseal
 directly below stays the floor rule's refusal), shared by the session and the kernel breaker and `MineReport` (the
 sentence a pointed mine reports: what it mined, took and left, with cells).
 - `engine/.../features/mining/tree/` — the felling order without Minecraft: `TreeCell`, `FellPlan` (ranked climb
-  columns and cutting stages), `FellPlanner` (log set + standing cell + limit → the lowest climb that reaches every
-  log, each candidate column standing on the ground its executor reads for it so a tree on higher ground is climbed
+  columns and cutting stages), `FellPlanner` (log set + standing cell → the lowest climb that reaches every log,
+  with no partial cut: a started tree is always felled whole so no upper trunk is left with its leaves, each
+  candidate column standing on the ground its executor reads for it so a tree on higher ground is climbed
   from its own side, preferring the column that leaves the fewest logs unreachable over a nearer one, a stance that
   only descends, trees reachable from one stance cut from the base, and each stage's logs nearest-first),
   `TrunkExpansion` (grows an observed seed into the connected trunk, so a start at the crown still covers the foot)
   and `CanopyRescue` (the leaf a stranded drop rests on).
   - Executors: `features/mining/minecraft/task/FellTreeTask`, which walks to the chosen column, clears and climbs it
-    once with `Scaffold`, cuts trees reachable from one stance from the base and taller trees top-down, breaks the
-    leaf under a drop the canopy holds so the sweep can take it, and takes the column down, and `FellLogsTask`, which
+    once with `Scaffold`, cuts trees reachable from one stance from the base and taller trees top-down (the legacy
+    `limit` argument is accepted and ignored; `limit` never truncates a tree), breaks the leaf under a drop the
+    canopy holds so the sweep can take it, and takes the column down, and `FellLogsTask`, which
     repeats the search and felling until a log count is reached; the pure `features/mining/FellAttempts` bounds that
     repetition — two tree attempts in a row that add no log, or the eight-tree budget, hand the rest of the order to
     the existing count miner, and every finished attempt records its outcome and a short reason
@@ -960,8 +982,9 @@ sentence a pointed mine reports: what it mined, took and left, with cells).
     to a built shell and leaf-less log structures with `MiningRefusal.BuildProtected`, while explicit demolition
     keeps the older rules and cobblestone generators and real trees remain valid sources;
     `MineBlocksTask.progressStamp()` counts both mined targets and the passage blocks dug to reach them; the count
-    miner expands the log it just broke through `TrunkExpansion` and finishes that trunk before searching for another
-    tree, and its `MineBlocksCheckpoints` v1 record carries the whole request with the blocks already broken and the
+    miner expands the log it just broke through `TrunkExpansion`, finishes that trunk before searching for another
+    tree, and keeps finishing the connected log trunk even when the requested count was already reached (unless the
+    job is placed-only), and its `MineBlocksCheckpoints` v1 record carries the whole request with the blocks already broken and the
     items already taken, so a reload mines only the remaining quota (the one bounded search was already spent, so a
     resumed job never starts another).
   - `mine_blocks` accepts `explore` (default true): when no target is observed or remembered it searches once through
@@ -1013,7 +1036,8 @@ skill session; the server service beside it owns persistence and prompt assembly
 
 - `engine/.../features/construction/base/` — `BasePreview` (bounded facility, entrance, route, boundary and expansion
   outline), `RenovationPlan` (occupied-facility removals, approved moves and retained route), `BasePlan` (owner-scoped
-  territory, style, facilities and corridors),
+  territory, style, facilities and corridors, with the default preservation of mining/gathering and the mine site
+  around a MINE facility),
   `BasePlanner` (bounded terrain-aware layout and geometry/access validation), `BaseStages` (usable outcome stages and
   material estimates) and `BaseBlueprints` (facility generator specs).
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
@@ -1596,6 +1620,9 @@ reads at most 8192 block states per search), `CompanionBody` (crouch/sit posture
 water instead of a mob's float goal), `CompanionFacing` (the only writer of the body's `yRot`/`yBodyRot`, head
 `yHeadRot` and pitch `xRot`: every task feeds it a claim and it applies the bounded policy once per tick, including
 the turn toward the listener a reply was addressed to; the client derives the rendered torso from the synced `yRot`),
+`CompanionEntity.tick` checks the armor hash every 20 ticks and wears a strictly better carried piece
+(`Equipment.equipBestArmor`) unless an elytra is worn or the body is underwater, so crafted or received armor is
+used without a combat or an explicit equip order.
 `CompanionManager` (several loaded companions per owner, indexed by `CompanionId`; the owner's roster primary stays
 the adapter every legacy owner-keyed lookup resolves to; explicit create/call/dismiss/rename return typed results;
 captures the carried state at death and restores it on respawn, a call or the next summon; a second body that loads
@@ -1904,11 +1931,12 @@ receipts and the drops it left with their cells; its active-tick round budget ig
 wall cap, a stable goal tolerates small drop drift instead of restarting the route, and `PickupItemsTask` scales the
 round budget with its radius).
 - `features/acquisition/minecraft/` — `DropIndex`, `WorldScan` (probe recipes/drops and scan the world for the
-planner), `ResourceSearchDriver` (the phase engine: frontier choice, inspection, return, budget, and a resumed trip
-that keeps its saved origin instead of re-planning from wherever the restart left the body; every outbound leg —
-surface, cave entrance and mining start — is dispatched only after `SearchSession.advance` approves that exact
-frontier, and a `BUDGET_RESERVE` or radius refusal sends the order home through the ordinary return path instead of
-starting the leg), `SearchTargets` (target resolution, candidate facts and the per-tick found check; a partial
+  planner), `ResourceSearchDriver` (the phase engine: frontier choice, inspection, return, budget, and a resumed trip
+  that keeps its saved origin instead of re-planning from wherever the restart left the body; every outbound leg —
+  surface, cave entrance and mining start — is dispatched only after `SearchSession.advance` approves that exact
+  frontier, and a `BUDGET_RESERVE` or radius refusal sends the order home through the ordinary return path instead of
+  starting the leg; an autonomous underground search that starts inside a base with a MINE facility first walks to
+  the mine entrance approach and starts the mining leg there, reusing one mine per base), `SearchTargets` (target resolution, candidate facts and the per-tick found check; a partial
 `ResourceResolver` result carries its note into the resolution and a failed search appends it to its summary),
 `SearchFrontierFacts` (biome edge, water, hazard and trail facts for one frontier); the ring of viewpoints it
 chooses among comes from the pure `FrontierRing` — eight headings per ring (four cardinals, then four diagonals) instead
@@ -2000,11 +2028,16 @@ menus and server adapters. Feature services live with their feature; server-faci
     short reply is grounded in what the responder actually saw or remembers and names a location only from real
     evidence. A reply marked `answersQuestion` is posted to the asker and surfaced on its next turn as context to verify
     before use (never authority, movement or transfer), so the asker's plan can target the named place. The owner's
+    leader always keeps the `TEAM` tool group on acting turns (`CompanionBrain.setLeaderSource`, wired by
+    `CompanionSessions`), even when `ToolCatalog.shortlisted` trades the crew family out of a clear work order, and
+    `CompanionPerception` lists every idle same-owner companion in the leader's dimension rather than only those in
+    earshot; `CrewText` tells the leader to keep the crew busy and split base development immediately. The owner's
     leader may `assign_task` one queueable
-    task onto a sibling's ordinary queue with the owner as principal, and `team_status` renders the roster and the
-    active or last team plan. Before a fresh owner-delivery acquisition plan (`obtain_item`/`obtain_items` plus
+    task onto any loaded live same-owner sibling in the same dimension with the owner as principal (the spoken line
+    still reaches nearby listeners only), and `team_status` renders the roster and the active or last team plan.
+    Before a fresh owner-delivery acquisition plan (`obtain_item`/`obtain_items` plus
     matching `give_items`) is queued on the leader, `LeaderPlanSplit` divides its owner share across the leader and
-    idle companions in hearing: each worker slice is queued as a flat plan with the team token and the owner as
+    idle companions in the same dimension: each worker slice is queued as a flat plan with the team token and the owner as
     principal, retained stock stays on the leader, and a worker's verified `give_items` delivery is mirrored into the
     leader's `DeliveredLedger` so the same goal criteria see it. A one-material order keeps the equal split; an order
     with several materials is specialised group by group — the leader takes the first group and each worker a whole
@@ -2733,7 +2766,7 @@ allowed to end the shift it was planned for. Closing a shift releases the reques
 driver invalidates planning on the one path every shift end goes through, whether the deadline ran out, the owner came
 back or paused, or the shift was interrupted — so a draft that can no longer apply stops retrying and frees the
 planning slot for the next shift instead of holding it until the provider answers. A free-time plan is recognised by
-its `free time: ` goal prefix even after the in-memory mark is lost to a restart, and `autonomy.allowBuilding` is
+its `free time: ` goal prefix even after the in-memory mark is lost to a restart, and `freeTime.allowBuilding` is
 enforced at both boundaries a step can pass: `PlannerInputFactory.denied` and the free-time enqueue keep every
 building tool out of what a shift may plan or queue (`stay`-style self-care is not construction and stays), while
 `QueueDriver.autonomyAllows` refuses an already-queued or re-emitted building step at emission and
@@ -2848,7 +2881,7 @@ deferred routine fact holds the line instead of mixing with casual chatter. Two 
 owner may still exchange one short local teammate opening under the same cadence; during an active job or free-time
 shift the two audiences alternate through the cadence's `prefersTeammate` preference so they never double up: a
 working, hungry, hurt, held, sleeping, travelling or threatened body is never chosen, and offline exchange
-still requires `autonomy.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
+still requires `freeTime.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
 participation with distance and stable identity breaking ties. A teammate opening is grounded in verified crew
 receipts
 and `GoalStatus.DONE` goals through `CrewTopics`; active, blocked or abandoned goals and owner-only statements never
@@ -2911,8 +2944,9 @@ physical throw and receive pair for up to six concrete lines, starting with carr
 slots and the six equipment slots onto the ground at the death spot and clears them in the same pass, so
 neither the replacement body nor vanilla's own loot path can hand out a second copy; the
 `dropCustomDeathLoot` override stays empty for exactly that reason. `CompanionEntity.saveCarry` then
-writes what is still body state — hunger, XP, combat settings, pace and the bounded `SavedExecution`
-document parts — into an inventory that is now empty. `CompanionManager.deathOf` adds the dimension,
+writes what is still body state — XP, combat settings, pace and the bounded `SavedExecution`
+document parts (the shared body codec also writes the hunger fields, which a revival ignores) — into
+an inventory that is now empty. `CompanionManager.deathOf` adds the dimension,
 position, cause, killer and game tick, the UUIDs of the item entities the death spawned, a stack list as
 a fallback and a `unrecoverable` flag for lava, fire and the void, and `CompanionCarryData` (world
 `SavedData` `friendai:companion_carry`) stores that record with a capped death log under the owner UUID.
@@ -2920,7 +2954,7 @@ Furnace jobs and station leases are not saved by the entity; the manager copies 
 respawn in the same session.
 
 Going back is `RecoveryReflex`, ticked beside the fire and self-care reflexes: an idle or following body
-fetches drops within 24 blocks on its own, and only with `autonomy.enabled` once they are farther away.
+fetches drops within 24 blocks on its own, and only with `freeTime.enabled` once they are farther away.
 It interrupts the runner the way a reflex does, and `RecoverDropsTask` re-checks the dimension, hazard and
 the 5,400-tick deadline (vanilla `ItemEntity` lifetime is 6,000), walks to the site with the normal navigator and
 only then runs one bounded round that collects the recorded entity ids through `DropCollector`; it reports
@@ -2934,9 +2968,12 @@ with the owner, the stored name, the skin store and the bed/shared spawn; a shar
 standing cell (a desert spawn inside sand) moves to the nearest free surface cell within eight blocks
 (`CompanionManager.surfaceSpawnSpot`), so the new body does not suffocate at once. It registers the entity,
 drops any brain that still points at the dead body (`CompanionSessions.onEntityReplaced`, which bumps
-the old generation), applies the saved body (`CompanionEntity.restoreCarry` → `readBody`, so the
-queue, plan cursors and eligible task checkpoints restore through `TaskPersistenceCoordinator`) and clears the pending
-body. Auto-respawn off and hardcore keep the record instead: the next `summon` applies it, and
+the old generation), applies the saved body (`CompanionEntity.restoreCarry` →
+`CompanionCarryCodec.read`/`CompanionBodyCodec.read`, so the queue, plan cursors and eligible task
+checkpoints restore through `TaskPersistenceCoordinator`); the revived body comes back at full health
+and hunger (`HungerModel.reset`, `setHealth(getMaxHealth())`), not with the food it died at, and the
+pending body is cleared. Auto-respawn off and hardcore keep the record instead: the next `summon`
+applies it, and
 `dismiss` clears it because dismissal already drops the inventory. A restored free-time plan keeps
 its id and `free time: ` goal, so `FreeTimeDriver` reopens the shift; the driver ignores a
 `isDeadOrDying()` body so a zero-health corpse cannot trigger a reflex that cancels it. Free time keeps one shift and
@@ -3226,7 +3263,7 @@ next plan asks for the goal.
 | Recovery after reload | `not counted yet` as a rate. `TaskPersistenceCoordinator.restore` returns `RestoreReport(restored, rejected)`; every rejection is logged server-side as `Execution restore: ...`, a job whose tool disappeared is also posted to the brain as a `WorldNotice`, and restored jobs reappear in the queue. | Server log; `queue.txt` in the diagnose bundle; Tasks tab. |
 
 **The fixture set.** Run it before and after a change on the same save copy, provider and model, `agent.promptBudget`
-and `skills.promptBudget`, language, `goalTickSec`, `chat.ambientSpeech` and `autonomy.enabled`; copy the save rather
+and `skills.promptBudget`, language, `goalTickSec`, `chat.ambientSpeech` and `freeTime.enabled`; copy the save rather
 than re-summoning, and start each run with an empty owner log. Keep the `/friendai diagnose` bundle
 (`summary.txt`, `log.txt`, `tasks.json`, `queue.txt`, plus `chat.txt` when chat is included) with the fixture name and
 date, and compare only like with like.

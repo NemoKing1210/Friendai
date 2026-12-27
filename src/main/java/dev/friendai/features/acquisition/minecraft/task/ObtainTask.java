@@ -611,6 +611,15 @@ public final class ObtainTask implements Task {
         if (sharedAllowance.isEmpty()) {
             return TaskStatus.RUNNING;
         }
+        // A finished visit's verdict must be part of the refreshed evidence: marking the site only after the scan
+        // let the cached plan (whose evidence still lacked the site) repeat the same visit and trip the guard below.
+        if (settledStep instanceof ObtainStep.VisitResource visit) {
+            if (settledVisitPresent) {
+                verifiedPresentSites.add(visit.siteId());
+            } else {
+                excludedSiteIds.add(visit.siteId());
+            }
+        }
         long scanStart = System.nanoTime();
         WorldFacts facts = WorldScan.scan(
                         c,

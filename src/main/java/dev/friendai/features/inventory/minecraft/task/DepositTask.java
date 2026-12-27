@@ -353,7 +353,7 @@ public final class DepositTask implements Task {
         java.util.Map<String, Integer> reserve =
                 new java.util.LinkedHashMap<>(c.materialReserve().asMap());
         if (c.autonomous()) {
-            SpendingFloors.of(c.companion().serverSettings().autonomy())
+            SpendingFloors.of(c.companion().serverSettings().freeTime())
                     .forEach((id, floor) -> reserve.merge(id, floor, Math::max));
         }
         return reserve;

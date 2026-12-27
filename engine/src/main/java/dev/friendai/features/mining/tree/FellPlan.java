@@ -14,7 +14,7 @@ public record FellPlan(List<Climb> climbs, List<TreeCell> cutOrder, int totalLog
         cutOrder = List.copyOf(cutOrder);
     }
 
-    /** True when a limit holds the cut back from the logs it could otherwise reach. */
+    /** True when some of the tree's logs are unreachable from every climb column. */
     public boolean truncated() {
         return cutOrder.size() + unreachableLogs < totalLogs;
     }

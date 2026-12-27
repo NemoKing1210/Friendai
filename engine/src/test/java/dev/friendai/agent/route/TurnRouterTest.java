@@ -85,6 +85,20 @@ class TurnRouterTest {
     }
 
     @Test
+    void developmentOrdersNameAutonomy() {
+        assertTrue(
+                router.shortlist("develop the base").contains(ToolGroup.AUTONOMY),
+                "developing the base offers the free-time tools");
+        assertTrue(
+                router.shortlist("\u0440\u0430\u0437\u0432\u0438\u0432\u0430\u0439\u0441\u044f")
+                        .contains(ToolGroup.AUTONOMY),
+                "the Russian develop order offers the free-time tools");
+        assertTrue(
+                router.shortlist("improve the camp").contains(ToolGroup.AUTONOMY),
+                "improving the camp offers the free-time tools");
+    }
+
+    @Test
     void aQuestionAdviceNegationOrComplexOrderKeepsThePlainFloor() {
         Set<ToolGroup> floor = ToolCatalog.playerGroups();
         for (String text : List.of(

@@ -191,7 +191,7 @@ class FreeTimeSaveTest {
 
     @Test
     void defaultsMatchTheSpec() {
-        AutonomySettings d = AutonomySettings.DEFAULTS;
+        FreeTimeSettings d = FreeTimeSettings.DEFAULTS;
         assertTrue(d.enabled() && d.idleStart() && d.whileOffline() && d.protectPlaces() && d.allowBuilding());
         assertEquals(5, d.idleMinutes());
         assertEquals(60, d.resumeAfterSec());

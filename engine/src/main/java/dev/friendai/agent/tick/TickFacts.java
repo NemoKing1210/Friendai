@@ -1,6 +1,6 @@
 package dev.friendai.agent.tick;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 
 /**
  * Everything the initiative policy looks at, read once per check by the server adapter.
@@ -18,5 +18,5 @@ public record TickFacts(
         boolean turnInFlight,
         long nowMillis,
         long lastTickMillis,
-        Autonomy autonomy,
+        Initiative initiative,
         int intervalSec) {}

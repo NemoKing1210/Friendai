@@ -86,7 +86,7 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Places | places.plannerLimit | int | 40 | 1..128 | places.planner_limit | yes |
 | Structures | structures.maxNearbySpawned | int | 4 | 1..16 | structures.max_nearby | yes |
 | Agent | agent.toolRouting | boolean | true |  | agent.tool_routing | no |
-| Agent | agent.autonomy | String | "assistive" |  | autonomy | yes |
+| Agent | agent.initiative | String | "assistive" |  | initiative | yes |
 | Agent | agent.maxReplans | int | 3 | 0..10 | agent.max_replans | yes |
 | Agent | agent.goalTickSec | int | 30 | 10..600 | agent.goal_tick_sec | yes |
 | Agent | agent.promptBudget | int | 24_000 | 2000..60000 | agent.prompt_budget | yes |
@@ -96,17 +96,17 @@ and applied by `/friendai reload`. See `FriendaiConfigScreen` for the category e
 | Agent | agent.plannerRetries | int | 2 | 1..4 | agent.planner_retries | yes |
 | Agent | agent.plannerTimeoutSec | int | 400 | 5..600 | agent.planner_timeout_sec | yes |
 | Agent | agent.localControlIntents | boolean | false |  | agent.local_control_intents | no |
-| Autonomy | autonomy.enabled | boolean | true |  | autonomy.enabled | no |
-| Autonomy | autonomy.idleStart | boolean | true |  | autonomy.idle_start | no |
-| Autonomy | autonomy.idleMinutes | int | 5 | 1..120 | autonomy.idle_minutes | yes |
-| Autonomy | autonomy.resumeAfterSec | int | 60 | 10..900 | autonomy.resume_after | yes |
-| Autonomy | autonomy.whileOffline | boolean | true |  | autonomy.while_offline | no |
-| Autonomy | autonomy.shiftMinutes | int | 20 | 3..120 | autonomy.shift_minutes | yes |
-| Autonomy | autonomy.maxShiftsPerHour | int | 6 | 1..60 | autonomy.max_shifts | yes |
-| Autonomy | autonomy.offlineShiftsPerHour | int | 2 | 0..60 | autonomy.offline_shifts | yes |
-| Autonomy | autonomy.failCooldownMin | int | 10 | 1..240 | autonomy.fail_cooldown | yes |
-| Autonomy | autonomy.protectPlaces | boolean | true |  | autonomy.protect_places | no |
-| Autonomy | autonomy.allowBuilding | boolean | true |  | autonomy.allow_building | yes |
+| Free time | freeTime.enabled | boolean | true |  | free_time.enabled | no |
+| Free time | freeTime.idleStart | boolean | true |  | free_time.idle_start | no |
+| Free time | freeTime.idleMinutes | int | 5 | 1..120 | free_time.idle_minutes | yes |
+| Free time | freeTime.resumeAfterSec | int | 60 | 10..900 | free_time.resume_after | yes |
+| Free time | freeTime.whileOffline | boolean | true |  | free_time.while_offline | no |
+| Free time | freeTime.shiftMinutes | int | 20 | 3..120 | free_time.shift_minutes | yes |
+| Free time | freeTime.maxShiftsPerHour | int | 6 | 1..60 | free_time.max_shifts | yes |
+| Free time | freeTime.offlineShiftsPerHour | int | 2 | 0..60 | free_time.offline_shifts | yes |
+| Free time | freeTime.failCooldownMin | int | 10 | 1..240 | free_time.fail_cooldown | yes |
+| Free time | freeTime.protectPlaces | boolean | true |  | free_time.protect_places | no |
+| Free time | freeTime.allowBuilding | boolean | true |  | free_time.allow_building | yes |
 | Skills | skills.enabled | boolean | true |  | skills.enabled | no |
 | Skills | skills.promptBudget | int | 4096 | 200..6000 | skills.budget | yes |
 | Skills | skills.requireApproval | boolean | true |  | skills.approval | no |
@@ -136,7 +136,7 @@ compatibility invariant. "Keep" means no evidence justified a change; it is not 
 | `ServerConfig` | `skills.promptBudget` | 4 096 | token-sensitive | keep | The owner's runtime file uses 2 400; the code default is the safer upper bound for owner/model skills. A change needs a skill-selection starvation fixture. |
 | `ServerConfig` | `memory.maxFactChars` / `maxFactsPerPlayer` / `maxWorldFacts` | 512 / 128 / 128 | learning/retention | keep | At or near their clamps; lowering loses learned facts. |
 | `ServerConfig` | `memory.compactAtPercent` / transcript caps | 90 / 200 / 400 / 7 days | learning/retention | keep | Compaction and retention are privacy/learning decisions, not token tuning. |
-| `ServerConfig` | `autonomy.*` | 20 min / 6 per hour / 2 offline | spend/autonomy | keep | Baseline `hour_passive` makes 0 requests; `hour_assistive` and `hour_autonomous` each make one scripted request in a simulated hour. Lowering caps without provider usage would suppress useful work. |
+| `ServerConfig` | `freeTime.*` | 20 min / 6 per hour / 2 offline | spend/free time | keep | Baseline `hour_passive` makes 0 requests; `hour_assistive` and `hour_autonomous` each make one scripted request in a simulated hour. Lowering caps without provider usage would suppress useful work. |
 | `ServerConfig` | `memory.retrieval` / `topK` / `maxChars` | off / 5 / 600 | token-sensitive, opt-in | keep (off) | New opt-in feature; default off preserves the existing prompt and spend. The lexical backend is measured separately. |
 | `ServerConfig` | `profile.provider/model/apiKey/baseUrl/temperature/maxTokens` | anthropic / claude-sonnet-5-5 / env / null / 0.7 / 8192 | provider-dependent | keep | No offline tokenizer or same-model usage; lowering output or context can truncate tool JSON and multilingual replies. Provider/key changes are not defaults tuning. |
 | `ClientConfig` | `voice.stt.local.model` | `base` | client/UX | keep | Whisper base is the documented balance; the catalog lets the owner choose a larger model without a default migration. |
@@ -151,7 +151,7 @@ compatibility invariant. "Keep" means no evidence justified a change; it is not 
 
 ### Mirror consistency
 
-Existing consistency checks cover the server autonomy section. Add/keep tests for `AgentSettings.DEFAULTS`,
+Existing consistency checks cover the server free-time section. Add/keep tests for `AgentSettings.DEFAULTS`,
 `TaskRuntimeSettings.DEFAULTS`, `QueueLimits.DEFAULTS`, `MemoryLimits.DEFAULTS`, `TranscriptLimits.DEFAULTS` and the
 client wake/recognition defaults so a mirrored field cannot drift from its validated owner.
 

@@ -48,7 +48,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 
 | Package | Owns | Entry classes |
 |---|---|---|
-| `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder, durable development milestone | `FreeTime`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder`, `DevelopmentPlan`, `FreeTimePriority`, `AutonomyBounds`, `SpendingFloors`, `MaintenanceFacts` |
+| `agent/autonomy` | Free time: needs assessment, shift policy/budget, reflex and wish plans, progression ladder, durable development milestone | `FreeTime`, `FreeTimeSettings`, `AutonomyFacts`, `NeedsAssessor`, `ShiftPolicy`, `ShiftBudget`, `ReflexPlans`, `WishPlans`, `ProgressionLadder`, `DevelopmentPlan`, `FreeTimePriority`, `AutonomyBounds`, `SpendingFloors`, `MaintenanceFacts` |
 | `agent/chat` | Local, team and follow order vocabulary and workload hints | `LocalOrders`, `TeamOrders`, `FollowOrders`, `TeamWorkload`, `LocalControlIntents` |
 | `agent/coordination` | Team assignment, handoffs, bundles, swaps, relays, help requests, claims, crew formation and shared-objective save shape | `TeamAssignment`, `TeamAdmission`, `TeamObjective`, `ObjectiveSave`, `HandoffBook`, `HandoffRequest`, `HandoffBundle`, `HandoffRun`, `HandoffSwap`, `HandoffRelay`, `HelpRequestBook`, `CompanionClaim` |
 | `agent/goal` | Goal board, criteria, goal service and save shape | `GoalBoard`, `Goal`, `Criterion`, `GoalService`, `GoalSave`, `GoalView` |
@@ -91,7 +91,7 @@ Paths are relative to `engine/src/main/java/dev/friendai/`.
 | `features/construction/special` | Special structure registry and planner | `StructureBook`, `StructurePlanner`, `SpecialStructure`, `StructureSnapshot` |
 | `features/conversation` | Address detection, companion picker, conversation focus and precedence, reply splitting, audience policy | `AddressDetector`, `CompanionPicker`, `ConversationFocus`, `ConversationPolicy`, `AudiencePolicy`, `AudienceOrigin`, `ConfirmationMatcher`, `ActivityOfferPolicy` |
 | `features/conversation/music` | Pure campfire music library and mood/next selection | `MusicLibrary` |
-| `features/crafting` | Recipes, stations, crafting plans and station fallback | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText` |
+| `features/crafting` | Recipes, stations, crafting plans, station fallback and craftable gear upgrades | `RecipeBook`, `CraftPlanner`, `StationPolicy`, `StationLease`, `StationFallback`, `CraftText`, `GearAdvice` |
 | `features/creative` | Creative ruleset, permissions and command allowlist | `CreativePolicy`, `CreativePermissions`, `CreativeCommandPolicy`, `CreativeMode` |
 | `features/farming` | Crop book, farm planning, steps and reports | `FarmPlanner`, `FarmGoal`, `FarmPlan`, `CropBook`, `FarmSnapshot`, `FarmReport` |
 | `features/fire` | Fire extinguish planning | `FirePlanner`, `FireFacts`, `FireTarget`, `ExtinguishPlan` |
@@ -256,7 +256,7 @@ Paths are relative to `src/main/java/dev/friendai/`.
 | `menu` | Companion inventory menu | `FriendaiMenus`, `CompanionInventoryMenu`, `CompanionEquipmentContainer` |
 | `mixin` | Fabric mixins (authoritative list in `friendai.mixins.json`) | `NearestAttackableTargetGoalMixin`, `PlayerAdvancementsMixin`, `EnderDragonFightMixin`, `ItemEntityPickupMixin`, `ItemEntityTargetAccessor`, `BehaviorUtilsBarterOutputMixin`, `PiglinAiInvoker`, `TargetGoalAccessor`, `EnderDragonFightAccessor`, `FishingHookAccessor` |
 | `perception/resource` | Resource observation scheduling, sight rays and recent entity sightings | `ObservationScheduler`, `ResourceObserver`, `VisionCone`, `ResourceCandidates`, `ResourceSight`, `FocusedLook`, `CaveEntranceDetector` |
-| `server/agent` | Per-server brain wiring: sessions, gateway, planner and autonomy drivers, events | `CompanionSessions`, `CompanionSession`, `AgentGatewayFactory`, `PlannerAdapter`, `FreeTimeDriver`, `AutonomyFactsBuilder`, `DevelopmentFactsBuilder`, `RoutineDriver`, `SessionEvents`, `ServerBrainScheduler`, `GoalOutcomeRecorder`, `ConversationExtractionCoordinator` |
+| `server/agent` | Per-server brain wiring: sessions, gateway, planner and free-time drivers, events | `CompanionSessions`, `CompanionSession`, `AgentGatewayFactory`, `PlannerAdapter`, `FreeTimeDriver`, `AutonomyFactsBuilder`, `DevelopmentFactsBuilder`, `RoutineDriver`, `SessionEvents`, `ServerBrainScheduler`, `GoalOutcomeRecorder`, `ConversationExtractionCoordinator` |
 | `server/agent/chat` | Chat and voice addressing, live conversation focus, sequential group replies, speaking and order handling | `ChatRouter`, `CompanionRouting`, `ConversationRouter`, `ConversationFocusService`, `ConversationFeedback`, `CompanionSpeaker`, `LocalOrderExecutor`, `TeamOrdersHandler` |
 | `server/agent/coordination` | Server-side team coordination and dispatch | `ServerCoordination`, `TeamDispatch`, `SiblingWorkClaims`, `CoordinationToolAccess` |
 | `server/agent/perception` | World-backed perception builders | `PerceptionBuilder`, `PerceptionContext`, `AreaMapBuilder`, `UndergroundSurveyBuilder`, `TeammateSource`, `OwnerFocusBuilder` |

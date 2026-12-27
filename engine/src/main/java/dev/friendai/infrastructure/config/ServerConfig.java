@@ -1,6 +1,6 @@
 package dev.friendai.infrastructure.config;
 
-import dev.friendai.agent.autonomy.AutonomySettings;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.llm.ReasoningPolicy;
 import dev.friendai.agent.llm.provider.LlmProfile;
 import dev.friendai.agent.llm.provider.RoutingRule;
@@ -24,7 +24,7 @@ import java.util.function.Function;
 
 /** friendai-server.json. */
 public class ServerConfig {
-    public static final int VERSION = 31;
+    public static final int VERSION = 32;
 
     public int version = VERSION;
     public String activeProfile = "main";
@@ -39,7 +39,7 @@ public class ServerConfig {
     public PlacesSection places = new PlacesSection();
     public StructuresSection structures = new StructuresSection();
     public AgentSection agent = new AgentSection();
-    public AutonomySection autonomy = new AutonomySection();
+    public FreeTimeSection freeTime = new FreeTimeSection();
     public SkillsSection skills = new SkillsSection();
     public LoggingSection logging = new LoggingSection();
 
@@ -153,7 +153,7 @@ public class ServerConfig {
         /** Send only the tool groups a turn needs; the model can unlock more with request_tools. */
         public boolean toolRouting = true;
         /** passive (never starts on its own), assistive (nudges toward an active goal) or autonomous. */
-        public String autonomy = "assistive";
+        public String initiative = "assistive";
         /** How often a goal may be replanned before the companion asks the player for help. */
         public int maxReplans = 3;
         /** Seconds between nudges toward an unfinished goal while the queue is idle. */
@@ -358,7 +358,7 @@ public class ServerConfig {
     }
 
     /** Free time: when the companion may work on its own, how often it asks the model, and what it protects. */
-    public static class AutonomySection {
+    public static class FreeTimeSection {
         public boolean enabled = true;
         public boolean idleStart = true;
         public int idleMinutes = 5;
@@ -370,19 +370,19 @@ public class ServerConfig {
         public int failCooldownMin = 10;
         public boolean protectPlaces = true;
         public boolean allowBuilding = true;
-        public List<String> keepItems = new ArrayList<>(AutonomySettings.DEFAULT_KEEP);
+        public List<String> keepItems = new ArrayList<>(FreeTimeSettings.DEFAULT_KEEP);
         /** Named places where autonomous construction, gathering or mining may work; empty allows every place. */
         public List<String> approvedBuildPlaces = new ArrayList<>();
 
         public List<String> approvedGatherPlaces = new ArrayList<>();
         public List<String> approvedMinePlaces = new ArrayList<>();
-        /** How far autonomous free-time work may travel from the remembered base; 0 means unlimited. */
-        public int freeTimeTravelLimitBlocks = 0;
+        /** How far free-time work may travel from the remembered base; 0 means unlimited. */
+        public int travelLimitBlocks = 0;
         /** Minimum carried stock per exact item id that autonomous work must leave untouched. */
         public Map<String, Integer> spendFloors = new LinkedHashMap<>();
 
-        public AutonomySettings toSettings() {
-            return new AutonomySettings(
+        public FreeTimeSettings toSettings() {
+            return new FreeTimeSettings(
                     enabled,
                     idleStart,
                     idleMinutes,
@@ -398,7 +398,7 @@ public class ServerConfig {
                     approvedBuildPlaces,
                     approvedGatherPlaces,
                     approvedMinePlaces,
-                    freeTimeTravelLimitBlocks,
+                    travelLimitBlocks,
                     spendFloors);
         }
     }
@@ -636,34 +636,33 @@ public class ServerConfig {
         if (agent.promptBudget != 0) {
             agent.promptBudget = clamp(problems, "agent.promptBudget", agent.promptBudget, 2_000, 60_000);
         }
-        if (agent.autonomy == null
+        if (agent.initiative == null
                 || !List.of("passive", "assistive", "autonomous")
-                        .contains(agent.autonomy.toLowerCase(java.util.Locale.ROOT))) {
-            problems.add(
-                    "agent.autonomy " + agent.autonomy + " is not passive, assistive or autonomous, using assistive");
-            agent.autonomy = "assistive";
+                        .contains(agent.initiative.toLowerCase(java.util.Locale.ROOT))) {
+            problems.add("agent.initiative " + agent.initiative
+                    + " is not passive, assistive or autonomous, using assistive");
+            agent.initiative = "assistive";
         } else {
-            agent.autonomy = agent.autonomy.toLowerCase(java.util.Locale.ROOT);
+            agent.initiative = agent.initiative.toLowerCase(java.util.Locale.ROOT);
         }
-        if (autonomy == null) {
-            autonomy = new AutonomySection();
-            problems.add("autonomy was missing");
+        if (freeTime == null) {
+            freeTime = new FreeTimeSection();
+            problems.add("freeTime was missing");
         }
-        autonomy.idleMinutes = clamp(problems, "autonomy.idleMinutes", autonomy.idleMinutes, 1, 120);
-        autonomy.resumeAfterSec = clamp(problems, "autonomy.resumeAfterSec", autonomy.resumeAfterSec, 10, 900);
-        autonomy.shiftMinutes = clamp(problems, "autonomy.shiftMinutes", autonomy.shiftMinutes, 3, 120);
-        autonomy.maxShiftsPerHour = clamp(problems, "autonomy.maxShiftsPerHour", autonomy.maxShiftsPerHour, 1, 60);
-        autonomy.offlineShiftsPerHour =
-                clamp(problems, "autonomy.offlineShiftsPerHour", autonomy.offlineShiftsPerHour, 0, 60);
-        autonomy.failCooldownMin = clamp(problems, "autonomy.failCooldownMin", autonomy.failCooldownMin, 1, 240);
-        autonomy.keepItems = keepItems(problems, autonomy.keepItems);
-        autonomy.approvedBuildPlaces =
-                placeNames(problems, "autonomy.approvedBuildPlaces", autonomy.approvedBuildPlaces);
-        autonomy.approvedGatherPlaces =
-                placeNames(problems, "autonomy.approvedGatherPlaces", autonomy.approvedGatherPlaces);
-        autonomy.approvedMinePlaces = placeNames(problems, "autonomy.approvedMinePlaces", autonomy.approvedMinePlaces);
-        autonomy.freeTimeTravelLimitBlocks =
-                clamp(problems, "autonomy.freeTimeTravelLimitBlocks", autonomy.freeTimeTravelLimitBlocks, 0, 1024);
+        freeTime.idleMinutes = clamp(problems, "freeTime.idleMinutes", freeTime.idleMinutes, 1, 120);
+        freeTime.resumeAfterSec = clamp(problems, "freeTime.resumeAfterSec", freeTime.resumeAfterSec, 10, 900);
+        freeTime.shiftMinutes = clamp(problems, "freeTime.shiftMinutes", freeTime.shiftMinutes, 3, 120);
+        freeTime.maxShiftsPerHour = clamp(problems, "freeTime.maxShiftsPerHour", freeTime.maxShiftsPerHour, 1, 60);
+        freeTime.offlineShiftsPerHour =
+                clamp(problems, "freeTime.offlineShiftsPerHour", freeTime.offlineShiftsPerHour, 0, 60);
+        freeTime.failCooldownMin = clamp(problems, "freeTime.failCooldownMin", freeTime.failCooldownMin, 1, 240);
+        freeTime.keepItems = keepItems(problems, freeTime.keepItems);
+        freeTime.approvedBuildPlaces =
+                placeNames(problems, "freeTime.approvedBuildPlaces", freeTime.approvedBuildPlaces);
+        freeTime.approvedGatherPlaces =
+                placeNames(problems, "freeTime.approvedGatherPlaces", freeTime.approvedGatherPlaces);
+        freeTime.approvedMinePlaces = placeNames(problems, "freeTime.approvedMinePlaces", freeTime.approvedMinePlaces);
+        freeTime.travelLimitBlocks = clamp(problems, "freeTime.travelLimitBlocks", freeTime.travelLimitBlocks, 0, 1024);
         structures.maxNearbySpawned =
                 clamp(problems, "structures.maxNearbySpawned", structures.maxNearbySpawned, 1, 16);
         if (pathing.breakBlacklist == null) {
@@ -769,26 +768,26 @@ public class ServerConfig {
     private static Map<String, Integer> spendFloors(List<String> problems, Map<String, Integer> values) {
         Map<String, Integer> out = new LinkedHashMap<>();
         if (values == null) {
-            problems.add("autonomy.spendFloors was missing");
+            problems.add("freeTime.spendFloors was missing");
             return out;
         }
         for (Map.Entry<String, Integer> entry : values.entrySet()) {
             if (out.size() >= 32) {
-                problems.add("autonomy.spendFloors keeps only the first 32 entries");
+                problems.add("freeTime.spendFloors keeps only the first 32 entries");
                 break;
             }
             String key = entry.getKey() == null ? "" : entry.getKey().strip();
             Integer value = entry.getValue();
             if (!key.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
-                problems.add("autonomy.spendFloors entry " + key + " is not an item id, dropped");
+                problems.add("freeTime.spendFloors entry " + key + " is not an item id, dropped");
                 continue;
             }
             if (value == null || value <= 0) {
-                problems.add("autonomy.spendFloors entry " + key + " must be positive, dropped");
+                problems.add("freeTime.spendFloors entry " + key + " must be positive, dropped");
                 continue;
             }
             if (value > 4096) {
-                problems.add("autonomy.spendFloors entry " + key + " is above 4096, clamped");
+                problems.add("freeTime.spendFloors entry " + key + " is above 4096, clamped");
                 value = 4096;
             }
             out.put(key, value);
@@ -798,19 +797,19 @@ public class ServerConfig {
 
     private static List<String> keepItems(List<String> problems, List<String> items) {
         if (items == null) {
-            problems.add("autonomy.keepItems was missing");
-            return new ArrayList<>(AutonomySettings.DEFAULT_KEEP);
+            problems.add("freeTime.keepItems was missing");
+            return new ArrayList<>(FreeTimeSettings.DEFAULT_KEEP);
         }
         List<String> valid = new ArrayList<>();
         for (String item : items) {
             if (item == null || !ITEM_OR_TAG.matcher(item).matches()) {
-                problems.add("autonomy.keepItems entry " + item + " is not an item id or tag, dropped");
+                problems.add("freeTime.keepItems entry " + item + " is not an item id or tag, dropped");
             } else if (valid.size() < MAX_KEEP_ITEMS) {
                 valid.add(item);
             }
         }
         if (items.size() > valid.size() && valid.size() == MAX_KEEP_ITEMS) {
-            problems.add("autonomy.keepItems keeps only the first " + MAX_KEEP_ITEMS + " entries");
+            problems.add("freeTime.keepItems keeps only the first " + MAX_KEEP_ITEMS + " entries");
         }
         return valid;
     }

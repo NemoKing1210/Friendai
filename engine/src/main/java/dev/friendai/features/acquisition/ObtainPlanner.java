@@ -48,6 +48,18 @@ public final class ObtainPlanner {
      */
     private static final int SELF_SOURCE_PENALTY = 40;
 
+    /**
+     * A job this large is worth preparing a faster tool for: below it the craft chain and station detour cost more
+     * than the saved break time, so small gatherings keep the minimum required tool or bare hands.
+     */
+    private static final int OPTIONAL_TOOL_MIN_BLOCKS = 8;
+
+    /**
+     * At this many hand-gathered blocks the modelled craft chain can overestimate a cheap tool's preparation, so the
+     * first affordable tool is accepted even when its total estimate is a little above bare-hand work.
+     */
+    private static final int HAND_TOOL_ALWAYS_BLOCKS = 12;
+
     /** Items the planner will burn; the first obtainable one is used. */
     private static final List<String> FUELS = List.of(
             "minecraft:coal",
@@ -257,6 +269,8 @@ public final class ObtainPlanner {
         final Map<String, Integer> tradeSpent = new LinkedHashMap<>();
         /** Blocks each carried tool still breaks; an item with no entry has no known limit. */
         final Map<String, Integer> toolBlocks = new LinkedHashMap<>();
+        /** Suppresses optional tool upgrades while a tool's own craft chain is being simulated. */
+        boolean noToolUpgrade;
 
         Sim copy() {
             Sim copy = new Sim();
@@ -270,6 +284,7 @@ public final class ObtainPlanner {
             copy.mineBudget.putAll(mineBudget);
             copy.tradeSpent.putAll(tradeSpent);
             copy.toolBlocks.putAll(toolBlocks);
+            copy.noToolUpgrade = noToolUpgrade;
             return copy;
         }
 
@@ -294,6 +309,7 @@ public final class ObtainPlanner {
             tradeSpent.putAll(other.tradeSpent);
             toolBlocks.clear();
             toolBlocks.putAll(other.toolBlocks);
+            noToolUpgrade = other.noToolUpgrade;
         }
 
         int available(String item) {
@@ -869,6 +885,28 @@ public final class ObtainPlanner {
                 return new ToolNeed(ToolKind.SHOVEL, Tier.WOOD);
             }
             return null;
+        }
+
+        private boolean hasCarriedTool(Sim sim, ToolNeed need) {
+            for (Map.Entry<String, Integer> entry : sim.items.entrySet()) {
+                if (entry.getValue() == null || entry.getValue() <= 0 || sim.reserved.contains(entry.getKey())) {
+                    continue;
+                }
+                if (need.satisfiedBy(sources.toolOf(entry.getKey()))) return true;
+            }
+            return false;
+        }
+
+        /** An optional upgrade must not detour through crafting an auxiliary station (such as a stonecutter). */
+        private boolean craftsStation(Attempt attempt) {
+            for (ObtainStep step : attempt.steps) {
+                if (!(step instanceof ObtainStep.Craft craft)) continue;
+                for (Station station : Station.values()) {
+                    String stationItem = book.stationItem(station);
+                    if (stationItem != null && stationItem.equals(craft.item())) return true;
+                }
+            }
+            return false;
         }
 
         private boolean explorable(Source.Mine mine) {
@@ -1563,51 +1601,90 @@ public final class ObtainPlanner {
                     return null;
                 }
                 int blocks = Math.max(1, (int) Math.ceil(want / source.perBlock()));
+                boolean deepSearch =
+                        explore && !source.surface() && OreDepths.depthFor(item).isPresent();
+                int requiredToolBlocks = ToolCharge.required(blocks, explore);
+                if (deepSearch) {
+                    requiredToolBlocks =
+                            Math.max(requiredToolBlocks, ExpeditionKitPolicy.Stage.MINE_DEEP.pickaxeDurability());
+                }
                 Attempt attempt = new Attempt();
-                ToolNeed tool = source.tool();
-                if (source.tool().kind() == ToolKind.HAND) {
-                    ToolNeed better = handToolFor(source.block());
-                    if (better != null && blocks >= 8) {
-                        Sim trial = sim.copy();
-                        Attempt toolAttempt = new Attempt();
-                        // The tool may be crafted from the very material being gathered (logs into an axe); the
-                        // starter portion is bounded below the auto-tool threshold, so a fresh path prevents a cycle
-                        // while still letting the bootstrap hand-gather its few first logs.
-                        if (ensureTool(
-                                        better,
-                                        ToolCharge.required(blocks, explore),
-                                        depth,
-                                        new LinkedHashSet<>(),
-                                        trial,
-                                        toolAttempt,
-                                        allowExplore)
-                                && toolAttempt.ok()) {
-                            long handCost = localRouteCost(sim, source, blocks, source.tool());
-                            long toolCost = (long) toolAttempt.cost + localRouteCost(trial, source, blocks, better);
-                            // The bounded threshold above already filters small jobs; accept the tool when the
-                            // modelled trip plus its preparation is not worse than hand gathering, with a small
-                            // allowance for the real overestimate of a craft chain.
-                            if (toolCost <= handCost || blocks >= 12) {
-                                attempt.merge(toolAttempt);
-                                sim.adopt(trial);
-                                tool = better;
+                ToolNeed base = source.tool();
+                Sim bestSim;
+                Attempt bestAttempt;
+                ToolNeed tool;
+                long bestCost;
+                if (base.kind() == ToolKind.HAND) {
+                    bestSim = sim;
+                    bestAttempt = attempt;
+                    tool = base;
+                    bestCost = localRouteCost(sim, source, blocks, base);
+                } else {
+                    Sim baseSim = sim.copy();
+                    Attempt baseAttempt = new Attempt();
+                    if (!ensureTool(base, requiredToolBlocks, depth, path, baseSim, baseAttempt, allowExplore)) {
+                        if (baseAttempt.conditional) {
+                            sim.adopt(baseSim);
+                            return new Candidate(this, baseAttempt, sim, 0);
+                        }
+                        return null;
+                    }
+                    bestSim = baseSim;
+                    bestAttempt = baseAttempt;
+                    tool = base;
+                    bestCost = (long) baseAttempt.cost + localRouteCost(baseSim, source, blocks, base);
+                }
+                if (!sim.noToolUpgrade && blocks >= OPTIONAL_TOOL_MIN_BLOCKS) {
+                    // A substantial job can pay for a higher tier than the block requires: stone or iron
+                    // breaks it faster, and a carried better tool is reused at its real speed instead of the
+                    // minimum tier's. Each candidate is priced with its whole craft chain and wear, and only a
+                    // cheaper total wins; the starter material may be the very resource being gathered
+                    // (logs into an axe, ones already mined into a pickaxe), so the chain starts from a clean path.
+                    ToolNeed upgradeBase = base.kind() == ToolKind.HAND ? handToolFor(source.block()) : base;
+                    if (upgradeBase != null
+                            && upgradeBase.kind() != ToolKind.HAND
+                            && upgradeBase.kind() != ToolKind.SHEARS) {
+                        Tier from = base.kind() == ToolKind.HAND ? Tier.NONE : upgradeBase.tier();
+                        for (Tier tier : Tier.values()) {
+                            if (tier.ordinal() <= from.ordinal()) continue;
+                            ToolNeed candidate = new ToolNeed(upgradeBase.kind(), tier);
+                            String item = sources.toolItem(candidate)
+                                    .or(() -> Optional.ofNullable(candidate.vanillaItem()))
+                                    .orElse(null);
+                            if (item == null) continue;
+                            if (book.producing(item).isEmpty() && !hasCarriedTool(sim, candidate)) continue;
+                            Sim trial = sim.copy();
+                            trial.noToolUpgrade = true;
+                            Attempt candidateAttempt = new Attempt();
+                            boolean planned = ensureTool(
+                                    candidate,
+                                    requiredToolBlocks,
+                                    depth,
+                                    new LinkedHashSet<>(),
+                                    trial,
+                                    candidateAttempt,
+                                    allowExplore);
+                            trial.noToolUpgrade = false;
+                            if (!planned || !candidateAttempt.ok()) continue;
+                            if (craftsStation(candidateAttempt)) continue;
+                            if (!explore && !hinted && trial.mineBudget.getOrDefault(source.block(), 0) < blocks) {
+                                continue;
+                            }
+                            long cost = (long) candidateAttempt.cost + localRouteCost(trial, source, blocks, candidate);
+                            boolean forceHandTool = base.kind() == ToolKind.HAND
+                                    && blocks >= HAND_TOOL_ALWAYS_BLOCKS
+                                    && bestAttempt == attempt;
+                            if (cost < bestCost || forceHandTool) {
+                                bestCost = cost;
+                                bestSim = trial;
+                                bestAttempt = candidateAttempt;
+                                tool = candidate;
                             }
                         }
                     }
                 }
-                int requiredToolBlocks = ToolCharge.required(blocks, explore);
-                boolean deepSearch =
-                        explore && !source.surface() && OreDepths.depthFor(item).isPresent();
-                if (deepSearch) {
-                    // Unknown ore may require the guarded mine, even after the companion checks an observed cave.
-                    requiredToolBlocks =
-                            Math.max(requiredToolBlocks, ExpeditionKitPolicy.Stage.MINE_DEEP.pickaxeDurability());
-                }
-                if (tool == source.tool()
-                        && !ensureTool(tool, requiredToolBlocks, depth, path, sim, attempt, allowExplore)) {
-                    if (attempt.conditional) return new Candidate(this, attempt, sim, 0);
-                    return null;
-                }
+                if (bestAttempt != attempt) attempt.merge(bestAttempt);
+                if (bestSim != sim) sim.adopt(bestSim);
                 if (deepSearch) {
                     prepareForDeepSearch(depth, path, sim, attempt);
                 }

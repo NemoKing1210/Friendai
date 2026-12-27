@@ -18,7 +18,12 @@ public final class AreaMapBuilder {
 
     /** The map around {@code c}; the speaker is {@code O} when the principal (or owner) is in sight. */
     public static String of(CompanionEntity c, UUID principal, int radius) {
-        BlockPos center = c.blockPosition().above();
+        return of(c, principal, radius, c.blockPosition());
+    }
+
+    /** The map centred on an explicit block instead of the companion. */
+    public static String of(CompanionEntity c, UUID principal, int radius, BlockPos requestedCenter) {
+        BlockPos center = requestedCenter.above();
         BlockPos speaker = OwnerFocusBuilder.speakerBlock(c, principal)
                 .map(BlockPos::above)
                 .orElse(null);

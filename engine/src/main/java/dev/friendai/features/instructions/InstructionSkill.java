@@ -57,7 +57,14 @@ public record InstructionSkill(
         @SerializedName("building")
         BUILDING,
         @SerializedName("combat")
-        COMBAT
+        COMBAT;
+
+        /** The lowercase names the JSON schema, transfer validation and help text all share. */
+        public static List<String> wireNames() {
+            return Arrays.stream(values())
+                    .map(kind -> kind.name().toLowerCase(Locale.ROOT))
+                    .toList();
+        }
     }
 
     public InstructionSkill {

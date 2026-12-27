@@ -19,6 +19,7 @@ import dev.friendai.features.crafting.minecraft.Stations;
 import dev.friendai.features.crafting.minecraft.task.CraftTask;
 import dev.friendai.features.crafting.minecraft.task.LoomPatternTask;
 import dev.friendai.features.crafting.minecraft.task.MapOperationTask;
+import dev.friendai.features.inventory.minecraft.tool.ItemSelectors;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
@@ -46,8 +47,18 @@ public final class CraftingTools implements FeatureToolContributor {
                         "craft_item",
                         "Craft an item from the companion's inventory, crafting intermediate items (planks, sticks, a crafting table) as needed. Uses a nearby crafting table, stonecutter or smithing table, or places its own. The optional station argument is only the policy for a station it places itself (keep or take), never a station type; omit it to use the default. Call get_recipe first for anything complex. Example: {\"item\":\"minecraft:stone_pickaxe\",\"count\":1}.",
                         SchemaBuilder.object()
-                                .string("item", "Item id like minecraft:stick; tags are not accepted")
-                                .integer("count", "How many to craft; ones already carried do not count", 1, 64)
+                                .string("item", "Item id like minecraft:stick or a #tag like #minecraft:planks")
+                                .array(
+                                        "alternatives",
+                                        "Optional alternative item ids or #tags to choose from; carried stock wins",
+                                        ItemSelectors.alternativeItemsSchema(),
+                                        1,
+                                        8)
+                                .integer(
+                                        "count",
+                                        "How many to craft, up to 1024; ones already carried do not count",
+                                        1,
+                                        1024)
                                 .string(
                                         "trim_template",
                                         "Optional smithing armor trim template item id; needs trim_material and an armor item")
@@ -62,7 +73,7 @@ public final class CraftingTools implements FeatureToolContributor {
                                 .required("item", "count")
                                 .build(),
                         (c, a) -> {
-                            String item = itemId(a.get("item").getAsString());
+                            String item = ItemSelectors.resolve(c, a, "item", "alternatives");
                             int count = a.get("count").getAsInt();
                             String trimTemplate = a.has("trim_template")
                                             && !a.get("trim_template").isJsonNull()

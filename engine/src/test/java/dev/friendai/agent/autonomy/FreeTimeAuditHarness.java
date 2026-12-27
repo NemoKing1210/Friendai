@@ -1,6 +1,6 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -123,7 +123,7 @@ final class FreeTimeAuditHarness {
     }
 
     private final World world;
-    private final AutonomySettings settings;
+    private final FreeTimeSettings settings;
     private final ShiftBudget budget = new ShiftBudget();
     private final Map<NeedKind, Tally> table = new EnumMap<>(NeedKind.class);
     private final List<String> events = new ArrayList<>();
@@ -147,7 +147,7 @@ final class FreeTimeAuditHarness {
     private boolean shiftSuccess;
     private String shiftSummary = "";
 
-    FreeTimeAuditHarness(World world, AutonomySettings settings) {
+    FreeTimeAuditHarness(World world, FreeTimeSettings settings) {
         this.world = world;
         this.settings = settings;
         for (NeedKind kind : NeedKind.values()) {
@@ -199,7 +199,7 @@ final class FreeTimeAuditHarness {
                 state,
                 facts,
                 settings,
-                Autonomy.ASSISTIVE,
+                Initiative.ASSISTIVE,
                 false,
                 shift != null,
                 false,

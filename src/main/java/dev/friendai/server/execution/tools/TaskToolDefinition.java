@@ -311,7 +311,7 @@ public record TaskToolDefinition(
      * How one task behaves in the queue. {@code mergeableCountArg} names the argument the optimizer may combine;
      * {@code mergeLimit} is the largest combined value the tool's own admission accepts, so a merge never produces
      * arguments the task would refuse; {@code builds} marks a tool that raises, places or clears construction, which
-     * {@code autonomy.allowBuilding} withholds from free time.
+     * {@code freeTime.allowBuilding} withholds from free time.
      */
     public record QueueTraits(
             boolean interrupts,

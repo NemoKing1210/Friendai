@@ -2,6 +2,7 @@ package dev.friendai.features.mining.minecraft.tool;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.agent.tools.Cost;
 import dev.friendai.agent.tools.ToolGroup;
 import dev.friendai.agent.tools.ToolMeta;
@@ -21,7 +22,9 @@ import dev.friendai.server.execution.tools.FeatureToolRegistry;
 import dev.friendai.server.execution.tools.TaskToolDefinition;
 import dev.friendai.task.Task;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.targeting.NearResolver;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -42,7 +45,9 @@ public final class ExcavationTools implements FeatureToolContributor {
             "containers",
             "allow_liquids",
             "require_tool",
-            "reserve_durability");
+            "reserve_durability",
+            "block",
+            "exclude");
     private static final Set<String> BOX_FIELDS = Set.of("x1", "y1", "z1", "x2", "y2", "z2");
     private static final Set<String> RUN_FIELDS =
             Set.of("direction", "length", "width", "height", "branches", "spacing", "branch_length");
@@ -199,6 +204,13 @@ public final class ExcavationTools implements FeatureToolContributor {
                 .bool("allow_liquids", "Allow fluid cells, never lava (default false)")
                 .bool("require_tool", "Skip a cell that needs a tool the companion lacks (default true)")
                 .integer("reserve_durability", "Stop before the tool reaches this percent", 0, 95)
+                .string("block", "Only break cells matching this block id or #tag; other cells are preserved")
+                .array(
+                        "exclude",
+                        "Block ids or #tags to preserve even when they match block",
+                        JsonParser.parseString("{\"type\":\"string\"}").getAsJsonObject(),
+                        0,
+                        8)
                 .required("shape")
                 .build();
         JsonObject properties = schema.getAsJsonObject("properties");
@@ -248,6 +260,18 @@ public final class ExcavationTools implements FeatureToolContributor {
             }
             geometry = corridor(shape, c, caller, run, start == null ? new JsonObject() : start);
         }
+        String block = stringOrNull(a, "block");
+        List<String> exclude = stringList(a, "exclude");
+        if (block != null) {
+            BlockMatcher.parse(block).orElseThrow(() -> new IllegalArgumentException("unknown block filter: " + block));
+        }
+        for (String entry : exclude) {
+            BlockMatcher.parse(entry)
+                    .orElseThrow(() -> new IllegalArgumentException("unknown exclude block: " + entry));
+        }
+        if (block == null && !exclude.isEmpty()) {
+            throw new IllegalArgumentException("exclude needs block: give the block id or #tag to keep");
+        }
         int count =
                 a.has("count") && !a.get("count").isJsonNull() ? a.get("count").getAsInt() : geometry.volume();
         ExcavationSpec spec = ExcavationSpec.of(
@@ -259,9 +283,12 @@ public final class ExcavationTools implements FeatureToolContributor {
                         boolArg(a, "containers", false),
                         boolArg(a, "allow_liquids", false),
                         boolArg(a, "require_tool", true),
-                        intArg(a, "reserve_durability", 0))
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "invalid excavation: check the shape fields, count, until pair and reserve_durability"));
+                        intArg(a, "reserve_durability", 0),
+                        block,
+                        exclude)
+                .orElseThrow(
+                        () -> new IllegalArgumentException(
+                                "invalid excavation: check the shape fields, count, until pair, block filter and reserve_durability"));
         return new ExcavateTask(spec, count);
     }
 
@@ -388,6 +415,20 @@ public final class ExcavationTools implements FeatureToolContributor {
 
     private static String stringOrNull(JsonObject args, String name) {
         return args.has(name) && !args.get(name).isJsonNull() ? args.get(name).getAsString() : null;
+    }
+
+    private static List<String> stringList(JsonObject args, String name) {
+        if (!args.has(name) || args.get(name).isJsonNull()) return List.of();
+        JsonElement element = args.get(name);
+        if (!element.isJsonArray()) throw new IllegalArgumentException(name + " must be an array of strings");
+        List<String> values = new ArrayList<>();
+        for (JsonElement item : element.getAsJsonArray()) {
+            if (!item.isJsonPrimitive() || !item.getAsJsonPrimitive().isString()) {
+                throw new IllegalArgumentException(name + " entries must be strings");
+            }
+            values.add(item.getAsString());
+        }
+        return values;
     }
 
     private static ToolMeta metadata() {

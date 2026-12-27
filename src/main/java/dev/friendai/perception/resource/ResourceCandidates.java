@@ -432,16 +432,20 @@ public final class ResourceCandidates {
      * Sight wins a position it shares with the book, because a revalidated block is a stronger claim than a record,
      * and a remembered position outside a loaded chunk says so instead of pretending it can be looked at again.
      */
-    public List<KnownBlock> knownWithEvidence(CompanionEntity companion, BlockMatcher matcher, int radius, int limit) {
+    public List<KnownBlock> knownWithEvidence(
+            CompanionEntity companion, BlockMatcher matcher, BlockPos origin, int radius, int limit) {
         if (matcher == null || limit < 1 || radius < 0 || !(companion.level() instanceof ServerLevel level)) {
             return List.of();
         }
         long now = logicalTick(level);
         Map<BlockPos, KnownBlock> found = new java.util.LinkedHashMap<>();
-        for (ResourceObservation observation : confirmedRecent(companion, radius)) {
+        int evidenceRadius = (int)
+                Math.min(Integer.MAX_VALUE, Math.ceil(companion.blockPosition().distManhattan(origin)) + (long) radius);
+        for (ResourceObservation observation : confirmedRecent(companion, evidenceRadius)) {
             if (!matches(matcher, observation.blockId())) continue;
             var at = observation.location().pos();
             BlockPos pos = new BlockPos(at.x(), at.y(), at.z());
+            if (pos.distSqr(origin) > (double) radius * radius) continue;
             found.putIfAbsent(
                     pos,
                     new KnownBlock(
@@ -457,8 +461,7 @@ public final class ResourceCandidates {
             for (var record : knowledge.book(companion.ownerUuid()).snapshot().records()) {
                 if (!record.dimension().equals(dimension) || !matches(matcher, record.blockId())) continue;
                 BlockPos pos = new BlockPos(record.x(), record.y(), record.z());
-                if (found.containsKey(pos) || companion.position().distanceToSqr(Vec3.atCenterOf(pos)) > radiusSquared)
-                    continue;
+                if (found.containsKey(pos) || pos.distSqr(origin) > radiusSquared) continue;
                 found.put(
                         pos,
                         new KnownBlock(
@@ -470,10 +473,13 @@ public final class ResourceCandidates {
             }
         }
         return found.values().stream()
-                .sorted(Comparator.comparingDouble(
-                        entry -> companion.position().distanceToSqr(Vec3.atCenterOf(entry.pos()))))
+                .sorted(Comparator.comparingDouble(entry -> entry.pos().distSqr(origin)))
                 .limit(limit)
                 .toList();
+    }
+
+    public List<KnownBlock> knownWithEvidence(CompanionEntity companion, BlockMatcher matcher, int radius, int limit) {
+        return knownWithEvidence(companion, matcher, companion.blockPosition(), radius, limit);
     }
 
     /**

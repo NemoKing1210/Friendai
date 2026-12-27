@@ -29,8 +29,16 @@ public final class HungerModel {
 
     /** A full companion: food 20, saturation 5, exhaustion 0. */
     public HungerModel() {
+        reset();
+    }
+
+    /** Returns to the full-companion state: food 20, saturation 5, exhaustion 0 and cleared timers. */
+    public void reset() {
         this.food = MAX_FOOD;
         this.saturation = STARTING_SATURATION;
+        this.exhaustion = 0.0f;
+        tickTimer = 0;
+        peacefulTimer = 0;
     }
 
     public int food() {

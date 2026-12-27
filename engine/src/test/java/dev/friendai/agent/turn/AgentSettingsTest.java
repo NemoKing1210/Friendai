@@ -16,9 +16,9 @@ class AgentSettingsTest {
 
         assertEquals(cfg.agent.toolRouting, defaults.toolRouting());
         assertEquals(
-                AgentSettings.Autonomy.parse(cfg.agent.autonomy).name(),
-                defaults.autonomy().name(),
-                "autonomy");
+                AgentSettings.Initiative.parse(cfg.agent.initiative).name(),
+                defaults.initiative().name(),
+                "initiative");
         assertEquals(cfg.agent.maxReplans, defaults.maxReplans());
         assertEquals(cfg.agent.goalTickSec, defaults.goalTickSec());
         assertEquals(cfg.agent.promptBudget, defaults.promptBudget());

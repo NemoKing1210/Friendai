@@ -292,7 +292,7 @@ public class PauseWorkTests {
         ServerPlayer owner = ownerOnline.player();
         ServerRuntime runtime = GameTestSupport.runtime(h.getLevel().getServer());
         var config = runtime.config();
-        config.autonomy.whileOffline = false;
+        config.freeTime.whileOffline = false;
         runtime.applyConfig(config);
         CompanionEntity companion =
                 CompanionManager.get(h.getLevel().getServer()).summon(owner);

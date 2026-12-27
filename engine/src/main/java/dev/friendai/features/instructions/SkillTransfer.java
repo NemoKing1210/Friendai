@@ -101,8 +101,8 @@ public final class SkillTransfer {
             try {
                 result.add(InstructionSkill.Kind.valueOf(element.getAsString().toUpperCase(Locale.ROOT)));
             } catch (IllegalArgumentException unknown) {
-                throw new IllegalArgumentException("turnKinds contains an unknown kind; allowed: "
-                        + Arrays.toString(InstructionSkill.Kind.values()));
+                throw new IllegalArgumentException(
+                        "turnKinds contains an unknown kind; allowed: " + InstructionSkill.Kind.wireNames());
             }
         }
         return result;

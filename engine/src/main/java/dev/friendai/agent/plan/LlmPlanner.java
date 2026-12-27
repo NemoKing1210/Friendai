@@ -357,11 +357,21 @@ public final class LlmPlanner implements Planner {
          */
         private void repair(PlanFailure failure, LlmResponse response, String clean, int number) {
             var corrective = new java.util.ArrayList<Message>(messages);
-            // The corrective turn sends the already redacted, capped text, never the raw provider echo: a configured
-            // secret the model repeated must not travel back to the provider a second time.
-            corrective.add(Message.assistant(clean == null ? "" : clean, List.of()));
-            corrective.add(Message.user("That plan could not be used: " + failure.detail()
-                    + "\nAnswer with one corrected JSON object only, in the same shape and with the same tools."));
+            if (failure.code() == PlanFailure.Code.TRUNCATED) {
+                // A cut reply already spent the output room and its partial JSON can be huge, so the compact retry
+                // does not send it back; it asks only for the smallest next stage in a fresh reply.
+                corrective.add(
+                        Message.assistant("(the previous reply was cut off at the output token limit)", List.of()));
+                corrective.add(Message.user("That reply was cut at the output token limit. Answer with one smaller "
+                        + "compact JSON object only: the smallest next stage, at most 4 actions, omit optional "
+                        + "arguments and prose, in the same shape and with the same tools."));
+            } else {
+                // The corrective turn sends the already redacted, capped text, never the raw provider echo: a
+                // configured secret the model repeated must not travel back to the provider a second time.
+                corrective.add(Message.assistant(clean == null ? "" : clean, List.of()));
+                corrective.add(Message.user("That plan could not be used: " + failure.detail()
+                        + "\nAnswer with one corrected JSON object only, in the same shape and with the same tools."));
+            }
             emit(new Event(number, "", failure, "repair", durationMs(), response.usage(), requestId));
             attemptCorrected(number + 1, corrective);
         }
@@ -369,14 +379,15 @@ public final class LlmPlanner implements Planner {
         /**
          * True for the malformed shapes a model can reliably correct from the exact error: unreadable JSON, prose
          * instead of a plan, an empty answer, a valid envelope whose steps fail validation, or a plan over a limit. A
-         * genuine blocker is the planner doing its job, a truncation already spent the reply room, and a cancellation
-         * is not the model's to fix.
+         * genuine blocker is the planner doing its job, and a cancellation is not the model's to fix. A truncation is
+         * retried once as a compact-reply corrective send (without the cut text), inside the same consultation
+         * deadline.
          */
         private static boolean repairable(PlanFailure failure) {
             if (failure == null) return false;
             return switch (failure.code()) {
-                case BROKEN_JSON, NO_JSON, EMPTY_REPLY, STEPS_INVALID, LIMIT_EXCEEDED, TOO_LARGE -> true;
-                case REQUEST_FAILED, TIMEOUT, CANCELLED, BLOCKED, TRUNCATED -> false;
+                case BROKEN_JSON, NO_JSON, EMPTY_REPLY, STEPS_INVALID, LIMIT_EXCEEDED, TOO_LARGE, TRUNCATED -> true;
+                case REQUEST_FAILED, TIMEOUT, CANCELLED, BLOCKED -> false;
             };
         }
 

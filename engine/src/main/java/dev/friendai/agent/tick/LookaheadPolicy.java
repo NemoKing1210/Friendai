@@ -2,7 +2,7 @@ package dev.friendai.agent.tick;
 
 import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.NeedKind;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.List;
 
 /**
@@ -45,7 +45,7 @@ public final class LookaheadPolicy {
      * planningInFlight} covers a planner request for this owner that has not settled.
      */
     public record Gate(
-            Autonomy autonomy,
+            Initiative initiative,
             boolean ownerOnline,
             boolean whileOffline,
             boolean pausedOrStopped,
@@ -54,8 +54,8 @@ public final class LookaheadPolicy {
             boolean ownerTurnPending,
             boolean planningInFlight) {
         public boolean allowsWork() {
-            return autonomy != null
-                    && autonomy != Autonomy.PASSIVE
+            return initiative != null
+                    && initiative != Initiative.PASSIVE
                     && (ownerOnline || whileOffline)
                     && !pausedOrStopped
                     && !suspended

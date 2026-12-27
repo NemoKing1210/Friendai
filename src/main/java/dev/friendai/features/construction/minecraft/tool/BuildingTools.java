@@ -6,9 +6,12 @@ import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.features.construction.minecraft.task.ClearAreaTask;
 import dev.friendai.features.construction.minecraft.task.CobbleGenCheckpoints;
 import dev.friendai.features.construction.minecraft.task.CobbleGenTask;
+import dev.friendai.features.construction.minecraft.task.FillBlocksTask;
 import dev.friendai.features.construction.minecraft.task.LightAreaTask;
 import dev.friendai.features.construction.minecraft.task.PlaceBlockTask;
+import dev.friendai.features.inventory.minecraft.tool.ToolContract;
 import dev.friendai.server.execution.tools.FeatureToolRegistry;
+import dev.friendai.task.inventory.ItemMatcher;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.BlockPos;
@@ -97,10 +100,94 @@ final class BuildingTools {
                 "Place torches from the inventory only where it is dark around the companion; in daylight or a lit "
                         + "area it places none. To put a torch where the owner asks regardless of light, use place_block "
                         + "with minecraft:torch.",
-                SchemaBuilder.object()
-                        .integer("radius", "How far around the companion to light up, in blocks", 1, 16)
+                ToolContract.targetSchema(SchemaBuilder.object())
+                        .integer("radius", "How far around the target to light up, in blocks", 1, 16)
+                        .string("block", "Placeable light block from the inventory (default minecraft:torch)")
+                        .integer("max", "Maximum lights in one job (default 16, max 64)", 1, 64)
                         .build(),
-                (c, a) -> new LightAreaTask(a.has("radius") ? a.get("radius").getAsInt() : 8),
+                (c, a) -> {
+                    JsonObject normalized = ToolContract.normalizeTarget(a);
+                    BlockPos center = null;
+                    if (normalized.has("x") && normalized.has("y") && normalized.has("z")) {
+                        center = new BlockPos(
+                                normalized.get("x").getAsInt(),
+                                normalized.get("y").getAsInt(),
+                                normalized.get("z").getAsInt());
+                    }
+                    String block =
+                            normalized.has("block") ? normalized.get("block").getAsString() : "minecraft:torch";
+                    ItemMatcher light = ItemMatcher.parse(block)
+                            .orElseThrow(() -> new IllegalArgumentException("unknown light block: " + block));
+                    return new LightAreaTask(
+                            normalized.has("radius") ? normalized.get("radius").getAsInt() : 8,
+                            center,
+                            light,
+                            normalized.has("max") ? normalized.get("max").getAsInt() : 16);
+                },
+                true);
+        ConstructionToolSupport.registerTask(
+                registry,
+                ToolGroup.BUILDING,
+                "fill_blocks",
+                "Fill, outline, hollow out or replace an inclusive box with one carried block, one cell at a time "
+                        + "through normal placement, protection and material checks. Up to 4096 cells in one job; "
+                        + "use place_block for one deliberate block and build_structure for generated buildings.",
+                ToolContract.boxSchema(SchemaBuilder.object())
+                        .string("block", "Carried block item id like minecraft:stone_bricks")
+                        .enumeration("mode", "Fill, outline, hollow or replace", "fill", "hollow", "outline", "replace")
+                        .array("exclude", "Block ids to leave untouched in replace mode", blockItemSchema(), 0, 8)
+                        .integer("radius", "When box is absent: radius around the companion or target", 0, 32)
+                        .required("block")
+                        .build(),
+                (c, a) -> {
+                    String text = a.get("block").getAsString();
+                    Identifier id = Identifier.tryParse(text);
+                    if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
+                        throw new IllegalArgumentException("unknown block: " + text);
+                    }
+                    if (!(BuiltInRegistries.ITEM.getValue(id) instanceof BlockItem blockItem)) {
+                        throw new IllegalArgumentException(id + " is not a placeable block");
+                    }
+                    ToolContract.Box box = ToolContract.parseBox(a);
+                    JsonObject normalized = ToolContract.normalizeTarget(a);
+                    int radius = a.has("radius") ? a.get("radius").getAsInt() : 0;
+                    if (box == null) {
+                        int r = Math.max(1, radius);
+                        BlockPos center = (normalized.has("x") && normalized.has("y") && normalized.has("z"))
+                                ? new BlockPos(
+                                        normalized.get("x").getAsInt(),
+                                        normalized.get("y").getAsInt(),
+                                        normalized.get("z").getAsInt())
+                                : c.blockPosition();
+                        box = new ToolContract.Box(
+                                center.getX() - r,
+                                center.getY(),
+                                center.getZ() - r,
+                                center.getX() + r,
+                                center.getY(),
+                                center.getZ() + r);
+                    }
+                    FillBlocksTask.Mode mode =
+                            switch (a.has("mode") ? a.get("mode").getAsString() : "fill") {
+                                case "fill" -> FillBlocksTask.Mode.FILL;
+                                case "hollow" -> FillBlocksTask.Mode.HOLLOW;
+                                case "outline" -> FillBlocksTask.Mode.OUTLINE;
+                                case "replace" -> FillBlocksTask.Mode.REPLACE;
+                                default ->
+                                    throw new IllegalArgumentException("mode must be fill, hollow, outline or replace");
+                            };
+                    List<BlockItem> exclude = new java.util.ArrayList<>();
+                    if (a.has("exclude")) {
+                        for (var entry : a.getAsJsonArray("exclude")) {
+                            Identifier ex = Identifier.tryParse(entry.getAsString());
+                            if (ex == null || !(BuiltInRegistries.ITEM.getValue(ex) instanceof BlockItem b)) {
+                                throw new IllegalArgumentException("unknown exclude block: " + entry.getAsString());
+                            }
+                            exclude.add(b);
+                        }
+                    }
+                    return new FillBlocksTask(box, blockItem, mode, exclude);
+                },
                 true);
         ConstructionToolSupport.registerTask(
                 registry,
@@ -157,6 +244,13 @@ final class BuildingTools {
                 true,
                 CobbleGenTask.TYPE,
                 CobbleGenCheckpoints::build);
+    }
+
+    private static JsonObject blockItemSchema() {
+        JsonObject item = new JsonObject();
+        item.addProperty("type", "string");
+        item.addProperty("description", "Block item id");
+        return item;
     }
 
     private static Optional<BlockPos> optionalPos(JsonObject args) {

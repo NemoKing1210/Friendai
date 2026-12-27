@@ -27,7 +27,7 @@ public final class SpendingFloors {
         return Map.copyOf(out);
     }
 
-    public static Map<String, Integer> of(AutonomySettings settings) {
+    public static Map<String, Integer> of(FreeTimeSettings settings) {
         return settings == null ? Map.of() : normalize(settings.spendFloors());
     }
 

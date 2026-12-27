@@ -21,7 +21,7 @@ class FreeTimeAuditTest {
     void anHourWithoutAPlayerKeepsTheCompanionWorking() throws IOException {
         ScenarioWorld world = new ScenarioWorld();
         FreeTimeAuditHarness.Report report =
-                new FreeTimeAuditHarness(world, AutonomySettings.DEFAULTS).run(Facts.NOW, 3_600);
+                new FreeTimeAuditHarness(world, FreeTimeSettings.DEFAULTS).run(Facts.NOW, 3_600);
         Path out = Path.of("build", "reports", "freetime-audit-after.md");
         Files.createDirectories(out.getParent());
         Files.writeString(out, report.markdown());
@@ -76,7 +76,7 @@ class FreeTimeAuditTest {
                 return 0;
             }
         };
-        var report = new FreeTimeAuditHarness(world, AutonomySettings.DEFAULTS).run(Facts.NOW, 3_600);
+        var report = new FreeTimeAuditHarness(world, FreeTimeSettings.DEFAULTS).run(Facts.NOW, 3_600);
         Path out = Path.of("build", "reports", "freetime-agenda-audit.md");
         Files.createDirectories(out.getParent());
         Files.writeString(out, report.markdown());
@@ -93,7 +93,7 @@ class FreeTimeAuditTest {
         assertEquals(0, report.duplicateAttempts());
         assertEquals(0, report.ownerOrderDelaySeconds());
         assertEquals(0, report.stalls());
-        assertTrue(report.directorTurns() <= AutonomySettings.DEFAULTS.maxShiftsPerHour());
+        assertTrue(report.directorTurns() <= FreeTimeSettings.DEFAULTS.maxShiftsPerHour());
         assertTrue(report.notices() <= 1, report.events().toString());
     }
 

@@ -30,7 +30,9 @@ public final class PlaceGuard {
      */
     public static String boundsRefusal(TaskContext c, BlockPos pos) {
         if (!c.autonomous() || pos == null) return "";
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        String baseRefusal = baseRefusal(c, pos);
+        if (!baseRefusal.isEmpty()) return baseRefusal;
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         if (!policy.restricted()) return "";
         var companion = c.companion();
         if (companion.ownerUuid() == null) return "";
@@ -39,10 +41,46 @@ public final class PlaceGuard {
         return refusal == null ? "" : refusal;
     }
 
+    /** Why a named base zone or pause policy refuses autonomous work at {@code pos}, or empty when allowed. */
+    public static String baseRefusal(TaskContext c, BlockPos pos) {
+        if (!c.autonomous() || pos == null) return "";
+        var companion = c.companion();
+        if (companion.ownerUuid() == null) return "";
+        String dimension = dimension(c);
+        String activity = baseActivity(effectiveTool(c, pos));
+        for (var base : c.placeService().book(companion).bases()) {
+            if (!base.dimension().equals(dimension)) continue;
+            if (!base.contains(toPos(pos))) continue;
+            String refusal = base.activityRefusal(toPos(pos), activity);
+            if (!refusal.isEmpty()) return refusal;
+        }
+        return "";
+    }
+
+    private static String baseActivity(String tool) {
+        String name = tool == null ? "" : tool.toLowerCase(java.util.Locale.ROOT);
+        if (name.startsWith("farm") || name.startsWith("establish_farm") || name.startsWith("tend_farm"))
+            return "farming";
+        if (name.startsWith("store")
+                || name.startsWith("take_items")
+                || name.startsWith("move_items")
+                || name.startsWith("transfer_items")
+                || name.startsWith("deposit")) return "delivery";
+        if (name.startsWith("mine") || name.startsWith("excavate") || name.startsWith("fell")) return "mining";
+        if (name.startsWith("gather") || name.startsWith("obtain") || name.startsWith("search")) return "gathering";
+        if (name.startsWith("place")
+                || name.startsWith("build")
+                || name.startsWith("clear")
+                || name.startsWith("fill")
+                || name.startsWith("light")
+                || name.startsWith("prepare")) return "construction";
+        return "maintenance";
+    }
+
     /** As {@link #boundsRefusal}, checking every corner and the centre of a blueprint or box footprint. */
     public static String boundsRefusalBox(TaskContext c, BlockPos min, BlockPos max) {
         if (!c.autonomous()) return "";
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         if (!policy.restricted()) return "";
         int midX = (min.getX() + max.getX()) / 2;
         int midY = (min.getY() + max.getY()) / 2;
@@ -84,7 +122,7 @@ public final class PlaceGuard {
         for (Place place : here) {
             if (place.contains(toPos(pos)) && PlaceProtection.exempt(place, effective)) return true;
         }
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         AutonomyBounds.WorkKind kind = AutonomyBounds.workKind(effective);
         if (kind == AutonomyBounds.WorkKind.NONE || policy.placesFor(kind).isEmpty()) return false;
         return AutonomyBounds.placeRefusal(policy, here, dimension(c), toPos(pos), effective) == null;
@@ -93,7 +131,7 @@ public final class PlaceGuard {
     /** The owner explicitly approved this named place for the concrete autonomous work kind. */
     private static boolean approvedWorkplace(TaskContext c, Place place, String effectiveTool) {
         if (place == null) return false;
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         AutonomyBounds.WorkKind kind = AutonomyBounds.workKind(effectiveTool);
         List<String> approved = policy.placesFor(kind);
         if (approved.isEmpty()) return false;
@@ -135,7 +173,7 @@ public final class PlaceGuard {
     /** Whether the server protects places from free time. */
     public static boolean enabled(TaskContext context) {
         return context.level().getServer() != null
-                && context.serverSettings().autonomy().protectPlaces();
+                && context.serverSettings().freeTime().protectPlaces();
     }
 
     private static String tool(TaskContext context) {
