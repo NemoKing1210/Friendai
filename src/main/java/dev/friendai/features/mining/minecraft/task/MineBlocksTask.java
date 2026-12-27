@@ -93,6 +93,9 @@ public final class MineBlocksTask implements Task {
     /** The last block mined: the rest of its tree is worked on before any other block is considered. */
     private BlockPos lastBroken;
 
+    /** Whether the last broken block was a log, so a count reached mid-trunk still finishes the tree. */
+    private boolean lastBrokenWasLog;
+
     private BlockPos pendingObservation;
     private int observationWaitTicks;
     /**
@@ -631,10 +634,13 @@ public final class MineBlocksTask implements Task {
         if (breaker == null) {
             return search(c);
         }
+        BlockPos aimed = breaker.target();
+        BlockState aimedBefore = aimed == null ? null : c.level().getBlockState(aimed);
         return switch (breaker.tick(c)) {
             case WORKING -> TaskStatus.RUNNING;
             case BROKEN -> {
                 lastBroken = breaker.target();
+                lastBrokenWasLog = aimedBefore != null && aimedBefore.is(BlockTags.LOGS);
                 pendingObservation = lastBroken;
                 observationWaitTicks = 0;
                 breaker = null;
@@ -660,6 +666,7 @@ public final class MineBlocksTask implements Task {
                 // trunk this block belonged to is given up with them, so the search may look elsewhere.
                 blacklist.addAll(breaker.candidates());
                 lastBroken = null;
+                lastBrokenWasLog = false;
                 breaker = null;
                 yield TaskStatus.RUNNING;
             }
@@ -798,7 +805,7 @@ public final class MineBlocksTask implements Task {
             return TaskStatus.RUNNING;
         }
         boolean claimedBlocked = false;
-        if (mined >= count) {
+        if (mined >= count && !finishTreeInProgress(c)) {
             clearClaimWait();
             if (startSweep(true)) {
                 return TaskStatus.RUNNING;
@@ -1161,6 +1168,17 @@ public final class MineBlocksTask implements Task {
 
     private boolean untilReached() {
         return untilMatcher != null && untilTaken >= untilCount;
+    }
+
+    /**
+     * Whether the count is reached while a natural log tree still has connected logs to cut. A tree is always felled
+     * whole, so an order that stops counting mid-trunk leaves no upper logs with their leaves floating above them.
+     */
+    private boolean finishTreeInProgress(TaskContext c) {
+        return !placedOnly
+                && lastBrokenWasLog
+                && lastBroken != null
+                && !treeCandidates(c).isEmpty();
     }
 
     /**

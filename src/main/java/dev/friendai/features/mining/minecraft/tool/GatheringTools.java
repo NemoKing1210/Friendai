@@ -140,8 +140,8 @@ public final class GatheringTools implements FeatureToolContributor {
                 .integer("radius", "Search radius in blocks", 4, 64)
                 .integer(
                         "limit",
-                        "Cut at most this many logs, from the top down, and stop; the trunk stays. "
-                                + "Omit to fell the whole tree",
+                        "Ignored: a tree is always felled whole, never leaving the upper trunk standing. "
+                                + "Accepted for older plans",
                         1,
                         256)
                 .bool("collect", "Whether to pick up the drops afterwards; default follows the server setting")
@@ -177,7 +177,7 @@ public final class GatheringTools implements FeatureToolContributor {
                                 .bool("collect", "Pick up the drops afterwards; default follows the server setting")
                                 .integer(
                                         "limit",
-                                        "Cut at most this many logs per tree; omit to fell whole trees",
+                                        "Ignored: every tree is felled whole. Accepted for older plans",
                                         1,
                                         256)
                                 .build(),
@@ -759,7 +759,7 @@ public final class GatheringTools implements FeatureToolContributor {
     private static ToolMeta metadata(String name) {
         String hint = switch (name) {
             case "fell_tree" ->
-                "- To chop a tree, call find_trees when the kind or the exact tree is unclear, then fell_tree. It climbs the trunk once and cuts the tree from the crown down, so the logs fall to the foot. limit takes the top N logs and leaves the trunk standing; it is a cap, not a shortcut. Pass collect:false only when speed matters more than the drops.\n"
+                "- To chop a tree, call find_trees when the kind or the exact tree is unclear, then fell_tree. It climbs the trunk once and cuts the whole tree from the crown down, so no upper trunk with leaves is left standing and the logs fall to the foot; a limit from an older plan is ignored. Pass collect:false only when speed matters more than the drops.\n"
                         + "- A named block id may also match a log building; pass structures:false to refuse one. A tag or no type never touches a building.\n"
                         + "- Chopping, mining and a tree search start around you: near is not needed when nobody is named. near \"me\" is only the player's own position. When the player points at a tree or a block, pass the coordinates they mean, not a moved search origin.";
             case "fell_trees" ->

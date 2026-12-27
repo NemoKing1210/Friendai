@@ -20,6 +20,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ### Changed
 - Ordinary and recovery turns now send a smaller tool schema payload: queue edit, validation and patch tools reuse one compact node shape, and recovery starts without place-book, resource and storage schemas until request_tools loads them.
+- Companions now keep a planned base's landscape intact: while working on their own they no longer dig dirt, sand, stone or trees inside the base or leave holes there, take underground resources at the base's mine entrance instead of starting new pits, gather sand, dirt and rock outside the base, and always fell a tree completely so no upper trunk with leaves is left standing even when an older plan asked for a limit.
 
 ### Fixed
 - A planner reply cut off at the output token limit now gets one bounded smaller compact-reply retry within the same deadline instead of always failing to the template, and the parser's 12,000-character bound matches the planner prompt.

@@ -5,6 +5,7 @@ import dev.friendai.foundation.places.Place;
 import dev.friendai.foundation.places.PlaceLimits;
 import dev.friendai.foundation.places.PlaceNames;
 import dev.friendai.foundation.places.PlaceValues;
+import dev.friendai.foundation.spatial.Pos;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -276,6 +277,16 @@ public final class PlaceRegistry {
                 .filter(b ->
                         b.name().equalsIgnoreCase(name.strip()) && b.dimension().equalsIgnoreCase(dimension.strip()))
                 .findFirst();
+    }
+
+    /** The mine entrance approach of the base containing {@code pos} in {@code dimension}, if it reserves a mine. */
+    public Optional<Pos> baseMineApproach(String dimension, Pos pos) {
+        if (dimension == null || pos == null) return Optional.empty();
+        for (BasePlan base : bases.values()) {
+            if (!base.dimension().equals(dimension) || !base.contains(pos)) continue;
+            return base.mineApproach();
+        }
+        return Optional.empty();
     }
 
     public boolean removeBase(long id) {

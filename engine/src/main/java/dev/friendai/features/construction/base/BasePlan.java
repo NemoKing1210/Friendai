@@ -31,6 +31,12 @@ public record BasePlan(
         List<Zone> zones,
         List<Route> routes,
         ActivityPolicy activity) {
+    /** Horizontal margin around a MINE facility where autonomous mining is allowed inside its base. */
+    public static final int MINE_SITE_MARGIN = 4;
+
+    /** Activities that take natural material from the base terrain; allowed only in a zone or at the mine. */
+    public static final java.util.Set<String> PRESERVED_ACTIVITIES = java.util.Set.of("mining", "gathering");
+
     /** One bounded land-use zone inside a base; empty allowed means preserve the area untouched. */
     public record Zone(String name, Pos min, Pos max, java.util.Set<String> allowed) {
         public Zone {
@@ -329,13 +335,48 @@ public record BasePlan(
             double distance = Math.sqrt(Math.pow(pos.x() - anchor.x(), 2) + Math.pow(pos.z() - anchor.z(), 2));
             if (distance > travelLimit()) return "outside the base travel limit of " + travelLimit() + " blocks";
         }
-        boolean anyZone = false;
+        boolean allowedByZone = false;
         for (Zone zone : zones) {
             if (!zone.contains(pos)) continue;
-            anyZone = true;
             if (!zone.allows(key)) return "zone " + zone.name() + " does not allow " + key;
+            allowedByZone = true;
+        }
+        if (!allowedByZone && PRESERVED_ACTIVITIES.contains(key) && !(key.equals("mining") && inMineSite(pos))) {
+            String where = mineApproach().isPresent() ? " or at the base mine" : "";
+            return "the landscape of base " + name + " is preserved; " + key + " is allowed only in an approved zone"
+                    + where + " or outside the base";
         }
         return "";
+    }
+
+    /** The base's mine facility, when the plan reserves one. */
+    public java.util.Optional<Facility> mineFacility() {
+        return facilities.stream().filter(f -> f.kind() == FacilityKind.MINE).findFirst();
+    }
+
+    /** Where a companion stands at the base mine entrance; empty when the plan has no mine facility. */
+    public java.util.Optional<Pos> mineApproach() {
+        return mineFacility().map(Facility::entranceApproach);
+    }
+
+    /**
+     * Whether {@code pos} lies in the base mine's work site: the MINE facility footprint expanded by
+     * {@link #MINE_SITE_MARGIN} blocks horizontally and up to two blocks above its roof. The base territory bounds
+     * the vertical band, so a shaft beneath the mine stays inside the work site for as deep as the territory reaches.
+     */
+    public boolean inMineSite(Pos pos) {
+        if (pos == null) return false;
+        for (Facility facility : facilities) {
+            if (facility.kind() != FacilityKind.MINE) continue;
+            if (pos.x() >= facility.minX() - MINE_SITE_MARGIN
+                    && pos.x() <= facility.maxX() + MINE_SITE_MARGIN
+                    && pos.z() >= facility.minZ() - MINE_SITE_MARGIN
+                    && pos.z() <= facility.maxZ() + MINE_SITE_MARGIN
+                    && pos.y() <= facility.maxY() + 2) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public int travelLimit() {

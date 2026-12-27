@@ -26,7 +26,6 @@ public final class FellTreesTask implements Task {
     private final ToolContract.Box box;
     private final BlockMatcher logs;
     private final boolean collect;
-    private final int limit;
     private final Map<BlockPos, String> observedLogs = new LinkedHashMap<>();
     private final java.util.Set<BlockPos> observedLeaves = new java.util.LinkedHashSet<>();
     private List<TreeFinder.TreeInfo> trees;
@@ -37,7 +36,7 @@ public final class FellTreesTask implements Task {
     private boolean scanned;
     private String summary = "";
 
-    public FellTreesTask(ToolContract.Box box, BlockMatcher logs, boolean collect, int limit) {
+    public FellTreesTask(ToolContract.Box box, BlockMatcher logs, boolean collect, int ignoredLimit) {
         if (box.volume() > MAX_CELLS) {
             throw new IllegalArgumentException(
                     "the area has " + box.volume() + " cells; the maximum per fell_trees job is " + MAX_CELLS);
@@ -45,7 +44,6 @@ public final class FellTreesTask implements Task {
         this.box = box;
         this.logs = logs == null ? BlockMatcher.parse("#minecraft:logs").orElseThrow() : logs;
         this.collect = collect;
-        this.limit = limit;
     }
 
     @Override
@@ -112,7 +110,7 @@ public final class FellTreesTask implements Task {
         }
         while (index < trees.size()) {
             TreeFinder.TreeInfo tree = trees.get(index++);
-            child = new FellTreeTask(tree, logs, limit, collect);
+            child = new FellTreeTask(tree, logs, 0, collect);
             child.start(c);
             return TaskStatus.RUNNING;
         }

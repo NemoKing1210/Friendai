@@ -41,7 +41,6 @@ public final class FellTreeSearchTask implements Task {
     private final BlockMatcher type;
     private final BlockPos origin;
     private final int radius;
-    private final int limit;
     private final boolean collect;
     private final boolean treesOnly;
     private final BlockMatcher logs;
@@ -53,13 +52,19 @@ public final class FellTreeSearchTask implements Task {
     private String summary = "";
     private BlockPos selectedBase;
 
-    public FellTreeSearchTask(BlockMatcher type, BlockPos origin, int radius, int limit, boolean collect) {
-        this(type, origin, radius, limit, collect, type == null || type.label().startsWith("#"));
+    public FellTreeSearchTask(BlockMatcher type, BlockPos origin, int radius, int ignoredLimit, boolean collect) {
+        this(
+                type,
+                origin,
+                radius,
+                ignoredLimit,
+                collect,
+                type == null || type.label().startsWith("#"));
     }
 
     public FellTreeSearchTask(
-            BlockMatcher type, BlockPos origin, int radius, int limit, boolean collect, boolean treesOnly) {
-        this(type, origin, radius, limit, collect, treesOnly, 0, Set.of());
+            BlockMatcher type, BlockPos origin, int radius, int ignoredLimit, boolean collect, boolean treesOnly) {
+        this(type, origin, radius, ignoredLimit, collect, treesOnly, 0, Set.of());
     }
 
     /** A positive remaining count enables cost and yield ranking for an obtain-logs request. */
@@ -67,7 +72,7 @@ public final class FellTreeSearchTask implements Task {
             BlockMatcher type,
             BlockPos origin,
             int radius,
-            int limit,
+            int ignoredLimit,
             boolean collect,
             boolean treesOnly,
             int remaining,
@@ -75,7 +80,6 @@ public final class FellTreeSearchTask implements Task {
         this.type = type;
         this.origin = origin.immutable();
         this.radius = Math.max(1, radius);
-        this.limit = limit;
         this.collect = collect;
         this.logs = type != null ? type : BlockMatcher.parse("#minecraft:logs").orElseThrow();
         this.treesOnly = treesOnly;
@@ -127,7 +131,7 @@ public final class FellTreeSearchTask implements Task {
                 resources.recentOrRemembered(c.companion(), leaves, evidenceRadius, MAX_OBSERVATIONS).stream()
                         .filter(pos -> pos.distSqr(origin) <= (double) radius * radius)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        int searchLimit = remaining > 0 ? 64 : limit > 0 ? Math.min(256, limit + 8) : 16;
+        int searchLimit = remaining > 0 ? 64 : 16;
         List<TreeFinder.TreeInfo> observedTrees = TreeFinder.findObserved(
                         (ServerLevel) c.level(), origin, observed, observedLeaves, searchLimit, remaining <= 0)
                 .stream()
@@ -169,7 +173,7 @@ public final class FellTreeSearchTask implements Task {
         }
         TreeFinder.TreeInfo chosen = found.get(0);
         selectedBase = chosen.base().immutable();
-        delegate = new FellTreeTask(chosen, logs, limit, collect);
+        delegate = new FellTreeTask(chosen, logs, 0, collect);
         delegate.start(c);
         summary = delegate.describe();
         return TaskStatus.RUNNING;
@@ -228,7 +232,7 @@ public final class FellTreeSearchTask implements Task {
             TreeCandidateRanker.Candidate checked = FellTreeTask.rankFacts(c, chosen, logs, collect);
             if (TreeCandidateRanker.rank(List.of(checked), remaining).isEmpty()) continue;
             selectedBase = chosen.base().immutable();
-            delegate = new FellTreeTask(chosen, logs, limit, collect);
+            delegate = new FellTreeTask(chosen, logs, 0, collect);
             delegate.start(c);
             summary = delegate.describe();
             return TaskStatus.RUNNING;

@@ -451,7 +451,7 @@ public class TreeFellingTests {
                 }
             }
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
-            h.assertTrue(broken.equals(logs.subList(0, 4)), "wrong cut order: " + broken);
+            h.assertTrue(broken.equals(logs.subList(0, 5)), "wrong cut order: " + broken);
         });
     }
 
@@ -619,7 +619,7 @@ public class TreeFellingTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
-    public void startsAtTheTopLog(GameTestHelper h) {
+    public void aLimitStillFellsTheWholeTree(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         for (int y = 2; y <= 10; y++) {
             h.setBlock(new BlockPos(8, y, 8), Blocks.OAK_LOG);
@@ -632,28 +632,12 @@ public class TreeFellingTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
-            h.assertTrue(h.getBlockState(new BlockPos(8, 10, 8)).isAir(), "the top log must be the one cut");
-            h.assertTrue(h.getBlockState(new BlockPos(8, 2, 8)).is(Blocks.OAK_LOG), "the bottom log must stay");
-        });
-    }
-
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
-    public void limitStopsEarly(GameTestHelper h) {
-        GameTestSupport.platform(h, 16);
-        for (int y = 2; y <= 6; y++) {
-            h.setBlock(new BlockPos(6, y, 6), Blocks.OAK_LOG);
-        }
-        leaf(h, 5, 6, 6);
-        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
-        Result result = new Result();
-        ExecutionCoordinator runner = start(c, result, new FellTreeTask(treeAt(h, 6, 6), oak(), 2, false));
-        h.succeedWhen(() -> {
-            runner.tick();
-            h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
-            h.assertTrue(h.getBlockState(new BlockPos(6, 2, 6)).isAir(), "the bottom log must be cut");
-            h.assertTrue(h.getBlockState(new BlockPos(6, 3, 6)).isAir(), "the second log must be cut");
-            h.assertTrue(h.getBlockState(new BlockPos(6, 6, 6)).is(Blocks.OAK_LOG), "the rest must stay");
-            h.assertTrue(result.summary.contains("(limit)"), "summary " + result.summary);
+            for (int y = 2; y <= 10; y++) {
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(8, y, 8)).isAir(),
+                        "a limit must not leave the trunk standing at y " + y);
+            }
+            h.assertTrue(!result.summary.contains("(limit)"), "summary " + result.summary);
         });
     }
 

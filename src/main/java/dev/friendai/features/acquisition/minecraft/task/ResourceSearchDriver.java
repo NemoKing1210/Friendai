@@ -298,13 +298,31 @@ public final class ResourceSearchDriver implements Task {
                 startupFailure = "search excavation budget is already spent";
                 session.interrupt();
             } else {
+                Pos mineSite = baseMineApproach(context);
+                if (mineSite != null && distance(current(context), mineSite) > 2) {
+                    long estimate = Math.max(1L, Math.round(distance(origin, mineSite) * 2));
+                    SearchPlanner.Frontier siteFrontier =
+                            new SearchPlanner.Frontier(mineSite, mineSite, strategy(), 1, estimate);
+                    if (!resumed && !approveFrontier(context, origin, originDimension, siteFrontier)) {
+                        returnFailureReason = "the search budget cannot cover the walk to the base mine entrance";
+                        returning = true;
+                        summary = diagnostic(returnFailureReason);
+                        return;
+                    }
+                    activeFrontier = siteFrontier;
+                    journey = new ResourceJourney(
+                            context,
+                            originDimension,
+                            mineSite,
+                            session,
+                            context.ownerKnowledge().trails(),
+                            expedition);
+                    summary = diagnostic("walking to the base mine entrance to dig there");
+                    return;
+                }
                 if (!resumed
                         && !approveFrontier(
-                                context,
-                                origin,
-                                context.level().dimension().identifier().toString(),
-                                frontier(origin.x(), origin.y(), origin.z()),
-                                0)) {
+                                context, origin, originDimension, frontier(origin.x(), origin.y(), origin.z()), 0)) {
                     // A leg starting where the companion already stands is refused only when the session has no
                     // budget left: go home through the ordinary return path instead of excavating on credit.
                     returnFailureReason = "the search budget cannot cover the excavation leg";
@@ -534,6 +552,43 @@ public final class ResourceSearchDriver implements Task {
                     arrivalWaitTicks = 0;
                     context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
                     summary = diagnostic("inspecting the reached surface viewpoint by direct sight");
+                    return TaskStatus.RUNNING;
+                }
+                if (selectedStrategy == ResourceSearchProfile.Strategy.MINE) {
+                    context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
+                    context.ownerKnowledge()
+                            .recordCoverage(
+                                    originDimension,
+                                    activeFrontier == null ? position : activeFrontier.approach(),
+                                    profile.family(),
+                                    strategy(),
+                                    SearchCoverage.Outcome.INSPECTED,
+                                    logicalTick(context));
+                    activeFrontier = null;
+                    inspected++;
+                    if (targetFound(context)) {
+                        session.advance(input(context, null, SearchSession.LegOutcome.ARRIVED, true, 0));
+                        if (!expedition) return finishOnEvidence(context);
+                        returning = true;
+                        if (distance(current(context), origin) <= 2) return finishReturn(context);
+                        journey = returnJourney(context);
+                        return TaskStatus.RUNNING;
+                    }
+                    session.advance(input(context, null, SearchSession.LegOutcome.ARRIVED, false, 0));
+                    int remainingExcavation = Math.max(
+                            0,
+                            session.snapshot().limits().excavationBlocks()
+                                    - session.snapshot().excavationBlocks());
+                    if (remainingExcavation == 0) {
+                        returnFailureReason = "search excavation budget is already spent";
+                        returning = true;
+                        summary = diagnostic(returnFailureReason);
+                        if (distance(current(context), origin) <= 2) return finishReturn(context);
+                        journey = returnJourney(context);
+                        return TaskStatus.RUNNING;
+                    }
+                    startMiningSearch(context, remainingExcavation);
+                    summary = diagnostic("digging for " + target.label() + " at the base mine");
                     return TaskStatus.RUNNING;
                 }
                 context.observations().scheduleSweep(context.companion(), logicalTick(context), target);
@@ -1066,6 +1121,21 @@ public final class ResourceSearchDriver implements Task {
                 new ResourceQuery.Request(family.blockIds(), originDimension, origin, radius, 3, true);
         return ResourceKnowledgeText.summary(
                 ResourceQuery.find(context.ownerKnowledge(), request, logicalTick(context)), 240);
+    }
+
+    /**
+     * Where an autonomous underground search starts digging: the mine entrance of the base the companion stands in,
+     * when that base reserves a mine. Owner orders and companions outside any base dig where they are.
+     */
+    private static Pos baseMineApproach(TaskContext context) {
+        if (!context.autonomous()) return null;
+        var companion = context.companion();
+        if (companion.ownerUuid() == null) return null;
+        String dimension = context.level().dimension().identifier().toString();
+        return context.placeService()
+                .book(companion)
+                .baseMineApproach(dimension, current(context))
+                .orElse(null);
     }
 
     private static Pos current(TaskContext context) {

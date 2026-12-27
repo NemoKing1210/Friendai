@@ -64,4 +64,34 @@ class BaseManagementTest {
         assertTrue(removed.routes().isEmpty());
         assertTrue(removed.zones().isEmpty());
     }
+
+    @Test
+    void baseLandscapeIsPreservedUnlessAZoneOrTheMineAllowsExtraction() {
+        BasePlan plan = base().withFacility(new BasePlan.Facility(
+                "Riverside mine",
+                BasePlan.FacilityKind.MINE,
+                new Pos(10, 64, 0),
+                3,
+                3,
+                4,
+                "west",
+                BasePlan.Stage.PLANNED,
+                "mine_entrance",
+                ""));
+        assertTrue(plan.activityRefusal(new Pos(0, 64, 0), "mining").contains("preserved"));
+        assertTrue(plan.activityRefusal(new Pos(0, 64, 0), "gathering").contains("preserved"));
+        assertEquals("", plan.activityRefusal(new Pos(0, 64, 0), "construction"));
+        assertEquals("", plan.activityRefusal(new Pos(0, 64, 0), "farming"));
+        assertEquals(new Pos(9, 64, 1), plan.mineApproach().orElseThrow());
+        assertEquals("", plan.activityRefusal(new Pos(10, 64, 0), "mining"));
+        assertEquals("", plan.activityRefusal(new Pos(16, 64, 6), "mining"));
+        assertTrue(plan.activityRefusal(new Pos(17, 64, 0), "mining").contains("preserved"));
+        assertTrue(plan.activityRefusal(new Pos(10, 64, 0), "gathering").contains("preserved"));
+        BasePlan zoned = plan.withZone(
+                new BasePlan.Zone("grove", new Pos(-5, 60, -5), new Pos(5, 70, 5), Set.of("mining", "gathering")),
+                false);
+        assertEquals("", zoned.activityRefusal(new Pos(0, 64, 0), "mining"));
+        assertEquals("", zoned.activityRefusal(new Pos(0, 64, 0), "gathering"));
+        assertEquals("outside base Riverside", plan.activityRefusal(new Pos(130, 64, 0), "mining"));
+    }
 }

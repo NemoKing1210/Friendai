@@ -34,14 +34,14 @@ class FellPlannerTest {
         return logs;
     }
 
-    private static FellPlan.Climb best(List<TreeCell> logs, TreeCell stand, int limit) {
-        return FellPlanner.plan(logs, stand, limit).climbs().get(0);
+    private static FellPlan.Climb best(List<TreeCell> logs, TreeCell stand) {
+        return FellPlanner.plan(logs, stand).climbs().get(0);
     }
 
     @Test
     void twoByTwoTrunkCutsEveryLogOnce() {
         List<TreeCell> logs = square(0, 0, 2, 12);
-        FellPlan plan = FellPlanner.plan(logs, STAND, 0);
+        FellPlan plan = FellPlanner.plan(logs, STAND);
         FellPlan.Climb climb = plan.climbs().get(0);
         assertEquals(48, plan.cutOrder().size(), "every log is cut");
         assertEquals(48, plan.cutOrder().stream().distinct().count(), "no log twice");
@@ -62,7 +62,7 @@ class FellPlannerTest {
     @Test
     void everyLogIsWithinReachOfItsStage() {
         List<TreeCell> logs = square(0, 0, 2, 24);
-        FellPlan.Climb climb = best(logs, STAND, 0);
+        FellPlan.Climb climb = best(logs, STAND);
         for (FellPlan.Stage stage : climb.stages()) {
             for (TreeCell log : stage.logs()) {
                 double dx = (climb.column().x() + 0.5) - (log.x() + 0.5);
@@ -77,14 +77,14 @@ class FellPlannerTest {
 
     @Test
     void shortTreeStartsAtTheBase() {
-        FellPlan.Climb climb = best(trunk(0, 0, 2, 5), STAND, 0);
+        FellPlan.Climb climb = best(trunk(0, 0, 2, 5), STAND);
         assertEquals(
                 List.of(2, 3, 4, 5, 6), climb.logs().stream().map(TreeCell::y).toList());
     }
 
     @Test
     void shortTreeThatNeedsOneStepStartsAtTheBase() {
-        FellPlan.Climb climb = best(trunk(0, 0, 2, 6), STAND, 0);
+        FellPlan.Climb climb = best(trunk(0, 0, 2, 6), STAND);
         assertTrue(climb.scaffoldNeeded() > 0);
         assertEquals(
                 List.of(2, 3, 4, 5, 6, 7),
@@ -93,7 +93,7 @@ class FellPlannerTest {
 
     @Test
     void shortTreeNeedsNoScaffold() {
-        FellPlan.Climb climb = best(trunk(0, 0, 2, 5), STAND, 0);
+        FellPlan.Climb climb = best(trunk(0, 0, 2, 5), STAND);
         assertEquals(2, climb.climbFeetY());
         assertEquals(0, climb.scaffoldNeeded());
         assertEquals(5, climb.logs().size());
@@ -101,24 +101,14 @@ class FellPlannerTest {
 
     @Test
     void tallTreeClimbsOnlyTheBlocksItNeeds() {
-        FellPlan.Climb climb = best(trunk(0, 0, 2, 24), STAND, 0);
+        FellPlan.Climb climb = best(trunk(0, 0, 2, 24), STAND);
         assertEquals(21, climb.climbFeetY(), "lowest stance that reaches the top log");
         assertEquals(19, climb.scaffoldNeeded());
     }
 
     @Test
-    void limitTakesTheHighestLogs() {
-        FellPlan plan = FellPlanner.plan(trunk(0, 0, 2, 20), STAND, 3);
-        assertEquals(3, plan.cutOrder().size());
-        assertEquals(
-                List.of(21, 20, 19), plan.cutOrder().stream().map(TreeCell::y).toList());
-        assertTrue(plan.truncated());
-        assertEquals(20, plan.totalLogs());
-    }
-
-    @Test
     void stagesDescendAndNeverLeaveTheGround() {
-        FellPlan.Climb climb = best(square(0, 0, 2, 24), STAND, 0);
+        FellPlan.Climb climb = best(square(0, 0, 2, 24), STAND);
         int previous = Integer.MAX_VALUE;
         for (FellPlan.Stage stage : climb.stages()) {
             assertTrue(stage.feetY() <= previous, "a stage may not climb: " + climb.stages());
@@ -134,7 +124,7 @@ class FellPlannerTest {
     @Test
     void columnIsBesideTheBaseAndClearOfLogs() {
         List<TreeCell> logs = square(0, 0, 2, 10);
-        FellPlan plan = FellPlanner.plan(logs, new TreeCell(10, 2, 0), 0);
+        FellPlan plan = FellPlanner.plan(logs, new TreeCell(10, 2, 0));
         FellPlan.Climb climb = plan.climbs().get(0);
         assertEquals(
                 new TreeCell(2, 2, 0),
@@ -150,7 +140,7 @@ class FellPlannerTest {
         List<TreeCell> logs = new ArrayList<>(trunk(0, 0, 2, 16));
         logs.add(new TreeCell(3, 14, 0)); // reachable from the ring-1 column
         logs.add(new TreeCell(6, 14, 0)); // no stance gets within four blocks
-        FellPlan plan = FellPlanner.plan(logs, new TreeCell(0, 2, -8), 0);
+        FellPlan plan = FellPlanner.plan(logs, new TreeCell(0, 2, -8));
         assertTrue(plan.cutOrder().contains(new TreeCell(3, 14, 0)), "a reachable branch is cut");
         assertFalse(plan.cutOrder().contains(new TreeCell(6, 14, 0)), "an out-of-reach branch is not");
         assertEquals(1, plan.unreachableLogs());
@@ -166,7 +156,7 @@ class FellPlannerTest {
         List<TreeCell> logs = new ArrayList<>(trunk(0, 0, 2, 11));
         logs.add(new TreeCell(3, 9, 0));
         logs.add(new TreeCell(0, 9, 3));
-        FellPlan plan = FellPlanner.plan(logs, new TreeCell(-1, 2, -1), 0);
+        FellPlan plan = FellPlanner.plan(logs, new TreeCell(-1, 2, -1));
         assertEquals(
                 0,
                 plan.unreachableLogs(),
@@ -185,7 +175,7 @@ class FellPlannerTest {
                 }
             }
         }
-        FellPlan plan = FellPlanner.plan(logs, STAND, 0);
+        FellPlan plan = FellPlanner.plan(logs, STAND);
         assertTrue(plan.climbs().isEmpty(), "columns: " + plan.climbs());
         assertTrue(plan.cutOrder().isEmpty());
     }
@@ -193,11 +183,11 @@ class FellPlannerTest {
     @Test
     void sameInputSamePlan() {
         List<TreeCell> logs = square(0, 0, 2, 9);
-        FellPlan first = FellPlanner.plan(logs, STAND, 0);
+        FellPlan first = FellPlanner.plan(logs, STAND);
         List<TreeCell> shuffled = new ArrayList<>(logs);
         Collections.shuffle(shuffled, new java.util.Random(7));
-        assertEquals(first, FellPlanner.plan(shuffled, STAND, 0));
-        assertEquals(first, FellPlanner.plan(logs, STAND, 0));
+        assertEquals(first, FellPlanner.plan(shuffled, STAND));
+        assertEquals(first, FellPlanner.plan(logs, STAND));
     }
 
     @Test
@@ -208,7 +198,7 @@ class FellPlannerTest {
         }
         logs.add(new TreeCell(5, 14, 6));
         logs.add(new TreeCell(7, 13, 6));
-        FellPlan plan = FellPlanner.plan(logs, new TreeCell(2, 2, 2), 0);
+        FellPlan plan = FellPlanner.plan(logs, new TreeCell(2, 2, 2));
         assertFalse(plan.climbs().isEmpty(), "climbs: " + plan.climbs());
         assertEquals(18, plan.cutOrder().size(), "cut: " + plan.cutOrder());
         assertEquals(0, plan.unreachableLogs());
@@ -218,7 +208,7 @@ class FellPlannerTest {
     @Test
     void oneStanceCoversManyLogs() {
         List<TreeCell> logs = square(0, 0, 2, 24);
-        FellPlan.Climb climb = best(logs, STAND, 0);
+        FellPlan.Climb climb = best(logs, STAND);
         assertEquals(96, climb.logs().size(), "every log is cut exactly once");
         assertTrue(
                 climb.stages().size() >= 1 && climb.stages().size() < logs.size() / 2,
@@ -236,11 +226,11 @@ class FellPlannerTest {
     void columnUsesItsOwnGroundWhenTheTreeStandsAboveTheCompanion() {
         List<TreeCell> logs = trunk(0, 0, 4, 8);
         TreeCell stand = new TreeCell(6, 2, 6);
-        FellPlan.Climb defaultPlan = FellPlanner.plan(logs, stand, 0).climbs().get(0);
+        FellPlan.Climb defaultPlan = FellPlanner.plan(logs, stand).climbs().get(0);
         assertEquals(2, defaultPlan.groundFeetY(), "the default keeps the stand height");
         assertEquals(2, defaultPlan.column().y(), "and walks to it");
         FellPlan.Climb grounded =
-                FellPlanner.plan(logs, stand, 0, (x, z, nearY) -> 4).climbs().get(0);
+                FellPlanner.plan(logs, stand, (x, z, nearY) -> 4).climbs().get(0);
         assertEquals(4, grounded.groundFeetY(), "the column stands on its own ground");
         assertEquals(4, grounded.column().y(), "the walk target is the column's ground");
         assertEquals(8, grounded.logs().size(), "every log is still cut");
@@ -251,7 +241,7 @@ class FellPlannerTest {
     void raisedGroundStillRejectsAColumnHoldingABaseLog() {
         List<TreeCell> logs = new ArrayList<>(trunk(0, 0, 4, 6));
         logs.add(new TreeCell(1, 4, 0));
-        FellPlan plan = FellPlanner.plan(logs, new TreeCell(6, 2, 6), 0, (x, z, nearY) -> 5);
+        FellPlan plan = FellPlanner.plan(logs, new TreeCell(6, 2, 6), (x, z, nearY) -> 5);
         long branchColumn = new TreeCell(1, 5, 0).columnKey();
         assertFalse(plan.climbs().isEmpty(), "climbs: " + plan.climbs());
         assertTrue(

@@ -606,7 +606,11 @@ plan; there is no second scheduler.
     same concrete work-kind check: an approved quarry/grove/build site is a work area rather than a protected build,
     nested `obtain_item` steps derive their kind from the target block (log gathering vs mining), the bounds apply
     independently of the legacy `autonomy.protectPlaces` toggle, and an unapproved target inside the travel limit is
-    refused with a typed outside-bounds cause. Owner orders keep normal access. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
+    refused with a typed outside-bounds cause. A named base's landscape is preserved by default for autonomous work:
+    `mining` and `gathering` inside its territory are refused unless a covering zone allows the activity or mining is
+    at the base's MINE facility work site (footprint plus `BasePlan.MINE_SITE_MARGIN`, down through the territory),
+    while construction, farming, delivery and maintenance keep their policy, so sand, dirt and stone come from
+    outside the base or the designated mine. Owner orders keep normal access. Routines are a bounded named collection per owner (`Routine.MAX_ROUTINES`, distinct names): `RoutineSave` loads
     both the current named-list payload and a legacy single routine as one entry, `RoutineDriver` evaluates each due
     routine in stable order while the normal queue and owner work keep precedence, and `set_routine`/`cancel_routine`
     replace or remove one name without touching the others. `MaintenanceFacts` carries bounded known maintenance sites observed at the home estate (known dark spots inside an
@@ -912,15 +916,17 @@ that must be plugged before its first break, typed `WATER`/`LAVA` with an unseal
 directly below stays the floor rule's refusal), shared by the session and the kernel breaker and `MineReport` (the
 sentence a pointed mine reports: what it mined, took and left, with cells).
 - `engine/.../features/mining/tree/` — the felling order without Minecraft: `TreeCell`, `FellPlan` (ranked climb
-  columns and cutting stages), `FellPlanner` (log set + standing cell + limit → the lowest climb that reaches every
-  log, each candidate column standing on the ground its executor reads for it so a tree on higher ground is climbed
+  columns and cutting stages), `FellPlanner` (log set + standing cell → the lowest climb that reaches every log,
+  with no partial cut: a started tree is always felled whole so no upper trunk is left with its leaves, each
+  candidate column standing on the ground its executor reads for it so a tree on higher ground is climbed
   from its own side, preferring the column that leaves the fewest logs unreachable over a nearer one, a stance that
   only descends, trees reachable from one stance cut from the base, and each stage's logs nearest-first),
   `TrunkExpansion` (grows an observed seed into the connected trunk, so a start at the crown still covers the foot)
   and `CanopyRescue` (the leaf a stranded drop rests on).
   - Executors: `features/mining/minecraft/task/FellTreeTask`, which walks to the chosen column, clears and climbs it
-    once with `Scaffold`, cuts trees reachable from one stance from the base and taller trees top-down, breaks the
-    leaf under a drop the canopy holds so the sweep can take it, and takes the column down, and `FellLogsTask`, which
+    once with `Scaffold`, cuts trees reachable from one stance from the base and taller trees top-down (the legacy
+    `limit` argument is accepted and ignored; `limit` never truncates a tree), breaks the leaf under a drop the
+    canopy holds so the sweep can take it, and takes the column down, and `FellLogsTask`, which
     repeats the search and felling until a log count is reached; the pure `features/mining/FellAttempts` bounds that
     repetition — two tree attempts in a row that add no log, or the eight-tree budget, hand the rest of the order to
     the existing count miner, and every finished attempt records its outcome and a short reason
@@ -960,8 +966,9 @@ sentence a pointed mine reports: what it mined, took and left, with cells).
     to a built shell and leaf-less log structures with `MiningRefusal.BuildProtected`, while explicit demolition
     keeps the older rules and cobblestone generators and real trees remain valid sources;
     `MineBlocksTask.progressStamp()` counts both mined targets and the passage blocks dug to reach them; the count
-    miner expands the log it just broke through `TrunkExpansion` and finishes that trunk before searching for another
-    tree, and its `MineBlocksCheckpoints` v1 record carries the whole request with the blocks already broken and the
+    miner expands the log it just broke through `TrunkExpansion`, finishes that trunk before searching for another
+    tree, and keeps finishing the connected log trunk even when the requested count was already reached (unless the
+    job is placed-only), and its `MineBlocksCheckpoints` v1 record carries the whole request with the blocks already broken and the
     items already taken, so a reload mines only the remaining quota (the one bounded search was already spent, so a
     resumed job never starts another).
   - `mine_blocks` accepts `explore` (default true): when no target is observed or remembered it searches once through
@@ -1006,7 +1013,8 @@ skill session; the server service beside it owns persistence and prompt assembly
 
 - `engine/.../features/construction/base/` — `BasePreview` (bounded facility, entrance, route, boundary and expansion
   outline), `RenovationPlan` (occupied-facility removals, approved moves and retained route), `BasePlan` (owner-scoped
-  territory, style, facilities and corridors),
+  territory, style, facilities and corridors, with the default preservation of mining/gathering and the mine site
+  around a MINE facility),
   `BasePlanner` (bounded terrain-aware layout and geometry/access validation), `BaseStages` (usable outcome stages and
   material estimates) and `BaseBlueprints` (facility generator specs).
 - `engine/.../features/construction/blueprint/` — `Blueprint` (relative to the min corner; max 32³ / 8192 blocks),
@@ -1898,11 +1906,12 @@ receipts and the drops it left with their cells; its active-tick round budget ig
 wall cap, a stable goal tolerates small drop drift instead of restarting the route, and `PickupItemsTask` scales the
 round budget with its radius).
 - `features/acquisition/minecraft/` — `DropIndex`, `WorldScan` (probe recipes/drops and scan the world for the
-planner), `ResourceSearchDriver` (the phase engine: frontier choice, inspection, return, budget, and a resumed trip
-that keeps its saved origin instead of re-planning from wherever the restart left the body; every outbound leg —
-surface, cave entrance and mining start — is dispatched only after `SearchSession.advance` approves that exact
-frontier, and a `BUDGET_RESERVE` or radius refusal sends the order home through the ordinary return path instead of
-starting the leg), `SearchTargets` (target resolution, candidate facts and the per-tick found check; a partial
+  planner), `ResourceSearchDriver` (the phase engine: frontier choice, inspection, return, budget, and a resumed trip
+  that keeps its saved origin instead of re-planning from wherever the restart left the body; every outbound leg —
+  surface, cave entrance and mining start — is dispatched only after `SearchSession.advance` approves that exact
+  frontier, and a `BUDGET_RESERVE` or radius refusal sends the order home through the ordinary return path instead of
+  starting the leg; an autonomous underground search that starts inside a base with a MINE facility first walks to
+  the mine entrance approach and starts the mining leg there, reusing one mine per base), `SearchTargets` (target resolution, candidate facts and the per-tick found check; a partial
 `ResourceResolver` result carries its note into the resolution and a failed search appends it to its summary),
 `SearchFrontierFacts` (biome edge, water, hazard and trail facts for one frontier); the ring of viewpoints it
 chooses among comes from the pure `FrontierRing` — eight headings per ring (four cardinals, then four diagonals) instead
