@@ -2490,10 +2490,16 @@ public class CompanionEntity extends PathfinderMob {
         return output.buildResult();
     }
 
-    /** Applies a capture from {@link #captureCarry()} to this fresh body. */
+    /**
+     * Applies a capture from {@link #captureCarry()} to this fresh body. The revived body comes back rested and
+     * fully fed rather than with the health and hunger it died at.
+     */
     public void restoreCarry(CompoundTag carry) {
         ValueInput input = TagValueInput.create(ProblemReporter.DISCARDING, level().registryAccess(), carry.copy());
         CompanionCarryCodec.read(this, input, taskPersistence());
+        hunger.reset();
+        entityData.set(DATA_FOOD, hunger.food());
+        setHealth(getMaxHealth());
     }
 
     /**

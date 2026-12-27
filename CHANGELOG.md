@@ -48,6 +48,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 - Building an item sorter now takes its two matching test items and one overflow test item from the companion's carried stock instead of creating them, failing before feeding when the stock is short.
 - Choosing a per-companion follow target in the companion menu now reaches the server and takes effect, and changing the follow switch on one companion no longer clears the follow targets of its siblings.
 - Ending free time with "come back" now returns the companion to following its owner even when it had a different follow target.
+- A companion brought back by auto-respawn or a later summon now returns with full health and hunger instead of the food it died at.
 
 ### Added
 - An occupied base workshop or storage room can now be renovated: the preview lists cells to remove, containers that must move and their eligible replacement storage, and the route that stays usable; contents move through ordinary container interactions before only verified empty sources are removed.

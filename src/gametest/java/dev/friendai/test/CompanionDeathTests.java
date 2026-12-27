@@ -26,6 +26,7 @@ import dev.friendai.features.memory.MemoryLimits;
 import dev.friendai.features.memory.Subject;
 import dev.friendai.features.navigation.minecraft.task.StayTask;
 import dev.friendai.features.survival.DeathRecord;
+import dev.friendai.foundation.body.HungerModel;
 import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.movement.PaceMode;
 import dev.friendai.foundation.places.PlaceKind;
@@ -230,7 +231,18 @@ public class CompanionDeathTests {
             h.assertTrue(
                     revived.getItemBySlot(EquipmentSlot.FEET).isEmpty(),
                     "the replacement body does not wear what was dropped");
-            h.assertValueEqual(revived.hunger().food(), 7, "hunger must survive death");
+            h.assertValueEqual(revived.hunger().food(), HungerModel.MAX_FOOD, "a respawned body comes back fully fed");
+            h.assertValueEqual(revived.syncedFood(), HungerModel.MAX_FOOD, "the client sees full food after respawn");
+            h.assertTrue(
+                    revived.hunger().saturation() == 5.0f && revived.hunger().exhaustion() == 0.0f,
+                    "a respawned body starts with fresh saturation and exhaustion: "
+                            + revived.hunger().saturation()
+                            + ", "
+                            + revived.hunger().exhaustion());
+            h.assertTrue(
+                    revived.getHealth() == revived.getMaxHealth(),
+                    "a respawned body comes back at full health: " + revived.getHealth() + "/"
+                            + revived.getMaxHealth());
             h.assertValueEqual(revived.experience().points(), 25, "experience must survive death");
             h.assertValueEqual(
                     revived.combatSettings().protection(),
@@ -347,6 +359,7 @@ public class CompanionDeathTests {
         state.companionLife().setAutoRespawn(owner.getUUID(), false);
         CompanionEntity companion = manager.summon(owner);
         companion.inventory().addItem(new ItemStack(Items.OAK_LOG, 4));
+        companion.hunger().load(4, 0.0f, 2.0f);
         UUID dead = companion.getUUID();
         AABB area = companion.getBoundingBox().inflate(8.0);
 
@@ -359,6 +372,12 @@ public class CompanionDeathTests {
             h.assertTrue(manager.find(owner.getUUID()).isEmpty(), "the dead body should be removed by now");
             CompanionEntity summoned = manager.summon(owner);
             h.assertTrue(!summoned.getUUID().equals(dead), "summoning after a death must create a new body");
+            h.assertValueEqual(
+                    summoned.hunger().food(), HungerModel.MAX_FOOD, "a summoned revived body comes back fully fed");
+            h.assertTrue(
+                    summoned.getHealth() == summoned.getMaxHealth(),
+                    "a summoned revived body comes back at full health: " + summoned.getHealth() + "/"
+                            + summoned.getMaxHealth());
             h.succeedWhen(() -> {
                 int carried = summoned.inventory().countItem(Items.OAK_LOG);
                 int ground = h.getLevel().getEntitiesOfClass(ItemEntity.class, area).stream()

@@ -21,11 +21,12 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 /**
  * What a companion carries through death, plus the last few deaths themselves, stored per owner.
  *
- * <p>The body is the same NBT a world save writes for the entity's inventory, equipment, hunger, XP,
- * settings and task queue, captured before the entity is removed and applied to the replacement. The
- * record outlives an automatic respawn so that "auto-respawn off, summon later" restores the same
- * state, and it survives a server restart because it is a {@link SavedData}. A death log is capped:
- * the model only ever needs the most recent one.
+ * <p>The body is captured by the same codec a world save uses for the entity's inventory, equipment,
+ * XP, settings and task queue before the entity is removed and applied to the replacement. A revived
+ * body starts with full health and hunger instead of the food it died at. The record outlives an
+ * automatic respawn so that "auto-respawn off, summon later" restores the same state, and it survives
+ * a server restart because it is a {@link SavedData}. A death log is capped: the model only ever
+ * needs the most recent one.
  */
 public final class CompanionCarryData extends SavedData {
     /**

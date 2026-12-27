@@ -2897,8 +2897,9 @@ physical throw and receive pair for up to six concrete lines, starting with carr
 slots and the six equipment slots onto the ground at the death spot and clears them in the same pass, so
 neither the replacement body nor vanilla's own loot path can hand out a second copy; the
 `dropCustomDeathLoot` override stays empty for exactly that reason. `CompanionEntity.saveCarry` then
-writes what is still body state — hunger, XP, combat settings, pace and the bounded `SavedExecution`
-document parts — into an inventory that is now empty. `CompanionManager.deathOf` adds the dimension,
+writes what is still body state — XP, combat settings, pace and the bounded `SavedExecution`
+document parts (the shared body codec also writes the hunger fields, which a revival ignores) — into
+an inventory that is now empty. `CompanionManager.deathOf` adds the dimension,
 position, cause, killer and game tick, the UUIDs of the item entities the death spawned, a stack list as
 a fallback and a `unrecoverable` flag for lava, fire and the void, and `CompanionCarryData` (world
 `SavedData` `friendai:companion_carry`) stores that record with a capped death log under the owner UUID.
@@ -2920,9 +2921,12 @@ with the owner, the stored name, the skin store and the bed/shared spawn; a shar
 standing cell (a desert spawn inside sand) moves to the nearest free surface cell within eight blocks
 (`CompanionManager.surfaceSpawnSpot`), so the new body does not suffocate at once. It registers the entity,
 drops any brain that still points at the dead body (`CompanionSessions.onEntityReplaced`, which bumps
-the old generation), applies the saved body (`CompanionEntity.restoreCarry` → `readBody`, so the
-queue, plan cursors and eligible task checkpoints restore through `TaskPersistenceCoordinator`) and clears the pending
-body. Auto-respawn off and hardcore keep the record instead: the next `summon` applies it, and
+the old generation), applies the saved body (`CompanionEntity.restoreCarry` →
+`CompanionCarryCodec.read`/`CompanionBodyCodec.read`, so the queue, plan cursors and eligible task
+checkpoints restore through `TaskPersistenceCoordinator`); the revived body comes back at full health
+and hunger (`HungerModel.reset`, `setHealth(getMaxHealth())`), not with the food it died at, and the
+pending body is cleared. Auto-respawn off and hardcore keep the record instead: the next `summon`
+applies it, and
 `dismiss` clears it because dismissal already drops the inventory. A restored free-time plan keeps
 its id and `free time: ` goal, so `FreeTimeDriver` reopens the shift; the driver ignores a
 `isDeadOrDying()` body so a zero-health corpse cannot trigger a reflex that cancels it. Free time keeps one shift and
