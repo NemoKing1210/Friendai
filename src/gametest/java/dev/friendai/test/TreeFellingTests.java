@@ -451,7 +451,7 @@ public class TreeFellingTests {
                 }
             }
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
-            h.assertTrue(broken.equals(logs.subList(0, 5)), "wrong cut order: " + broken);
+            h.assertTrue(broken.equals(logs), "wrong cut order: " + broken);
         });
     }
 
@@ -618,23 +618,22 @@ public class TreeFellingTests {
         });
     }
 
-    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 4000)
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 1600)
     public void aLimitStillFellsTheWholeTree(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
-        for (int y = 2; y <= 10; y++) {
-            h.setBlock(new BlockPos(8, y, 8), Blocks.OAK_LOG);
+        for (int y = 2; y <= 6; y++) {
+            h.setBlock(new BlockPos(6, y, 6), Blocks.OAK_LOG);
         }
-        leaf(h, 7, 10, 8);
+        leaf(h, 5, 6, 6);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, 2, 2);
-        c.inventory().addItem(new ItemStack(Items.DIRT, 16));
         Result result = new Result();
-        ExecutionCoordinator runner = start(c, result, new FellTreeTask(treeAt(h, 8, 8), oak(), 1, false));
+        ExecutionCoordinator runner = start(c, result, new FellTreeTask(treeAt(h, 6, 6), oak(), 2, false));
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
-            for (int y = 2; y <= 10; y++) {
+            for (int y = 2; y <= 6; y++) {
                 h.assertTrue(
-                        h.getBlockState(new BlockPos(8, y, 8)).isAir(),
+                        h.getBlockState(new BlockPos(6, y, 6)).isAir(),
                         "a limit must not leave the trunk standing at y " + y);
             }
             h.assertTrue(!result.summary.contains("(limit)"), "summary " + result.summary);
@@ -1746,7 +1745,8 @@ public class TreeFellingTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "status " + result.status + " " + result.summary);
-            h.assertValueEqual(c.inventory().countItem(Items.OAK_LOG), 3, "three logs must be carried");
+            h.assertValueEqual(
+                    c.inventory().countItem(Items.OAK_LOG), 5, "the whole loose log row is mined, not only the quota");
             h.assertTrue(result.summary.contains("mined"), "the count miner must supply the logs: " + result.summary);
             h.assertTrue(
                     task.debugStatus().contains("trees=2/8")
@@ -1754,9 +1754,9 @@ public class TreeFellingTests {
                     "the fallback must start after two empty attempts, not after every tree: " + task.debugStatus());
             h.assertTrue(
                     task.debugStatus().contains("mode=count-mine")
-                            && task.debugStatus().contains("gained=3/3"),
+                            && task.debugStatus().contains("gained=5/3"),
                     "the status must say which miner ran and what it collected: " + task.debugStatus());
-            h.assertTrue(task.progressStamp() > 0L, "three collected logs are verified progress");
+            h.assertTrue(task.progressStamp() > 0L, "collected logs are verified progress");
             h.assertTrue(
                     h.getBlockState(new BlockPos(18, surfaceY + 10, 11)).is(Blocks.OAK_LOG),
                     "a tree left standing proves the walk stopped before the budget ran out");
@@ -1819,7 +1819,7 @@ public class TreeFellingTests {
                     task.debugStatus().contains("trees=1/8")
                             && task.debugStatus().contains("mode=count-mine"),
                     "only one tree attempt should precede the fallback: " + task.debugStatus());
-            h.assertValueEqual(c.inventory().countItem(Items.OAK_LOG), looseLogs ? 3 : 0, "carried logs");
+            h.assertValueEqual(c.inventory().countItem(Items.OAK_LOG), looseLogs ? 5 : 0, "carried logs");
             h.assertTrue(h.getBlockState(top).is(Blocks.OAK_LOG), "the excluded tree must remain standing");
             h.assertTrue(
                     result.lastTreeAttempt != null

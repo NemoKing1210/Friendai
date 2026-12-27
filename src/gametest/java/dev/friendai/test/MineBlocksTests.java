@@ -1152,10 +1152,11 @@ public class MineBlocksTests {
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
-            for (int y = 2; y <= 4; y++) {
-                h.assertTrue(h.getBlockState(new BlockPos(7, y, 7)).isAir(), "first trunk log left at y " + y);
+            for (int y = 2; y <= 5; y++) {
+                h.assertTrue(
+                        h.getBlockState(new BlockPos(7, y, 7)).isAir(),
+                        "the count reached mid-trunk must still finish the whole first trunk at y " + y);
             }
-            h.assertTrue(h.getBlockState(new BlockPos(7, 5, 7)).is(Blocks.OAK_LOG), "the third log stops the count");
             for (int y = 2; y <= 5; y++) {
                 h.assertTrue(
                         h.getBlockState(new BlockPos(10, y, 3)).is(Blocks.OAK_LOG),
