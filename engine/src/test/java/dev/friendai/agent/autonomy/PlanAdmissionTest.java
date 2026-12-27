@@ -3,7 +3,7 @@ package dev.friendai.agent.autonomy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -15,36 +15,36 @@ class PlanAdmissionTest {
     }
 
     /** The default autonomy settings with the three values the admission reads switched as asked. */
-    private static AutonomySettings settings(boolean enabled, boolean offline) {
-        return new AutonomySettings(enabled, true, 5, 60, offline, 20, 6, 2, 10, true, true, List.of());
+    private static FreeTimeSettings settings(boolean enabled, boolean offline) {
+        return new FreeTimeSettings(enabled, true, 5, 60, offline, 20, 6, 2, 10, true, true, List.of());
     }
 
     private static PlanAdmission.Admission admit(
-            boolean online, boolean offlineAllowed, boolean enabled, Autonomy ceiling) {
+            boolean online, boolean offlineAllowed, boolean enabled, Initiative ceiling) {
         return PlanAdmission.admit(on(), settings(enabled, offlineAllowed), ceiling, online);
     }
 
     @Test
     void anUnchangedEligibleShiftIsAdmitted() {
-        assertInstanceOf(PlanAdmission.Allowed.class, admit(true, false, true, Autonomy.ASSISTIVE));
-        assertInstanceOf(PlanAdmission.Allowed.class, admit(false, true, true, Autonomy.ASSISTIVE));
+        assertInstanceOf(PlanAdmission.Allowed.class, admit(true, false, true, Initiative.ASSISTIVE));
+        assertInstanceOf(PlanAdmission.Allowed.class, admit(false, true, true, Initiative.ASSISTIVE));
     }
 
     @Test
     void disablingAutonomyRefusesTheAnswer() {
         assertEquals(
                 PlanAdmission.Reason.DISABLED,
-                assertInstanceOf(PlanAdmission.Refused.class, admit(true, true, false, Autonomy.ASSISTIVE))
+                assertInstanceOf(PlanAdmission.Refused.class, admit(true, true, false, Initiative.ASSISTIVE))
                         .reason());
         assertEquals(
                 PlanAdmission.Reason.DISABLED,
-                assertInstanceOf(PlanAdmission.Refused.class, admit(true, true, true, Autonomy.PASSIVE))
+                assertInstanceOf(PlanAdmission.Refused.class, admit(true, true, true, Initiative.PASSIVE))
                         .reason());
         assertEquals(
                 PlanAdmission.Reason.DISABLED,
                 assertInstanceOf(
                                 PlanAdmission.Refused.class,
-                                PlanAdmission.admit(on(), settings(false, true), Autonomy.ASSISTIVE, true))
+                                PlanAdmission.admit(on(), settings(false, true), Initiative.ASSISTIVE, true))
                         .reason());
     }
 
@@ -54,7 +54,8 @@ class PlanAdmissionTest {
                 PlanAdmission.Reason.DISABLED,
                 assertInstanceOf(
                                 PlanAdmission.Refused.class,
-                                PlanAdmission.admit(FreeTime.OFF, AutonomySettings.DEFAULTS, Autonomy.ASSISTIVE, true))
+                                PlanAdmission.admit(
+                                        FreeTime.OFF, FreeTimeSettings.DEFAULTS, Initiative.ASSISTIVE, true))
                         .reason());
     }
 
@@ -62,7 +63,7 @@ class PlanAdmissionTest {
     void theShiftWaitsWhileTheOwnerIsAwayWithoutOfflineWork() {
         assertEquals(
                 PlanAdmission.Reason.OWNER_ABSENT,
-                assertInstanceOf(PlanAdmission.Refused.class, admit(false, false, true, Autonomy.ASSISTIVE))
+                assertInstanceOf(PlanAdmission.Refused.class, admit(false, false, true, Initiative.ASSISTIVE))
                         .reason());
     }
 

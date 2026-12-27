@@ -392,7 +392,7 @@ class CompanionBrainPlannerTest {
         AgentSettings defaults = AgentSettings.DEFAULTS;
         brain.setAgentSettings(() -> new AgentSettings(
                 defaults.toolRouting(),
-                defaults.autonomy(),
+                defaults.initiative(),
                 defaults.maxReplans(),
                 defaults.goalTickSec(),
                 defaults.promptBudget(),

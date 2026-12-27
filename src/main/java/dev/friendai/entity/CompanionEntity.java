@@ -489,8 +489,8 @@ public class CompanionEntity extends PathfinderMob {
                 getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE;
         return dev.friendai.agent.autonomy.DefaultActivityPolicy.shouldFollow(
                 runtime.freeTime().state(ownerUuid),
-                cfg.autonomy.toSettings(),
-                dev.friendai.agent.turn.AgentSettings.Autonomy.parse(cfg.agent.autonomy),
+                cfg.freeTime.toSettings(),
+                dev.friendai.agent.turn.AgentSettings.Initiative.parse(cfg.agent.initiative),
                 followMode(),
                 executionCoordinator.busyWithOther() || executionCoordinator.ownerWorkQueued(),
                 inCombat);
@@ -607,8 +607,8 @@ public class CompanionEntity extends PathfinderMob {
                 getTarget() != null || isSleeping() || combatController.state() != CombatController.State.IDLE;
         return dev.friendai.agent.autonomy.DefaultActivityPolicy.shouldFollow(
                 runtime.freeTime().state(ownerUuid),
-                cfg.autonomy.toSettings(),
-                dev.friendai.agent.turn.AgentSettings.Autonomy.parse(cfg.agent.autonomy),
+                cfg.freeTime.toSettings(),
+                dev.friendai.agent.turn.AgentSettings.Initiative.parse(cfg.agent.initiative),
                 true,
                 executionCoordinator.busyWithOther() || executionCoordinator.ownerWorkQueued(),
                 inCombat);
@@ -1693,7 +1693,7 @@ public class CompanionEntity extends PathfinderMob {
 
     /** Whether free time may let the companion work on its own; a plain flag, so features never name server types. */
     public boolean autonomyEnabled() {
-        return serverSettings().autonomy().enabled();
+        return serverSettings().freeTime().enabled();
     }
 
     /** The tier the bond has reached; loaded lazily so a body without an owner costs nothing. */

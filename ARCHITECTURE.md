@@ -435,7 +435,12 @@ plan; there is no second scheduler.
     an allowed site, `TeamObjective.admitExternal` tracks the handover branch, and only the remaining deficit is
     retried under a bounded attempt count; available siblings are picked once per branch, unavailable workers defer
     with a concrete blocker and are retried on a bounded tick, and `stopAutonomousObjective` cancels only that
-    autonomous board and its jobs; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
+    autonomous board and its jobs; the supplier and builder are chosen from free eligible bodies in the same
+    dimension first, so a shared facility chain does not wait on a busy leader; while the owner's leader has an active
+    non-safety free-time shift on a development milestone, `FreeTimeDriver.coordinateCrewDevelopment` gives every idle
+    loaded same-dimension sibling its own unclaimed milestone shift and planner request at once (skipping paused,
+    stopped, busy, cooling, owner-work and already-shifting bodies), so the crew advances separate base parts in
+    parallel instead of the leader acting alone; CompanionPickup requests one short-lived nod from CompanionBody only after a confirmed owner-gift transfer; the
     body plays it through the existing gesture path when free and near the giver, honouring idleGestures and a cooldown.
     Navigator pauses PathExecutor terrain edits when a new goal starts a replacement search, keeping safe walking momentum
     while stopping obsolete uncommitted breaks and placements. EntityApproach tries a bounded ring of reachable contact stances when the direct entity position is blocked and
@@ -609,7 +614,7 @@ plan; there is no second scheduler.
     Autonomous approved-place bounds apply on mining and gathering candidates and at the final interaction through the
     same concrete work-kind check: an approved quarry/grove/build site is a work area rather than a protected build,
     nested `obtain_item` steps derive their kind from the target block (log gathering vs mining), the bounds apply
-    independently of the legacy `autonomy.protectPlaces` toggle, and an unapproved target inside the travel limit is
+    independently of the legacy `freeTime.protectPlaces` toggle, and an unapproved target inside the travel limit is
     refused with a typed outside-bounds cause. A named base's landscape is preserved by default for autonomous work:
     `mining` and `gathering` inside its territory are refused unless a covering zone allows the activity or mining is
     at the base's MINE facility work site (footprint plus `BasePlan.MINE_SITE_MARGIN`, down through the territory),
@@ -621,14 +626,16 @@ plan; there is no second scheduler.
     approved, loaded home; unknown or unapproved areas produce none); `NeedsAssessor` adds one bounded light
     maintenance need, `ReflexPlans` places a carried torch at the exact site, and a completed maintenance shift cools
     the light need so the companion moves on after the effect is verified; `SpendingFloors` holds the owner's optional
-    minimum carried stock per item (`autonomy.spendFloors`), exposed as usable surplus in autonomy inventory facts and
+    minimum carried stock per item (`freeTime.spendFloors`), exposed as usable surplus in autonomy inventory facts and
     enforced for autonomous craft, smelt input and fuel, container withdrawals and deposits, while owner orders,
     handovers and urgent self-care stay on their existing paths; at most two model requests per shift, and a failed
     shift is not replanned).
   - Adapters: `server/agent/CompanionSessions` and its `PlannerAdapter`, its task-listener event adapter,
     `core/OutcomeFacts`, `server/agent/FreeTimeDriver` (free time on the server thread; resolves and persists the
     companion's development milestone each tick from live facilities and sibling claims, emits `shift.development` on a
-    change and includes the milestone line in the director's `FreeTimeShift` event), `DevelopmentFactsBuilder` (bounded
+    change and includes the milestone and bounded development-roadmap lines in the director's `FreeTimeShift` event;
+    the leader's active development
+    shift enlists idle same-dimension siblings on separate unclaimed milestones), `DevelopmentFactsBuilder` (bounded
     house/bed/light/storage/station/food scan) and `AutonomyFactsBuilder` (world → `AutonomyFacts`, cached 5 s).
   - Goal tools: `set_goal`, `update_goal`, `finish_goal` (OWNER only: a goal is replayed with the owner's authority).
 
@@ -2007,11 +2014,16 @@ menus and server adapters. Feature services live with their feature; server-faci
     short reply is grounded in what the responder actually saw or remembers and names a location only from real
     evidence. A reply marked `answersQuestion` is posted to the asker and surfaced on its next turn as context to verify
     before use (never authority, movement or transfer), so the asker's plan can target the named place. The owner's
+    leader always keeps the `TEAM` tool group on acting turns (`CompanionBrain.setLeaderSource`, wired by
+    `CompanionSessions`), even when `ToolCatalog.shortlisted` trades the crew family out of a clear work order, and
+    `CompanionPerception` lists every idle same-owner companion in the leader's dimension rather than only those in
+    earshot; `CrewText` tells the leader to keep the crew busy and split base development immediately. The owner's
     leader may `assign_task` one queueable
-    task onto a sibling's ordinary queue with the owner as principal, and `team_status` renders the roster and the
-    active or last team plan. Before a fresh owner-delivery acquisition plan (`obtain_item`/`obtain_items` plus
+    task onto any loaded live same-owner sibling in the same dimension with the owner as principal (the spoken line
+    still reaches nearby listeners only), and `team_status` renders the roster and the active or last team plan.
+    Before a fresh owner-delivery acquisition plan (`obtain_item`/`obtain_items` plus
     matching `give_items`) is queued on the leader, `LeaderPlanSplit` divides its owner share across the leader and
-    idle companions in hearing: each worker slice is queued as a flat plan with the team token and the owner as
+    idle companions in the same dimension: each worker slice is queued as a flat plan with the team token and the owner as
     principal, retained stock stays on the leader, and a worker's verified `give_items` delivery is mirrored into the
     leader's `DeliveredLedger` so the same goal criteria see it. A one-material order keeps the equal split; an order
     with several materials is specialised group by group — the leader takes the first group and each worker a whole
@@ -2740,7 +2752,7 @@ allowed to end the shift it was planned for. Closing a shift releases the reques
 driver invalidates planning on the one path every shift end goes through, whether the deadline ran out, the owner came
 back or paused, or the shift was interrupted — so a draft that can no longer apply stops retrying and frees the
 planning slot for the next shift instead of holding it until the provider answers. A free-time plan is recognised by
-its `free time: ` goal prefix even after the in-memory mark is lost to a restart, and `autonomy.allowBuilding` is
+its `free time: ` goal prefix even after the in-memory mark is lost to a restart, and `freeTime.allowBuilding` is
 enforced at both boundaries a step can pass: `PlannerInputFactory.denied` and the free-time enqueue keep every
 building tool out of what a shift may plan or queue (`stay`-style self-care is not construction and stays), while
 `QueueDriver.autonomyAllows` refuses an already-queued or re-emitted building step at emission and
@@ -2855,7 +2867,7 @@ deferred routine fact holds the line instead of mixing with casual chatter. Two 
 owner may still exchange one short local teammate opening under the same cadence; during an active job or free-time
 shift the two audiences alternate through the cadence's `prefersTeammate` preference so they never double up: a
 working, hungry, hurt, held, sleeping, travelling or threatened body is never chosen, and offline exchange
-still requires `autonomy.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
+still requires `freeTime.whileOffline` and routine speech. Speakers and teammate partners rotate by least recent
 participation with distance and stable identity breaking ties. A teammate opening is grounded in verified crew
 receipts
 and `GoalStatus.DONE` goals through `CrewTopics`; active, blocked or abandoned goals and owner-only statements never
@@ -2928,7 +2940,7 @@ Furnace jobs and station leases are not saved by the entity; the manager copies 
 respawn in the same session.
 
 Going back is `RecoveryReflex`, ticked beside the fire and self-care reflexes: an idle or following body
-fetches drops within 24 blocks on its own, and only with `autonomy.enabled` once they are farther away.
+fetches drops within 24 blocks on its own, and only with `freeTime.enabled` once they are farther away.
 It interrupts the runner the way a reflex does, and `RecoverDropsTask` re-checks the dimension, hazard and
 the 5,400-tick deadline (vanilla `ItemEntity` lifetime is 6,000), walks to the site with the normal navigator and
 only then runs one bounded round that collects the recorded entity ids through `DropCollector`; it reports
@@ -3237,7 +3249,7 @@ next plan asks for the goal.
 | Recovery after reload | `not counted yet` as a rate. `TaskPersistenceCoordinator.restore` returns `RestoreReport(restored, rejected)`; every rejection is logged server-side as `Execution restore: ...`, a job whose tool disappeared is also posted to the brain as a `WorldNotice`, and restored jobs reappear in the queue. | Server log; `queue.txt` in the diagnose bundle; Tasks tab. |
 
 **The fixture set.** Run it before and after a change on the same save copy, provider and model, `agent.promptBudget`
-and `skills.promptBudget`, language, `goalTickSec`, `chat.ambientSpeech` and `autonomy.enabled`; copy the save rather
+and `skills.promptBudget`, language, `goalTickSec`, `chat.ambientSpeech` and `freeTime.enabled`; copy the save rather
 than re-summoning, and start each run with an empty owner log. Keep the `/friendai diagnose` bundle
 (`summary.txt`, `log.txt`, `tasks.json`, `queue.txt`, plus `chat.txt` when chat is included) with the fixture name and
 date, and compare only like with like.

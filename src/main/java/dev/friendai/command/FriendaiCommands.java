@@ -818,7 +818,7 @@ public final class FriendaiCommands {
         ctx.getSource().sendSuccess(() -> Component.translatable("friendai.command.settings.header"), false);
         settingsLine(ctx, "friendai.config.provider", profile.provider);
         settingsLine(ctx, "friendai.config.model", profile.model);
-        settingsLine(ctx, "friendai.config.autonomy", config.agent.autonomy);
+        settingsLine(ctx, "friendai.config.initiative", config.agent.initiative);
         settingsLine(
                 ctx,
                 "friendai.config.chunk_loading",

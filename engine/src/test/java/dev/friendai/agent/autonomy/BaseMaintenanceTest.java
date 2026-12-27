@@ -9,7 +9,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class BaseMaintenanceTest {
-    private static final AutonomySettings S = AutonomySettings.DEFAULTS;
+    private static final FreeTimeSettings S = FreeTimeSettings.DEFAULTS;
 
     private static MaintenanceFacts darkSite() {
         return new MaintenanceFacts(
@@ -81,7 +81,7 @@ class BaseMaintenanceTest {
         assertTrue(
                 allowed.getFirst().text().contains("craft or obtain torches"),
                 allowed.getFirst().text());
-        var noBuilding = new AutonomySettings(true, true, 5, 60, true, 20, 6, 2, 10, true, false, List.of());
+        var noBuilding = new FreeTimeSettings(true, true, 5, 60, true, 20, 6, 2, 10, true, false, List.of());
         assertTrue(NeedsAssessor.assess(facts, FreeTime.OFF, noBuilding).stream()
                 .noneMatch(need -> need.kind() == NeedKind.LIGHT));
         assertEquals(List.of(), ReflexPlans.plan(allowed.getFirst(), facts, S).orElse(List.of()));

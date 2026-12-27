@@ -264,7 +264,7 @@ public record TaskContext(
     }
 
     public List<String> keepItems() {
-        return serverSettings.autonomy().keepItems();
+        return serverSettings.freeTime().keepItems();
     }
 
     public Optional<ServerPlayer> owner() {

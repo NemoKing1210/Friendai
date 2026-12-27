@@ -308,6 +308,15 @@
     "base": [
       "PLACE"
     ],
+    "develop": [
+      "AUTONOMY"
+    ],
+    "improve": [
+      "AUTONOMY"
+    ],
+    "expand": [
+      "AUTONOMY"
+    ],
     "portal": [
       "PLACE"
     ],

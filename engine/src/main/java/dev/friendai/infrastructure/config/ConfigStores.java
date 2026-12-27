@@ -40,7 +40,8 @@ public final class ConfigStores {
                     ADDITIVE, // 27 -> 28: approved autonomous places and travel limit, unrestricted by default
                     ADDITIVE, // 28 -> 29: autonomous spending floors, empty by default
                     ADDITIVE, // 29 -> 30: opt-in review of inferred conversation facts, off by default
-                    ADDITIVE)); // 30 -> 31: optional OpenRouter upstream provider preferences, absent by default
+                    ADDITIVE, // 30 -> 31: optional OpenRouter upstream provider preferences, absent by default
+                    ConfigStores::renameInitiativeAndFreeTime)); // 31 -> 32: initiative and free-time names
     private static final ConfigMigration CLIENT = new ConfigMigration(
             1,
             List.of(
@@ -127,6 +128,27 @@ public final class ConfigStores {
             String id = voiceId.getAsString();
             if (id.startsWith("vits-piper-")) local.addProperty("voice", id.substring("vits-piper-".length()));
         }
+    }
+
+    /**
+     * Renames {@code agent.autonomy} to {@code agent.initiative} and the {@code autonomy} section to {@code freeTime};
+     * the travel limit under it loses its redundant prefix too. A new name wins conflicts, while unknown fields inside
+     * a moved section stay where they are.
+     */
+    private static void renameInitiativeAndFreeTime(JsonObject json) {
+        JsonObject agent = object(json, "agent");
+        move(agent, "autonomy", agent, "initiative");
+        JsonElement legacy = json.remove("autonomy");
+        JsonObject freeTime;
+        if (json.has("freeTime")) {
+            freeTime = object(json, "freeTime");
+        } else if (legacy != null && !legacy.isJsonNull()) {
+            freeTime = legacy.getAsJsonObject();
+            json.add("freeTime", freeTime);
+        } else {
+            freeTime = object(json, "freeTime");
+        }
+        move(freeTime, "freeTimeTravelLimitBlocks", freeTime, "travelLimitBlocks");
     }
 
     /** A new name wins conflicts; the replaced name is removed so later saves cannot revive it. */

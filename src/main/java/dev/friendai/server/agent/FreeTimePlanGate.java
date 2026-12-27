@@ -347,10 +347,10 @@ final class FreeTimePlanGate {
         return List.copyOf(out);
     }
 
-    /** Refuses a drafted plan whose explicit targets or current position violate the owner's autonomy bounds. */
+    /** Refuses a drafted plan whose explicit targets or current position violate the owner's free-time bounds. */
     private static String boundsProblem(
             ServerConfig config, CompanionEntity companion, ServerLevel level, List<JsonObject> actions) {
-        AutonomyBounds.Policy policy = AutonomyBounds.Policy.from(config.autonomy.toSettings());
+        AutonomyBounds.Policy policy = AutonomyBounds.Policy.from(config.freeTime.toSettings());
         if (!policy.restricted()) return "";
         TaskContext context = new TaskContext(companion, level);
         String dimension = level.dimension().identifier().toString();
@@ -392,8 +392,8 @@ final class FreeTimePlanGate {
      */
     private static String placementProtectionProblem(
             ServerConfig config, CompanionEntity companion, ServerLevel level, List<JsonObject> actions) {
-        if (!config.autonomy.protectPlaces) return "";
-        AutonomyBounds.Policy policy = AutonomyBounds.Policy.from(config.autonomy.toSettings());
+        if (!config.freeTime.protectPlaces) return "";
+        AutonomyBounds.Policy policy = AutonomyBounds.Policy.from(config.freeTime.toSettings());
         TaskContext context = new TaskContext(companion, level);
         List<dev.friendai.foundation.places.Place> places =
                 context.placeService().book(companion).all();
@@ -438,9 +438,9 @@ final class FreeTimePlanGate {
     }
 
     private static Map<String, Integer> autonomousInventory(CompanionEntity companion, ServerConfig config) {
-        var autonomy = config == null ? companion.serverSettings().autonomy() : config.autonomy.toSettings();
+        var freeTime = config == null ? companion.serverSettings().freeTime() : config.freeTime.toSettings();
         return SpendingFloors.usableInventory(
-                inventory(companion), companion.materialReserve().asMap(), SpendingFloors.of(autonomy));
+                inventory(companion), companion.materialReserve().asMap(), SpendingFloors.of(freeTime));
     }
 
     private static String toolOf(JsonObject node) {

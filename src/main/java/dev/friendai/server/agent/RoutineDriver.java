@@ -84,11 +84,11 @@ public final class RoutineDriver {
         this.planTools = planTools;
     }
 
-    /** Autonomy is off on this server ({@code autonomy.enabled} or a passive {@code agent.autonomy}). */
+    /** Routines are off on this server ({@code freeTime.enabled} or a passive {@code agent.initiative}). */
     public boolean disabled() {
         ServerConfig cfg = config.get();
-        return !cfg.autonomy.enabled
-                || AgentSettings.Autonomy.parse(cfg.agent.autonomy) == AgentSettings.Autonomy.PASSIVE;
+        return !cfg.freeTime.enabled
+                || AgentSettings.Initiative.parse(cfg.agent.initiative) == AgentSettings.Initiative.PASSIVE;
     }
 
     /** The first stored routine, kept for legacy single-routine readers. */
@@ -247,7 +247,8 @@ public final class RoutineDriver {
                         BrainEvent.AutonomyNotice.Kind.ROUTINE_PAUSED,
                         routine.name(),
                         "",
-                        "routine \"" + routine.name() + "\" is paused because autonomy is off");
+                        "routine \"" + routine.name()
+                                + "\" is paused because free time is off or initiative is passive");
             }
             return;
         }

@@ -1,7 +1,7 @@
 package dev.friendai.server.agent;
 
-import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.Executor;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.autonomy.Need;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.ReflexStep;
@@ -95,7 +95,7 @@ public final class FreeTimeTickTestAccess {
                 companion,
                 new Need(NeedKind.STORAGE, 50, Executor.DIRECTOR, "test template"),
                 Optional.of(steps),
-                AutonomySettings.DEFAULTS,
+                FreeTimeSettings.DEFAULTS,
                 now,
                 false);
     }

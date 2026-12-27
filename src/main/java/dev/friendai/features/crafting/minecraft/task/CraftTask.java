@@ -957,7 +957,7 @@ public final class CraftTask implements Task {
     private boolean floorAllows(TaskContext c, int[] taken) {
         if (!c.autonomous()) return true;
         Map<String, Integer> floors =
-                SpendingFloors.of(c.companion().serverSettings().autonomy());
+                SpendingFloors.of(c.companion().serverSettings().freeTime());
         if (floors.isEmpty()) return true;
         SimpleContainer inventory = c.companion().inventory();
         Map<String, Integer> held = new LinkedHashMap<>();

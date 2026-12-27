@@ -131,7 +131,7 @@ public final class PlannerInputFactory {
 
     /**
      * Tools a subject must never plan with. Only a free-time shift has any: its rails, plus every building tool while
-     * {@code autonomy.allowBuilding} is off. The choice is made here, when the request is built, so a setting switched
+     * {@code freeTime.allowBuilding} is off. The choice is made here, when the request is built, so a setting switched
      * while a proposal waits for an answer is read again on the next shift.
      */
     public Set<String> denied(PlanSubject subject) {
@@ -144,7 +144,7 @@ public final class PlannerInputFactory {
             if (definition.queueTraits().builds()) marked.add(name);
         });
         return AutonomousWork.denied(
-                FreeTimeDriver.DENIED, PlannerScope.buildingTools(groups, marked), config.get().autonomy.allowBuilding);
+                FreeTimeDriver.DENIED, PlannerScope.buildingTools(groups, marked), config.get().freeTime.allowBuilding);
     }
 
     /** The input for one subject, or empty when its prerequisite is gone. */
@@ -373,7 +373,7 @@ public final class PlannerInputFactory {
             Map<String, Integer> usable = SpendingFloors.usableInventory(
                     carried,
                     companion.materialReserve().asMap(),
-                    SpendingFloors.of(config.get().autonomy.toSettings()));
+                    SpendingFloors.of(config.get().freeTime.toSettings()));
             if (usable.isEmpty()) return "";
             List<String> owned = new ArrayList<>(carried.keySet());
             for (EquipmentSlot slot :

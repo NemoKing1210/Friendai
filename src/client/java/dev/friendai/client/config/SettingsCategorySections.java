@@ -232,9 +232,9 @@ final class SettingsCategorySections {
                         () -> agent.toolRouting,
                         value -> agent.toolRouting = value))
                 .option(Option.<String>createBuilder()
-                        .name(tr("friendai.config.autonomy"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.tooltip")))
-                        .binding("assistive", () -> agent.autonomy, value -> agent.autonomy = value)
+                        .name(tr("friendai.config.initiative"))
+                        .description(OptionDescription.of(tr("friendai.config.initiative.tooltip")))
+                        .binding("assistive", () -> agent.initiative, value -> agent.initiative = value)
                         .controller(option -> DropdownStringControllerBuilder.create(option)
                                 .values(List.of("passive", "assistive", "autonomous"))
                                 .allowAnyValue(false))
@@ -817,82 +817,82 @@ final class SettingsCategorySections {
                 .build();
     }
 
-    static ConfigCategory autonomyCategory(ServerConfig server) {
-        var autonomy = server.autonomy;
+    static ConfigCategory freeTimeCategory(ServerConfig server) {
+        var freeTime = server.freeTime;
         return ConfigCategory.createBuilder()
-                .name(scoped(tr("friendai.config.category.autonomy"), "friendai.config.scope.server"))
+                .name(scoped(tr("friendai.config.category.free_time"), "friendai.config.scope.server"))
                 .option(booleanOption(
-                        "friendai.config.autonomy.enabled",
-                        "friendai.config.autonomy.enabled.tooltip",
+                        "friendai.config.free_time.enabled",
+                        "friendai.config.free_time.enabled.tooltip",
                         true,
-                        () -> autonomy.enabled,
-                        value -> autonomy.enabled = value))
+                        () -> freeTime.enabled,
+                        value -> freeTime.enabled = value))
                 .option(booleanOption(
-                        "friendai.config.autonomy.idle_start",
-                        "friendai.config.autonomy.idle_start.tooltip",
+                        "friendai.config.free_time.idle_start",
+                        "friendai.config.free_time.idle_start.tooltip",
                         true,
-                        () -> autonomy.idleStart,
-                        value -> autonomy.idleStart = value))
+                        () -> freeTime.idleStart,
+                        value -> freeTime.idleStart = value))
                 .option(booleanOption(
-                        "friendai.config.autonomy.while_offline",
-                        "friendai.config.autonomy.while_offline.tooltip",
+                        "friendai.config.free_time.while_offline",
+                        "friendai.config.free_time.while_offline.tooltip",
                         true,
-                        () -> autonomy.whileOffline,
-                        value -> autonomy.whileOffline = value))
+                        () -> freeTime.whileOffline,
+                        value -> freeTime.whileOffline = value))
                 .option(Option.<Integer>createBuilder()
-                        .name(tr("friendai.config.autonomy.resume_after"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.resume_after.tooltip")))
-                        .binding(60, () -> autonomy.resumeAfterSec, value -> autonomy.resumeAfterSec = value)
+                        .name(tr("friendai.config.free_time.resume_after"))
+                        .description(OptionDescription.of(tr("friendai.config.free_time.resume_after.tooltip")))
+                        .binding(60, () -> freeTime.resumeAfterSec, value -> freeTime.resumeAfterSec = value)
                         .controller(option ->
                                 IntegerFieldControllerBuilder.create(option).range(10, 900))
                         .build())
                 .option(Option.<Integer>createBuilder()
-                        .name(tr("friendai.config.autonomy.idle_minutes"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.idle_minutes.tooltip")))
-                        .binding(5, () -> autonomy.idleMinutes, value -> autonomy.idleMinutes = value)
+                        .name(tr("friendai.config.free_time.idle_minutes"))
+                        .description(OptionDescription.of(tr("friendai.config.free_time.idle_minutes.tooltip")))
+                        .binding(5, () -> freeTime.idleMinutes, value -> freeTime.idleMinutes = value)
                         .controller(option ->
                                 IntegerFieldControllerBuilder.create(option).range(1, 240))
                         .build())
                 .option(Option.<Integer>createBuilder()
-                        .name(tr("friendai.config.autonomy.shift_minutes"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.shift_minutes.tooltip")))
-                        .binding(20, () -> autonomy.shiftMinutes, value -> autonomy.shiftMinutes = value)
+                        .name(tr("friendai.config.free_time.shift_minutes"))
+                        .description(OptionDescription.of(tr("friendai.config.free_time.shift_minutes.tooltip")))
+                        .binding(20, () -> freeTime.shiftMinutes, value -> freeTime.shiftMinutes = value)
                         .controller(option ->
                                 IntegerFieldControllerBuilder.create(option).range(1, 240))
                         .build())
                 .option(Option.<Integer>createBuilder()
-                        .name(tr("friendai.config.autonomy.max_shifts"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.max_shifts.tooltip")))
-                        .binding(6, () -> autonomy.maxShiftsPerHour, value -> autonomy.maxShiftsPerHour = value)
+                        .name(tr("friendai.config.free_time.max_shifts"))
+                        .description(OptionDescription.of(tr("friendai.config.free_time.max_shifts.tooltip")))
+                        .binding(6, () -> freeTime.maxShiftsPerHour, value -> freeTime.maxShiftsPerHour = value)
                         .controller(option ->
                                 IntegerFieldControllerBuilder.create(option).range(0, 60))
                         .build())
                 .option(Option.<Integer>createBuilder()
-                        .name(tr("friendai.config.autonomy.offline_shifts"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.offline_shifts.tooltip")))
-                        .binding(2, () -> autonomy.offlineShiftsPerHour, value -> autonomy.offlineShiftsPerHour = value)
+                        .name(tr("friendai.config.free_time.offline_shifts"))
+                        .description(OptionDescription.of(tr("friendai.config.free_time.offline_shifts.tooltip")))
+                        .binding(2, () -> freeTime.offlineShiftsPerHour, value -> freeTime.offlineShiftsPerHour = value)
                         .controller(option ->
                                 IntegerFieldControllerBuilder.create(option).range(0, 60))
                         .build())
                 .option(Option.<Integer>createBuilder()
-                        .name(tr("friendai.config.autonomy.fail_cooldown"))
-                        .description(OptionDescription.of(tr("friendai.config.autonomy.fail_cooldown.tooltip")))
-                        .binding(10, () -> autonomy.failCooldownMin, value -> autonomy.failCooldownMin = value)
+                        .name(tr("friendai.config.free_time.fail_cooldown"))
+                        .description(OptionDescription.of(tr("friendai.config.free_time.fail_cooldown.tooltip")))
+                        .binding(10, () -> freeTime.failCooldownMin, value -> freeTime.failCooldownMin = value)
                         .controller(option ->
                                 IntegerFieldControllerBuilder.create(option).range(0, 240))
                         .build())
                 .option(booleanOption(
-                        "friendai.config.autonomy.protect_places",
-                        "friendai.config.autonomy.protect_places.tooltip",
+                        "friendai.config.free_time.protect_places",
+                        "friendai.config.free_time.protect_places.tooltip",
                         true,
-                        () -> autonomy.protectPlaces,
-                        value -> autonomy.protectPlaces = value))
+                        () -> freeTime.protectPlaces,
+                        value -> freeTime.protectPlaces = value))
                 .option(booleanOption(
-                        "friendai.config.autonomy.allow_building",
-                        "friendai.config.autonomy.allow_building.tooltip",
+                        "friendai.config.free_time.allow_building",
+                        "friendai.config.free_time.allow_building.tooltip",
                         true,
-                        () -> autonomy.allowBuilding,
-                        value -> autonomy.allowBuilding = value))
+                        () -> freeTime.allowBuilding,
+                        value -> freeTime.allowBuilding = value))
                 .build();
     }
 

@@ -91,7 +91,7 @@ Your companions can also talk to each other and hand work over. Ask the leader t
 
 ## Configuration upgrades
 
-Supported older configuration files upgrade automatically: server schemas 3–30 to 31, and client schemas 1–10 to 11. Provider profiles, API keys, models, devices and explicit settings are retained; new fields receive validated defaults. Renamed settings are converted explicitly. Unknown extension fields survive upgrades and subsequent saves, including reordered routing rules. If several edited array entries carry extra fields and their identity becomes ambiguous, saving is refused rather than guessing which entry owns those fields; edit that file directly while the game/server is stopped.
+Supported older configuration files upgrade automatically: server schemas 3–31 to 32, and client schemas 1–10 to 11. Provider profiles, API keys, models, devices and explicit settings are retained; new fields receive validated defaults. Renamed settings are converted explicitly. Unknown extension fields survive upgrades and subsequent saves, including reordered routing rules. If several edited array entries carry extra fields and their identity becomes ambiguous, saving is refused rather than guessing which entry owns those fields; edit that file directly while the game/server is stopped.
 
 Before replacement, the mod validates the result and saves the exact original bytes beside the file as `<filename>.v<old-version>.<unique-id>.bak`. Backups are never overwritten by another upgrade. Writes use atomic replacement; configuration files are limited to 8 MiB. If an upgrade, backup or replacement fails, the original stays intact and read-only while defaults are used in memory. Correct the problem and reopen the server settings screen or restart the game/server to retry.
 
@@ -270,7 +270,7 @@ Every player message starts from the same bounded set of tools — looking aroun
 | Setting | Default | Meaning |
 |---|---|---|
 | `toolRouting` | `true` | Send the model only the bounded player catalogue plus the tool families it unlocks with `request_tools` for that turn; `false` sends every tool. |
-| `autonomy` | `assistive` | `passive` never starts on its own; `assistive` nudges an idle companion toward an unfinished goal; `autonomous` may also ask what to do next (it still never acts unprompted). |
+| `initiative` | `assistive` | `passive` never starts on its own; `assistive` nudges an idle companion toward an unfinished goal and starts its own free-time work after the idle wait; `autonomous` starts that free-time work itself after at most two idle minutes instead of asking what to do next (when free time is off or idle start is disabled it only asks). Free time is configured separately under `freeTime`. |
 | `maxReplans` | `3` | Replans per goal before the companion asks for help (0–10). |
 | `goalTickSec` | `30` | Seconds between nudges toward an unfinished goal (10–600). |
 | `promptBudget` | `24000` | Character budget of the system prompt; `0` means unlimited. |
@@ -286,7 +286,7 @@ Ask for a timetable in chat, for example “every morning feed the cows and mine
 - Due work enters the ordinary queue with your authority. It never goes ahead of an owner order, and a running free-time shift is stopped at its safe boundary — except a safety reflex (survival, shelter, hunger), which is left alone.
 - A window missed while the server was off is skipped, never replayed, so a long absence cannot build a backlog. A `/time` jump only moves the next due tick forward. Each occurrence advances the timetable exactly once, so a finished morning leaves tomorrow's morning due — it is never skipped.
 - The routine and its last outcome are saved under `<world>/friendai/routines/`. A crash between queueing the plan and saving the routine is repaired on the next start: the plan it queued is found again, its result is recorded once, and the run counts toward the limit. Only a plan that is really gone is reported as `interrupted`, and it is never repeated.
-- Disabling autonomy stops new dispatches; work already queued is allowed to finish. `list_routines` and the menu's **Routine** row show the next due time and the last result.
+- Setting initiative to passive or disabling free time stops new dispatches; work already queued is allowed to finish. `list_routines` and the menu's **Routine** row show the next due time and the last result.
 
 ## Portal travel
 

@@ -4,13 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.NeedKind;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class LookaheadPolicyTest {
     private static LookaheadPolicy.Gate gate() {
-        return new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, true, false, false, false, false, false, false);
+        return new LookaheadPolicy.Gate(Initiative.ASSISTIVE, true, false, false, false, false, false, false);
     }
 
     private static LookaheadPolicy.GoalCandidate goal() {
@@ -83,49 +83,49 @@ class LookaheadPolicyTest {
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.PASSIVE, true, false, false, false, false, false, false),
+                        new LookaheadPolicy.Gate(Initiative.PASSIVE, true, false, false, false, false, false, false),
                         goal,
                         null,
                         null)));
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, false, false, false, false, false, false, false),
+                        new LookaheadPolicy.Gate(Initiative.ASSISTIVE, false, false, false, false, false, false, false),
                         goal,
                         null,
                         null)));
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, true, false, true, false, false, false, false),
+                        new LookaheadPolicy.Gate(Initiative.ASSISTIVE, true, false, true, false, false, false, false),
                         goal,
                         null,
                         null)));
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, true, false, false, true, false, false, false),
+                        new LookaheadPolicy.Gate(Initiative.ASSISTIVE, true, false, false, true, false, false, false),
                         goal,
                         null,
                         null)));
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, true, false, false, false, true, false, false),
+                        new LookaheadPolicy.Gate(Initiative.ASSISTIVE, true, false, false, false, true, false, false),
                         goal,
                         null,
                         null)));
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, true, false, false, false, false, true, false),
+                        new LookaheadPolicy.Gate(Initiative.ASSISTIVE, true, false, false, false, false, true, false),
                         goal,
                         null,
                         null)));
         assertInstanceOf(
                 LookaheadPolicy.None.class,
                 LookaheadPolicy.decide(facts(
-                        new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, true, false, false, false, false, false, true),
+                        new LookaheadPolicy.Gate(Initiative.ASSISTIVE, true, false, false, false, false, false, true),
                         goal,
                         null,
                         null)));
@@ -133,9 +133,9 @@ class LookaheadPolicyTest {
 
     @Test
     void offlineWorkIsAllowedOnlyWhenTheSettingsAllowIt() {
-        var allowed = new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, false, true, false, false, false, false, false);
+        var allowed = new LookaheadPolicy.Gate(Initiative.ASSISTIVE, false, true, false, false, false, false, false);
         assertInstanceOf(LookaheadPolicy.GoalStage.class, LookaheadPolicy.decide(facts(allowed, goal(), null, null)));
-        var denied = new LookaheadPolicy.Gate(Autonomy.ASSISTIVE, false, false, false, false, false, false, false);
+        var denied = new LookaheadPolicy.Gate(Initiative.ASSISTIVE, false, false, false, false, false, false, false);
         assertInstanceOf(LookaheadPolicy.None.class, LookaheadPolicy.decide(facts(denied, goal(), null, null)));
     }
 

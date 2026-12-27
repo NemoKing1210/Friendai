@@ -1,6 +1,6 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 
 /**
  * Decides what the companion does when it has nothing to run.
@@ -20,15 +20,15 @@ public final class DefaultActivityPolicy {
      */
     public static boolean shouldFollow(
             FreeTime state,
-            AutonomySettings s,
-            Autonomy ceiling,
+            FreeTimeSettings s,
+            Initiative ceiling,
             boolean followModeOn,
             boolean ownerWorkQueued,
             boolean inCombat) {
         if (!followModeOn) {
             return false;
         }
-        if (!state.on() || !s.enabled() || ceiling == Autonomy.PASSIVE) {
+        if (!state.on() || !s.enabled() || ceiling == Initiative.PASSIVE) {
             return true;
         }
         return ownerWorkQueued || inCombat;

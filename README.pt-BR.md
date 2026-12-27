@@ -76,7 +76,7 @@ O companheiro mantém os chunks ao seu redor carregados, então continua trabalh
 
 ## Atualizações de configuração
 
-Arquivos de configuração antigos compatíveis são atualizados automaticamente: esquemas de servidor 3–26 para 27, e esquemas de cliente 1–10 para 11. Perfis de provedor, chaves de API, modelos, dispositivos e configurações explícitas são mantidos; novos campos recebem padrões validados. Configurações renomeadas são convertidas explicitamente. Campos de extensão desconhecidos sobrevivem às atualizações e às gravações seguintes, inclusive com regras de roteamento reordenadas. Se várias entradas de array editadas carregarem campos extras e sua identidade se tornar ambígua, a gravação é recusada em vez de adivinhar qual entrada é dona desses campos; edite esse arquivo diretamente com o jogo/servidor parado.
+Arquivos de configuração antigos compatíveis são atualizados automaticamente: esquemas de servidor 3–31 para 32, e esquemas de cliente 1–10 para 11. Perfis de provedor, chaves de API, modelos, dispositivos e configurações explícitas são mantidos; novos campos recebem padrões validados. Configurações renomeadas são convertidas explicitamente. Campos de extensão desconhecidos sobrevivem às atualizações e às gravações seguintes, inclusive com regras de roteamento reordenadas. Se várias entradas de array editadas carregarem campos extras e sua identidade se tornar ambígua, a gravação é recusada em vez de adivinhar qual entrada é dona desses campos; edite esse arquivo diretamente com o jogo/servidor parado.
 
 Antes da substituição, o mod valida o resultado e salva os bytes originais exatos ao lado do arquivo como `<filename>.v<old-version>.<unique-id>.bak`. Backups nunca são sobrescritos por outra atualização. As gravações usam substituição atômica; arquivos de configuração são limitados a 8 MiB. Se uma atualização, um backup ou uma substituição falhar, o original permanece intacto e somente leitura, enquanto os padrões são usados na memória. Corrija o problema e reabra a tela de configurações do servidor ou reinicie o jogo/servidor para tentar de novo.
 
@@ -214,7 +214,7 @@ Uma solicitação complexa, um pedido explícito de plano, um plano com problema
 | Configuração | Padrão | Significado |
 |---|---|---|
 | `toolRouting` | `true` | Envia ao modelo apenas as famílias de ferramentas de que uma solicitação precisa; ele pode desbloquear mais com `request_tools`. |
-| `autonomy` | `assistive` | `passive` nunca começa por conta própria; `assistive` incentiva um companheiro ocioso em direção a um objetivo inacabado; `autonomous` também pode perguntar o que fazer em seguida (ainda assim ele nunca age sem ser solicitado). |
+| `initiative` | `assistive` | `passive` nunca começa por conta própria; `assistive` incentiva um companheiro ocioso em direção a um objetivo inacabado e inicia o próprio tempo livre após a espera; `autonomous` inicia esse trabalho de tempo livre sozinho após no máximo dois minutos ocioso em vez de perguntar o que fazer (se o tempo livre ou o início ocioso estiverem desativados, apenas pergunta). O tempo livre é configurado separadamente em `freeTime`. |
 | `maxReplans` | `3` | Replanejamentos por objetivo antes de o companheiro pedir ajuda (0–10). |
 | `goalTickSec` | `30` | Segundos entre incentivos em direção a um objetivo inacabado (10–600). |
 | `promptBudget` | `24000` | Orçamento de caracteres do prompt de sistema; `0` significa ilimitado. |
@@ -230,7 +230,7 @@ Peça um horário no chat, por exemplo «toda manhã alimente as vacas e corte d
 - O trabalho devido entra na fila comum com sua autoridade. Nunca passa na frente de uma ordem do dono, e um turno de tempo livre em andamento para em sua fronteira segura — exceto um reflexo de segurança (sobrevivência, abrigo, fome), que fica intacto.
 - Uma janela perdida enquanto o servidor estava desligado é pulada, nunca repetida, para que uma ausência longa não crie acúmulo. Um salto de `/time` só move o próximo tick devido para frente. Cada ocorrência avança o horário exatamente uma vez, então uma manhã concluída deixa a manhã seguinte devida — ela nunca é pulada.
 - A rotina e seu último resultado são salvos em `<world>/friendai/routines/`. Um crash entre enfileirar o plano e salvar a rotina é reparado na próxima inicialização: o plano enfileirado é encontrado de novo, seu resultado é registrado uma vez, e a execução conta para o limite. Só um plano realmente desaparecido é relatado como `interrupted`, e nunca é repetido.
-- Desligar a autonomia impede novos despachos; trabalho já enfileirado pode terminar. `list_routines` e a linha **Routine** do menu mostram a próxima hora devida e o último resultado.
+- Colocar a iniciativa em `passive` ou desligar o tempo livre impede novos despachos; trabalho já enfileirado pode terminar. `list_routines` e a linha **Routine** do menu mostram a próxima hora devida e o último resultado.
 
 ## Viagem por portal
 

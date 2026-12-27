@@ -76,7 +76,7 @@ Der Gefährte hält die Chunks um sich herum geladen, arbeitet also weiter, wenn
 
 ## Konfigurations-Upgrades
 
-Unterstützte ältere Konfigurationsdateien werden automatisch aktualisiert: Server-Schemas von 3–26 auf 27 und Client-Schemas von 1–10 auf 11. Anbieterprofile, API-Schlüssel, Modelle, Geräte und ausdrücklich gesetzte Einstellungen bleiben erhalten; neue Felder bekommen geprüfte Standardwerte. Umbenannte Einstellungen werden ausdrücklich umgewandelt. Unbekannte Erweiterungsfelder überstehen Upgrades und spätere Speicherungen, auch bei neu geordneten Routing-Regeln. Tragen mehrere bearbeitete Array-Einträge zusätzliche Felder und wird dadurch ihre Identität mehrdeutig, wird das Speichern abgelehnt, statt zu raten, welchem Eintrag diese Felder gehören; bearbeite diese Datei direkt, während Spiel bzw. Server gestoppt sind.
+Unterstützte ältere Konfigurationsdateien werden automatisch aktualisiert: Server-Schemas von 3–31 auf 32 und Client-Schemas von 1–10 auf 11. Anbieterprofile, API-Schlüssel, Modelle, Geräte und ausdrücklich gesetzte Einstellungen bleiben erhalten; neue Felder bekommen geprüfte Standardwerte. Umbenannte Einstellungen werden ausdrücklich umgewandelt. Unbekannte Erweiterungsfelder überstehen Upgrades und spätere Speicherungen, auch bei neu geordneten Routing-Regeln. Tragen mehrere bearbeitete Array-Einträge zusätzliche Felder und wird dadurch ihre Identität mehrdeutig, wird das Speichern abgelehnt, statt zu raten, welchem Eintrag diese Felder gehören; bearbeite diese Datei direkt, während Spiel bzw. Server gestoppt sind.
 
 Vor dem Ersetzen prüft der Mod das Ergebnis und speichert die exakten ursprünglichen Bytes neben der Datei als `<filename>.v<old-version>.<unique-id>.bak`. Backups werden nie von einem weiteren Upgrade überschrieben. Schreibvorgänge erfolgen durch atomares Ersetzen; Konfigurationsdateien sind auf 8 MiB begrenzt. Schlägt ein Upgrade, ein Backup oder ein Ersetzen fehl, bleibt das Original unversehrt und schreibgeschützt, während im Speicher Standardwerte verwendet werden. Behebe das Problem und öffne den Server-Einstellungsbildschirm erneut oder starte Spiel bzw. Server neu, um es noch einmal zu versuchen.
 
@@ -214,7 +214,7 @@ Eine komplexe Anfrage, eine ausdrückliche Plananfrage, ein gestörter Plan, ein
 | Einstellung | Standard | Bedeutung |
 |---|---|---|
 | `toolRouting` | `true` | Sendet dem Modell nur die Werkzeugfamilien, die eine Anfrage braucht; es kann weitere mit `request_tools` freischalten. |
-| `autonomy` | `assistive` | `passive` startet nie von selbst; `assistive` gibt einem untätigen Gefährten einen Anstoß Richtung unerledigtes Ziel; `autonomous` darf auch fragen, was als Nächstes zu tun ist (handelt aber weiterhin nie unaufgefordert). |
+| `initiative` | `assistive` | `passive` startet nie von selbst; `assistive` gibt einem untätigen Gefährten einen Anstoß Richtung unerledigtes Ziel und startet nach der Wartezeit eigene Freizeit; `autonomous` beginnt die Freizeitarbeit selbst nach höchstens zwei Minuten Leerlauf, statt zu fragen, was zu tun ist (ist Freizeit aus oder der Leerlaufstart deaktiviert, fragt es nur). Freizeit wird separat unter `freeTime` eingerichtet. |
 | `maxReplans` | `3` | Neuplanungen pro Ziel, bevor der Gefährte um Hilfe bittet (0–10). |
 | `goalTickSec` | `30` | Sekunden zwischen Anstößen Richtung unerledigtes Ziel (10–600). |
 | `promptBudget` | `24000` | Zeichenbudget des System-Prompts; `0` bedeutet unbegrenzt. |
@@ -230,7 +230,7 @@ Bitte im Chat um einen Zeitplan, etwa „jeden Morgen die Kühe füttern und zeh
 - Fällige Arbeit gelangt mit deiner Befugnis in die normale Warteschlange. Sie geht nie vor einer Owner-Anweisung, und eine laufende Freizeitschicht wird an ihrer sicheren Grenze angehalten — außer einem Sicherheitsreflex (Überleben, Unterkunft, Hunger), der unangetastet bleibt.
 - Ein Fenster, das verpasst wurde, während der Server aus war, wird übersprungen und nie nachgeholt, damit lange Abwesenheit keine Rückstaus aufbaut. Ein `/time`-Sprung verschiebt nur den nächsten fälligen Tick nach vorn. Jedes Auftreten rückt den Zeitplan genau einmal weiter, sodass ein beendeter Morgen den morgigen Morgen fällig lässt — er wird nie übersprungen.
 - Der Zeitplan und sein letztes Ergebnis werden unter `<world>/friendai/routines/` gespeichert. Ein Absturz zwischen dem Einreihen des Plans und dem Speichern des Zeitplans wird beim nächsten Start repariert: der eingereihte Plan wird wiedergefunden, sein Ergebnis einmal erfasst, und der Lauf zählt zum Limit. Nur ein wirklich verschwundener Plan wird als `interrupted` gemeldet und nie wiederholt.
-- Das Ausschalten der Autonomie stoppt neue Auslösungen; bereits eingereihte Arbeit darf zu Ende laufen. `list_routines` und die Zeile **Routine** im Menü zeigen die nächste fällige Zeit und das letzte Ergebnis.
+- Passive Eigeninitiative oder ausgeschaltete Freizeit stoppt neue Auslösungen; bereits eingereihte Arbeit darf zu Ende laufen. `list_routines` und die Zeile **Routine** im Menü zeigen die nächste fällige Zeit und das letzte Ergebnis.
 
 ## Portalreisen
 

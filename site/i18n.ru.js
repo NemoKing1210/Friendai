@@ -395,7 +395,7 @@ const RU = {
   "Unlock a tool group for this turn.": "Открыть группу инструментов на этот ход.",
   "Ask the planner to draft a plan; show_only shows it without starting.": "Попросить планировщика составить план; show_only показывает его, не запуская.",
   "Stop everything.": "Остановить всё.",
-  "Begin autonomous time.": "Начать автономное время.",
+  "Begin free time.": "Начать свободное время.",
   "End it.": "Закончить его.",
   "Pick what to do in free time.": "Выбрать занятие на свободное время.",
   "LLM planner": "Планировщик LLM",
@@ -427,7 +427,7 @@ const RU = {
   "Pass an exact item or a small mixed bundle of carried items to a teammate in one trip through real drops and pickups.": "Передать точный предмет или небольшой набор предметов из сумки товарищу за один подход через настоящий бросок и подбор.",
   "Swap exact stacks or mixed bundles with a teammate in one trip; both directions are validated first, then both toss and pick up.": "Обменяться с напарником точными стопками или наборами за один подход; сначала проверяются оба направления, затем оба бросают и подбирают.",
   "Pick up exact drops left behind by an earlier handoff after a partial pickup or full bag.": "Подобрать точные выпавшие предметы, оставшиеся от прошлой передачи после частичного подбора или полной сумки.",
-  "As the leader, commission one shared objective of independent or prerequisite-linked branches; stock is reserved up front and each branch runs on a teammate's normal queue.": "Как лидер, поручить одну общую задачу из независимых или связанных по зависимости веток; запас резервируется заранее, и каждая ветка идёт через обычную очередь товарища.",
+  "As the leader, commission one shared objective of independent or prerequisite-linked branches for base development or other multi-part work; stock is reserved up front and each branch runs on a teammate's normal queue.": "Как лидер, поручить одну общую задачу из независимых или связанных по зависимости веток для развития базы или другой многочастной работы; запас резервируется заранее, и каждая ветка идёт через обычную очередь товарища.",
   "Ask a named teammate for carried surplus or a mixed bundle; the donor walks over and tosses the items, and the requester must pick them up. deliver_to relays only the received amount to the owner or another teammate as one order.": "Попросить названного напарника отдать излишек или набор предметов; даритель подходит и бросает их, а проситель должен подобрать. deliver_to поручает доставить только полученное владельцу или другому напарнику одним заказом.",
   "Ask the whole crew to stay quiet or chat again.": "Попросить всю команду помолчать или снова общаться.",
   "Drop a manner the owner dislikes and never drift back into it (owner only).": "Убрать манеру, которая не нравится владельцу, и не возвращаться к ней (только владелец).",
@@ -454,12 +454,12 @@ const RU = {
   "Rename the companion.": "Переименовать компаньона.",
   "Send one short crew message to a named teammate; it is crew talk, not an owner order.":
     "Отправить короткое сообщение названному напарнику; это разговор экипажа, а не приказ владельца.",
-  "As the leader, hand one queueable task to a named teammate's normal queue; when idle teammates are nearby, split the independent parts of a multi-part order between them, one teammate per step so each leaves after hearing its order, and keep your own share.":
-    "Как лидер, передать одну очередную задачу в обычную очередь названного напарника; если рядом есть свободные напарники, разделить независимые части многочастного заказа между ними — по одному напарнику за шаг, чтобы каждый уходил после своего приказа — оставив свою долю себе.",
+  "As the leader, hand one queueable task to any live same-owner teammate in your dimension, not only one in earshot; when the owner gives multi-part work or asks to develop the base, split the independent parts across idle teammates, one teammate per step so each starts after its order, and keep your own share.":
+    "Как лидер, передать одну очередную задачу любому живому напарнику вашего владельца в вашем измерении, а не только в пределах слышимости; когда владелец даёт многочастную работу или просит развивать базу, разделить независимые части между свободными напарниками — по одному напарнику за шаг, чтобы каждый начинал после своего приказа — оставив свою долю себе.",
   "Show the crew, the active team plan and each worker's verified receipts.":
     "Показать экипаж, активный командный план и проверенные квитанции каждого работника.",
-  "A leader hands queueable tasks to named companions; when the leader queues a simple owner-delivery acquisition plan (obtain items plus give them to you), idle companions beside it take their own shares and hand their part to you, while the leader keeps its share and retained stock. Each job carries a bounded token in the queue save, so a reload still groups and stops the plan. team_status reads it, and a leader or crew stop cancels only that plan's jobs.":
-    "Лидер передаёт очередные задачи названным компаньонам; когда лидер ставит в очередь простой план добычи с передачей владельцу (добыть предметы и отдать их вам), свободные компаньоны рядом берут свои доли и отдают свою часть вам, а лидер оставляет свою долю и удерживаемый запас. Каждое задание несёт ограниченный токен в сохранении очереди, поэтому после перезагрузки план всё ещё группируется и останавливается. team_status его читает, а стоп лидера или экипажа отменяет только задания этого плана.",
+  "A leader keeps the crew working: it always has the crew tools on a work order, can hand a task to any live same-owner teammate in its dimension, not only one in earshot, and while it works on a free-time development milestone, idle same-dimension siblings immediately get their own unclaimed milestones. When the leader queues a simple owner-delivery acquisition plan (obtain items plus give them to you), idle companions in the same dimension take their own shares and hand their part to you, while the leader keeps its share and retained stock. Each job carries a bounded token in the queue save, so a reload still groups and stops the plan. team_status reads it, and a leader or crew stop cancels only that plan's jobs.":
+    "Лидер держит экипаж в работе: на рабочем приказе ему всегда доступны командные инструменты, он может передать задачу любому живому напарнику своего владельца в своём измерении, а не только в пределах слышимости, а пока он развивает базу в свободное время, свободные напарники в том же измерении сразу получают собственные незанятые цели. Когда лидер ставит в очередь простой план добычи с передачей владельцу (добыть предметы и отдать их вам), свободные компаньоны в том же измерении берут свои доли и отдают свою часть вам, а лидер оставляет свою долю и удерживаемый запас. Каждое задание несёт ограниченный токен в сохранении очереди, поэтому после перезагрузки план всё ещё группируется и останавливается. team_status читает его, а остановка лидера или экипажа отменяет только задания этого плана.",
   "Make one of the owner's companions the leader; omit the name to make the speaking companion the leader. The owner's crew and legacy owner commands resolve to it.":
     "Сделать одного из компаньонов владельца главным; без имени главным становится тот, кто слышит приказ. К нему обращаются приказы экипажу и старые команды владельца.",
   "The first created companion leads by default. /friendai leader <name>, the Make leader button, the set_leader tool or saying \"now you are the leader\" hands the role to another companion; the star moves in the strip and the choice is saved with the roster, so it survives a reload.":
@@ -807,10 +807,10 @@ const RU = {
   "config/ and the game directory": "config/ и каталог игры",
   "Settings": "Настройки",
   "API keys may be written as env:NAME so they never sit in a file.": "Ключи API можно писать как env:NAME, чтобы они не лежали в файле.",
-  "Server config v26": "Серверный конфиг v26",
+  "Server config v32": "Серверный конфиг v32",
   "Automatic config upgrades": "Автоматическое обновление конфигурации",
   "Validated upgrades with unique backups; unknown and future formats stay read-only.": "Проверка перед обновлением и отдельные резервные копии; неизвестные и будущие форматы остаются только для чтения.",
-  "Tasks, agent, places, autonomy, chunk loading, build pace, and the per-owner companion limit (10 by default, 0 for no cap).": "Задачи, агент, места, автономность, загрузка чанков, темп строительства и лимит компаньонов на владельца (по умолчанию 10, 0 — без лимита).",
+  "Tasks, agent, places, free time, chunk loading, build pace, and the per-owner companion limit (10 by default, 0 for no cap).": "Задачи, агент, места, свободное время, загрузка чанков, темп строительства и лимит компаньонов на владельца (по умолчанию 10, 0 — без лимита).",
   "Client config v11": "Клиентский конфиг v11",
   "Voice recognition and synthesis, UI.": "Распознавание и синтез речи, интерфейс.",
   "Speech models": "Модели речи",
@@ -838,7 +838,7 @@ const RU = {
   "Owner confirms changes.": "Владелец подтверждает изменения.",
   "Goals & free time": "Цели и свободное время",
   "What it does when nobody gives orders": "Что он делает, когда никто не даёт приказов",
-  "Autonomy": "Автономность",
+  "Free time": "Свободное время",
   "The companion's own owner work, the active owner goal plan it carries and the quiet spell after you last spoke to it always come first.": "Задачи владельца у этого компаньона, активный план его цели и тихий период после вашей последней реплики ему всегда в приоритете.",
   "Primary goal": "Главная цель",
   "With criteria and a replan budget.": "С критериями и бюджетом перепланирования.",
@@ -855,6 +855,7 @@ const RU = {
   "Spending floors|Owner-set minimum carried stock per item that autonomous crafting, smelting and storage withdrawals must leave untouched; owner orders, handovers and emergency self-care are unaffected.": "Неприкосновенный запас|Заданный владельцем минимум предметов, который автономные ремесло, плавка и изъятие из хранилищ не должны расходовать; приказы владельца, передачи и срочная забота не ограничены.",
   "Work bounds|Optional named places approved for autonomous construction, wood gathering and mining, plus a free-time travel limit from the remembered base; owner orders ignore them and empty lists or zero keep the old unrestricted behavior.": "Границы работы|Необязательные именованные места, разрешённые для автономного строительства, лесозаготовки и добычи, плюс лимит перемещения в свободное время от запомненной базы; приказы владельца их игнорируют, а пустые списки или ноль сохраняют прежнее поведение без ограничений.",
   "Free-time priority|Owner-set lasting preference (food and farming, or base and workshop) that ranks eligible non-urgent needs and development milestones while urgent care, orders, wishes and permissions stay first; shown in the free-time status with the reason for temporary other work.": "Приоритет свободного времени|Длительное предпочтение владельца (еда и фермерство либо база и мастерская), которое ранжирует допустимые несрочные нужды и цели развития, сохраняя впереди срочную заботу, приказы, пожелания и разрешения; показывается в статусе свободного времени вместе с причиной временной другой работы.",
+  "Crew development|While the leader works on a free-time development milestone, every idle same-dimension sibling immediately gets its own unclaimed milestone shift and planner request; paused, stopped, busy or cooling teammates stay untouched.": "Развитие экипажа|Пока лидер работает над целью развития в свободное время, каждый свободный напарник в том же измерении сразу получает собственную незанятую цель и запрос планировщику; приостановленные, остановленные, занятые или остывающие напарники остаются нетронутыми.",
   "Development plan|Keeps one milestone from shelter, beds, food, lighting, storage, workshop or gear across short shifts and reloads, with a measurable completion condition, material target, next step and blocker from real world facts; siblings skip shared facilities already claimed.": "План развития|Сохраняет одну цель — укрытие, кровати, еду, свет, хранение, мастерскую или снаряжение — между короткими сменами и перезагрузками, с измеримым условием выполнения, целью по материалам, следующим шагом и блокировкой по реальным фактам мира; братья пропускают уже занятые общие объекты.",
   "Wish shifts": "Смены по просьбе",
   "A shift you asked for does what your words name, or says in one line that it could not plan it; it never takes up unrelated work because another need was pressing.": "Смена, которую вы попросили, делает то, что названо в ваших словах, либо одной строкой говорит, что не смогла это спланировать; она никогда не берётся за постороннюю работу из-за того, что другая нужда была важнее.",
@@ -1324,9 +1325,9 @@ Object.assign(RU, {
   "Config": "Конфиг",
   "A key may be written as `env:NAME` so it never sits in a file.":
     "Ключ можно записать как `env:NAME`, чтобы он не лежал в файле.",
-  "Server schema 27": "Схема сервера 27",
-  "Tasks, agent, places, autonomy, chunk loading, build pace, logging.":
-    "Задачи, агент, места, автономность, загрузка чанков, темп стройки, логирование.",
+  "Server schema 32": "Схема сервера 32",
+  "Tasks, agent, places, free time, chunk loading, build pace, logging.":
+    "Задачи, агент, места, свободное время, загрузка чанков, темп стройки, логирование.",
   "Client schema 11": "Схема клиента 11",
   "Voice recognition and synthesis, provider maps, UI preferences.":
     "Распознавание и синтез речи, карты провайдеров, настройки интерфейса.",

@@ -289,7 +289,7 @@ class ScenarioBaselineTest {
     }
 
     private static String row(Scenario scenario, ScenarioRunner.Result result) {
-        return "| " + scenario.name() + " | " + describe(scenario) + " | " + result.autonomy() + " | "
+        return "| " + scenario.name() + " | " + describe(scenario) + " | " + result.initiative() + " | "
                 + result.promptBudget() + " | " + result.requests() + " | " + value(result.systemChars()) + " | "
                 + value(result.historyMessages()) + " | " + value(result.historyChars()) + " | "
                 + value(result.toolSpecs()) + " | " + value(result.toolSpecBytes()) + " | "

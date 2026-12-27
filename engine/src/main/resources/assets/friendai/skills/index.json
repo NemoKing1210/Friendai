@@ -23,8 +23,8 @@
     "includeProfile": false
   },
   {
-    "id": "autonomy",
-    "name": "Autonomy",
+    "id": "free-time",
+    "name": "Free time",
     "description": "Choose useful free-time work within the existing agenda.",
     "turnKinds": [
       "free_time",

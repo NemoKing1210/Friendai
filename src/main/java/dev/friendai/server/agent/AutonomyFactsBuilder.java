@@ -164,7 +164,7 @@ final class AutonomyFactsBuilder {
             if (stack.is(Items.DIRT)) dirt += stack.getCount();
             wear = Math.min(wear, wear(stack));
         }
-        var configuredFloors = SpendingFloors.of(companion.serverSettings().autonomy());
+        var configuredFloors = SpendingFloors.of(companion.serverSettings().freeTime());
         if (!configuredFloors.isEmpty()) {
             for (Map.Entry<String, Integer> floor : configuredFloors.entrySet()) {
                 var id = net.minecraft.resources.Identifier.tryParse(floor.getKey());
@@ -313,7 +313,7 @@ final class AutonomyFactsBuilder {
             Optional<PlaceQuery.Result> homeHere,
             PlaceService placeService) {
         if (homeHere.isEmpty()) return "";
-        var settings = companion.serverSettings().autonomy();
+        var settings = companion.serverSettings().freeTime();
         if (!settings.protectPlaces()) return "";
         Place home = homeHere.get().place();
         List<Place> places = placeService.book(companion).all();
@@ -341,7 +341,7 @@ final class AutonomyFactsBuilder {
                         anchor.getY(),
                         anchor.getZ(),
                         Math.min(6, place.radius()),
-                        String.valueOf(companion.serverSettings().autonomy()) + "|" + companionKey(companion)),
+                        String.valueOf(companion.serverSettings().freeTime()) + "|" + companionKey(companion)),
                 () -> maintenanceNow(companion, level, place, placeService));
     }
 
@@ -353,7 +353,7 @@ final class AutonomyFactsBuilder {
 
     private static MaintenanceFacts maintenanceNow(
             CompanionEntity companion, ServerLevel level, Place place, PlaceService placeService) {
-        var policy = AutonomyBounds.Policy.from(companion.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(companion.serverSettings().freeTime());
         if (!policy.buildPlaces().isEmpty() && !named(policy.buildPlaces(), place)) {
             return new MaintenanceFacts(java.util.List.of(), true, false);
         }

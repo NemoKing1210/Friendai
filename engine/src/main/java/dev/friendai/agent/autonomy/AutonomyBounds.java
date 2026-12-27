@@ -43,13 +43,13 @@ public final class AutonomyBounds {
             travelLimitBlocks = Math.max(0, travelLimitBlocks);
         }
 
-        public static Policy from(AutonomySettings settings) {
+        public static Policy from(FreeTimeSettings settings) {
             if (settings == null) return new Policy(List.of(), List.of(), List.of(), 0);
             return new Policy(
                     settings.approvedBuildPlaces(),
                     settings.approvedGatherPlaces(),
                     settings.approvedMinePlaces(),
-                    settings.freeTimeTravelLimitBlocks());
+                    settings.travelLimitBlocks());
         }
 
         public boolean restricted() {

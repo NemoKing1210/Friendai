@@ -1,11 +1,11 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 
 /**
  * Everything one shift decision looks at, read by the server adapter.
  *
- * @param ceiling the server's {@code agent.autonomy}; {@code PASSIVE} turns free time off
+ * @param ceiling the server's {@code agent.initiative}; {@code PASSIVE} turns free time off
  * @param ownerGoalActive this companion is carrying the owner's active primary goal plan, which comes first
  * @param shiftPlanExists the current shift's queue plan is still in the queue
  * @param planningInFlight a planner request for the current shift has not answered yet
@@ -16,8 +16,8 @@ import dev.friendai.agent.turn.AgentSettings.Autonomy;
 public record ShiftInputs(
         FreeTime state,
         AutonomyFacts facts,
-        AutonomySettings settings,
-        Autonomy ceiling,
+        FreeTimeSettings settings,
+        Initiative ceiling,
         boolean ownerGoalActive,
         boolean shiftPlanExists,
         boolean planningInFlight,

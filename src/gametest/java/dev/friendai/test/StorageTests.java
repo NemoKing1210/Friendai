@@ -159,7 +159,7 @@ public class StorageTests {
         c.setOwner(UUID.randomUUID());
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.spendFloors = Map.of("minecraft:spruce_planks", 32);
+        config.freeTime.spendFloors = Map.of("minecraft:spruce_planks", 32);
         runtime.applyConfig(config);
         Container chest = mergedAt(h, 6, 2, 6);
         chest.setItem(0, new ItemStack(Items.SPRUCE_PLANKS, 40));

@@ -374,7 +374,7 @@ public final class LocalOrderExecutor {
             case INTERACTION -> "friendai.local_order.capability.interaction";
             case PLACE -> "friendai.local_order.capability.places";
             case INFO -> "friendai.local_order.capability.information";
-            case AUTONOMY -> "friendai.local_order.capability.autonomy";
+            case AUTONOMY -> "friendai.local_order.capability.free_time";
             case CONTROL -> "friendai.local_order.capability.control";
             case TRUST -> "friendai.local_order.capability.trust";
             default -> null;

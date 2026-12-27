@@ -202,7 +202,7 @@ public final class QueueDriver {
 
     /**
      * Whether one job's tool may start now. A job of an autonomous plan must not build while
-     * {@code autonomy.allowBuilding} is off, and the answer is read at the step, so a setting switched while the plan
+     * {@code freeTime.allowBuilding} is off, and the answer is read at the step, so a setting switched while the plan
      * waited is honoured. A job the owner queued keeps every tool.
      *
      * @param placesBlocks whether the tool raises, places or clears construction
@@ -210,7 +210,7 @@ public final class QueueDriver {
     boolean autonomyAllows(long planId, String tool, boolean placesBlocks) {
         if (!placesBlocks) return true;
         return AutonomousWork.mayStart(
-                autonomousPlan(planId), coordinator.settings().autonomy().allowBuilding(), true);
+                autonomousPlan(planId), coordinator.settings().freeTime().allowBuilding(), true);
     }
 
     /**

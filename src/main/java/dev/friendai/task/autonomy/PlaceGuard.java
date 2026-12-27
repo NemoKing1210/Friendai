@@ -32,7 +32,7 @@ public final class PlaceGuard {
         if (!c.autonomous() || pos == null) return "";
         String baseRefusal = baseRefusal(c, pos);
         if (!baseRefusal.isEmpty()) return baseRefusal;
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         if (!policy.restricted()) return "";
         var companion = c.companion();
         if (companion.ownerUuid() == null) return "";
@@ -80,7 +80,7 @@ public final class PlaceGuard {
     /** As {@link #boundsRefusal}, checking every corner and the centre of a blueprint or box footprint. */
     public static String boundsRefusalBox(TaskContext c, BlockPos min, BlockPos max) {
         if (!c.autonomous()) return "";
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         if (!policy.restricted()) return "";
         int midX = (min.getX() + max.getX()) / 2;
         int midY = (min.getY() + max.getY()) / 2;
@@ -122,7 +122,7 @@ public final class PlaceGuard {
         for (Place place : here) {
             if (place.contains(toPos(pos)) && PlaceProtection.exempt(place, effective)) return true;
         }
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         AutonomyBounds.WorkKind kind = AutonomyBounds.workKind(effective);
         if (kind == AutonomyBounds.WorkKind.NONE || policy.placesFor(kind).isEmpty()) return false;
         return AutonomyBounds.placeRefusal(policy, here, dimension(c), toPos(pos), effective) == null;
@@ -131,7 +131,7 @@ public final class PlaceGuard {
     /** The owner explicitly approved this named place for the concrete autonomous work kind. */
     private static boolean approvedWorkplace(TaskContext c, Place place, String effectiveTool) {
         if (place == null) return false;
-        var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
+        var policy = AutonomyBounds.Policy.from(c.serverSettings().freeTime());
         AutonomyBounds.WorkKind kind = AutonomyBounds.workKind(effectiveTool);
         List<String> approved = policy.placesFor(kind);
         if (approved.isEmpty()) return false;
@@ -173,7 +173,7 @@ public final class PlaceGuard {
     /** Whether the server protects places from free time. */
     public static boolean enabled(TaskContext context) {
         return context.level().getServer() != null
-                && context.serverSettings().autonomy().protectPlaces();
+                && context.serverSettings().freeTime().protectPlaces();
     }
 
     private static String tool(TaskContext context) {

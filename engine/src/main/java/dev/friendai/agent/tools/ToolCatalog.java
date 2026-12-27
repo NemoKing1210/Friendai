@@ -785,7 +785,7 @@ public final class ToolCatalog {
         hint(
                 metas,
                 "start_free_time",
-                "- When the owner releases you (\"do your own thing\", \"do whatever you want\"), call start_free_time with their hint as wish and an optional lasting priority; call end_free_time when they call you back.");
+                "- When the owner releases you (\"do your own thing\", \"do whatever you want\") or tells you to develop the base, call start_free_time with their hint as wish and priority base_and_workshop for base development; call end_free_time when they call you back. As the leader, free time automatically enlists idle crew on complementary development milestones.");
         hint(
                 metas,
                 "choose_activity",

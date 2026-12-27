@@ -277,7 +277,7 @@ class SkillSelectorTest {
                         Set.of(InstructionSkill.Kind.FREE_TIME, InstructionSkill.Kind.PLANNING),
                         "",
                         Set.of(),
-                        Set.of("builtin:autonomy")),
+                        Set.of("builtin:free-time")),
                 new Case("chat", Set.of(InstructionSkill.Kind.CHAT), "", Set.of(), Set.of("builtin:memory-discipline")),
                 new Case(
                         "combat",

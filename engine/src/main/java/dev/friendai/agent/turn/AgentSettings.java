@@ -10,7 +10,7 @@ import dev.friendai.agent.route.PlannerMode;
  */
 public record AgentSettings(
         boolean toolRouting,
-        Autonomy autonomy,
+        Initiative initiative,
         int maxReplans,
         int goalTickSec,
         int promptBudget,
@@ -18,15 +18,15 @@ public record AgentSettings(
         PlannerMode plannerMode) {
 
     public static final AgentSettings DEFAULTS =
-            new AgentSettings(true, Autonomy.ASSISTIVE, 3, 30, 24_000, 400, PlannerMode.AUTO);
+            new AgentSettings(true, Initiative.ASSISTIVE, 3, 30, 24_000, 400, PlannerMode.AUTO);
 
     /** How much the companion may do without being asked. */
-    public enum Autonomy {
+    public enum Initiative {
         PASSIVE,
         ASSISTIVE,
         AUTONOMOUS;
 
-        public static Autonomy parse(String text) {
+        public static Initiative parse(String text) {
             if (text == null) {
                 return ASSISTIVE;
             }

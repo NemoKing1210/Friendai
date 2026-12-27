@@ -10,7 +10,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class NeedsAssessorTest {
-    private static final AutonomySettings S = AutonomySettings.DEFAULTS;
+    private static final FreeTimeSettings S = FreeTimeSettings.DEFAULTS;
 
     private static List<Need> needs(Facts facts) {
         return NeedsAssessor.assess(facts.build(), FreeTime.OFF, S);
@@ -134,7 +134,7 @@ class NeedsAssessorTest {
     void noHomeIsBuildUnlessDisallowed() {
         assertTrue(kinds(NeedsAssessor.assess(Facts.base().everything().build(), FreeTime.OFF, S))
                 .contains(NeedKind.BUILD));
-        var noBuild = new AutonomySettings(true, true, 5, 60, true, 20, 6, 2, 10, true, false, List.of());
+        var noBuild = new FreeTimeSettings(true, true, 5, 60, true, 20, 6, 2, 10, true, false, List.of());
         assertFalse(kinds(NeedsAssessor.assess(Facts.base().everything().build(), FreeTime.OFF, noBuild))
                 .contains(NeedKind.BUILD));
     }
@@ -181,7 +181,7 @@ class NeedsAssessorTest {
                 .contains(NeedKind.FARM_CREATE));
         assertFalse(kinds(needs(Facts.base().home("home", 8))).contains(NeedKind.FARM_CREATE));
         assertFalse(kinds(needs(Facts.base().stock(StockKind.SEEDS, 3))).contains(NeedKind.FARM_CREATE));
-        var noBuild = new AutonomySettings(true, true, 5, 60, true, 20, 6, 2, 10, true, false, List.of());
+        var noBuild = new FreeTimeSettings(true, true, 5, 60, true, 20, 6, 2, 10, true, false, List.of());
         assertFalse(kinds(NeedsAssessor.assess(
                         Facts.base().home("home", 8).stock(StockKind.SEEDS, 3).build(), FreeTime.OFF, noBuild))
                 .contains(NeedKind.FARM_CREATE));

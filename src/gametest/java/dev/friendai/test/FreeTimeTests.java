@@ -1,6 +1,6 @@
 package dev.friendai.test;
 
-import dev.friendai.agent.autonomy.AutonomySettings;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.PlanAdmission;
 import dev.friendai.agent.llm.model.LlmResponse;
@@ -162,7 +162,7 @@ public class FreeTimeTests {
         c.inventory().addItem(new ItemStack(Items.BREAD, 5));
         Result result = new Result();
         ExecutionCoordinator runner = runner(c, result);
-        runner.start(new DepositTask("deposit chests", AutonomySettings.DEFAULT_KEEP), "deposit_items");
+        runner.start(new DepositTask("deposit chests", FreeTimeSettings.DEFAULT_KEEP), "deposit_items");
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
@@ -787,6 +787,46 @@ public class FreeTimeTests {
             h.assertTrue(
                     messages.stream().noneMatch(m -> containsTranslation(m, "friendai.freetime.idle_start")),
                     "no fixed idle_start line is posted: " + messages);
+            driver(h).stop(owner, "test over");
+        });
+    }
+
+    @GameTest(
+            environment = "friendai-gametest:free_time_autonomous",
+            structure = GameTestArenas.ARENA_16,
+            maxTicks = 200)
+    public void autonomousIdleStartsFreeTimeWithoutAskingTheOwner(GameTestHelper h) {
+        GameTestSupport.platform(h, 16);
+        MockOwner ownerPlayer = mockOwner(h);
+        UUID owner = ownerPlayer.player().getUUID();
+        var runtime = GameTestSupport.runtime(h.getLevel().getServer());
+        var config = runtime.config();
+        config.agent.initiative = "autonomous";
+        config.freeTime.enabled = true;
+        config.freeTime.idleStart = true;
+        runtime.applyConfig(config);
+        var brains = runtime.sessions();
+        List<String> prompts = Collections.synchronizedList(new ArrayList<>());
+        brains.setGatewayOverride(owner, (system, messages, tools) -> {
+            prompts.add(messages.toString());
+            return CompletableFuture.completedFuture(
+                    new LlmResponse("[silent]", List.of(), StopReason.END, new Usage(0, 0)));
+        });
+        registered(h, owner);
+        driver(h).ownerActivity(owner, System.currentTimeMillis() - 2 * 60_000L - 5_000L);
+
+        h.succeedWhen(() -> {
+            var state = driver(h).state(owner);
+            h.assertTrue(state.on(), "an autonomous companion starts free time after its shorter idle wait");
+            h.assertValueEqual(state.origin(), dev.friendai.agent.autonomy.FreeTime.Origin.IDLE, "origin");
+            synchronized (prompts) {
+                h.assertTrue(
+                        prompts.stream().anyMatch(text -> text.contains("free time has started")),
+                        "free time announces its own start: " + prompts);
+                h.assertTrue(
+                        prompts.stream().noneMatch(text -> text.contains("you have no goal and nothing queued")),
+                        "it does not ask the owner what to do: " + prompts);
+            }
             driver(h).stop(owner, "test over");
         });
     }
@@ -1961,9 +2001,9 @@ public class FreeTimeTests {
         UUID owner = c.ownerUuid();
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.protectPlaces = true;
-        config.autonomy.allowBuilding = true;
-        config.autonomy.approvedBuildPlaces = List.of();
+        config.freeTime.protectPlaces = true;
+        config.freeTime.allowBuilding = true;
+        config.freeTime.approvedBuildPlaces = List.of();
         runtime.applyConfig(config);
         rememberPlace(h, c, "home", PlaceKind.HOUSE, 5, 2, 5, 4);
         h.setBlock(new BlockPos(5, 2, 5), Blocks.BED.white());
@@ -2009,7 +2049,7 @@ public class FreeTimeTests {
                 FreeTimeTickTestAccess.reviewTemplate(config, c, NeedKind.STORAGE, List.of(outside)),
                 "",
                 "a place_block outside every protected place is admitted");
-        config.autonomy.approvedBuildPlaces = List.of("home");
+        config.freeTime.approvedBuildPlaces = List.of("home");
         runtime.applyConfig(config);
         FreeTimeTickTestAccess.tick(driver, c, now + 240_000L);
         var resumed = driver.state(owner).developmentFor(body);
@@ -2101,9 +2141,9 @@ public class FreeTimeTests {
 
         // A prohibited building milestone waits with a concrete reason instead of being selected or run.
         var off = runtime.config();
-        boolean previousBuilding = off.autonomy.allowBuilding;
+        boolean previousBuilding = off.freeTime.allowBuilding;
         try {
-            off.autonomy.allowBuilding = false;
+            off.freeTime.allowBuilding = false;
             runtime.applyConfig(off);
             runtime.freeTime()
                     .setDevelopment(
@@ -2126,7 +2166,7 @@ public class FreeTimeTests {
                     blockedStatus.preferenceNote());
             driver.stop(owner, "test over");
         } finally {
-            off.autonomy.allowBuilding = previousBuilding;
+            off.freeTime.allowBuilding = previousBuilding;
             runtime.applyConfig(off);
         }
 
@@ -2156,11 +2196,11 @@ public class FreeTimeTests {
         rememberPlace(h, c, "grove", PlaceKind.LANDMARK, 2, 2, 8, 2);
         rememberPlace(h, c, "mine", PlaceKind.MINE, 8, 2, 8, 2);
         var config = dev.friendai.infrastructure.config.ServerConfig.defaults();
-        config.autonomy.allowBuilding = true;
-        config.autonomy.approvedBuildPlaces = List.of("buildpad");
-        config.autonomy.approvedGatherPlaces = List.of("grove");
-        config.autonomy.approvedMinePlaces = List.of("mine");
-        config.autonomy.freeTimeTravelLimitBlocks = 100;
+        config.freeTime.allowBuilding = true;
+        config.freeTime.approvedBuildPlaces = List.of("buildpad");
+        config.freeTime.approvedGatherPlaces = List.of("grove");
+        config.freeTime.approvedMinePlaces = List.of("mine");
+        config.freeTime.travelLimitBlocks = 100;
 
         var buildIn = new dev.friendai.agent.autonomy.ReflexStep(
                 "place_block", placeArgs(h, "minecraft:cobblestone", 8, 2, 2));
@@ -2206,7 +2246,7 @@ public class FreeTimeTests {
 
         // The travel limit is measured from the remembered base; the exact boundary is allowed and one block past is
         // not.
-        config.autonomy.freeTimeTravelLimitBlocks = 6;
+        config.freeTime.travelLimitBlocks = 6;
         var atLimit = new dev.friendai.agent.autonomy.ReflexStep(
                 "place_block", placeArgs(h, "minecraft:cobblestone", 8, 2, 2));
         var pastLimit = new dev.friendai.agent.autonomy.ReflexStep(
@@ -2232,8 +2272,8 @@ public class FreeTimeTests {
         rememberPlace(h, c, "base", PlaceKind.HOUSE, 2, 2, 2, 4);
         rememberPlace(h, c, "buildpad", PlaceKind.LANDMARK, 9, 2, 9, 2);
         var config = runtime.config();
-        config.autonomy.approvedBuildPlaces = List.of("buildpad");
-        config.autonomy.freeTimeTravelLimitBlocks = 4;
+        config.freeTime.approvedBuildPlaces = List.of("buildpad");
+        config.freeTime.travelLimitBlocks = 4;
         runtime.applyConfig(config);
         var driver = driver(h);
         long plan = shiftPlan(h, c, "[{\"tool\":\"wait\",\"args\":{\"seconds\":30}}]");
@@ -2288,9 +2328,9 @@ public class FreeTimeTests {
         rememberPlace(h, c, "quarry", PlaceKind.MINE, 8, 2, 8, 2);
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.protectPlaces = false;
-        config.autonomy.approvedMinePlaces = List.of("quarry");
-        config.autonomy.freeTimeTravelLimitBlocks = 100;
+        config.freeTime.protectPlaces = false;
+        config.freeTime.approvedMinePlaces = List.of("quarry");
+        config.freeTime.travelLimitBlocks = 100;
         runtime.applyConfig(config);
         h.setBlock(8, 2, 8, Blocks.DIRT);
         h.setBlock(6, 2, 6, Blocks.DIRT);
@@ -2392,7 +2432,7 @@ public class FreeTimeTests {
         CompanionEntity c = onlineCompanion(h);
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.spendFloors = java.util.Map.of("minecraft:oak_planks", 12, "minecraft:coal", 16);
+        config.freeTime.spendFloors = java.util.Map.of("minecraft:oak_planks", 12, "minecraft:coal", 16);
         runtime.applyConfig(config);
         c.inventory().setItem(0, new ItemStack(Items.OAK_PLANKS, 10));
         long first = shiftPlan(h, c, "[{\"tool\":\"craft_item\",\"args\":{\"item\":\"minecraft:stick\",\"count\":1}}]");
@@ -2445,7 +2485,7 @@ public class FreeTimeTests {
         OnlineCrew crew = onlineCrew(h, "floors-crew");
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.spendFloors = java.util.Map.of("minecraft:oak_planks", 12, "minecraft:coal", 16);
+        config.freeTime.spendFloors = java.util.Map.of("minecraft:oak_planks", 12, "minecraft:coal", 16);
         runtime.applyConfig(config);
         h.setBlock(new BlockPos(3, 2, 3), Blocks.CHEST);
         rememberPlace(h, crew.first(), "pantry", PlaceKind.STORAGE, 3, 2, 3, 2);
@@ -2536,8 +2576,8 @@ public class FreeTimeTests {
         UUID owner = c.ownerUuid();
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.allowBuilding = true;
-        config.autonomy.approvedBuildPlaces = List.of("home");
+        config.freeTime.allowBuilding = true;
+        config.freeTime.approvedBuildPlaces = List.of("home");
         runtime.applyConfig(config);
         rememberPlace(h, c, "home", PlaceKind.HOUSE, 5, 2, 5, 4);
         h.setBlock(new BlockPos(4, 2, 4), Blocks.AIR);
@@ -3088,7 +3128,7 @@ public class FreeTimeTests {
                 var chosen = driver(h).choose(c, "practise jumping", java.util.List.of(), "", 5, "EXPLORE");
                 h.assertTrue(!chosen.error(), "choose refused: " + chosen.content());
                 dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
-                off.autonomy.enabled = false;
+                off.freeTime.enabled = false;
                 runtime.applyConfig(off);
                 held.answer().complete(jumpPlan());
                 sent[0] = true;
@@ -3116,7 +3156,7 @@ public class FreeTimeTests {
         UUID owner = c.ownerUuid();
         var runtime = GameTestSupport.runtime(h.getLevel().getServer());
         dev.friendai.infrastructure.config.ServerConfig cfg = runtime.config();
-        cfg.autonomy.whileOffline = false;
+        cfg.freeTime.whileOffline = false;
         runtime.applyConfig(cfg);
         var held = heldPlan(runtime.sessions(), owner);
         driver(h).start(c, dev.friendai.agent.autonomy.FreeTime.Origin.COMMAND, "");
@@ -3505,7 +3545,7 @@ public class FreeTimeTests {
         BlockPos ownerTarget = h.absolutePos(new BlockPos(7, 2, 7));
         // The environment hands this batch a private config, so switching building off cannot leak into another test.
         dev.friendai.infrastructure.config.ServerConfig off = runtime.config();
-        off.autonomy.allowBuilding = false;
+        off.freeTime.allowBuilding = false;
         runtime.applyConfig(off);
 
         long autonomous = placeCobblestone(runner, c, autonomousTarget, true);
@@ -4167,7 +4207,7 @@ public class FreeTimeTests {
         c.inventory().addItem(new ItemStack(Items.RAW_GOLD, 10));
         Result result = new Result();
         ExecutionCoordinator runner = runner(c, result);
-        runner.start(new DepositTask("full chests", AutonomySettings.DEFAULT_KEEP), "deposit_items");
+        runner.start(new DepositTask("full chests", FreeTimeSettings.DEFAULT_KEEP), "deposit_items");
         h.succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.FAILED, "not failed: " + result.status + " " + result.summary);
@@ -4887,7 +4927,7 @@ public class FreeTimeTests {
         CompanionEntity c = onlineCompanion(h);
         var runtime = GameTestSupport.runtime(h);
         var config = runtime.config();
-        config.autonomy.spendFloors = java.util.Map.of("minecraft:coal", 5);
+        config.freeTime.spendFloors = java.util.Map.of("minecraft:coal", 5);
         runtime.applyConfig(config);
         BlockPos pos = h.absolutePos(new BlockPos(4, 2, 4));
         h.getLevel().setBlockAndUpdate(pos, Blocks.FURNACE.defaultBlockState());

@@ -65,7 +65,7 @@ public class GoalTickTests {
     private static ServerConfig fastTicks(String autonomy) {
         ServerConfig config = ServerConfig.defaults();
         config.agent.goalTickSec = 10;
-        config.agent.autonomy = autonomy;
+        config.agent.initiative = autonomy;
         // The post-turn cooldown runs on the wall clock while the goal interval runs on server ticks; a lone test
         // batch ticks far faster than real time, so a 500 ms cooldown would outlast the whole wait.
         config.brain.cooldownMs = 0;
@@ -210,7 +210,7 @@ public class GoalTickTests {
                             + ", sleeping=" + c.isSleeping()
                             + ", target=" + (c.getTarget() != null)
                             + ", goal=" + primary.status()
-                            + ", autonomy=" + state.config().agent.autonomy
+                            + ", initiative=" + state.config().agent.initiative
                             + ", interval=" + state.config().agent.goalTickSec
                             + ", serverTicks=" + server.getTickCount()
                             + ", levelTicks=" + h.getLevel().getGameTime());

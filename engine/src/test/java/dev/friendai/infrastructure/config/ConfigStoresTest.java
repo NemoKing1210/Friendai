@@ -627,4 +627,56 @@ class ConfigStoresTest {
         assertTrue(config.toLlmProfile(k -> null).providerPreferences().isEmpty());
         assertTrue(config.validate().isEmpty());
     }
+
+    @Test
+    void schema31RenamesInitiativeAndFreeTimeSettingsAndKeepsValues() throws IOException {
+        Path path = dir.resolve("server-31-names.json");
+        Files.writeString(path, """
+                {"version":31,"agent":{"autonomy":"autonomous","maxReplans":2},
+                 "autonomy":{"enabled":false,"idleMinutes":12,"freeTimeTravelLimitBlocks":24,
+                 "allowBuilding":false,"approvedMinePlaces":["quarry"],"extension":{"kept":true}},
+                 "extension":{"kept":true}}
+                """);
+        ServerConfig config = ConfigStores.server(path).load();
+        assertEquals(ServerConfig.VERSION, config.version);
+        assertEquals("autonomous", config.agent.initiative);
+        assertEquals(2, config.agent.maxReplans);
+        assertFalse(config.freeTime.enabled);
+        assertEquals(12, config.freeTime.idleMinutes);
+        assertEquals(24, config.freeTime.travelLimitBlocks);
+        assertFalse(config.freeTime.allowBuilding);
+        assertEquals(List.of("quarry"), config.freeTime.approvedMinePlaces);
+        assertTrue(config.validate().isEmpty());
+        JsonObject migrated = json(path);
+        assertFalse(migrated.has("autonomy"));
+        assertFalse(migrated.getAsJsonObject("agent").has("autonomy"));
+        assertEquals(
+                "autonomous",
+                migrated.getAsJsonObject("agent").get("initiative").getAsString());
+        JsonObject freeTime = migrated.getAsJsonObject("freeTime");
+        assertEquals(12, freeTime.get("idleMinutes").getAsInt());
+        assertFalse(freeTime.has("freeTimeTravelLimitBlocks"));
+        assertEquals(24, freeTime.get("travelLimitBlocks").getAsInt());
+        assertTrue(freeTime.getAsJsonObject("extension").get("kept").getAsBoolean());
+        assertTrue(migrated.getAsJsonObject("extension").get("kept").getAsBoolean());
+    }
+
+    @Test
+    void schema31PrefersTheNewNamesWhenBothArePresent() throws IOException {
+        Path path = dir.resolve("server-31-conflict.json");
+        Files.writeString(path, """
+                {"version":31,"agent":{"autonomy":"assistive","initiative":"autonomous"},
+                 "autonomy":{"enabled":false},"freeTime":{"enabled":true,"freeTimeTravelLimitBlocks":9}}
+                """);
+        ServerConfig config = ConfigStores.server(path).load();
+        assertEquals("autonomous", config.agent.initiative);
+        assertTrue(config.freeTime.enabled);
+        assertEquals(9, config.freeTime.travelLimitBlocks);
+        JsonObject migrated = json(path);
+        assertFalse(migrated.has("autonomy"));
+        assertFalse(migrated.getAsJsonObject("agent").has("autonomy"));
+        assertFalse(migrated.getAsJsonObject("freeTime").has("freeTimeTravelLimitBlocks"));
+        assertEquals(
+                9, migrated.getAsJsonObject("freeTime").get("travelLimitBlocks").getAsInt());
+    }
 }

@@ -1566,7 +1566,7 @@ public final class ExecutionCoordinator implements TaskExecutionPort {
     private void enforceAutonomyTravel() {
         if (!autonomousActive() && !autonomousWorkQueued()) return;
         var policy = dev.friendai.agent.autonomy.AutonomyBounds.Policy.from(
-                companion.serverSettings().autonomy());
+                companion.serverSettings().freeTime());
         if (policy.travelLimitBlocks() <= 0) return;
         String dimension = companion.level().dimension().identifier().toString();
         var places = context().placeService().book(companion).all();

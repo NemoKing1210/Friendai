@@ -23,7 +23,7 @@ import net.minecraft.server.MinecraftServer;
 
 /**
  * Once a second: ticks routines and free time, then nudges idle companions toward an unfinished goal as the
- * autonomy setting allows. All work stays on the server thread.
+ * initiative setting allows. All work stays on the server thread.
  */
 final class AgentIdleTick {
     private final MinecraftServer server;
@@ -100,10 +100,10 @@ final class AgentIdleTick {
         }
         lastAgentCheck = now;
         long wall = FreeTimeDriver.now();
-        AgentSettings.Autonomy autonomy = AgentSettings.Autonomy.parse(config.get().agent.autonomy);
+        AgentSettings.Initiative initiative = AgentSettings.Initiative.parse(config.get().agent.initiative);
         List<CompanionEntity> companions =
                 new java.util.ArrayList<>(CompanionManager.get(server).all());
-        // Routines are tracked even when autonomy is passive: a paused occurrence must be reported once, and a
+        // Routines are tracked even when initiative is passive: a paused occurrence must be reported once, and a
         // running owner-scheduled plan must reach its safe boundary. Their owner slices run before companion work.
         java.util.LinkedHashSet<UUID> owners = new java.util.LinkedHashSet<>();
         for (CompanionEntity companion : companions) {
@@ -113,11 +113,11 @@ final class AgentIdleTick {
         for (UUID owner : owners) {
             pending.add(() -> routines.tick(owner));
         }
-        if (autonomy != AgentSettings.Autonomy.PASSIVE) {
+        if (initiative != AgentSettings.Initiative.PASSIVE) {
             for (CompanionEntity companion : companions) {
                 pending.add(() -> tickCompanion(companion, wall));
             }
-            pending.add(() -> scheduleSessions(now, autonomy));
+            pending.add(() -> scheduleSessions(now, initiative));
         }
         drainSlices();
     }
@@ -137,9 +137,9 @@ final class AgentIdleTick {
         }
     }
 
-    private void scheduleSessions(long now, AgentSettings.Autonomy autonomy) {
+    private void scheduleSessions(long now, AgentSettings.Initiative initiative) {
         for (CompanionSession session : sessions.get()) {
-            pending.add(() -> tickSession(session, now, autonomy));
+            pending.add(() -> tickSession(session, now, initiative));
         }
     }
 
@@ -163,7 +163,7 @@ final class AgentIdleTick {
         }
     }
 
-    private void tickSession(CompanionSession session, long now, AgentSettings.Autonomy autonomy) {
+    private void tickSession(CompanionSession session, long now, AgentSettings.Initiative initiative) {
         UUID owner = session.owner();
         if (session.brain() == null) return;
         CompanionEntity companion = session.companion();
@@ -203,7 +203,7 @@ final class AgentIdleTick {
                             session.isThinking(),
                             now,
                             lastBackground,
-                            autonomy,
+                            initiative,
                             dev.friendai.agent.tick.NudgeBackoff.intervalSec(config.get().agent.goalTickSec, streak));
                     if (dev.friendai.agent.tick.GoalTickPolicy.shouldTick(backgroundFacts)) {
                         session.lastGoalTick(now);
@@ -257,9 +257,14 @@ final class AgentIdleTick {
                 session.isThinking(),
                 now,
                 last,
-                autonomy,
+                initiative,
                 dev.friendai.agent.tick.NudgeBackoff.intervalSec(config.get().agent.goalTickSec, streak));
-        if (dev.friendai.agent.tick.GoalTickPolicy.shouldAskWhatNext(facts)) {
+        ServerConfig cfg = config.get();
+        boolean freeTimeHandlesIdle = freeTime != null
+                && cfg.freeTime != null
+                && cfg.freeTime.enabled
+                && (cfg.freeTime.idleStart || freeTime.state(owner).on());
+        if (dev.friendai.agent.tick.GoalTickPolicy.shouldAskWhatNext(facts, freeTimeHandlesIdle)) {
             session.lastGoalTick(now);
             session.incrementNudgeStreak();
             poster.accept(session, new BrainEvent.IdleNudge());

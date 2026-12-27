@@ -6,6 +6,8 @@ A quick reference for the words used in `AGENTS.md` and `ARCHITECTURE.md`. `ARCH
 - **Owner / trusted / guest** — the player who summoned the companion, a player the owner trusts, and anyone else who talks to it.
 - **Brain** — `CompanionBrain`, the per-owner agent loop that turns messages into LLM requests and tool calls.
 - **Turn** — one user message plus the tool calls and final reply that answer it.
+- **Initiative** — `agent.initiative` (`passive`, `assistive`, `autonomous`): how much a companion starts between owner orders; `passive` also stops routines and free time, while `assistive` and `autonomous` allow free time, with `autonomous` additionally asking what to do next when idle.
+- **Free time** — the companion's own self-chosen work in bounded shifts, configured under `freeTime.*` and turned on separately from the initiative level; its per-owner state lives in `<world>/friendai/free-time/<owner-uuid>.json`.
 - **Goal** — one objective on the owner's `GoalBoard`, with criteria, queue-plan IDs, lessons and a replan budget; goals live in an owner file, so they outlive the entity.
 - **Shift (free time)** — one autonomous block of the companion's free time, planned by `ShiftPolicy`, budgeted per hour and closed with an outcome and a lesson.
 - **Skill** — a player-facing ability exposed to the LLM as a `Tool`, usually implemented by a `Task`.

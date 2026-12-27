@@ -1,9 +1,9 @@
 package dev.friendai.server.agent;
 
 import dev.friendai.agent.autonomy.AutonomyFacts;
-import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.BaseAgenda;
 import dev.friendai.agent.autonomy.DevelopmentPlan;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.autonomy.ProgressionLadder;
 import dev.friendai.entity.CompanionEntity;
 import dev.friendai.entity.CompanionManager;
@@ -80,7 +80,7 @@ public final class DevelopmentFactsBuilder {
             PlaceService placeService,
             CompanionEntity companion,
             AutonomyFacts f,
-            AutonomySettings settings,
+            FreeTimeSettings settings,
             dev.friendai.agent.autonomy.FreeTimePriority priority) {
         return build(probeCrew(server, placeService, companion), f, settings, priority);
     }
@@ -88,7 +88,7 @@ public final class DevelopmentFactsBuilder {
     static DevelopmentPlan.Facts build(
             CrewFacts crewFacts,
             AutonomyFacts f,
-            AutonomySettings settings,
+            FreeTimeSettings settings,
             dev.friendai.agent.autonomy.FreeTimePriority priority) {
         BaseAgenda.Facilities facilities = crewFacts.facilities();
         ProgressionLadder.Stage stage = ProgressionLadder.current(f);

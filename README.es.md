@@ -76,7 +76,7 @@ El compañero mantiene cargados los chunks a su alrededor, así que sigue trabaj
 
 ## Actualizaciones de la configuración
 
-Los archivos de configuración antiguos compatibles se actualizan automáticamente: los esquemas del servidor de 3–26 a 27 y los esquemas del cliente de 1–10 a 11. Se conservan los perfiles de proveedor, las claves de API, los modelos, los dispositivos y los ajustes explícitos; los campos nuevos reciben valores predeterminados validados. Los ajustes renombrados se convierten de forma explícita. Los campos de extensión desconocidos sobreviven a las actualizaciones y a los guardados posteriores, incluidas las reglas de enrutamiento reordenadas. Si varias entradas de array editadas llevan campos adicionales y su identidad se vuelve ambigua, se rechaza el guardado en lugar de adivinar a qué entrada pertenecen esos campos; edita ese archivo directamente con el juego o el servidor detenido.
+Los archivos de configuración antiguos compatibles se actualizan automáticamente: los esquemas del servidor de 3–31 a 32 y los esquemas del cliente de 1–10 a 11. Se conservan los perfiles de proveedor, las claves de API, los modelos, los dispositivos y los ajustes explícitos; los campos nuevos reciben valores predeterminados validados. Los ajustes renombrados se convierten de forma explícita. Los campos de extensión desconocidos sobreviven a las actualizaciones y a los guardados posteriores, incluidas las reglas de enrutamiento reordenadas. Si varias entradas de array editadas llevan campos adicionales y su identidad se vuelve ambigua, se rechaza el guardado en lugar de adivinar a qué entrada pertenecen esos campos; edita ese archivo directamente con el juego o el servidor detenido.
 
 Antes de reemplazar, el mod valida el resultado y guarda los bytes originales exactos junto al archivo como `<filename>.v<old-version>.<unique-id>.bak`. Ninguna actualización sobrescribe las copias de seguridad. Las escrituras usan reemplazo atómico; los archivos de configuración están limitados a 8 MiB. Si falla una actualización, una copia de seguridad o un reemplazo, el original queda intacto y de solo lectura mientras se usan los valores predeterminados en memoria. Corrige el problema y vuelve a abrir la pantalla de ajustes del servidor o reinicia el juego o el servidor para reintentar.
 
@@ -214,7 +214,7 @@ Una solicitud compleja, una petición explícita de plan, un plan con problemas,
 | Ajuste | Valor predeterminado | Significado |
 |---|---|---|
 | `toolRouting` | `true` | Enviar al modelo solo las familias de herramientas que necesita una solicitud; puede desbloquear más con `request_tools`. |
-| `autonomy` | `assistive` | `passive` nunca empieza por su cuenta; `assistive` empuja a un compañero inactivo hacia un objetivo sin terminar; `autonomous` también puede preguntar qué hacer a continuación (sigue sin actuar nunca sin que se le pida). |
+| `initiative` | `assistive` | `passive` nunca empieza por su cuenta; `assistive` empuja a un compañero inactivo hacia un objetivo sin terminar e inicia su propio tiempo libre tras la espera; `autonomous` inicia ese trabajo de tiempo libre por sí mismo tras como máximo dos minutos de inactividad en lugar de preguntar qué hacer (si el tiempo libre o el inicio inactivo están desactivados, solo pregunta). El tiempo libre se configura aparte en `freeTime`. |
 | `maxReplans` | `3` | Replanificaciones por objetivo antes de que el compañero pida ayuda (0–10). |
 | `goalTickSec` | `30` | Segundos entre empujones hacia un objetivo sin terminar (10–600). |
 | `promptBudget` | `24000` | Presupuesto de caracteres del prompt del sistema; `0` significa ilimitado. |
@@ -230,7 +230,7 @@ Pide un horario en el chat, por ejemplo «cada mañana alimenta a las vacas y ta
 - El trabajo vencido entra en la cola ordinaria con tu autoridad. Nunca pasa delante de una orden del propietario, y un turno de tiempo libre en marcha se detiene en su límite seguro — salvo un reflejo de seguridad (supervivencia, refugio, hambre), que se deja intacto.
 - Una ventana perdida mientras el servidor estaba apagado se salta y nunca se repite, para que una ausencia larga no acumule atrasos. Un salto de `/time` solo mueve el siguiente tick vencido hacia adelante. Cada ocurrencia avanza el horario exactamente una vez, así que una mañana terminada deja la mañana de mañana pendiente — nunca se salta.
 - La rutina y su último resultado se guardan en `<world>/friendai/routines/`. Un fallo entre encolar el plan y guardar la rutina se repara en el siguiente inicio: el plan encolado se encuentra de nuevo, su resultado se registra una vez, y la ejecución cuenta para el límite. Solo un plan realmente desaparecido se informa como `interrupted`, y nunca se repite.
-- Desactivar la autonomía detiene nuevos despachos; el trabajo ya encolado puede terminar. `list_routines` y la fila **Routine** del menú muestran la próxima hora de vencimiento y el último resultado.
+- Poner la iniciativa en `passive` o desactivar el tiempo libre detiene nuevos despachos; el trabajo ya encolado puede terminar. `list_routines` y la fila **Routine** del menú muestran la próxima hora de vencimiento y el último resultado.
 
 ## Viaje por portal
 

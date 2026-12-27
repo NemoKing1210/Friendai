@@ -398,7 +398,7 @@ public final class RoutineTests {
         ServerConfig original = runtime.config();
         ServerConfig disabled = new com.google.gson.Gson()
                 .fromJson(new com.google.gson.Gson().toJsonTree(original), ServerConfig.class);
-        disabled.autonomy.enabled = false;
+        disabled.freeTime.enabled = false;
         try {
             runtime.applyConfig(disabled);
             withClockAt(server, routine, () -> {

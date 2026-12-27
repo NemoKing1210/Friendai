@@ -6,7 +6,7 @@ import java.util.Set;
 /**
  * Whether free time may start a step that builds.
  *
- * <p>{@code autonomy.allowBuilding} reads as a promise to the owner: off means free time gathers, travels, crafts and
+ * <p>{@code freeTime.allowBuilding} reads as a promise to the owner: off means free time gathers, travels, crafts and
  * cooks, but never raises a structure or places the owner's blocks. Filtering the agenda and the deterministic
  * templates keeps most paths honest, but a planner answer, a step re-emitted from a structured plan, a job restored
  * after a reload and an owner turn that re-links an autonomous plan all reach the queue without passing through that
@@ -27,7 +27,7 @@ public final class AutonomousWork {
      * Whether free time may start a step that builds.
      *
      * @param autonomous whether the job belongs to a plan free time started
-     * @param buildingAllowed {@code autonomy.allowBuilding} as it is now, read when the step is about to start
+     * @param buildingAllowed {@code freeTime.allowBuilding} as it is now, read when the step is about to start
      * @param builds whether this tool raises, places or clears construction
      */
     public static boolean mayStart(boolean autonomous, boolean buildingAllowed, boolean builds) {
@@ -46,7 +46,7 @@ public final class AutonomousWork {
      *
      * @param rails the tools free time never uses, whatever the settings say
      * @param buildingTools every plannable tool that builds
-     * @param buildingAllowed {@code autonomy.allowBuilding} as it is now
+     * @param buildingAllowed {@code freeTime.allowBuilding} as it is now
      */
     public static Set<String> denied(Set<String> rails, Set<String> buildingTools, boolean buildingAllowed) {
         if (buildingAllowed || buildingTools.isEmpty()) return rails;

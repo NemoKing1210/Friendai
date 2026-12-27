@@ -1303,7 +1303,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
         // offline free-time result to the driver, and a goal's evidence must survive a logout.
         goalOutcomes.forget(owner);
         debug.forget(owner);
-        boolean allowOffline = config != null && config.autonomy.whileOffline;
+        boolean allowOffline = config != null && config.freeTime.whileOffline;
         for (CompanionEntity companion : CompanionManager.get(server).loadedForOwner(owner)) {
             if (allowOffline && companion.executionCoordinator().hasOwnerGuardedWork()) {
                 // Independent steps may finish; steps guarded by owner presence wait for the meeting on their own.
@@ -2065,6 +2065,10 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                     }
                 },
                 toolCatalog);
+        brain.setLeaderSource(() -> companion
+                .companionId()
+                .filter(id -> id.equals(primaryId(owner).orElse(null)))
+                .isPresent());
         // Tone, bond/mood and continuity are not memory facts: they stay in the prompt when memory is switched off.
         brain.setSocialPromptSource(caller -> joinBlocks(
                 continuity(owner, session, caller),
@@ -2270,7 +2274,7 @@ public final class CompanionSessions implements AutoCloseable, QueueToolAccess, 
                 .orElse(true));
         brain.setAgentSettings(() -> new dev.friendai.agent.turn.AgentSettings(
                 config.agent.toolRouting,
-                dev.friendai.agent.turn.AgentSettings.Autonomy.parse(config.agent.autonomy),
+                dev.friendai.agent.turn.AgentSettings.Initiative.parse(config.agent.initiative),
                 config.agent.maxReplans,
                 config.agent.goalTickSec,
                 config.agent.promptBudget,

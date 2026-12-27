@@ -182,7 +182,7 @@ public final class FriendaiConfigScreen {
             categories.add(SettingsCategorySections.logsCategory(server));
             categories.add(SettingsCategorySections.tradingCategory(server));
             categories.add(SettingsCategorySections.resourcesCategory(server));
-            categories.add(SettingsCategorySections.autonomyCategory(server));
+            categories.add(SettingsCategorySections.freeTimeCategory(server));
             categories.add(SettingsCategorySections.memoryCategory(server));
             categories.add(SettingsCategorySections.miningCategory(server));
         } else {
@@ -912,7 +912,7 @@ public final class FriendaiConfigScreen {
         if (imported.places != null) draft.places = imported.places;
         if (imported.structures != null) draft.structures = imported.structures;
         if (imported.agent != null) draft.agent = imported.agent;
-        if (imported.autonomy != null) draft.autonomy = imported.autonomy;
+        if (imported.freeTime != null) draft.freeTime = imported.freeTime;
         if (imported.skills != null) draft.skills = imported.skills;
         if (imported.logging != null) draft.logging = imported.logging;
     }

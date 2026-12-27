@@ -188,7 +188,7 @@ public final class ContainerTakeRun {
                 int allowed = remaining;
                 if (context.autonomous()) {
                     Map<String, Integer> floors = SpendingFloors.of(
-                            context.companion().serverSettings().autonomy());
+                            context.companion().serverSettings().freeTime());
                     java.util.List<dev.friendai.features.memory.OwnerAgreements.StockRule> agreements =
                             java.util.List.of();
                     java.util.UUID owner = context.companion().ownerUuid();

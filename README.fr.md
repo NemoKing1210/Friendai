@@ -76,7 +76,7 @@ Le compagnon garde les chunks qui l'entourent chargés : il continue donc de tra
 
 ## Mises à niveau de la configuration
 
-Les anciens fichiers de configuration pris en charge sont mis à niveau automatiquement : schémas serveur 3–26 vers 27, et schémas client 1–10 vers 11. Les profils de fournisseur, clés d'API, modèles, appareils et réglages explicites sont conservés ; les nouveaux champs reçoivent des valeurs par défaut validées. Les réglages renommés sont convertis explicitement. Les champs d'extension inconnus survivent aux mises à niveau et aux sauvegardes suivantes, y compris lorsque les règles de routage sont réordonnées. Si plusieurs entrées de tableau modifiées portent des champs supplémentaires et que leur identité devient ambiguë, la sauvegarde est refusée plutôt que de deviner à quelle entrée appartiennent ces champs ; modifiez ce fichier directement, jeu ou serveur arrêté.
+Les anciens fichiers de configuration pris en charge sont mis à niveau automatiquement : schémas serveur 3–31 vers 32, et schémas client 1–10 vers 11. Les profils de fournisseur, clés d'API, modèles, appareils et réglages explicites sont conservés ; les nouveaux champs reçoivent des valeurs par défaut validées. Les réglages renommés sont convertis explicitement. Les champs d'extension inconnus survivent aux mises à niveau et aux sauvegardes suivantes, y compris lorsque les règles de routage sont réordonnées. Si plusieurs entrées de tableau modifiées portent des champs supplémentaires et que leur identité devient ambiguë, la sauvegarde est refusée plutôt que de deviner à quelle entrée appartiennent ces champs ; modifiez ce fichier directement, jeu ou serveur arrêté.
 
 Avant remplacement, le mod valide le résultat et enregistre les octets originaux exacts à côté du fichier sous le nom `<filename>.v<old-version>.<unique-id>.bak`. Les sauvegardes ne sont jamais écrasées par une autre mise à niveau. Les écritures utilisent un remplacement atomique ; les fichiers de configuration sont limités à 8 MiB. Si une mise à niveau, une sauvegarde ou un remplacement échoue, l'original reste intact et en lecture seule, tandis que les valeurs par défaut sont utilisées en mémoire. Corrigez le problème, puis rouvrez l'écran de réglages du serveur ou redémarrez le jeu/serveur pour réessayer.
 
@@ -214,7 +214,7 @@ Une demande complexe, une demande explicite de plan, un plan perturbé, un objec
 | Réglage | Par défaut | Signification |
 |---|---|---|
 | `toolRouting` | `true` | N'envoie au modèle que les familles d'outils dont une demande a besoin ; il peut en déverrouiller d'autres avec `request_tools`. |
-| `autonomy` | `assistive` | `passive` ne démarre jamais de lui-même ; `assistive` pousse doucement un compagnon inactif vers un objectif inachevé ; `autonomous` peut aussi demander quoi faire ensuite (il n'agit toujours jamais sans invitation). |
+| `initiative` | `assistive` | `passive` ne démarre jamais de lui-même ; `assistive` pousse doucement un compagnon inactif vers un objectif inachevé et commence son temps libre après l'attente ; `autonomous` commence ce temps libre lui-même après au plus deux minutes d'inactivité au lieu de demander quoi faire (si le temps libre ou son démarrage inactif est désactivé, il ne fait que demander). Le temps libre se configure séparément dans `freeTime`. |
 | `maxReplans` | `3` | Replanifications par objectif avant que le compagnon ne demande de l'aide (0–10). |
 | `goalTickSec` | `30` | Secondes entre deux relances vers un objectif inachevé (10–600). |
 | `promptBudget` | `24000` | Budget en caractères du prompt système ; `0` signifie illimité. |
@@ -230,7 +230,7 @@ Demandez un emploi du temps dans le chat, par exemple « chaque matin nourris le
 - Le travail dû entre dans la file ordinaire avec votre autorité. Il ne passe jamais devant une consigne du propriétaire, et un quart de temps libre en cours s'arrête à sa limite sûre — sauf un réflexe de sécurité (survie, abri, faim), laissé intact.
 - Une fenêtre manquée pendant que le serveur était éteint est ignorée, jamais rejouée, pour qu'une longue absence ne crée pas d'arriéré. Un saut de `/time` déplace seulement la prochaine échéance vers l'avant. Chaque occurrence fait avancer l'emploi du temps exactement une fois, donc un matin terminé laisse celui de demain dû — il n'est jamais sauté.
 - La routine et son dernier résultat sont enregistrés sous `<world>/friendai/routines/`. Un crash entre la mise en file du plan et l'enregistrement de la routine est réparé au démarrage suivant : le plan mis en file est retrouvé, son résultat est enregistré une fois, et l'exécution compte dans la limite. Seul un plan réellement disparu est signalé comme `interrupted`, et il n'est jamais répété.
-- Désactiver l'autonomie arrête les nouveaux déclenchements ; le travail déjà en file peut finir. `list_routines` et la ligne **Routine** du menu affichent la prochaine échéance et le dernier résultat.
+- Mettre l’initiative en `passive` ou désactiver le temps libre arrête les nouveaux déclenchements ; le travail déjà en file peut finir. `list_routines` et la ligne **Routine** du menu affichent la prochaine échéance et le dernier résultat.
 
 ## Voyage par portail
 

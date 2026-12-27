@@ -264,7 +264,8 @@ public final class SettingsModel {
         entries.add(advanced("friendai.config.chat.guest_cooldown_seconds", "chat", "cooldown", "delay", "guests"));
 
         // Planning and the model loop.
-        entries.add(basic("friendai.config.autonomy", "planning", "autonomy", "mode", "passive", "assistive"));
+        entries.add(basic(
+                "friendai.config.initiative", "planning", "initiative", "mode", "passive", "assistive", "autonomous"));
         entries.add(advanced("friendai.config.agent.tool_routing", "planning", "tools", "routing", "tokens"));
         entries.add(advanced("friendai.config.agent.max_replans", "planning", "replans", "retries"));
         entries.add(advanced("friendai.config.agent.goal_tick_sec", "planning", "goal", "tick", "interval"));
@@ -332,18 +333,18 @@ public final class SettingsModel {
         entries.add(advanced("friendai.config.resources.owner_hold", "resources", "owner", "hold"));
         entries.add(advanced("friendai.config.resources.owner_resume", "resources", "owner", "resume"));
 
-        // Autonomy: what the companion starts on its own.
-        entries.add(basic("friendai.config.autonomy.enabled", "autonomy", "autonomy", "enabled", "self"));
-        entries.add(basic("friendai.config.autonomy.idle_start", "autonomy", "idle", "start"));
-        entries.add(basic("friendai.config.autonomy.idle_minutes", "autonomy", "idle", "minutes", "delay"));
-        entries.add(basic("friendai.config.autonomy.while_offline", "autonomy", "offline", "owner"));
-        entries.add(basic("friendai.config.autonomy.shift_minutes", "autonomy", "shift", "minutes"));
-        entries.add(basic("friendai.config.autonomy.protect_places", "autonomy", "protect", "places"));
-        entries.add(basic("friendai.config.autonomy.allow_building", "autonomy", "build", "building"));
-        entries.add(advanced("friendai.config.autonomy.resume_after", "autonomy", "resume", "seconds"));
-        entries.add(advanced("friendai.config.autonomy.max_shifts", "autonomy", "shifts", "limit", "hour"));
-        entries.add(advanced("friendai.config.autonomy.offline_shifts", "autonomy", "shifts", "offline"));
-        entries.add(advanced("friendai.config.autonomy.fail_cooldown", "autonomy", "cooldown", "failure"));
+        // Free time: what the companion starts on its own.
+        entries.add(basic("friendai.config.free_time.enabled", "free_time", "free", "time", "enabled", "self"));
+        entries.add(basic("friendai.config.free_time.idle_start", "free_time", "idle", "start"));
+        entries.add(basic("friendai.config.free_time.idle_minutes", "free_time", "idle", "minutes", "delay"));
+        entries.add(basic("friendai.config.free_time.while_offline", "free_time", "offline", "owner"));
+        entries.add(basic("friendai.config.free_time.shift_minutes", "free_time", "shift", "minutes"));
+        entries.add(basic("friendai.config.free_time.protect_places", "free_time", "protect", "places"));
+        entries.add(basic("friendai.config.free_time.allow_building", "free_time", "build", "building"));
+        entries.add(advanced("friendai.config.free_time.resume_after", "free_time", "resume", "seconds"));
+        entries.add(advanced("friendai.config.free_time.max_shifts", "free_time", "shifts", "limit", "hour"));
+        entries.add(advanced("friendai.config.free_time.offline_shifts", "free_time", "shifts", "offline"));
+        entries.add(advanced("friendai.config.free_time.fail_cooldown", "free_time", "cooldown", "failure"));
 
         // Memory and transcripts.
         entries.add(basic("friendai.config.memory.enabled", "memory", "memory", "remember"));

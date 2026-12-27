@@ -37,8 +37,8 @@ public final class CrewText {
     }
 
     /**
-     * The crew line with the idle teammates that are near the leader in its own dimension, so the leader can hand
-     * out independent parts first. A member's line never lists idle siblings.
+     * The crew line with the idle teammates that are in the leader's own dimension, so the leader can hand out
+     * independent parts first. A member's line never lists idle siblings.
      */
     public static String line(
             boolean selfLeads, String leaderName, List<String> others, String teamSummary, List<String> idleNearby) {
@@ -62,13 +62,14 @@ public final class CrewText {
             String line = (names.isEmpty()
                             ? "Crew: you are your owner's only companion and its leader."
                             : "Crew: you are the leader of your owner's companions (" + String.join(", ", names) + ").")
-                    + " When the owner's order has independent parts and an idle teammate is nearby, split the work:"
-                    + " hand one part at a time to a teammate with assign_task, one teammate per step so they start after"
-                    + " hearing your order, and keep your own share, instead of doing everything yourself; use"
-                    + " tell_teammate and team_status.";
+                    + " Keep your crew working: when the owner's order or your own work has an independent part,"
+                    + " such as developing the base, gathering, building or crafting, hand a concrete task to an idle"
+                    + " teammate right away with assign_task, or split a multi-part order into branches with"
+                    + " start_shared_objective; hand out one teammate per step, keep your own share, and do not do"
+                    + " everything yourself. Use tell_teammate and team_status.";
             List<String> idle = bounded(idleNearby);
             if (!idle.isEmpty()) {
-                line += " Idle nearby: " + String.join(", ", idle) + ".";
+                line += " Idle teammates: " + String.join(", ", idle) + ".";
             }
             return line;
         }

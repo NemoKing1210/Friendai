@@ -762,7 +762,8 @@ public sealed interface BrainEvent {
                 case ROUTINE_PAUSED ->
                     "[event] your routine"
                             + quoted(subject)
-                            + " is paused because autonomy is switched off. Tell your owner in one short, natural"
+                            + " is paused because free time is off or initiative is passive. Tell your owner in one"
+                            + " short, natural"
                             + " line, or reply exactly [silent].";
                 case ROUTINE_DONE ->
                     "[event] your routine"

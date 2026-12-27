@@ -2,7 +2,7 @@ package dev.friendai.agent.tick;
 
 import dev.friendai.agent.goal.Criterion;
 import dev.friendai.agent.goal.Goal;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import dev.friendai.execution.queue.Guard;
 
 /** Decides when an idle companion with an unfinished goal gets a nudge to carry on. */
@@ -59,7 +59,7 @@ public final class GoalTickPolicy {
      * take over the idle spell itself. Only the {@code AUTONOMOUS} level ever does this.
      */
     public static boolean shouldAskWhatNext(TickFacts f) {
-        return f.autonomy() == Autonomy.AUTONOMOUS
+        return f.initiative() == Initiative.AUTONOMOUS
                 && !f.activeGoal()
                 && f.queueIdleOrBlocked()
                 && f.ownerOnline()
@@ -78,7 +78,7 @@ public final class GoalTickPolicy {
 
     /** True only when every condition holds; a passive companion never starts anything by itself. */
     public static boolean shouldTick(TickFacts f) {
-        return f.autonomy() != Autonomy.PASSIVE
+        return f.initiative() != Initiative.PASSIVE
                 && f.activeGoal()
                 && f.queueIdleOrBlocked()
                 && f.ownerOnline()

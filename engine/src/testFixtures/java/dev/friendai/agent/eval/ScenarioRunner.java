@@ -16,7 +16,7 @@ import dev.friendai.agent.plan.PlannerException;
 import dev.friendai.agent.plan.PlannerInput;
 import dev.friendai.agent.turn.AccessResolver;
 import dev.friendai.agent.turn.AgentSettings;
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 import dev.friendai.agent.turn.BrainEvent;
 import dev.friendai.agent.turn.BrainObserver;
 import dev.friendai.agent.turn.BrainSettings;
@@ -119,7 +119,7 @@ public final class ScenarioRunner {
             Integer usageOutputTokens,
             int usageSources,
             List<String> outcomes,
-            Autonomy autonomy,
+            Initiative initiative,
             int promptBudget,
             int plannerConsultations,
             int plansApplied,
@@ -372,7 +372,7 @@ public final class ScenarioRunner {
                 usageOutput,
                 usageSources,
                 meter.outcomes,
-                s.autonomyLevel(),
+                s.initiativeLevel(),
                 s.effectivePromptBudget(),
                 planner.consultations(),
                 planner.applied(),
@@ -392,7 +392,7 @@ public final class ScenarioRunner {
         AgentSettings defaults = AgentSettings.DEFAULTS;
         return new AgentSettings(
                 defaults.toolRouting(),
-                s.autonomyLevel(),
+                s.initiativeLevel(),
                 defaults.maxReplans(),
                 defaults.goalTickSec(),
                 s.effectivePromptBudget(),
@@ -409,10 +409,10 @@ public final class ScenarioRunner {
         if (s.playerSays() != null) {
             return null;
         }
-        if ("free_time".equals(s.eventKind()) && s.autonomyLevel() == Autonomy.PASSIVE) {
+        if ("free_time".equals(s.eventKind()) && s.initiativeLevel() == Initiative.PASSIVE) {
             return "free time at PASSIVE";
         }
-        if ("idle".equals(s.eventKind()) && s.autonomyLevel() != Autonomy.AUTONOMOUS) {
+        if ("idle".equals(s.eventKind()) && s.initiativeLevel() != Initiative.AUTONOMOUS) {
             return "idle nudge below AUTONOMOUS";
         }
         return null;

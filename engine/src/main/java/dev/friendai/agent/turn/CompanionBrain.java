@@ -314,6 +314,8 @@ public final class CompanionBrain {
     private final ToolCatalog catalog;
     /** The tool groups this turn may use; widened by request_tools, reset at every turn start. */
     private final Set<ToolGroup> visibleGroups = EnumSet.allOf(ToolGroup.class);
+    /** Whether this companion is the owner's leader; a leader always keeps the crew tools on an acting turn. */
+    private BooleanSupplier leaderSource = () -> false;
     /** One plan per principal that was shown for approval and not started yet. */
     private final Map<UUID, PendingPlan> pendingPlans = new HashMap<>();
     /** A proposal can wait this long for the owner's typed approval before it expires. */
@@ -884,6 +886,11 @@ public final class CompanionBrain {
 
     public void setAllowRoutineSpeech(BooleanSupplier allowRoutineSpeech) {
         this.allowRoutineSpeech = Objects.requireNonNull(allowRoutineSpeech);
+    }
+
+    /** Tells the brain whether its companion is the owner's leader, so a clear work order keeps the crew tools. */
+    public void setLeaderSource(BooleanSupplier leaderSource) {
+        this.leaderSource = Objects.requireNonNull(leaderSource);
     }
 
     /** Supplies the companion's tone, bond/mood line and continuity block for the current caller. */
@@ -1670,6 +1677,13 @@ public final class CompanionBrain {
                         router.route(turnSignals, agentSettings.get().plannerMode()), batch)
                 : new RouteDecision(
                         TurnMode.EVENT, EnumSet.of(ToolGroup.TEAM), PlanningDecision.none("crew-talk"), "crew-talk");
+        if (crewTurn == null && decision.mode() != TurnMode.CHAT && leaderSource.getAsBoolean()) {
+            Set<ToolGroup> groups = EnumSet.noneOf(ToolGroup.class);
+            groups.addAll(decision.groups());
+            if (groups.add(ToolGroup.TEAM)) {
+                decision = new RouteDecision(decision.mode(), groups, decision.planning(), decision.reason());
+            }
+        }
         observe(o -> o.onRouteDecision(decision));
         proposalTurn = batch.stream()
                 .anyMatch(event -> event instanceof BrainEvent.PlanFollowUp followUp && followUp.readOnly());

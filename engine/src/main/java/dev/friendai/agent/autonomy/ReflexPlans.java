@@ -19,7 +19,7 @@ public final class ReflexPlans {
     private ReflexPlans() {}
 
     /** The template for a reflex need, or empty when the need has none or nowhere to go. */
-    public static Optional<List<ReflexStep>> plan(Need need, AutonomyFacts f, AutonomySettings s) {
+    public static Optional<List<ReflexStep>> plan(Need need, AutonomyFacts f, FreeTimeSettings s) {
         return switch (need.kind()) {
             case HUNGER -> Optional.of(f.foodPoints() > 0 ? List.of(step("eat")) : List.of(step("get_food")));
             case SLEEP -> f.homeHere().map(home -> List.of(step("go_to_place", "name", home.name()), step("sleep")));
@@ -166,7 +166,7 @@ public final class ReflexPlans {
         return new ReflexStep("farm", args);
     }
 
-    static boolean canShelterWithoutHome(AutonomyFacts f, AutonomySettings settings) {
+    static boolean canShelterWithoutHome(AutonomyFacts f, FreeTimeSettings settings) {
         return canLightInterior(f)
                 || (f.self().unlitAndExposed()
                         && settings.allowBuilding()

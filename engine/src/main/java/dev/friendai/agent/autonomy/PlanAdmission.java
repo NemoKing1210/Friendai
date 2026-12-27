@@ -1,17 +1,17 @@
 package dev.friendai.agent.autonomy;
 
-import dev.friendai.agent.turn.AgentSettings.Autonomy;
+import dev.friendai.agent.turn.AgentSettings.Initiative;
 
 /**
  * Whether a planner answer for one free-time shift may still start work: the settings and the owner's presence can
  * change while the planner thinks, so the answer is admitted by the policy as it is now, not by the one that asked.
  *
- * <p>This is the same two settings the one-second tick reads — {@code autonomy.enabled} with the {@code agent.autonomy}
- * ceiling, and {@code autonomy.whileOffline} against the owner's presence — so an answer can never start work the tick
+ * <p>This is the same two settings the one-second tick reads — {@code freeTime.enabled} with the {@code agent.initiative}
+ * ceiling, and {@code freeTime.whileOffline} against the owner's presence — so an answer can never start work the tick
  * would have refused a second earlier.
  */
 public final class PlanAdmission {
-    /** The end summary for an answer refused because autonomy was switched off. */
+    /** The end summary for an answer refused because free time was switched off. */
     public static final String DISABLED_SUMMARY = "free time was switched off while the plan was being drafted";
     /** The end summary for an answer refused because the owner is away without offline work allowed. */
     public static final String OWNER_ABSENT_SUMMARY = "the owner left while the plan was being drafted";
@@ -27,7 +27,7 @@ public final class PlanAdmission {
 
     /** Why a planner answer may not start work any more. */
     public enum Reason {
-        /** {@code autonomy.enabled} is off or {@code agent.autonomy} is passive. */
+        /** {@code freeTime.enabled} is off or {@code agent.initiative} is passive. */
         DISABLED("disabled", DISABLED_SUMMARY),
         /** The owner is away and offline work is not allowed. */
         OWNER_ABSENT("owner-absent", OWNER_ABSENT_SUMMARY);
@@ -53,12 +53,12 @@ public final class PlanAdmission {
 
     /**
      * @param state the owner's free-time state the answer is for
-     * @param settings the free-time settings as they are now, including {@code autonomy.enabled}
-     * @param ceiling {@code agent.autonomy} as it is now
+     * @param settings the free-time settings as they are now, including {@code freeTime.enabled}
+     * @param ceiling {@code agent.initiative} as it is now
      * @param ownerOnline whether the owner's body is in the world
      */
-    public static Admission admit(FreeTime state, AutonomySettings settings, Autonomy ceiling, boolean ownerOnline) {
-        if (!state.on() || settings == null || !settings.enabled() || ceiling == Autonomy.PASSIVE) {
+    public static Admission admit(FreeTime state, FreeTimeSettings settings, Initiative ceiling, boolean ownerOnline) {
+        if (!state.on() || settings == null || !settings.enabled() || ceiling == Initiative.PASSIVE) {
             return new Refused(Reason.DISABLED);
         }
         if (!ownerOnline && !settings.whileOffline()) {

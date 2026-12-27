@@ -3,11 +3,11 @@ package dev.friendai.server.agent;
 import com.google.gson.JsonObject;
 import dev.friendai.FriendaiMod;
 import dev.friendai.agent.autonomy.AutonomyFacts;
-import dev.friendai.agent.autonomy.AutonomySettings;
 import dev.friendai.agent.autonomy.Executor;
 import dev.friendai.agent.autonomy.FreeTime;
 import dev.friendai.agent.autonomy.FreeTimeLogEvents;
 import dev.friendai.agent.autonomy.FreeTimeService;
+import dev.friendai.agent.autonomy.FreeTimeSettings;
 import dev.friendai.agent.autonomy.Need;
 import dev.friendai.agent.autonomy.NeedKind;
 import dev.friendai.agent.autonomy.NeedsAssessor;
@@ -74,7 +74,7 @@ final class ReflexQueue {
             CompanionEntity companion,
             Need need,
             Optional<List<ReflexStep>> steps,
-            AutonomySettings s,
+            FreeTimeSettings s,
             long nowMillis,
             boolean ownerGoalActive) {
         if (need.kind() == NeedKind.SHELTER
@@ -211,7 +211,7 @@ final class ReflexQueue {
             UUID owner,
             CompanionEntity companion,
             AutonomyFacts f,
-            AutonomySettings s,
+            FreeTimeSettings s,
             long nowMillis,
             boolean ownerGoalActive) {
         FreeTime state =
