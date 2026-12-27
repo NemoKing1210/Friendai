@@ -76,10 +76,9 @@ class PerceptionToolsTest {
         assertEquals(
                 JsonParser.parseString("{\"type\":\"object\",\"properties\":{}}"),
                 spec(tools, "player_view").parametersSchema());
-        assertEquals(
-                JsonParser.parseString("{\"type\":\"object\",\"properties\":{\"radius\":{\"type\":\"integer\","
-                        + "\"description\":\"Map radius in blocks\",\"minimum\":3,\"maximum\":16}}}"),
-                spec(tools, "survey_area").parametersSchema());
+        JsonObject survey = spec(tools, "survey_area").parametersSchema().getAsJsonObject("properties");
+        assertTrue(survey.has("target") && survey.has("x") && survey.has("radius"), survey.toString());
+        assertEquals(16, survey.getAsJsonObject("radius").get("maximum").getAsInt());
         assertEquals(
                 "Report a compact view of your surroundings: depth and facing, light, health and hunger, and the "
                         + "nearest visible ores, lava and water with their direction and distance. It only reports what "

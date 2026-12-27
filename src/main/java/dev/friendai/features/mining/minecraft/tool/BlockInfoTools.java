@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.inventory.minecraft.tool.ToolContract;
 import dev.friendai.features.mining.MiningEntry;
 import dev.friendai.features.mining.minecraft.mining.ExcavationGuard;
 import dev.friendai.features.mining.minecraft.mining.TreeFinder;
@@ -84,37 +85,36 @@ public final class BlockInfoTools implements FeatureToolContributor {
                                 + "a remembered tree is not guaranteed to still be there. A log structure has no leaves and "
                                 + "is not felled automatically. Use it before selecting a wood species the player did not name; "
                                 + "choose the nearest reported log type, then use it to choose a tree before fell_tree.",
-                        SchemaBuilder.object()
+                        ToolContract.targetSchema(SchemaBuilder.object())
                                 .string("type", "Log block id like minecraft:oak_log, or a tag like #minecraft:logs")
-                                .string(
-                                        "near",
-                                        "Search around yourself (default), the speaker (me), or a "
-                                                + "remembered place (place:<name>)")
-                                .integer(
-                                        "x", "Block x coordinate to search around instead of near", -30000000, 30000000)
-                                .integer("y", "Block y coordinate to search around instead of near", -64, 320)
-                                .integer(
-                                        "z", "Block z coordinate to search around instead of near", -30000000, 30000000)
                                 .integer("radius", "Search radius in blocks", 4, 64)
-                                .integer("limit", "How many trees to list", 1, 10)
+                                .integer("limit", "How many trees to list per page", 1, 64)
+                                .integer("offset", "Skip this many nearest trees (pagination)", 0, 1024)
                                 .build(),
                         AccessLevel.TRUSTED,
                         (companion, caller, args) -> findTrees(companion, caller, args)),
                 metadata("find_trees"));
         registry.registerTool(
-                instantTool(
+                callerTool(
                         "find_blocks",
                         "List directly observed or remembered blocks of a given id or #tag with coordinates. Each entry "
                                 + "says whether it is observed now or remembered and how old the sighting is, whether "
                                 + "its chunk is loaded, and whether a stance could start it today. Results are "
                                 + "observations, not a survey of unseen terrain.",
-                        SchemaBuilder.object()
+                        ToolContract.targetSchema(ToolContract.boxSchema(SchemaBuilder.object()))
                                 .string("block", "Block id like minecraft:iron_ore, or a tag like #minecraft:logs")
-                                .integer("radius", "Search radius in blocks", 1, 64)
-                                .integer("limit", "How many blocks to list", 1, 10)
-                                .required("block")
+                                .array(
+                                        "blocks",
+                                        "Several block ids or #tags to list together (up to 8)",
+                                        blockIdSchema(),
+                                        1,
+                                        8)
+                                .integer("radius", "Search radius around the target in blocks", 1, 128)
+                                .integer("limit", "How many blocks to list per page", 1, 64)
+                                .integer("offset", "Skip this many nearest matches (pagination)", 0, 4096)
                                 .build(),
-                        (companion, args) -> findBlocks(companion, args)),
+                        AccessLevel.TRUSTED,
+                        (companion, caller, args) -> findBlocks(companion, caller, args)),
                 metadata("find_blocks"));
         registry.registerTool(
                 callerTool(
@@ -133,13 +133,16 @@ public final class BlockInfoTools implements FeatureToolContributor {
     }
 
     private ToolResult findTrees(CompanionEntity companion, Caller caller, JsonObject args) {
+        args = ToolContract.normalizeTarget(args);
         ResourceCandidates resources = resourceCandidates == null ? null : resourceCandidates.apply(companion);
         BlockPos origin = NearResolver.resolve(places, companion, caller, args).pos();
+        ToolContract.Box box = ToolContract.parseBox(args);
         BlockMatcher matcher = args.has("type") && !args.get("type").isJsonNull()
                 ? parseBlockMatcher(args.get("type").getAsString())
                 : null;
         int radius = args.has("radius") ? args.get("radius").getAsInt() : treeRadius.getAsInt();
         int limit = args.has("limit") ? args.get("limit").getAsInt() : 5;
+        int offset = args.has("offset") ? args.get("offset").getAsInt() : 0;
         // Observations are stored relative to the companion, while this query may be centred on the
         // speaking player. Expand only the evidence lookup; TreeFinder still applies the requested
         // radius around origin, and this does not inspect the world for unseen blocks.
@@ -149,6 +152,11 @@ public final class BlockInfoTools implements FeatureToolContributor {
                 ? Map.of()
                 : resources.recentOrRememberedBlockIds(companion, evidenceRadius, 1024).entrySet().stream()
                         .filter(entry -> entry.getKey().distSqr(origin) <= (double) radius * radius)
+                        .filter(entry -> box == null
+                                || box.contains(
+                                        entry.getKey().getX(),
+                                        entry.getKey().getY(),
+                                        entry.getKey().getZ()))
                         .filter(entry -> {
                             Identifier id = Identifier.tryParse(entry.getValue());
                             return id != null
@@ -162,31 +170,53 @@ public final class BlockInfoTools implements FeatureToolContributor {
                 ? Set.of()
                 : resources.recentOrRemembered(companion, leavesMatcher, evidenceRadius, 1024).stream()
                         .filter(pos -> pos.distSqr(origin) <= (double) radius * radius)
+                        .filter(pos -> box == null || box.contains(pos.getX(), pos.getY(), pos.getZ()))
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
         List<TreeFinder.TreeInfo> found = TreeFinder.findObserved(
                 (ServerLevel) companion.level(), origin, observedIds, leaves, TreeFinder.MAX_SCANNED_LOGS);
         List<TreeSummary> trees = found.stream()
                 .filter(tree -> tree.kind() != TreeFinder.Kind.LOG_STRUCTURE)
+                .skip(offset)
                 .limit(limit)
                 .map(TreeFinder.TreeInfo::summary)
                 .toList();
         List<TreeSummary> structures = found.stream()
                 .filter(tree -> tree.kind() == TreeFinder.Kind.LOG_STRUCTURE)
+                .skip(offset)
                 .limit(limit)
                 .map(TreeFinder.TreeInfo::summary)
                 .toList();
         return ToolResult.ok(TreeText.toolListing(trees, structures, radius, "recently seen or remembered"));
     }
 
-    private ToolResult findBlocks(CompanionEntity companion, JsonObject args) {
+    private ToolResult findBlocks(CompanionEntity companion, Caller caller, JsonObject args) {
+        args = ToolContract.normalizeTarget(args);
         ResourceCandidates resources = resourceCandidates == null ? null : resourceCandidates.apply(companion);
-        BlockMatcher matcher = parseBlockMatcher(args.get("block").getAsString());
+        BlockPos origin = NearResolver.resolve(places, companion, caller, args).pos();
+        ToolContract.Box box = ToolContract.parseBox(args);
+        List<String> labels = new java.util.ArrayList<>();
+        if (args.has("block") && !args.get("block").isJsonNull()) {
+            labels.add(args.get("block").getAsString());
+        }
+        if (args.has("blocks") && !args.get("blocks").isJsonNull()) {
+            for (var entry : args.getAsJsonArray("blocks")) labels.add(entry.getAsString());
+        }
+        if (labels.isEmpty()) throw new IllegalArgumentException("give block or blocks");
+        List<BlockMatcher> matchers = new java.util.ArrayList<>();
+        for (String label : labels) matchers.add(parseBlockMatcher(label));
+        BlockMatcher matcher = matchers.size() == 1 ? matchers.get(0) : null;
+        String labelText = String.join(" or ", labels);
         int radius = args.has("radius") ? args.get("radius").getAsInt() : mineRadius.getAsInt();
         int limit = args.has("limit") ? args.get("limit").getAsInt() : 5;
-        List<ResourceCandidates.KnownBlock> found =
-                resources == null ? List.of() : resources.knownWithEvidence(companion, matcher, radius, limit);
+        int offset = args.has("offset") ? args.get("offset").getAsInt() : 0;
+        List<ResourceCandidates.KnownBlock> found = resources == null
+                ? List.of()
+                : findWithMatchers(resources, companion, matchers, origin, box, radius, offset + limit).stream()
+                        .skip(offset)
+                        .limit(limit)
+                        .toList();
         boolean incompleteLook = false;
-        if (found.isEmpty() && resources != null && companion.level() instanceof ServerLevel level) {
+        if (found.isEmpty() && matcher != null && resources != null && companion.level() instanceof ServerLevel level) {
             FocusedLook.Result look = FocusedLook.lookFor(level, companion, resources, matcher::test, radius);
             incompleteLook = !look.complete();
             if (look.seen() > 0) found = resources.knownWithEvidence(companion, matcher, radius, limit);
@@ -194,13 +224,13 @@ public final class BlockInfoTools implements FeatureToolContributor {
         if (found.isEmpty()) {
             // "Near us" is a player's word, not a radius: a block just past the asked radius is still the one they
             // mean, so name it instead of reporting that there is none.
-            List<BlockPos> beyond = resources == null || radius >= FARTHEST_HINT
+            List<BlockPos> beyond = resources == null || radius >= FARTHEST_HINT || matcher == null
                     ? List.of()
                     : resources.knownOrVisible(companion, matcher, FARTHEST_HINT, 1);
             if (!beyond.isEmpty()) {
                 BlockPos nearest = beyond.get(0);
                 double distance = Math.sqrt(Vec3.atCenterOf(nearest).distanceToSqr(companion.position()));
-                return ToolResult.ok("no " + matcher.label() + " observed or remembered within " + radius
+                return ToolResult.ok("no " + labelText + " observed or remembered within " + radius
                         + " blocks, but the nearest "
                         + "observed or remembered one is at " + nearest.getX() + " " + nearest.getY() + " "
                         + nearest.getZ() + " (" + String.format(Locale.ROOT, "%.1f", distance)
@@ -208,11 +238,11 @@ public final class BlockInfoTools implements FeatureToolContributor {
                         + (incompleteLook ? "; the focused look was incomplete" : ""));
             }
             if (incompleteLook) {
-                return ToolResult.ok("the focused look for " + matcher.label()
+                return ToolResult.ok("the focused look for " + labelText
                         + " was incomplete; no matching block has been observed yet. "
                         + "Use search_resource or look_around to continue looking");
             }
-            return ToolResult.ok("no " + matcher.label() + " observed or remembered within " + radius
+            return ToolResult.ok("no " + labelText + " observed or remembered within " + radius
                     + " blocks; use search_resource to search for it, or look_around for a visible exposure");
         }
         long observed = found.stream()
@@ -220,7 +250,7 @@ public final class BlockInfoTools implements FeatureToolContributor {
                 .count();
         StringBuilder text = new StringBuilder(found.size()
                 + " "
-                + matcher.label()
+                + labelText
                 + " nearest first ("
                 + observed
                 + " observed, "
@@ -419,6 +449,40 @@ public final class BlockInfoTools implements FeatureToolContributor {
                 args.get("x").getAsInt(),
                 args.get("y").getAsInt(),
                 args.get("z").getAsInt()));
+    }
+
+    private static List<ResourceCandidates.KnownBlock> findWithMatchers(
+            ResourceCandidates resources,
+            CompanionEntity companion,
+            List<BlockMatcher> matchers,
+            BlockPos origin,
+            ToolContract.Box box,
+            int radius,
+            int limit) {
+        Map<BlockPos, ResourceCandidates.KnownBlock> merged = new java.util.LinkedHashMap<>();
+        for (BlockMatcher matcher : matchers) {
+            for (ResourceCandidates.KnownBlock block :
+                    resources.knownWithEvidence(companion, matcher, origin, radius, limit)) {
+                if (box != null
+                        && !box.contains(
+                                block.pos().getX(),
+                                block.pos().getY(),
+                                block.pos().getZ())) continue;
+                merged.putIfAbsent(block.pos(), block);
+            }
+        }
+        return merged.values().stream()
+                .sorted(java.util.Comparator.comparingDouble(
+                        block -> block.pos().distSqr(origin)))
+                .limit(limit)
+                .toList();
+    }
+
+    private static JsonObject blockIdSchema() {
+        JsonObject item = new JsonObject();
+        item.addProperty("type", "string");
+        item.addProperty("description", "Block id or #tag");
+        return item;
     }
 
     private static BlockMatcher parseBlockMatcher(String value) {

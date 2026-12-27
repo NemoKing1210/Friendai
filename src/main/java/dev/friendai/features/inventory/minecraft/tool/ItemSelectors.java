@@ -56,6 +56,50 @@ public final class ItemSelectors {
         return choose(candidates, id -> countCarried(companion, id));
     }
 
+    /** A parsed list selector with the {@code any}/{@code all} policy. */
+    public record Selection(List<String> candidates, boolean all) {
+        public boolean matches(ItemStack stack) {
+            if (stack == null || stack.isEmpty()) return false;
+            for (String id : candidates) {
+                Identifier key = Identifier.tryParse(id);
+                if (key != null
+                        && BuiltInRegistries.ITEM.containsKey(key)
+                        && stack.is(BuiltInRegistries.ITEM.getValue(key))) return true;
+            }
+            return false;
+        }
+    }
+
+    /** Reads an {@code item} field plus optional {@code items} list and {@code policy} (any|all). */
+    public static Selection selection(JsonObject args, String itemField) {
+        List<String> raw = new ArrayList<>();
+        if (args.has(itemField) && !args.get(itemField).isJsonNull()) {
+            raw.add(args.get(itemField).getAsString());
+        }
+        if (args.has("items") && !args.get("items").isJsonNull()) {
+            JsonElement list = args.get("items");
+            if (!list.isJsonArray()) throw new IllegalArgumentException("items must be an array of ids or #tags");
+            JsonArray array = list.getAsJsonArray();
+            if (array.size() > 32) throw new IllegalArgumentException("items may contain at most 32 entries");
+            for (JsonElement entry : array) {
+                if (!entry.isJsonPrimitive() || !entry.getAsJsonPrimitive().isString()) {
+                    throw new IllegalArgumentException("items entries must be strings");
+                }
+                raw.add(entry.getAsString());
+            }
+        }
+        if (raw.isEmpty()) throw new IllegalArgumentException("give " + itemField + " or items");
+        String policy = args.has("policy") && !args.get("policy").isJsonNull()
+                ? args.get("policy").getAsString().strip().toLowerCase(java.util.Locale.ROOT)
+                : "any";
+        boolean all = switch (policy) {
+            case "any" -> false;
+            case "all" -> true;
+            default -> throw new IllegalArgumentException("policy must be any or all");
+        };
+        return new Selection(expand(raw), all);
+    }
+
     static String choose(List<String> candidates, java.util.function.ToIntFunction<String> carried) {
         String best = null;
         int bestCount = 0;
@@ -69,7 +113,7 @@ public final class ItemSelectors {
         return best != null ? best : candidates.getFirst();
     }
 
-    private static List<String> expand(List<String> raw) {
+    public static List<String> expand(List<String> raw) {
         Set<String> result = new LinkedHashSet<>();
         for (String text : raw) {
             if (text == null || text.isBlank()) {

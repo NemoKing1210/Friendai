@@ -10,6 +10,7 @@ import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.SchemaBuilder;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.inventory.minecraft.tool.ToolContract;
 import dev.friendai.perception.resource.ResourceCandidates;
 import dev.friendai.server.agent.perception.AreaMapBuilder;
 import dev.friendai.server.agent.perception.OwnerFocusBuilder;
@@ -79,14 +80,18 @@ public final class PerceptionTools implements FeatureToolContributor {
                                 + "Legend: @ you, O the speaker, Z a hostile you can see, # solid, . air, ~ water, "
                                 + "^ lava or fire, ? unseen or unloaded. It never shows a hidden block. Use it to "
                                 + "find a way around walls or to see where a threat stands.",
-                        SchemaBuilder.object()
+                        ToolContract.targetSchema(SchemaBuilder.object())
                                 .integer("radius", "Map radius in blocks", 3, 16)
                                 .build(),
                         AccessLevel.TRUSTED,
                         (companion, caller, args) -> {
+                            args = ToolContract.normalizeTarget(args);
                             int radius = args.has("radius") ? args.get("radius").getAsInt() : 8;
-                            return ToolResult.ok(
-                                    AreaMapBuilder.of(companion, caller.uuid(), radius) + hintLine(companion));
+                            java.util.Optional<net.minecraft.core.BlockPos> center = explicit(args);
+                            return ToolResult.ok((center.isPresent()
+                                            ? AreaMapBuilder.of(companion, caller.uuid(), radius, center.get())
+                                            : AreaMapBuilder.of(companion, caller.uuid(), radius))
+                                    + hintLine(companion));
                         }),
                 metadata(SURVEY_AREA));
         registry.registerTool(
@@ -107,6 +112,19 @@ public final class PerceptionTools implements FeatureToolContributor {
                             return ToolResult.ok(UndergroundSurveyBuilder.text(companion, radius));
                         }),
                 metadata(SURVEY_UNDERGROUND));
+    }
+
+    private static java.util.Optional<net.minecraft.core.BlockPos> explicit(JsonObject args) {
+        if (args.has("x") && args.has("y") && args.has("z")) {
+            return java.util.Optional.of(new net.minecraft.core.BlockPos(
+                    args.get("x").getAsInt(),
+                    args.get("y").getAsInt(),
+                    args.get("z").getAsInt()));
+        }
+        if (args.has("near") && args.get("near").getAsString().startsWith("place:")) {
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.empty();
     }
 
     private ToolResult lookAround(CompanionEntity companion) {

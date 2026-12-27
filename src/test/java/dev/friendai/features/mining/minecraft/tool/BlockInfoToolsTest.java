@@ -1,6 +1,7 @@
 package dev.friendai.features.mining.minecraft.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -26,31 +27,16 @@ class BlockInfoToolsTest {
 
         assertEquals(List.of("find_trees", "find_blocks", "describe_block"), names(tools, AccessLevel.TRUSTED));
         assertEquals(List.of(), names(tools, AccessLevel.GUEST));
-        assertEquals(
-                Map.of("find_trees", schema("""
-                                {
-                                  "type":"object",
-                                  "properties":{
-                                    "type":{"type":"string","description":"Log block id like minecraft:oak_log, or a tag like #minecraft:logs"},
-                                    "near":{"type":"string","description":"Search around yourself (default), the speaker (me), or a remembered place (place:<name>)"},
-                                    "x":{"type":"integer","description":"Block x coordinate to search around instead of near","minimum":-30000000,"maximum":30000000},
-                                    "y":{"type":"integer","description":"Block y coordinate to search around instead of near","minimum":-64,"maximum":320},
-                                    "z":{"type":"integer","description":"Block z coordinate to search around instead of near","minimum":-30000000,"maximum":30000000},
-                                    "radius":{"type":"integer","description":"Search radius in blocks","minimum":4,"maximum":64},
-                                    "limit":{"type":"integer","description":"How many trees to list","minimum":1,"maximum":10}
-                                  }
-                                }
-                                """), "find_blocks", schema("""
-                                {
-                                  "type":"object",
-                                  "properties":{
-                                    "block":{"type":"string","description":"Block id like minecraft:iron_ore, or a tag like #minecraft:logs"},
-                                    "radius":{"type":"integer","description":"Search radius in blocks","minimum":1,"maximum":64},
-                                    "limit":{"type":"integer","description":"How many blocks to list","minimum":1,"maximum":10}
-                                  },
-                                  "required":["block"]
-                                }
-                                """), "describe_block", schema("""
+        Map<String, JsonObject> schemas = tools.specs(AccessLevel.TRUSTED).stream()
+                .collect(Collectors.toMap(spec -> spec.name(), spec -> spec.parametersSchema()));
+        JsonObject trees = schemas.get("find_trees").getAsJsonObject("properties");
+        assertTrue(trees.has("target") && trees.has("radius") && trees.has("offset"), trees.toString());
+        JsonObject blocks = schemas.get("find_blocks").getAsJsonObject("properties");
+        assertTrue(
+                blocks.has("target") && blocks.has("box") && blocks.has("blocks") && blocks.has("offset"),
+                blocks.toString());
+        assertEquals(64, blocks.getAsJsonObject("limit").get("maximum").getAsInt());
+        assertEquals(schema("""
                                 {
                                   "type":"object",
                                   "properties":{
@@ -59,9 +45,7 @@ class BlockInfoToolsTest {
                                     "z":{"type":"integer","description":"Block z coordinate","minimum":-30000000,"maximum":30000000}
                                   }
                                 }
-                                """)),
-                tools.specs(AccessLevel.TRUSTED).stream()
-                        .collect(Collectors.toMap(spec -> spec.name(), spec -> spec.parametersSchema())));
+                                """), schemas.get("describe_block"));
         assertEquals(
                 List.of("find_trees", "find_blocks", "describe_block"),
                 contributions.catalogMetadata().stream()
