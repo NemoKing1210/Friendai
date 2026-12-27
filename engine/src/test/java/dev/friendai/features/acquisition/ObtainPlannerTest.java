@@ -923,6 +923,210 @@ class ObtainPlannerTest {
     }
 
     @Test
+    void deepIronSearchPreparesEnoughUsablePickaxeDurability() {
+        WorldFacts facts = world(Map.of(OAK_LOG, 8, STONE, 8), true);
+        ObtainPlan fromScratch = plan(RAW_IRON, 3, Map.of(), facts);
+        assertTrue(fromScratch.ok(), fromScratch.missing().toString());
+        int explore = indexOf(fromScratch, step -> step instanceof ObtainStep.Explore);
+        assertTrue(explore > 0, fromScratch.steps().toString());
+        int preparedStonePickaxes = fromScratch.steps().subList(0, explore).stream()
+                .filter(step ->
+                        step instanceof ObtainStep.Craft craft && craft.item().equals(STONE_PICKAXE))
+                .mapToInt(step -> ((ObtainStep.Craft) step).count())
+                .sum();
+        assertEquals(2, preparedStonePickaxes, fromScratch.steps().toString());
+
+        ObtainPlan needsSpare = plan(
+                RAW_IRON,
+                3,
+                Map.of(STONE_PICKAXE, 1, COBBLESTONE, 3, STICK, 2),
+                facts.withToolBlocks(Map.of(STONE_PICKAXE, 131)));
+        assertTrue(needsSpare.ok(), needsSpare.missing().toString());
+        assertEquals(
+                1, craftCount(needsSpare, STONE_PICKAXE), needsSpare.steps().toString());
+
+        ObtainPlan alreadyEquipped =
+                plan(RAW_IRON, 3, Map.of(STONE_PICKAXE, 2), facts.withToolBlocks(Map.of(STONE_PICKAXE, 250)));
+        assertTrue(alreadyEquipped.ok(), alreadyEquipped.missing().toString());
+        assertEquals(
+                0,
+                craftCount(alreadyEquipped, STONE_PICKAXE),
+                alreadyEquipped.steps().toString());
+    }
+
+    @Test
+    void preparesAStoneSwordBeforeSearchingForBuriedOre() {
+        String sword = "minecraft:stone_sword";
+        var recipes = book().add(new Recipe(
+                sword,
+                sword,
+                1,
+                List.of(Ingredient.of(COBBLESTONE), Ingredient.of(COBBLESTONE), Ingredient.of(STICK)),
+                Station.CRAFTING_TABLE));
+        var sources = FakeSourceBook.vanillaLike().tool(new ToolNeed(ToolKind.SWORD, Tier.STONE), sword);
+        WorldFacts facts = world(Map.of(STONE, 2), true).withToolBlocks(Map.of(STONE_PICKAXE, 240));
+        ObtainPlan plan = ObtainPlanner.plan(RAW_IRON, 3, Map.of(STONE_PICKAXE, 2, STICK, 1), recipes, sources, facts);
+        assertTrue(plan.ok(), plan.missing().toString());
+        int craft = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft item && item.item().equals(sword));
+        int explore = indexOf(plan, step -> step instanceof ObtainStep.Explore);
+        assertTrue(craft > 0 && explore > craft, plan.steps().toString());
+        assertTrue(plan.steps().get(0) instanceof ObtainStep.Mine, plan.steps().toString());
+        assertEquals(1, craftCount(plan, sword), plan.steps().toString());
+    }
+
+    @Test
+    void makesCharcoalTorchesFromWoodAndNearbyStoneBeforeTheDescent() {
+        String torch = "minecraft:torch";
+        String charcoal = "minecraft:charcoal";
+        var recipes = bookWithCharcoal()
+                .add(new Recipe(
+                        "test:charcoal_torch",
+                        torch,
+                        4,
+                        List.of(Ingredient.of(charcoal), Ingredient.of(STICK)),
+                        Station.INVENTORY));
+        WorldFacts facts = worldWith(Set.of(), Map.of(STONE, 8), true)
+                .withToolBlocks(Map.of(STONE_PICKAXE, 250))
+                .withFuelBurnTicks(Map.of(OAK_LOG, 300));
+        ObtainPlan plan = ObtainPlanner.plan(
+                RAW_IRON, 3, Map.of(STONE_PICKAXE, 2, OAK_LOG, 4), recipes, FakeSourceBook.vanillaLike(), facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        int mineStone = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Mine mine && mine.block().equals(STONE));
+        int craftFurnace = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft craft && craft.item().equals(FURNACE));
+        int makeCharcoal = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Smelt smelt && smelt.output().equals(charcoal));
+        int makeTorches = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft craft && craft.item().equals(torch));
+        int explore = indexOf(plan, step -> step instanceof ObtainStep.Explore);
+        assertTrue(
+                mineStone >= 0
+                        && craftFurnace > mineStone
+                        && makeCharcoal > craftFurnace
+                        && makeTorches > makeCharcoal
+                        && explore > makeTorches,
+                plan.steps().toString());
+        assertEquals(4, craftCount(plan, torch), plan.steps().toString());
+
+        ObtainPlan noLocalFuel =
+                ObtainPlanner.plan(RAW_IRON, 3, Map.of(STONE_PICKAXE, 2), recipes, FakeSourceBook.vanillaLike(), facts);
+        assertTrue(noLocalFuel.ok(), noLocalFuel.missing().toString());
+        assertTrue(
+                noLocalFuel.steps().getFirst() instanceof ObtainStep.Explore,
+                noLocalFuel.steps().toString());
+    }
+
+    @Test
+    void makesTorchesFromCarriedCoalAndSticksBeforeTheDescent() {
+        String torch = "minecraft:torch";
+        var recipes = book().add(new Recipe(
+                torch, torch, 4, List.of(Ingredient.of("minecraft:coal"), Ingredient.of(STICK)), Station.INVENTORY));
+        var sources = FakeSourceBook.vanillaLike();
+        WorldFacts facts = world(Map.of(), true);
+        Map<String, Integer> bag = Map.of(STONE_PICKAXE, 2, "minecraft:coal", 1, STICK, 1);
+
+        ObtainPlan plan = ObtainPlanner.plan(RAW_IRON, 3, bag, recipes, sources, facts);
+
+        assertTrue(plan.ok(), plan.missing().toString());
+        int light = indexOf(
+                plan,
+                step -> step instanceof ObtainStep.Craft craft && craft.item().equals(torch));
+        assertEquals(0, light, plan.steps().toString());
+        assertTrue(
+                indexOf(plan, step -> step instanceof ObtainStep.Explore) > light,
+                plan.steps().toString());
+    }
+
+    @Test
+    void deepSearchSkipsWeaponPreparationWithoutLocalMaterialsOrWithAUsableWeapon() {
+        String sword = "minecraft:stone_sword";
+        String axe = "minecraft:iron_axe";
+        var recipes = book().add(new Recipe(
+                sword,
+                sword,
+                1,
+                List.of(Ingredient.of(COBBLESTONE), Ingredient.of(COBBLESTONE), Ingredient.of(STICK)),
+                Station.CRAFTING_TABLE));
+        var sources = FakeSourceBook.vanillaLike()
+                .tool(new ToolNeed(ToolKind.SWORD, Tier.STONE), sword)
+                .toolOf(axe, new ToolNeed(ToolKind.AXE, Tier.IRON));
+        List<ObtainPlan> plans = List.of(
+                ObtainPlanner.plan(RAW_IRON, 3, Map.of(STONE_PICKAXE, 2), recipes, sources, world(Map.of(), true)),
+                ObtainPlanner.plan(
+                        RAW_IRON,
+                        3,
+                        Map.of(STONE_PICKAXE, 2, sword, 1, COBBLESTONE, 2, STICK, 1),
+                        recipes,
+                        sources,
+                        world(Map.of(), true).withToolBlocks(Map.of(sword, 12))),
+                ObtainPlanner.plan(
+                        RAW_IRON,
+                        3,
+                        Map.of(STONE_PICKAXE, 2, axe, 1, COBBLESTONE, 2, STICK, 1),
+                        recipes,
+                        sources,
+                        world(Map.of(), true).withToolBlocks(Map.of(axe, 12))));
+        for (ObtainPlan plan : plans) {
+            assertTrue(plan.ok(), plan.missing().toString());
+            assertEquals(0, craftCount(plan, sword), plan.steps().toString());
+            assertTrue(
+                    plan.steps().get(0) instanceof ObtainStep.Explore,
+                    plan.steps().toString());
+        }
+    }
+
+    @Test
+    void searchesForBothIronOreVariantsThroughOneResource() {
+        var tool = new ToolNeed(ToolKind.PICKAXE, Tier.STONE);
+        String deepslateOre = "minecraft:deepslate_iron_ore";
+        var sources = FakeSourceBook.vanillaLike().add(RAW_IRON, new Source.Mine(deepslateOre, tool, 1, false, 16));
+        Map<String, Integer> inventory = Map.of(STONE_PICKAXE, 2);
+        WorldFacts facts = world(Map.of(), true).withToolBlocks(Map.of(STONE_PICKAXE, 252));
+
+        ObtainPlan unknown = ObtainPlanner.plan(RAW_IRON, 3, inventory, book(), sources, facts);
+
+        assertTrue(unknown.ok(), unknown.missing().toString());
+        assertEquals(
+                List.of(new ObtainStep.Explore(RAW_IRON, true, 16)),
+                unknown.steps().stream()
+                        .filter(ObtainStep.Explore.class::isInstance)
+                        .toList());
+
+        for (String observedOre : List.of(IRON_ORE, deepslateOre)) {
+            WorldFacts observed = world(Map.of(observedOre, 1), true)
+                    .withToolBlocks(Map.of(STONE_PICKAXE, 252))
+                    .withNearestBlockDistance(Map.of(observedOre, 26.0));
+
+            ObtainPlan plan = ObtainPlanner.plan(RAW_IRON, 3, inventory, book(), sources, observed);
+
+            assertTrue(plan.ok(), plan.missing().toString());
+            assertEquals(new ObtainStep.Mine(observedOre, 1, tool), plan.steps().getFirst());
+            assertEquals(
+                    List.of(new ObtainStep.Explore(RAW_IRON, true, 16)),
+                    plan.steps().stream()
+                            .filter(ObtainStep.Explore.class::isInstance)
+                            .toList());
+        }
+    }
+
+    @Test
+    void nearbyIronNeedsOnlyEnoughDurabilityToBreakTheBlocks() {
+        WorldFacts facts = world(Map.of(IRON_ORE, 3), true).withToolBlocks(Map.of(STONE_PICKAXE, 3));
+        ObtainPlan plan = plan(RAW_IRON, 3, Map.of(STONE_PICKAXE, 1), facts);
+        assertTrue(plan.ok(), plan.missing().toString());
+        assertEquals(
+                List.of(new ObtainStep.Mine(IRON_ORE, 3, new ToolNeed(ToolKind.PICKAXE, Tier.STONE))), plan.steps());
+    }
+
+    @Test
     void exploreOffMeansMissing() {
         ObtainPlan plan = plan(RAW_IRON, 1, Map.of(STONE_PICKAXE, 1), world(Map.of(STONE, 8), false));
         assertFalse(plan.ok());
@@ -1612,21 +1816,21 @@ class ObtainPlannerTest {
         int withReserve = blocks + ToolCharge.APPROACH_RESERVE;
 
         ObtainPlan enough = plan(
-                RAW_IRON,
+                COBBLESTONE,
                 blocks,
-                Map.of(STONE_PICKAXE, 1),
-                world(Map.of(), true).withToolBlocks(Map.of(STONE_PICKAXE, withReserve)));
+                Map.of(WOODEN_PICKAXE, 1),
+                world(Map.of(), true).withToolBlocks(Map.of(WOODEN_PICKAXE, withReserve)));
         assertTrue(enough.ok(), enough.missing().toString());
-        assertEquals(0, craftCount(enough, STONE_PICKAXE), enough.steps().toString());
+        assertEquals(0, craftCount(enough, WOODEN_PICKAXE), enough.steps().toString());
 
         ObtainPlan shortByOne = plan(
-                RAW_IRON,
+                COBBLESTONE,
                 blocks,
-                Map.of(STONE_PICKAXE, 1),
-                world(Map.of(), true).withToolBlocks(Map.of(STONE_PICKAXE, withReserve - 1)));
+                Map.of(WOODEN_PICKAXE, 1),
+                world(Map.of(), true).withToolBlocks(Map.of(WOODEN_PICKAXE, withReserve - 1)));
         assertTrue(shortByOne.ok(), shortByOne.missing().toString());
         assertTrue(
-                craftCount(shortByOne, STONE_PICKAXE) > 0,
+                craftCount(shortByOne, WOODEN_PICKAXE) > 0,
                 "the reserve is part of the tool need: " + shortByOne.steps());
     }
 

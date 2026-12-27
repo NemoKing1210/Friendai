@@ -10,14 +10,19 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 /** Finds where a block can be placed, and why a position cannot take one. Text is English, LLM-facing. */
 public final class PlaceSpot {
     public record Spot(BlockPos pos, BlockPos against, Direction face) {}
+
+    private static final int STATION_GROUND_LOOKDOWN = 6;
 
     private static final Direction[] NEIGHBOURS = {
         Direction.DOWN, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, Direction.UP
@@ -27,6 +32,10 @@ public final class PlaceSpot {
 
     /** Why a position cannot take a block, or empty if it can. */
     public static Optional<String> problem(ServerLevel level, BlockPos pos, Entity companion) {
+        return problem(level, pos, false);
+    }
+
+    private static Optional<String> problem(ServerLevel level, BlockPos pos, boolean station) {
         if (pos.getY() < level.getMinY() || pos.getY() > level.getMaxY()) {
             return Optional.of("y is outside the world");
         }
@@ -34,7 +43,7 @@ public final class PlaceSpot {
             return Optional.of(coords(pos) + " is in a chunk that is not loaded");
         }
         BlockState state = level.getBlockState(pos);
-        if (!state.canBeReplaced()) {
+        if (!state.canBeReplaced() && !(station && stationCover(state))) {
             return Optional.of(coords(pos) + " is occupied by " + BuiltInRegistries.BLOCK.getKey(state.getBlock()));
         }
         List<Entity> standing =
@@ -43,6 +52,12 @@ public final class PlaceSpot {
             return Optional.of("something is standing at " + coords(pos));
         }
         return Optional.empty();
+    }
+
+    /** A dry layer above the station's support which can be cleared before placing the station. */
+    public static boolean stationCover(BlockState state) {
+        return state.getFluidState().isEmpty()
+                && (state.is(BlockTags.LEAVES) || (state.is(Blocks.SNOW) && state.getValue(SnowLayerBlock.LAYERS) > 1));
     }
 
     /** A clickable neighbour face for pos: solid face below first, then the four sides, then above. */
@@ -84,9 +99,8 @@ public final class PlaceSpot {
     }
 
     /**
-     * A spot for a station the companion has to place: the cells around its feet first, then, when those offer none,
-     * the rim of the hole above. A companion that mined a few blocks down has no free cell at its own level — the
-     * tunnel it dug is one wide — while the ground it came from is right above its head and it can walk back up.
+     * A spot for a station the companion has to place: cells around its feet first, then the rim of a hole above
+     * or the ground below a canopy. The caller still has to walk into placement reach.
      */
     public static Optional<Spot> nearForStation(ServerLevel level, CompanionEntity companion, int radius) {
         return nearForStation(level, companion, radius, pos -> false);
@@ -102,7 +116,9 @@ public final class PlaceSpot {
         Optional<Spot> atFeet = scan(level, companion, radius, -1, 1, false, skip);
         if (atFeet.isPresent()) return atFeet;
         Optional<Spot> compact = scan(level, companion, radius, -1, 1, true, skip);
-        return compact.isPresent() ? compact : scan(level, companion, radius, 2, radius, true, skip);
+        if (compact.isPresent()) return compact;
+        Optional<Spot> above = scan(level, companion, radius, 2, radius, true, skip);
+        return above.isPresent() ? above : scan(level, companion, radius, -STATION_GROUND_LOOKDOWN, -2, true, skip);
     }
 
     private static Optional<Spot> scan(
@@ -147,7 +163,7 @@ public final class PlaceSpot {
                     if (!level.getBlockState(pos.below()).isFaceSturdy(level, pos.below(), Direction.UP)) {
                         continue;
                     }
-                    if (problem(level, pos, companion).isPresent()) {
+                    if (problem(level, pos, station).isPresent()) {
                         continue;
                     }
                     spotAt(level, pos).ifPresent(candidates::add);

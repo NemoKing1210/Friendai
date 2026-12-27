@@ -30,6 +30,8 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -61,6 +63,15 @@ public class CookingTests {
 
     @GameTest(maxTicks = 400)
     public void smeltingPlacesFurnaceAboveACraftingTable(GameTestHelper h) {
+        smeltAboveATable(h, Blocks.AIR.defaultBlockState());
+    }
+
+    @GameTest(maxTicks = 400)
+    public void smeltingPlacesFurnaceAfterClearingLeaves(GameTestHelper h) {
+        smeltAboveATable(h, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+    }
+
+    private static void smeltAboveATable(GameTestHelper h, BlockState cover) {
         int y = 311;
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
@@ -72,13 +83,14 @@ public class CookingTests {
         h.setBlock(2, y, 2, Blocks.STONE);
         h.setBlock(3, y, 2, Blocks.STONE);
         h.setBlock(3, y + 1, 2, Blocks.CRAFTING_TABLE);
+        h.setBlock(3, y + 2, 2, cover);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2, y + 1, 2);
         c.inventory().addItem(new ItemStack(Items.RAW_GOLD, 1));
         c.inventory().addItem(new ItemStack(Items.COAL, 1));
         c.inventory().addItem(new ItemStack(Items.FURNACE, 1));
         Result result = new Result();
         ExecutionCoordinator runner = smelt(c, result, "minecraft:raw_gold", 1, Station.FURNACE, null, true, 60);
-        h.succeedWhen(() -> {
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "not finished: " + result.status + " " + result.summary);
             h.assertValueEqual(c.inventory().countItem(Items.GOLD_INGOT), 1, "gold ingot smelted");

@@ -37,6 +37,8 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
 
 public class CraftingTests {
     private static final class Result implements TaskEventSink {
@@ -609,8 +611,22 @@ public class CraftingTests {
 
     @GameTest(maxTicks = 800)
     public void placesATableBesideItUnderTheCanopy(GameTestHelper h) {
+        craftThroughStationCover(h, Blocks.SHORT_GRASS.defaultBlockState());
+    }
+
+    @GameTest(maxTicks = 800)
+    public void placesATableAfterClearingLeavesFromItsCell(GameTestHelper h) {
+        craftThroughStationCover(h, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+    }
+
+    @GameTest(maxTicks = 800)
+    public void placesATableAfterClearingSnowFromItsCell(GameTestHelper h) {
+        craftThroughStationCover(h, Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, 3));
+    }
+
+    private static void craftThroughStationCover(GameTestHelper h, BlockState cover) {
         deck(h, 16, CANOPY_DECK);
-        // Only an adjacent cell is available. Grass is replaceable; leaves above a table do not block a craft.
+        // Only an adjacent cell can hold the table, and the canopy surrounding it must stay in place.
         var canopy = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
         for (int x = 3; x <= 11; x++) {
             for (int z = 3; z <= 11; z++) {
@@ -621,7 +637,7 @@ public class CraftingTests {
         h.setBlock(7, CANOPY_DECK + 1, 7, Blocks.AIR);
         h.setBlock(7, CANOPY_DECK + 2, 7, Blocks.AIR);
         h.setBlock(8, CANOPY_DECK, 7, Blocks.GRASS_BLOCK);
-        h.setBlock(8, CANOPY_DECK + 1, 7, Blocks.SHORT_GRASS);
+        h.setBlock(8, CANOPY_DECK + 1, 7, cover);
         BlockPos aboveSlot = new BlockPos(8, CANOPY_DECK + 2, 7);
         h.assertTrue(h.getBlockState(aboveSlot).is(Blocks.OAK_LEAVES), "missing canopy in the fixture");
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 7.33f, CANOPY_DECK + 1, 7.5f);
@@ -631,13 +647,13 @@ public class CraftingTests {
         Result result = new Result();
         ExecutionCoordinator runner = craft(c, result, "minecraft:wooden_pickaxe", 1, StationPolicy.KEEP);
 
-        h.succeedWhen(() -> {
+        TaskTrace.of(h, runner, c).succeedWhen(() -> {
             runner.tick();
             h.assertTrue(result.status == TaskStatus.SUCCESS, "canopy craft failed: " + result.summary);
             h.assertValueEqual(1, c.inventory().countItem(Items.WOODEN_PICKAXE), "pickaxes");
             h.assertTrue(
                     h.getBlockState(new BlockPos(8, CANOPY_DECK + 1, 7)).is(Blocks.CRAFTING_TABLE),
-                    "the adjacent free spot should hold the table");
+                    "the adjacent free spot should hold the table: " + result.summary);
             h.assertTrue(
                     h.getBlockState(new BlockPos(9, CANOPY_DECK + 2, 7)).is(Blocks.OAK_LEAVES),
                     "placing the station should not require clearing the surrounding canopy");

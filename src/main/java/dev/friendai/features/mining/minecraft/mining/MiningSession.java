@@ -26,6 +26,7 @@ import dev.friendai.foundation.spatial.PathingConfig;
 import dev.friendai.foundation.spatial.Pos;
 import dev.friendai.foundation.spatial.SearchOptions;
 import dev.friendai.foundation.spatial.SearchResult;
+import dev.friendai.foundation.spatial.Standable;
 import dev.friendai.foundation.text.UserMessage;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.autonomy.PlaceGuard;
@@ -74,6 +75,8 @@ public final class MiningSession {
         EXPLORE
     }
 
+    private record RefusedEdge(Node from, Node to, Move move) {}
+
     /** How many planned steps one search may commit to; a search per block would leave the companion standing still. */
     private static final int MAX_CHAIN = 8;
 
@@ -94,6 +97,7 @@ public final class MiningSession {
     private final Set<Pos> supports = new HashSet<>();
     private final Set<Pos> excludedTargets = new HashSet<>();
     private final Set<Node> excludedStances = new HashSet<>();
+    private final Set<RefusedEdge> refusedTargetEdges = new HashSet<>();
     private final Set<Node> refusedExplorationSteps = new HashSet<>();
     /** Verified path from the last safe anchor to the companion's current exploration stance. */
     private final List<Node> verifiedReturnRoute = new ArrayList<>();
@@ -127,7 +131,11 @@ public final class MiningSession {
     /** Consecutive route-walk failures since the last broken block, bounding retries across candidates. */
     private int walkFailures;
 
+    private PathExecutor.Failure lastWalkFailure;
+    private Node walkFailureStance;
+
     private int airborneTicks;
+    private int unsupportedAnchorTicks;
     private boolean mustRelocateFromSupport;
     private boolean closeApproach;
     private PathSearch search;
@@ -238,6 +246,7 @@ public final class MiningSession {
         this.exploration = null;
         this.excludedTargets.clear();
         this.excludedStances.clear();
+        this.refusedTargetEdges.clear();
         this.walkFailures = 0;
         this.refusedExplorationSteps.clear();
         this.explorationRetryFrom = null;
@@ -365,7 +374,8 @@ public final class MiningSession {
                 + " ex=" + excludedTargets.size() + "/" + excludedStances.size()
                 + " feet=" + cell(at)
                 + " head=" + cell(at.above())
-                + " below=" + cell(at.below());
+                + " below=" + cell(at.below())
+                + walkFailureDetail();
     }
 
     private static String shortKey(String key) {
@@ -392,7 +402,9 @@ public final class MiningSession {
                     ? "refused-" + shortKey(primaryFailure == null ? "" : primaryFailure.key())
                     : diagnostic;
         }
-        return detailText(why, target == null ? "" : coords(target), targets.size(), excludedTargets.size());
+        String detail = detailText(why, target == null ? "" : coords(target), targets.size(), excludedTargets.size())
+                + walkFailureDetail();
+        return detail.length() > MAX_FAILURE_DETAIL ? detail.substring(0, MAX_FAILURE_DETAIL) : detail;
     }
 
     /** The bounded sentence itself, kept separate so its wording and its bound are testable without a world. */
@@ -719,14 +731,35 @@ public final class MiningSession {
     private State tickExplore(TaskContext context) {
         String currentDimension = context.level().dimension().identifier().toString();
         if (explorationDimension == null) explorationDimension = currentDimension;
-        if (verifiedReturnRoute.isEmpty()) verifiedReturnRoute.add(node());
+        Node current = node();
+        if (verifiedReturnRoute.isEmpty()) {
+            CellView view = ExcavationGuard.planningView(context, context.pathingConfig(), protectBuilds);
+            if (!Standable.at(view, current) && !(companion.body().crawling() && Standable.crawlable(view, current))) {
+                if (++unsupportedAnchorTicks > MAX_AIRBORNE_TICKS) {
+                    diagnostic = "return-anchor-unsupported";
+                    returnLeg = nodeText(current);
+                    return fail(context, UserMessage.of("friendai.mining.unreachable"));
+                }
+                setPhase("settle");
+                return State.WORKING;
+            }
+            unsupportedAnchorTicks = 0;
+            verifiedReturnRoute.add(current);
+        } else if (!verifiedReturnRoute.getLast().equals(current) && !rejoinReturnRoute(context, current)) {
+            diagnostic = "return-route-stale-chain";
+            returnRefusal = ReturnAssessment.Refusal.STALE.name();
+            returnLeg = nodeText(current) + "->" + nodeText(verifiedReturnRoute.getLast());
+            return retryPlan(context, "friendai.mining.unreachable");
+        }
+        if (exploration != null && !current.equals(explorationRetryFrom)) {
+            exploration = null;
+        }
         MiningRefusal.PlaceProtected protectedExplore = exploreBoundsPlaceRefusal(context);
         if (protectedExplore != null) {
             diagnostic = "refused-place_protected";
             return retryPlan(context, ownerMessage(protectedExplore), true, true);
         }
         if (exploration == null) {
-            Node current = node();
             if (!current.equals(explorationRetryFrom)) {
                 refusedExplorationSteps.clear();
                 explorationRetryFrom = current;
@@ -740,6 +773,7 @@ public final class MiningSession {
                     bounds,
                     supports,
                     refusedExplorationSteps,
+                    verifiedReturnRoute,
                     CostModel.DEFAULTS,
                     context.pathingConfig().maxNodes());
         }
@@ -785,6 +819,8 @@ public final class MiningSession {
             return State.WORKING;
         }
         if (state == PathExecutor.State.FAILED) {
+            lastWalkFailure = executor.failure();
+            walkFailureStance = node();
             brokenBlocks += executor.brokenBlocks();
             rememberWalked(executor.stepIndex());
             rememberReturnRoute(executor.stepIndex());
@@ -796,6 +832,10 @@ public final class MiningSession {
                 }
             }
             if (mode == Mode.TARGETS) {
+                if (lastWalkFailure != null && lastWalkFailure.step() != null) {
+                    PathStep failed = lastWalkFailure.step();
+                    refusedTargetEdges.add(new RefusedEdge(failed.from(), failed.to(), failed.move()));
+                }
                 // The route to this target failed: exclude it, or at least the stance it aimed for, so the next
                 // plan tries another remaining candidate instead of walking the same way three times.
                 Pos attempted = walkingTarget;
@@ -858,6 +898,34 @@ public final class MiningSession {
         search = null;
         exploration = null;
         return State.WORKING;
+    }
+
+    /**
+     * Combat or momentum can leave the body on a different stance between chains. Keep the original anchor and resume
+     * only from an already walked stance or one with a verified, unobstructed step back to a breadcrumb.
+     */
+    private boolean rejoinReturnRoute(TaskContext context, Node current) {
+        int visited = verifiedReturnRoute.lastIndexOf(current);
+        if (visited >= 0) {
+            verifiedReturnRoute.subList(visited + 1, verifiedReturnRoute.size()).clear();
+            return true;
+        }
+        CellView view = ExcavationGuard.planningView(context, context.pathingConfig(), protectBuilds);
+        for (int i = verifiedReturnRoute.size() - 1; i >= 0; i--) {
+            Node previous = verifiedReturnRoute.get(i);
+            if (Math.abs(current.x() - previous.x()) + Math.abs(current.z() - previous.z()) > 1
+                    || Math.abs(current.y() - previous.y()) > 1) {
+                continue;
+            }
+            ReturnAssessment.Leg back = probeInverse(view, current, previous);
+            if (back.loaded() && back.verified() && back.supports() == 0) {
+                verifiedReturnRoute.subList(i + 1, verifiedReturnRoute.size()).clear();
+                verifiedReturnRoute.add(current);
+                rememberSupport(current);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Checks every inverse edge in the current excavation route against the live, loaded terrain. */
@@ -961,8 +1029,11 @@ public final class MiningSession {
 
     private static String legText(ReturnAssessment.Leg leg) {
         if (leg == null) return "none";
-        return leg.from().x() + "," + leg.from().y() + "," + leg.from().z() + "->"
-                + leg.to().x() + "," + leg.to().y() + "," + leg.to().z();
+        return nodeText(leg.from()) + "->" + nodeText(leg.to());
+    }
+
+    private static String nodeText(Node node) {
+        return node.x() + "," + node.y() + "," + node.z();
     }
 
     private ReturnAssessment.Leg probeInverse(CellView view, Node from, Node to) {
@@ -1389,9 +1460,7 @@ public final class MiningSession {
                 candidates.add(plain);
             }
         }
-        boolean allowWater = companion.canBreatheUnderwater()
-                || companion.hasEffect(net.minecraft.world.effect.MobEffects.WATER_BREATHING)
-                || companion.getAirSupply() > 80;
+        boolean allowWater = ExcavationGuard.hasBreathForWater(companion);
         goal = new MiningGoal(
                 candidates,
                 closeApproach ? 1.5 : Approach.REACH,
@@ -1404,6 +1473,10 @@ public final class MiningSession {
                 allowWater);
         MiningPathPolicy miningPolicy = new MiningPathPolicy(view, bounds, supports, CostModel.DEFAULTS, allowWater);
         PathPolicy policy = (freshView, step) -> {
+            if (!refusedTargetEdges.isEmpty()
+                    && refusedTargetEdges.contains(new RefusedEdge(step.from(), step.to(), step.move()))) {
+                return java.util.Optional.empty();
+            }
             // A body standing on one of its targets has to leave that cell before it can be mined, and the move
             // generator never offers a step that breaks the block under the feet. Refusing every dig from the first
             // stance instead walls the companion into a stone layer: it may neither walk out nor open the neighbour
@@ -1527,8 +1600,7 @@ public final class MiningSession {
             facts.put("candidates", Integer.toString(targets.size()));
             facts.put("ticks", Integer.toString(ticks));
             facts.put("walkFailures", Integer.toString(walkFailures));
-            if (!returnRefusal.isEmpty()) facts.put("returnRefusal", returnRefusal);
-            if (!returnLeg.isEmpty()) facts.put("returnLeg", returnLeg);
+            addRouteFailureDetails(facts);
             context.decision(LogEvents.RESOURCE_DECISION, "diagnostic", facts);
         }
         if (countsNoProgress) noProgressPlans++;
@@ -1596,18 +1668,59 @@ public final class MiningSession {
                 ticks,
                 maxTicks,
                 budget);
+        addRouteFailureDetails(facts);
         context.decision(LogEvents.RESOURCE_DECISION, "mining_failed", facts);
-        FriendaiMod.LOGGER.warn(exhaustionWarning(
-                companion.getName().getString(),
-                reason.key(),
-                diagnostic,
-                targetText,
-                targets.size(),
-                broken,
-                maxBlocks,
-                ticks,
-                maxTicks,
-                budget));
+        FriendaiMod.LOGGER.warn(
+                "{}{}{}",
+                exhaustionWarning(
+                        companion.getName().getString(),
+                        reason.key(),
+                        diagnostic,
+                        targetText,
+                        targets.size(),
+                        broken,
+                        maxBlocks,
+                        ticks,
+                        maxTicks,
+                        budget),
+                walkFailureDetail(),
+                returnLeg.isEmpty() ? "" : " (return leg " + returnLeg + ")");
+    }
+
+    private void addRouteFailureDetails(Map<String, String> facts) {
+        if (!returnRefusal.isEmpty()) facts.put("returnRefusal", returnRefusal);
+        if (!returnLeg.isEmpty()) facts.put("returnLeg", returnLeg);
+        if (!diagnostic.equals("walk-failed") || lastWalkFailure == null) return;
+        facts.put("walkCause", walkCause(lastWalkFailure));
+        facts.put("walkAt", nodeText(walkFailureStance));
+        if (lastWalkFailure.step() != null) {
+            facts.put("walkLeg", walkLeg(lastWalkFailure.step()));
+        }
+        if (lastWalkFailure.cell() != null) {
+            facts.put("walkCell", positionText(lastWalkFailure.cell()));
+        }
+    }
+
+    private String walkFailureDetail() {
+        if (!diagnostic.equals("walk-failed") || lastWalkFailure == null) return "";
+        return " (walk cause=" + walkCause(lastWalkFailure)
+                + ", stance=" + nodeText(walkFailureStance)
+                + (lastWalkFailure.step() == null ? "" : ", " + walkLeg(lastWalkFailure.step()))
+                + (lastWalkFailure.cell() == null ? "" : ", cell=" + positionText(lastWalkFailure.cell()))
+                + ")";
+    }
+
+    private static String walkCause(PathExecutor.Failure failure) {
+        return failure.detail().isEmpty() ? failure.reason() : failure.reason() + " (" + failure.detail() + ")";
+    }
+
+    private static String positionText(Pos pos) {
+        return pos.x() + "," + pos.y() + "," + pos.z();
+    }
+
+    private static String walkLeg(PathStep step) {
+        return step.move().name().toLowerCase(java.util.Locale.ROOT) + " " + nodeText(step.from()) + "->"
+                + nodeText(step.to());
     }
 
     /** The block this session was working on, or the depth it was exploring when no single target is active. */
@@ -1683,7 +1796,7 @@ public final class MiningSession {
     }
 
     private ExcavationGuard guard(TaskContext context) {
-        return new ExcavationGuard(bounds, supports, protectBuilds);
+        return new ExcavationGuard(bounds, supports, protectBuilds, mode == Mode.TARGETS);
     }
 
     private Node node() {

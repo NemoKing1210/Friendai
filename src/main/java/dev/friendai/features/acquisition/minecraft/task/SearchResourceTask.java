@@ -40,6 +40,9 @@ import org.jetbrains.annotations.Nullable;
 /** Caller-scoped search for one target kind; the engine is shared, only the target data differs. */
 public final class SearchResourceTask implements Task {
     public static final String TYPE = "search_resource";
+    /** The search work budget can expire away from home; retain a bounded window for the return and cleanup. */
+    private static final int RETURN_WAIT_TICKS = 1_200;
+
     private final TargetKind fixedTarget;
     private final String resource;
     private final String requestedStrategy;
@@ -59,6 +62,8 @@ public final class SearchResourceTask implements Task {
     private Task eating;
 
     private SearchSession session;
+    private int activeWaitTicks;
+    private int admittedWaitLimit;
     private TargetKind target;
     private SearchHint hint;
     private EscortPolicy escort;
@@ -222,7 +227,7 @@ public final class SearchResourceTask implements Task {
         boolean automatic = strategyName.equalsIgnoreCase("auto");
         ResourceSearchProfile.Strategy strategy;
         if (target instanceof TargetKind.BlockFamily && automatic) {
-            strategy = profile.autoStrategy(context.companion().blockPosition().getY());
+            strategy = automaticStrategy(context, profile);
         } else if (target instanceof TargetKind.BlockFamily) {
             try {
                 strategy = ResourceSearchProfile.Strategy.valueOf(strategyName.toUpperCase(Locale.ROOT));
@@ -323,7 +328,7 @@ public final class SearchResourceTask implements Task {
         }
         boolean shallow = profile.shallowStone();
         ResourceSearchProfile.Strategy strategy = target instanceof TargetKind.BlockFamily
-                ? chooseStrategy(profile, context.companion().blockPosition().getY())
+                ? chooseStrategy(context, profile)
                 : ResourceSearchProfile.Strategy.SURFACE;
         if (!profile.allows(dimension, strategy)) {
             summary = "unsupported search strategy " + strategy.name().toLowerCase(Locale.ROOT) + " for "
@@ -421,6 +426,10 @@ public final class SearchResourceTask implements Task {
             radius = capped;
         }
         caveEntranceUsed = caveEntrance;
+        SearchSession.Snapshot admitted = session.snapshot();
+        int remainingWork = Math.toIntExact(Math.max(0, admitted.limits().ticks() - admitted.spentTicks()));
+        admittedWaitLimit = remainingWork + RETURN_WAIT_TICKS;
+        activeWaitTicks = 0;
         driver = new ResourceSearchDriver(
                 session,
                 target,
@@ -463,6 +472,7 @@ public final class SearchResourceTask implements Task {
     @Override
     public TaskStatus tick(TaskContext context) {
         if (driver == null || session == null) return TaskStatus.FAILED;
+        activeWaitTicks++;
         ServerPlayer owner = context.level().getServer().getPlayerList().getPlayer(ownerId);
         boolean ownerOnline = owner != null;
         boolean autonomous = context.autonomous();
@@ -571,6 +581,16 @@ public final class SearchResourceTask implements Task {
             remember(structure, context);
         }
         return status;
+    }
+
+    @Override
+    public int waitingTicks() {
+        return admittedWaitLimit > 0 ? activeWaitTicks : -1;
+    }
+
+    @Override
+    public int waitingLimitTicks() {
+        return admittedWaitLimit;
     }
 
     @Override
@@ -897,7 +917,7 @@ public final class SearchResourceTask implements Task {
                 Set.of(ResourceSearchProfile.Strategy.SURFACE));
     }
 
-    private ResourceSearchProfile.Strategy chooseStrategy(ResourceSearchProfile profile, int bodyY) {
+    private ResourceSearchProfile.Strategy chooseStrategy(TaskContext context, ResourceSearchProfile profile) {
         if (!requestedStrategy.equalsIgnoreCase("auto")) {
             try {
                 return ResourceSearchProfile.Strategy.valueOf(requestedStrategy.toUpperCase(Locale.ROOT));
@@ -905,7 +925,13 @@ public final class SearchResourceTask implements Task {
                 throw new IllegalArgumentException("unknown search strategy: " + requestedStrategy);
             }
         }
-        return profile.autoStrategy(bodyY);
+        return automaticStrategy(context, profile);
+    }
+
+    private static ResourceSearchProfile.Strategy automaticStrategy(
+            TaskContext context, ResourceSearchProfile profile) {
+        var at = context.companion().blockPosition();
+        return profile.autoStrategy(at.getY(), !context.level().canSeeSky(at));
     }
 
     private static Pos position(TaskContext context) {

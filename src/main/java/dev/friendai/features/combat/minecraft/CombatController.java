@@ -40,6 +40,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -72,6 +73,7 @@ import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -121,6 +123,8 @@ public final class CombatController implements EatingController {
     private static final float ARROW_SPEED = 3.0F;
     private static final float ARROW_INACCURACY = 2.0F;
     private static final double CREEPER_FLEE_RADIUS = 5.0;
+    private static final int CREEPER_ESCAPE_RANGE = 5;
+    private static final int CREEPER_ESCAPE_RECHECK_TICKS = 5;
     private static final double LOW_HEALTH_FRACTION = 0.25;
     private static final double RETREAT_THREAT_RADIUS = 8.0;
     private static final double RETREAT_SAFE_RADIUS = 12.0;
@@ -238,6 +242,8 @@ public final class CombatController implements EatingController {
     private int lastThreatHurtTick = Integer.MIN_VALUE;
     private List<LivingEntity> cachedThreats = List.of();
     private int lastCreeperScanTick = Integer.MIN_VALUE;
+    private int nextCreeperEscapeSearch;
+    private Path creeperEscapePath;
     private Creeper cachedSwellingCreeper;
     private int strafeMoveTicks;
     private int strafeSide = 1;
@@ -724,6 +730,11 @@ public final class CombatController implements EatingController {
                 wall.blocks(),
                 wall.bystander()));
         if (action != CreeperPolicy.Action.WALL) creeperWallCleanupAt = 0L;
+        if (!taskDriven
+                && (action == CreeperPolicy.Action.RETREAT || action == CreeperPolicy.Action.MELEE)
+                && tickLocalCreeperRetreat(level, creeper, safeAway, now)) {
+            return true;
+        }
         switch (action) {
             case KITE_SHOOT -> {
                 if (state == State.FIGHTING && target != creeper) {
@@ -788,6 +799,85 @@ public final class CombatController implements EatingController {
             }
         }
         return false;
+    }
+
+    /** A fuse is too short to path to a distant owner when a local escape is available. */
+    private boolean tickLocalCreeperRetreat(ServerLevel level, Creeper creeper, boolean direct, int now) {
+        var navigation = companion.getNavigation();
+        boolean retreating = state == State.RETREATING && retreatFromCreeper;
+        if (retreating && creeperEscapePath == navigation.getPath() && !navigation.isDone()) {
+            return true;
+        }
+        Vec3 foot = companion.position();
+        Vec3 danger = creeper.position();
+        Vec3 next = direct ? awayPoint(foot, danger.x, danger.z, 1.2) : sideStepFromBlast(level, foot, danger);
+        if (next != null) {
+            if (!retreating) {
+                beginRetreat(level, List.of(creeper), true);
+            }
+            navigation.stop();
+            retreatTarget = null;
+            creeperEscapePath = null;
+            return stepToSafe(level, next);
+        }
+        if (now < nextCreeperEscapeSearch) {
+            return false;
+        }
+        nextCreeperEscapeSearch = now + CREEPER_ESCAPE_RECHECK_TICKS;
+        BlockPos feet = companion.blockPosition();
+        Vec3 threat = creeper.position();
+        Set<BlockPos> exits = new LinkedHashSet<>();
+        for (BlockPos candidate : BlockPos.betweenClosed(
+                feet.offset(-CREEPER_ESCAPE_RANGE, -1, -CREEPER_ESCAPE_RANGE),
+                feet.offset(CREEPER_ESCAPE_RANGE, 2, CREEPER_ESCAPE_RANGE))) {
+            if (Vec3.atBottomCenterOf(candidate).distanceToSqr(threat)
+                            <= CreeperPolicy.BLAST_RADIUS * CreeperPolicy.BLAST_RADIUS
+                    || !level.hasChunkAt(candidate)
+                    || !navigation.isStableDestination(candidate)
+                    || !level.noCollision(
+                            companion,
+                            companion
+                                    .getBoundingBox()
+                                    .move(
+                                            candidate.getX() + 0.5 - companion.getX(),
+                                            candidate.getY() - companion.getY(),
+                                            candidate.getZ() + 0.5 - companion.getZ()))) {
+                continue;
+            }
+            exits.add(candidate.immutable());
+        }
+        var path = exits.isEmpty() ? null : navigation.createPath(exits, 0);
+        if (path == null || !path.canReach()) {
+            return false;
+        }
+        // Do not run past the creeper to reach a distant exit on the other side of it.
+        double nearestSafe = Math.min(9.0, companion.distanceToSqr(creeper));
+        for (int i = 1; i < path.getNodeCount(); i++) {
+            if (Vec3.atBottomCenterOf(path.getNodePos(i)).distanceToSqr(threat) + 0.25 < nearestSafe) {
+                return false;
+            }
+        }
+        if (!retreating) {
+            beginRetreat(level, List.of(creeper), true);
+        }
+        creeperEscapePath = path;
+        retreatTarget = Vec3.atBottomCenterOf(path.getTarget());
+        return navigation.moveTo(path, 1.25);
+    }
+
+    /** A supported side step starts the retreat immediately when the straight line ends at a wall. */
+    private @Nullable Vec3 sideStepFromBlast(ServerLevel level, Vec3 foot, Vec3 danger) {
+        Vec3 best = null;
+        double farthest = foot.distanceToSqr(danger) + 0.05;
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            Vec3 next = foot.add(side.getStepX(), 0.0, side.getStepZ());
+            double distance = next.distanceToSqr(danger);
+            if (distance > farthest && safeStep(level, foot.lerp(next, 0.5)) && safeStep(level, next)) {
+                best = next;
+                farthest = distance;
+            }
+        }
+        return best;
     }
 
     /** The wall tactic's facts for the pure policy: whether a usable wall exists, how many blocks, a bystander risk. */
@@ -1242,6 +1332,7 @@ public final class CombatController implements EatingController {
         decision = CombatDecision.none();
         retreatTarget = null;
         retreatFromCreeper = false;
+        creeperEscapePath = null;
         retreatBlocked = false;
         retreatBlocker = "";
         retreatBlockedTicks = 0;

@@ -8,6 +8,7 @@ import dev.friendai.foundation.spatial.CostModel;
 import dev.friendai.foundation.spatial.Node;
 import dev.friendai.foundation.spatial.PathStep;
 import dev.friendai.testutil.GridCellView;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
@@ -39,6 +40,21 @@ class ExplorationPlannerTest {
     }
 
     @Test
+    void descendsInsteadOfFollowingAFlatHeading() {
+        String[] floor = rows(15, 15, '.');
+        for (int z = 2; z <= 7; z++) {
+            floor[z] = replace(floor[z], 7, 'p');
+        }
+        GridCellView view =
+                new GridCellView(layer(15, 15, '#'), String.join("/", floor), layer(15, 15, '.'), layer(15, 15, '.'));
+        Node start = new Node(7, 2, 7);
+        ExplorationPlanner planner = planner(view, start, 1, 0, 5, 20_000);
+
+        assertEquals(ExplorationPlanner.Status.READY, planner.step(Long.MAX_VALUE, System::nanoTime));
+        assertEquals(1, planner.plannedPath().getLast().to().y());
+    }
+
+    @Test
     void tunnelsAtOrBelowHint() {
         ExplorationPlanner planner = planner(openWorld(), START, START.y(), 0, 4, 20_000);
 
@@ -65,6 +81,25 @@ class ExplorationPlannerTest {
 
         assertEquals(ExplorationPlanner.Status.READY, planner.step(Long.MAX_VALUE, System::nanoTime));
         assertTrue(!planner.nextStep().orElseThrow().to().equals(refused));
+    }
+
+    @Test
+    void anOutboundChainDoesNotRevisitEarlierStances() {
+        Node walked = new Node(START.x(), START.y(), START.z() - 2);
+        ExplorationPlanner planner = new ExplorationPlanner(
+                openWorld(),
+                START,
+                START.y(),
+                0,
+                new MiningBounds(START, 5),
+                Set.of(),
+                Set.of(),
+                List.of(walked, START),
+                COSTS,
+                20_000);
+
+        assertEquals(ExplorationPlanner.Status.READY, planner.step(Long.MAX_VALUE, System::nanoTime));
+        assertTrue(planner.plannedPath().stream().noneMatch(step -> step.to().equals(walked)));
     }
 
     @Test

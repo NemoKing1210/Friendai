@@ -106,6 +106,16 @@ class ResourceSearchProfileTest {
     }
 
     @Test
+    void oreSearchAtTheTargetDepthKeepsWorkingUnderground() {
+        var iron = ResourceSearchProfile.builtin("minecraft:raw_iron", "minecraft:overworld");
+        assertEquals(ResourceSearchProfile.Strategy.MINE, iron.autoStrategy(16, true));
+        assertEquals(ResourceSearchProfile.Strategy.SURFACE, iron.autoStrategy(16, false));
+
+        var logs = ResourceSearchProfile.builtin("#minecraft:logs", "minecraft:overworld");
+        assertEquals(ResourceSearchProfile.Strategy.SURFACE, logs.autoStrategy(16, true));
+    }
+
+    @Test
     void aKnownCaveReplacesAMineThePickaxeCannotFinish() {
         var iron = ResourceSearchProfile.builtin("minecraft:raw_iron", "minecraft:overworld");
         assertEquals(

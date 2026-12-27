@@ -45,6 +45,7 @@ public final class ExplorationPlanner {
     private final MiningBounds bounds;
     private final Set<Pos> supports;
     private final Set<Node> refusedDestinations;
+    private final Set<Long> walkedStances;
     private final CostModel costs;
     private final int maxNodes;
     private final ArrayDeque<Branch> pending = new ArrayDeque<>();
@@ -80,6 +81,21 @@ public final class ExplorationPlanner {
             Set<Node> refusedDestinations,
             CostModel costs,
             int maxNodes) {
+        this(view, start, targetY, heading, bounds, supports, refusedDestinations, List.of(), costs, maxNodes);
+    }
+
+    /** Stances already walked this leg cannot become outbound destinations again. */
+    public ExplorationPlanner(
+            CellView view,
+            Node start,
+            int targetY,
+            int heading,
+            MiningBounds bounds,
+            Set<Pos> supports,
+            Set<Node> refusedDestinations,
+            List<Node> walkedRoute,
+            CostModel costs,
+            int maxNodes) {
         if (heading < 0 || heading > 3 || maxNodes < 1) {
             throw new IllegalArgumentException("heading must be 0..3 and maxNodes must be positive");
         }
@@ -90,6 +106,12 @@ public final class ExplorationPlanner {
         this.bounds = bounds;
         this.supports = Set.copyOf(supports);
         this.refusedDestinations = Set.copyOf(refusedDestinations);
+        Set<Long> visited = new HashSet<>();
+        for (Node stance : walkedRoute) {
+            visited.add(stance.pack());
+        }
+        visited.add(start.pack());
+        this.walkedStances = Set.copyOf(visited);
         this.costs = costs;
         this.maxNodes = maxNodes;
     }
@@ -104,7 +126,7 @@ public final class ExplorationPlanner {
             return Status.RUNNING;
         }
         if (pending.isEmpty() && expanded == 0) {
-            pending.add(new Branch(start, Set.of(), Set.of(start.pack()), null, List.of(), -1, 0, 0));
+            pending.add(new Branch(start, Set.of(), walkedStances, null, List.of(), -1, 0, 0));
         }
         while (!pending.isEmpty() && expanded < maxNodes) {
             if (clock.getAsLong() - begin >= budgetNanos) {
@@ -233,14 +255,7 @@ public final class ExplorationPlanner {
         return false;
     }
 
-    /**
-     * Ranks one branch: the heading the caller chose first, then depth, then how cheaply the run gets there.
-     *
-     * <p>The heading used to be a flat discount on the branch's first edge, so a run that started the way the caller
-     * asked and then turned toward open air beside the stone body beat the tunnel through the ore, and the whole run
-     * is walked as one stroke. A staircase dig is an instruction about direction: a run that keeps to the heading is
-     * tried before one that leaves it, and only when no run can keep to it do depth and cost decide.
-     */
+    /** A search above the target follows the descent first. At depth, the heading guides the tunnel. */
     private void consider(Branch branch) {
         double progressCost;
         if (start.y() > targetY) {
@@ -252,13 +267,18 @@ public final class ExplorationPlanner {
             progressCost = -branch.depth() * 100.0;
         }
         boolean followsHeading = branch.steps().stream().allMatch(step -> direction(step) == heading);
-        boolean better = (followsHeading && !bestFollowsHeading)
-                || (followsHeading == bestFollowsHeading
-                        && (progressCost < bestProgress
-                                || (Double.compare(progressCost, bestProgress) == 0
-                                        && (branch.cost() < bestCost
-                                                || (Double.compare(branch.cost(), bestCost) == 0
-                                                        && rank(branch) < bestHeadingRank)))));
+        int progress = Double.compare(progressCost, bestProgress);
+        boolean better;
+        if (start.y() > targetY && progress != 0) {
+            better = progress < 0;
+        } else if (followsHeading != bestFollowsHeading) {
+            better = followsHeading;
+        } else if (progress != 0) {
+            better = progress < 0;
+        } else {
+            better = branch.cost() < bestCost
+                    || (Double.compare(branch.cost(), bestCost) == 0 && rank(branch) < bestHeadingRank);
+        }
         if (better) {
             bestProgress = progressCost;
             bestFollowsHeading = followsHeading;

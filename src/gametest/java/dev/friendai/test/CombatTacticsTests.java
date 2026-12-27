@@ -23,6 +23,44 @@ import net.minecraft.world.level.block.Blocks;
 /** Melee spacing, weapon choice and action-time permission rechecks. */
 public class CombatTacticsTests {
 
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void aSwordArmedCompanionEscapesASwellingCreeperAroundATurn(GameTestHelper h) {
+        GameTestSupport.platform(h, 15);
+        for (int y = 2; y <= 3; y++) {
+            for (int x = 5; x <= 12; x++) {
+                h.setBlock(x, y, 9, Blocks.STONE);
+                if (x > 6) h.setBlock(x, y, 7, Blocks.STONE);
+            }
+            for (int z = 4; z <= 8; z++) {
+                h.setBlock(5, y, z, Blocks.STONE);
+            }
+        }
+        CompanionEntity companion = h.spawn(FriendaiEntities.COMPANION, 6, 2, 8);
+        companion.inventory().addItem(new ItemStack(Items.STONE_SWORD));
+        Creeper creeper = h.spawn(EntityTypes.CREEPER, 6, 2, 6);
+        creeper.setNoAi(true);
+        creeper.ignite();
+        BlockPos start = h.absolutePos(new BlockPos(6, 2, 8));
+        BlockPos side = h.absolutePos(new BlockPos(7, 2, 8)).subtract(start);
+        int[] farthestBeforeBlast = {0};
+
+        h.succeedWhen(() -> {
+            BlockPos foot = companion.blockPosition();
+            if (!creeper.isRemoved()) {
+                BlockPos movement = foot.subtract(start);
+                int alongPassage = movement.getX() * side.getX() + movement.getZ() * side.getZ();
+                farthestBeforeBlast[0] = Math.max(farthestBeforeBlast[0], alongPassage);
+            }
+            h.assertTrue(companion.isAlive(), "The companion died without taking the exit around the turn");
+            h.assertTrue(creeper.isRemoved(), "The fuse has not resolved");
+            h.assertTrue(
+                    farthestBeforeBlast[0] >= 2,
+                    "The companion did not reach the side passage before the blast, farthest lateral distance="
+                            + farthestBeforeBlast[0] + ", final foot=" + foot.subtract(start)
+                            + ", health=" + companion.getHealth());
+        });
+    }
+
     /**
      * In a roofed tunnel with no safe step away and carried blocks, a lit creeper is sealed off behind a two-block
      * wall the companion placed. The creeper cannot reach it, the companion survives, and the wall is its own material.

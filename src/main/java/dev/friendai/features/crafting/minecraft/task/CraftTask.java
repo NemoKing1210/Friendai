@@ -363,6 +363,9 @@ public final class CraftTask implements Task {
 
     private TaskStatus tickApproach(TaskContext c, CraftStep step) {
         Station station = step.recipe().station();
+        if (phase == StationPhase.APPROACH_SPOT && breaker != null) {
+            return placeStation(c, step);
+        }
         Approach.State state = approach.tick(c);
         if (state == Approach.State.MOVING) {
             return TaskStatus.RUNNING;
@@ -486,6 +489,20 @@ public final class CraftTask implements Task {
     private TaskStatus placeStation(TaskContext c, CraftStep step) {
         Station station = step.recipe().station();
         String noun = station.noun();
+        if (breaker != null || PlaceSpot.stationCover(c.level().getBlockState(spot))) {
+            if (breaker == null) {
+                breaker = new BlockBreaker(spot, PlaceSpot::stationCover).withBuildProtection(true);
+            }
+            BlockBreaker.State state = breaker.tick(c);
+            if (state == BlockBreaker.State.WORKING) return TaskStatus.RUNNING;
+            String reason = breaker.reason(state);
+            breaker.stop(c);
+            breaker = null;
+            if (state != BlockBreaker.State.BROKEN && state != BlockBreaker.State.GONE) {
+                return spotRefused(c, "couldn't clear space for a " + noun + ": " + reason);
+            }
+            return TaskStatus.RUNNING;
+        }
         Optional<String> problem = PlaceSpot.problem(c.level(), spot, c.companion());
         if (problem.isPresent()) {
             return spotRefused(c, "couldn't place a " + noun + ": " + problem.get());

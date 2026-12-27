@@ -1597,6 +1597,11 @@ public class PathingTests {
         h.assertTrue(
                 executor.tick(context) == PathExecutor.State.FAILED,
                 "an occupied destination must fail before movement starts");
+        var failure = executor.failure();
+        h.assertTrue(failure != null, "the failed path should carry a cause");
+        h.assertValueEqual(failure.reason(), "destination-foot-blocked", "the live foot block caused the failure");
+        h.assertValueEqual(failure.step(), step, "the failure names the planned transition");
+        h.assertValueEqual(failure.cell(), step.to().pos(), "the failure names the actual blocked cell");
         h.assertFalse(c.pathing(), "a failed step must clear pathing");
         h.succeed();
     }

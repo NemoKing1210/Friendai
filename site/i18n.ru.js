@@ -319,8 +319,11 @@ const RU = {
   "A search candidate is walked to the ground of its own column before anything is measured, so a marker is never left in the air or buried inside a hill and the search looks at the terrain the companion can stand on.":
     "Точка поиска сначала опускается на землю своего столбца, и только потом что-то измеряется: метка больше не висит в воздухе и не прячется внутри холма, а поиск смотрит на рельеф, по которому компаньон действительно может идти.",
   "Depth-aware search": "Поиск с учётом глубины",
-  "A resource whose known depth is far below the companion is dug for, not swept from the surface: asking for iron starts a shaft instead of a stroll around the meadow.":
-    "Ресурс, известная глубина которого намного ниже компаньона, добывается, а не ищется с поверхности: просьба про железо начинает шахту, а не прогулку по лугу.",
+  "When searching for deep ore, the companion favors routes that descend and avoids revisiting stances along the way.":
+    "В поисках глубоко залегающей руды компаньон выбирает путь вниз и старается не возвращаться в уже пройденные точки.",
+  "Deep-search supplies": "Снаряжение для глубокого поиска",
+  "Before digging for unknown deep ore, the companion can make a stone sword and torches from local supplies.":
+    "Перед поиском глубоко залегающей руды компаньон может изготовить каменный меч и факелы из доступных поблизости материалов.",
   "Straight stair": "Прямая лестница",
   "A carved stair keeps the direction it started and never digs out the floor under a step it already left, so the tunnel is straight and the way back stays walkable.":
     "Вырубленная лестница держит выбранное направление и не выкапывает пол под уже пройденной ступенью, поэтому проход остаётся прямым, а путь назад — проходимым.",

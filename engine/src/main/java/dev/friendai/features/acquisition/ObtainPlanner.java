@@ -4,12 +4,15 @@ import dev.friendai.features.crafting.Ingredient;
 import dev.friendai.features.crafting.Recipe;
 import dev.friendai.features.crafting.RecipeBook;
 import dev.friendai.features.crafting.Station;
+import dev.friendai.features.knowledge.search.ExpeditionKitPolicy;
+import dev.friendai.features.knowledge.search.ResourceFamily;
 import dev.friendai.features.trading.TradeBudget;
 import dev.friendai.features.trading.TradeItem;
 import dev.friendai.features.trading.TradePlan;
 import dev.friendai.features.trading.TradePlanner;
 import dev.friendai.features.trading.TradeQuery;
 import dev.friendai.features.trading.TraderRecord;
+import dev.friendai.foundation.item.OreDepths;
 import dev.friendai.foundation.item.Tier;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -172,7 +175,7 @@ public final class ObtainPlanner {
                 sim.groundItems.put(item, amount);
             }
         });
-        Search search = new Search(recipes, sources, world, trading, maxEvaluations, maxCopies);
+        Search search = new Search(recipes, sources, world, trading, maxEvaluations, maxCopies, false);
         Attempt attempt = search.need(target, count, 0, new LinkedHashSet<>(), sim, true, true);
         List<ObtainStep> steps = merge(attempt.steps);
         // A conditional pass has not resolved its source yet, so it claims the whole count its child will replan for;
@@ -386,6 +389,7 @@ public final class ObtainPlanner {
         private final TradingContext trading;
         private final int maxEvaluations;
         private final int maxCopies;
+        private final boolean optionalPreparation;
         private int evaluations;
         private int copies;
         /** Candidate providers actually simulated, one per inventory copy handed to a provider's {@code take}. */
@@ -399,13 +403,15 @@ public final class ObtainPlanner {
                 WorldFacts world,
                 TradingContext trading,
                 int maxEvaluations,
-                int maxCopies) {
+                int maxCopies,
+                boolean optionalPreparation) {
             this.book = book;
             this.sources = sources;
             this.world = world;
             this.trading = trading;
             this.maxEvaluations = maxEvaluations;
             this.maxCopies = maxCopies;
+            this.optionalPreparation = optionalPreparation;
         }
 
         /**
@@ -448,8 +454,10 @@ public final class ObtainPlanner {
             Set<String> nextPath = new LinkedHashSet<>(path);
             nextPath.add(item);
             List<Provider> pool = new ArrayList<>(providers(item, sim, allowExplore));
+            boolean ore = OreDepths.depthFor(item).isPresent();
             while (qty > 0) {
                 Candidate best = null;
+                Candidate knownOre = null;
                 for (Provider provider : pool) {
                     int capacity = Math.min(provider.capacity(sim, qty), qty);
                     if (capacity <= 0) {
@@ -462,11 +470,20 @@ public final class ObtainPlanner {
                     }
                     providers++;
                     Candidate candidate = provider.take(this, copy, capacity, depth, nextPath, emitCraft);
-                    if (candidate != null
-                            && (candidate.supplied() > 0 || candidate.attempt().conditional)
-                            && (best == null || cheaper(candidate, best))) {
+                    if (candidate == null || (candidate.supplied() <= 0 && !candidate.attempt().conditional)) {
+                        continue;
+                    }
+                    if (best == null || cheaper(candidate, best)) {
                         best = candidate;
                     }
+                    if (ore && knownOreSource(provider) && (knownOre == null || cheaper(candidate, knownOre))) {
+                        knownOre = candidate;
+                    }
+                }
+                // A speculative yield is not a reason to leave confirmed ore behind, even if it supplies only
+                // part of this order. A refused local route may still lose to a different source on the next pass.
+                if (knownOre != null && best != null && best.provider() instanceof MineProvider mine && mine.explore) {
+                    best = knownOre;
                 }
                 if (best == null) {
                     total.missing.merge(item, qty, Integer::sum);
@@ -483,6 +500,11 @@ public final class ObtainPlanner {
                 pool.remove(best.provider());
             }
             return total;
+        }
+
+        private static boolean knownOreSource(Provider provider) {
+            return provider instanceof VisitProvider
+                    || (provider instanceof MineProvider mine && !mine.explore && !mine.hinted && mine.failures == 0);
         }
 
         private static boolean cheaper(Candidate candidate, Candidate best) {
@@ -624,7 +646,11 @@ public final class ObtainPlanner {
         /** Mine and visit providers for {@code item}; empty when no mine source is reachable right now. */
         private List<Provider> mineProviders(String item, boolean allowExplore) {
             List<Provider> providers = new ArrayList<>();
-            for (Source source : sources.sourcesOf(item)) {
+            List<Source> itemSources = sources.sourcesOf(item);
+            Set<String> oreFamily =
+                    allowExplore && world.exploreAllowed() ? sharedOreSources(item, itemSources) : Set.of();
+            boolean offeredOreSearch = false;
+            for (Source source : itemSources) {
                 if (!(source instanceof Source.Mine mine)) {
                     continue;
                 }
@@ -632,7 +658,7 @@ public final class ObtainPlanner {
                 // for cobblestone) is known, exploring for the self block only repeats the same ground under a
                 // different name and doubles the work.
                 boolean selfSourceWithAlternative = mine.block().equals(item)
-                        && sources.sourcesOf(item).stream()
+                        && itemSources.stream()
                                 .anyMatch(other -> other instanceof Source.Mine otherMine
                                         && !otherMine.block().equals(mine.block()));
                 // A source that already failed costs more, so another valid recipe member wins the comparison. It is
@@ -666,10 +692,42 @@ public final class ObtainPlanner {
                                     && candidate.blockId().equals(mine.block())
                                     && !world.excludedSiteIds().contains(candidate.siteId())
                                     && !world.verifiedSiteIds().contains(candidate.siteId()));
-                    if (!hasRememberedSite) providers.add(new MineProvider(item, mine, true, failures, allowExplore));
+                    if (!hasRememberedSite) {
+                        if (oreFamily.contains(mine.block())) {
+                            if (!offeredOreSearch) {
+                                providers.add(new MineProvider(
+                                        item,
+                                        mine,
+                                        true,
+                                        world.attemptedSources().getOrDefault(item, 0),
+                                        allowExplore,
+                                        false,
+                                        item));
+                                offeredOreSearch = true;
+                            }
+                        } else {
+                            providers.add(new MineProvider(item, mine, true, failures, allowExplore));
+                        }
+                    }
                 }
             }
             return providers;
+        }
+
+        /** Ore variants that supply one item are one discovery target, but remain distinct extraction sources. */
+        private Set<String> sharedOreSources(String item, List<Source> itemSources) {
+            if (OreDepths.depthFor(item).isEmpty()) return Set.of();
+            Set<String> blocks = new LinkedHashSet<>();
+            for (Source source : itemSources) {
+                if (!(source instanceof Source.Mine mine) || mine.surface() || !explorable(mine)) return Set.of();
+                blocks.add(mine.block());
+            }
+            return blocks.size() > 1
+                            && ResourceFamily.ofBlocks(blocks)
+                                    .filter(item::equals)
+                                    .isPresent()
+                    ? blocks
+                    : Set.of();
         }
 
         private TradeBudget remainingBudget(Sim sim) {
@@ -1058,11 +1116,21 @@ public final class ObtainPlanner {
                             sim.available(id) > 0 || world.containerItems().getOrDefault(id, 0) > 0)
                     .sorted()
                     .forEach(candidates::add);
+            if (optionalPreparation) {
+                // In a small readiness pass, do not spend the fuel budget simulating absent planks before using
+                // a carried log. The first adequate stack is the existing order's first zero-cost candidate.
+                for (String fuel : candidates) {
+                    int count = fuelCount(burn.getOrDefault(fuel, 0), ticks, fallback);
+                    if (sim.available(fuel) >= count) {
+                        sim.take(fuel, count);
+                        return true;
+                    }
+                }
+            }
             Attempt best = null;
             Sim bestSim = null;
             for (String fuel : candidates) {
-                int per = burn.getOrDefault(fuel, 0);
-                int count = per > 0 && ticks > 0 ? Math.max(1, (ticks + per - 1) / per) : fallback;
+                int count = fuelCount(burn.getOrDefault(fuel, 0), ticks, fallback);
                 Sim copy = copyFor(sim);
                 if (copy == null) {
                     break;
@@ -1079,6 +1147,10 @@ public final class ObtainPlanner {
             attempt.merge(best);
             sim.adopt(bestSim);
             return true;
+        }
+
+        private static int fuelCount(int burnTicks, int cookTicks, int fallback) {
+            return burnTicks > 0 && cookTicks > 0 ? Math.max(1, (cookTicks + burnTicks - 1) / burnTicks) : fallback;
         }
 
         private static String firstCarried(Ingredient ingredient, Sim sim) {
@@ -1403,6 +1475,71 @@ public final class ObtainPlanner {
             }
         }
 
+        private static final ToolNeed STONE_SWORD = new ToolNeed(ToolKind.SWORD, Tier.STONE);
+        private static final String TORCH = "minecraft:torch";
+        private static final int TORCH_BATCH = 4;
+        private static final int MAX_DEFENSIVE_PREP_STEPS = 4;
+        private static final int MAX_LIGHTING_PREP_STEPS = 6;
+        private static final int DEFENSIVE_PREP_EVALUATIONS = 48;
+        private static final int DEFENSIVE_PREP_COPIES = 96;
+
+        /** Prepare from local supplies without turning equipment into a second expedition. */
+        private void prepareForDeepSearch(int depth, Set<String> path, Sim sim, Attempt attempt) {
+            if (!hasUsableMeleeWeapon(sim)) {
+                String sword = sources.toolItem(STONE_SWORD).orElseGet(STONE_SWORD::vanillaItem);
+                if (prepareLocalSupply(sword, 1, MAX_DEFENSIVE_PREP_STEPS, depth, path, sim, attempt)) {
+                    sim.toolBlocks.merge(sword, ToolCharge.perTool(STONE_SWORD), Integer::sum);
+                }
+            }
+            if (sim.available(TORCH) == 0) {
+                prepareLocalSupply(TORCH, TORCH_BATCH, MAX_LIGHTING_PREP_STEPS, depth, path, sim, attempt);
+            }
+        }
+
+        private boolean prepareLocalSupply(
+                String item, int count, int maxSteps, int depth, Set<String> path, Sim sim, Attempt attempt) {
+            if (maxEvaluations - evaluations < 2 * DEFENSIVE_PREP_EVALUATIONS
+                    || maxCopies - copies < 2 * DEFENSIVE_PREP_COPIES
+                    || book.producing(item).isEmpty()) {
+                return false;
+            }
+            // Optional preparation gets a small slice of this pass. Its own limit or missing ingredients must
+            // not look like the ore search ran out of work or requires an expedition just to obtain supplies.
+            Sim trial = copyFor(sim);
+            boolean alreadyReserved = !trial.reserved.add(item);
+            Search local =
+                    new Search(book, sources, world, null, DEFENSIVE_PREP_EVALUATIONS, DEFENSIVE_PREP_COPIES, true);
+            Attempt prep = local.need(item, count, depth, path, trial, true, false);
+            evaluations += local.evaluations;
+            copies += local.copies;
+            providers += local.providers;
+            if (local.limited || !prep.ok() || prep.conditional || prep.steps.size() > maxSteps) {
+                return false;
+            }
+            if (!alreadyReserved) {
+                trial.reserved.remove(item);
+            }
+            trial.add(item, count);
+            sim.adopt(trial);
+            attempt.merge(prep);
+            return true;
+        }
+
+        private boolean hasUsableMeleeWeapon(Sim sim) {
+            for (Map.Entry<String, Integer> entry : sim.items.entrySet()) {
+                ToolNeed tool = sources.toolOf(entry.getKey());
+                if (tool.kind() != ToolKind.SWORD
+                        && (tool.kind() != ToolKind.AXE || tool.tier().compareTo(Tier.STONE) < 0)) {
+                    continue;
+                }
+                // If each counted stack had only one use left, combat would refuse every one of them.
+                if (sim.toolBlocks.getOrDefault(entry.getKey(), Integer.MAX_VALUE) > entry.getValue()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private final class MineProvider implements Provider {
             private final String item;
             private final Source.Mine source;
@@ -1412,6 +1549,8 @@ public final class ObtainPlanner {
             private final boolean allowExplore;
             /** True when the source block is known to exist in this dimension before any sighting. */
             private final boolean hinted;
+
+            private final String searchResource;
 
             MineProvider(String item, Source.Mine source, boolean explore, int failures, boolean allowExplore) {
                 this(item, source, explore, failures, allowExplore, false);
@@ -1424,12 +1563,24 @@ public final class ObtainPlanner {
                     int failures,
                     boolean allowExplore,
                     boolean hinted) {
+                this(item, source, explore, failures, allowExplore, hinted, source.block());
+            }
+
+            MineProvider(
+                    String item,
+                    Source.Mine source,
+                    boolean explore,
+                    int failures,
+                    boolean allowExplore,
+                    boolean hinted,
+                    String searchResource) {
                 this.item = item;
                 this.source = source;
                 this.explore = explore;
                 this.failures = failures;
                 this.allowExplore = allowExplore;
                 this.hinted = hinted;
+                this.searchResource = searchResource;
             }
 
             @Override
@@ -1450,6 +1601,13 @@ public final class ObtainPlanner {
                     return null;
                 }
                 int blocks = Math.max(1, (int) Math.ceil(want / source.perBlock()));
+                boolean deepSearch =
+                        explore && !source.surface() && OreDepths.depthFor(item).isPresent();
+                int requiredToolBlocks = ToolCharge.required(blocks, explore);
+                if (deepSearch) {
+                    requiredToolBlocks =
+                            Math.max(requiredToolBlocks, ExpeditionKitPolicy.Stage.MINE_DEEP.pickaxeDurability());
+                }
                 Attempt attempt = new Attempt();
                 ToolNeed base = source.tool();
                 Sim bestSim;
@@ -1464,14 +1622,7 @@ public final class ObtainPlanner {
                 } else {
                     Sim baseSim = sim.copy();
                     Attempt baseAttempt = new Attempt();
-                    if (!ensureTool(
-                            base,
-                            ToolCharge.required(blocks, explore),
-                            depth,
-                            path,
-                            baseSim,
-                            baseAttempt,
-                            allowExplore)) {
+                    if (!ensureTool(base, requiredToolBlocks, depth, path, baseSim, baseAttempt, allowExplore)) {
                         if (baseAttempt.conditional) {
                             sim.adopt(baseSim);
                             return new Candidate(this, baseAttempt, sim, 0);
@@ -1507,7 +1658,7 @@ public final class ObtainPlanner {
                             Attempt candidateAttempt = new Attempt();
                             boolean planned = ensureTool(
                                     candidate,
-                                    ToolCharge.required(blocks, explore),
+                                    requiredToolBlocks,
                                     depth,
                                     new LinkedHashSet<>(),
                                     trial,
@@ -1534,9 +1685,12 @@ public final class ObtainPlanner {
                 }
                 if (bestAttempt != attempt) attempt.merge(bestAttempt);
                 if (bestSim != sim) sim.adopt(bestSim);
+                if (deepSearch) {
+                    prepareForDeepSearch(depth, path, sim, attempt);
+                }
                 if (explore) {
                     int depthY = source.surface() ? 0 : source.depthY();
-                    attempt.add(new ObtainStep.Explore(source.block(), !source.surface(), depthY));
+                    attempt.add(new ObtainStep.Explore(searchResource, !source.surface(), depthY));
                     // A search is never cheaper than mining a block the companion can see: it must walk an unknown
                     // distance to find one, so it pays the conservative route estimate instead of a flat action cost.
                     attempt.cost += (int) RouteCost.travelled(
