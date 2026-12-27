@@ -37,5 +37,41 @@ class ExcavationGoalTest {
                 .isEmpty());
         assertTrue(
                 ExcavationSpec.of(box, 1, null, 0, true, false, false, true, 96).isEmpty());
+        ExcavationSpec filtered = ExcavationSpec.of(
+                        box,
+                        1,
+                        null,
+                        0,
+                        true,
+                        false,
+                        false,
+                        true,
+                        0,
+                        "minecraft:stone",
+                        java.util.List.of("minecraft:dirt"))
+                .orElseThrow();
+        assertTrue(filtered.hasFilter());
+        assertEquals("minecraft:stone", filtered.block());
+        assertEquals(java.util.List.of("minecraft:dirt"), filtered.exclude());
+        assertTrue(
+                ExcavationSpec.of(
+                                box, 1, null, 0, true, false, false, true, 0, null, java.util.List.of("minecraft:dirt"))
+                        .isEmpty(),
+                "exclude without a block filter is refused");
+        assertTrue(
+                ExcavationSpec.of(
+                                box,
+                                1,
+                                null,
+                                0,
+                                true,
+                                false,
+                                false,
+                                true,
+                                0,
+                                "minecraft:stone",
+                                java.util.List.of("a", "b", "c", "d", "e", "f", "g", "h", "i"))
+                        .isEmpty(),
+                "at most eight exclusions are accepted");
     }
 }

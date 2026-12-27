@@ -14,6 +14,33 @@ import org.junit.jupiter.api.Test;
 
 class ExcavationCheckpointsTest {
     @Test
+    void roundTripKeepsABlockFilter() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        ExcavationSpec spec = ExcavationSpec.of(
+                        ExcavationGeometry.box(0, 0, 0, 2, 1, 1).orElseThrow(),
+                        5,
+                        null,
+                        0,
+                        true,
+                        false,
+                        false,
+                        true,
+                        0,
+                        "minecraft:stone",
+                        java.util.List.of("minecraft:dirt"))
+                .orElseThrow();
+        ExcavateTask task = new ExcavateTask(spec, 1, progress(1, 1, "minecraft:cobblestone", 2), 1);
+
+        Optional<Task> restored = ExcavationCheckpoints.excavate(new TaskState("excavate", task.saveData()), null);
+
+        assertTrue(restored.isPresent());
+        ExcavateTask resumed = (ExcavateTask) restored.get();
+        assertEquals("minecraft:stone", resumed.spec().block());
+        assertEquals(java.util.List.of("minecraft:dirt"), resumed.spec().exclude());
+    }
+
+    @Test
     void roundTripKeepsTheRegionIndexAndCounters() {
         ExcavationSpec spec = ExcavationSpec.of(
                         ExcavationGeometry.box(0, 0, 0, 2, 1, 1).orElseThrow(), 5, null, 0, true, false, false, true, 0)

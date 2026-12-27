@@ -36,7 +36,9 @@ class ExcavationToolsTest {
             "containers",
             "allow_liquids",
             "require_tool",
-            "reserve_durability"
+            "reserve_durability",
+            "block",
+            "exclude"
         }) {
             assertTrue(properties.has(field), field);
         }
@@ -70,6 +72,22 @@ class ExcavationToolsTest {
                         {"shape":"box","box":{"x1":0,"y1":0,"z1":0,"x2":1,"y2":1,"z2":1},"wat":1}
                         """)));
         assertTrue(unknown.getMessage().contains("wat"));
+    }
+
+    @Test
+    void blockFiltersValidateAndNeedTheIncludeValue() {
+        IllegalArgumentException noInclude = assertThrows(
+                IllegalArgumentException.class,
+                () -> definition().callerFactory().create(null, new Caller(null, "", AccessLevel.TRUSTED), args("""
+                        {"shape":"box","box":{"x1":0,"y1":0,"z1":0,"x2":1,"y2":1,"z2":1},"exclude":["minecraft:dirt"]}
+                        """)));
+        assertTrue(noInclude.getMessage().contains("exclude needs block"), noInclude.getMessage());
+        IllegalArgumentException unknown = assertThrows(
+                IllegalArgumentException.class,
+                () -> definition().callerFactory().create(null, new Caller(null, "", AccessLevel.TRUSTED), args("""
+                        {"shape":"box","box":{"x1":0,"y1":0,"z1":0,"x2":1,"y2":1,"z2":1},"block":"not a block id!"}
+                        """)));
+        assertTrue(unknown.getMessage().contains("unknown block filter"), unknown.getMessage());
     }
 
     @Test

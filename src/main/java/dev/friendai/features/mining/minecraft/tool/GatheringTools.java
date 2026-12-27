@@ -172,7 +172,7 @@ public final class GatheringTools implements FeatureToolContributor {
                                 + "When the target has not been observed or remembered nearby, one bounded search runs first "
                                 + "and may walk away from the start to find it; pass explore:false to skip it. A call that "
                                 + "names a place, me or coordinates never searches away from that origin. "
-                                + "One call mines up to 64 blocks; give count for the whole batch. "
+                                + "One call mines up to 1024 blocks; give count for the whole batch; for a larger region use excavate. "
                                 + "When the player gave no number (a plural: \"pick the flowers\", \"clear this sand away\", "
                                 + "\"take the bushes\"), they mean all of them here: pass all_nearby:true with count 64, "
                                 + "never count 1. "
@@ -186,9 +186,9 @@ public final class GatheringTools implements FeatureToolContributor {
                                 .string("block", "Block id like minecraft:oak_log, or a tag like #minecraft:logs")
                                 .integer(
                                         "count",
-                                        "How many blocks to mine; with all_nearby it is only a cap, so pass 64",
+                                        "How many blocks to mine, up to 1024; with all_nearby it is only a cap",
                                         1,
-                                        64)
+                                        4096)
                                 .bool(
                                         "all_nearby",
                                         "Mine every matching block in view within the radius, then stop and succeed; it "
@@ -323,6 +323,11 @@ public final class GatheringTools implements FeatureToolContributor {
             untilCount = a.get("until_count").getAsInt();
         }
         BlockFilter matcher = parseBlockFilter(a.get("block").getAsString(), stringList(a, "exclude"));
+        int count = a.get("count").getAsInt();
+        if (count > 1024) {
+            throw new IllegalArgumentException(
+                    "mine_blocks mines at most 1024 blocks in one job; use excavate for a larger bounded region");
+        }
         // An unnamed origin is the companion: null makes the task search around it with the mining radius, while a
         // named one (coordinates, a place or "me") is searched around that point instead.
         NearResolver.Origin origin = NearResolver.resolve(places, c, caller, a);
@@ -336,7 +341,7 @@ public final class GatheringTools implements FeatureToolContributor {
         BlockPos searchFrom = searchOrigin(origin, c.blockPosition());
         MineBlocksTask task = new MineBlocksTask(
                 matcher,
-                a.get("count").getAsInt(),
+                count,
                 radius,
                 searchFrom,
                 collect,

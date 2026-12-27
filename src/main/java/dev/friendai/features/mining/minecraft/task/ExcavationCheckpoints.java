@@ -9,6 +9,7 @@ import dev.friendai.task.Task;
 import dev.friendai.task.TaskContext;
 import dev.friendai.task.TaskState;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jetbrains.annotations.Nullable;
@@ -24,6 +25,8 @@ public final class ExcavationCheckpoints {
     private static final int BASE_FIELDS = 27;
     /** Current payload: the base fields plus the trailing fallback-descent counter. */
     private static final int FIELDS = 28;
+    /** Payload with a block filter: the 28 fields plus block and comma-joined exclude labels. */
+    private static final int FILTER_FIELDS = 30;
 
     private static final int MAX_HORIZONTAL = 30_000_000;
     private static final int MAX_VERTICAL = 2048;
@@ -68,6 +71,10 @@ public final class ExcavationCheckpoints {
         }
         text.append('|').append(taken);
         append(text, task.fallbackDescents());
+        if (spec.hasFilter()) {
+            append(text, spec.block());
+            append(text, String.join(",", spec.exclude()));
+        }
         return text.toString();
     }
 
@@ -81,7 +88,7 @@ public final class ExcavationCheckpoints {
         }
         try {
             String[] p = state.data().split("\\|", -1);
-            if ((p.length != BASE_FIELDS && p.length != FIELDS) || !VERSION.equals(p[0])) {
+            if ((p.length != BASE_FIELDS && p.length != FIELDS && p.length != FILTER_FIELDS) || !VERSION.equals(p[0])) {
                 return Optional.empty();
             }
             ExcavationShape shape = ExcavationShape.parse(p[1]).orElse(null);
@@ -98,6 +105,9 @@ public final class ExcavationCheckpoints {
                 return Optional.empty();
             }
             String untilItem = "-".equals(p[16]) ? null : p[16];
+            String block = p.length == FILTER_FIELDS && !"-".equals(p[28]) ? p[28] : null;
+            List<String> exclude =
+                    p.length == FILTER_FIELDS && !p[29].isBlank() ? List.of(p[29].split(",", -1)) : List.of();
             ExcavationSpec spec = ExcavationSpec.of(
                             geometry,
                             intValue(p[15]),
@@ -107,7 +117,9 @@ public final class ExcavationCheckpoints {
                             Boolean.parseBoolean(p[19]),
                             Boolean.parseBoolean(p[20]),
                             Boolean.parseBoolean(p[21]),
-                            intValue(p[22]))
+                            intValue(p[22]),
+                            block,
+                            exclude)
                     .orElse(null);
             if (spec == null) {
                 return Optional.empty();

@@ -6,6 +6,9 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 
 ## [Unreleased]
 
+### Added
+- `excavate` accepts a `block` or `#tag` filter with up to eight `exclude` entries, so a mixed area can be mined while the other blocks stay intact; `mine_blocks` now mines up to 1024 blocks in one job and points larger regions to `excavate`.
+
 ### Changed
 - Ordinary and recovery turns now send a smaller tool schema payload: queue edit, validation and patch tools reuse one compact node shape, and recovery starts without place-book, resource and storage schemas until request_tools loads them.
 

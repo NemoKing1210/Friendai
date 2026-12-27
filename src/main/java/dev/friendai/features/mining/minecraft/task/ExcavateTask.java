@@ -23,6 +23,7 @@ import dev.friendai.task.TaskStatus;
 import dev.friendai.task.autonomy.PlaceGuard;
 import dev.friendai.task.inventory.DropCollector;
 import dev.friendai.task.inventory.ItemMatcher;
+import dev.friendai.world.block.BlockMatcher;
 import dev.friendai.world.block.MiningToolView;
 import dev.friendai.world.block.ScaffoldCleanupTask;
 import dev.friendai.world.placement.PlacementLedger;
@@ -52,6 +53,8 @@ public final class ExcavateTask implements Task {
     private static final int MAX_FALLBACK_DESCENTS = 3;
 
     private final ExcavationSpec spec;
+    private final BlockMatcher includeFilter;
+    private final List<BlockMatcher> excludeFilters;
     private final int requestedCount;
     private final List<Pos> order;
     private int nextIndex;
@@ -93,6 +96,19 @@ public final class ExcavateTask implements Task {
     private ExcavateTask(
             ExcavationSpec spec, int requestedCount, int nextIndex, ExcavationProgress progress, int fallbackDescents) {
         this.spec = spec;
+        if (spec.block() == null) {
+            this.includeFilter = null;
+            this.excludeFilters = List.of();
+        } else {
+            this.includeFilter = BlockMatcher.parse(spec.block())
+                    .orElseThrow(() -> new IllegalArgumentException("unknown block filter: " + spec.block()));
+            List<BlockMatcher> parsed = new ArrayList<>(spec.exclude().size());
+            for (String entry : spec.exclude()) {
+                parsed.add(BlockMatcher.parse(entry)
+                        .orElseThrow(() -> new IllegalArgumentException("unknown exclude block: " + entry)));
+            }
+            this.excludeFilters = List.copyOf(parsed);
+        }
         this.requestedCount = Math.max(requestedCount, spec.count());
         this.order = spec.geometry().cells();
         this.nextIndex = Math.max(0, Math.min(nextIndex, order.size()));
@@ -329,6 +345,10 @@ public final class ExcavateTask implements Task {
                 progress.markSkipped("already empty");
                 continue;
             }
+            if (!matchesFilter(state)) {
+                progress.markSkipped("outside block filter");
+                continue;
+            }
             if (!spec.allowLiquids() && !state.getFluidState().isEmpty()) {
                 progress.markSkipped("fluid");
                 continue;
@@ -424,6 +444,7 @@ public final class ExcavateTask implements Task {
                 }
                 BlockState state = c.level().getBlockState(pos);
                 if (state.isAir()
+                        || !matchesFilter(state)
                         || (!spec.allowLiquids() && !state.getFluidState().isEmpty())
                         || (!spec.containers() && c.level().getBlockEntity(pos) instanceof Container)) {
                     continue;
@@ -455,6 +476,15 @@ public final class ExcavateTask implements Task {
             }
         }
         return finish(TaskStatus.SUCCESS, ExcavationReport.success(ExcavationText.label(spec), progress));
+    }
+
+    private boolean matchesFilter(BlockState state) {
+        if (includeFilter == null) return true;
+        if (!includeFilter.test(state)) return false;
+        for (BlockMatcher excluded : excludeFilters) {
+            if (excluded.test(state)) return false;
+        }
+        return true;
     }
 
     private boolean toolBelowReserve(TaskContext c) {
