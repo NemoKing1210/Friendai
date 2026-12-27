@@ -377,11 +377,25 @@ public final class QueueParser {
             return null;
         }
         JsonObject repeat = obj.getAsJsonObject("repeat");
-        if (!onlyKeys(repeat, "steps", "until", "max_iterations")
-                || !repeat.has("steps")
-                || !repeat.has("until")
-                || !repeat.has("max_iterations")) {
-            errors.add(path(repeatPath, "requires only steps, until, and max_iterations fields"));
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        for (String required : java.util.List.of("steps", "until", "max_iterations")) {
+            if (!repeat.has(required)) missing.add(required);
+        }
+        java.util.List<String> unknown = new java.util.ArrayList<>();
+        for (String key : repeat.keySet()) {
+            if (!java.util.Set.of("steps", "until", "max_iterations").contains(key)) unknown.add(key);
+        }
+        if (!missing.isEmpty() || !unknown.isEmpty()) {
+            StringBuilder message = new StringBuilder();
+            if (!missing.isEmpty()) {
+                message.append("missing required ").append(String.join(", ", missing));
+            }
+            if (!unknown.isEmpty()) {
+                if (message.length() > 0) message.append("; ");
+                message.append("unknown ").append(String.join(", ", unknown));
+            }
+            message.append(" (repeat accepts exactly steps, until, and max_iterations)");
+            errors.add(path(repeatPath, message.toString()));
             return null;
         }
         JsonArray bodyArray = array(repeat.get("steps"), repeatPath + " → steps", true, errors);

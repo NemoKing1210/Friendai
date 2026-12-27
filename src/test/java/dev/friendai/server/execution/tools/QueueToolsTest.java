@@ -5,7 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.friendai.agent.goal.Criterion;
 import dev.friendai.agent.goal.GoalStage;
 import dev.friendai.agent.goal.OrderIntent;
@@ -28,6 +30,7 @@ import dev.friendai.execution.queue.QueueLimits;
 import dev.friendai.execution.queue.QueuedStep;
 import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
+import dev.friendai.execution.tool.QueueParser;
 import dev.friendai.execution.tool.Tool;
 import dev.friendai.execution.tool.ToolRegistry;
 import dev.friendai.execution.tool.ToolResult;
@@ -96,6 +99,75 @@ class QueueToolsTest {
 
         assertTrue(result.content().contains("max_iterations"));
         assertTrue(result.content().contains("all_of/any_of"));
+    }
+
+    @Test
+    void schemaExposesTheParserClosedGuardVocabularyAndRepeatRequirements() {
+        ToolRegistry<CompanionEntity> tools = new ToolRegistry<>();
+        FeatureToolRegistry registry = new FeatureToolRegistry(tools, QueueToolsTest::taskTool);
+        registry.registerTask(taskDefinition("look_around", true));
+        new QueueTools(new QueueToolAccessStub()).register(registry);
+
+        JsonObject step = schema(tools, "queue_add")
+                .getAsJsonObject("properties")
+                .getAsJsonObject("steps")
+                .getAsJsonObject("items");
+        JsonObject repeat = step.getAsJsonObject("properties").getAsJsonObject("repeat");
+        assertEquals(
+                Set.of("steps", "until", "max_iterations"),
+                strings(repeat.getAsJsonArray("required")),
+                "a repeat requires all three fields");
+        assertFalse(repeat.get("additionalProperties").getAsBoolean(), "a repeat accepts no extra shape keys");
+        assertEquals(3, step.getAsJsonArray("oneOf").size(), "action, conditional and repeat are exclusive shapes");
+
+        JsonObject condition = repeat.getAsJsonObject("properties").getAsJsonObject("until");
+        JsonObject conditionProps = condition.getAsJsonObject("properties");
+        Set<String> vocabularyTypes = Guard.fieldVocabulary().stream()
+                .map(Guard.GuardField::type)
+                .collect(java.util.stream.Collectors.toSet());
+        assertEquals(
+                vocabularyTypes,
+                strings(conditionProps.getAsJsonObject("type").getAsJsonArray("enum")),
+                "condition type comes from the parser's closed vocabulary");
+        for (Guard.GuardField field : Guard.fieldVocabulary()) {
+            for (String key : field.keys()) {
+                assertTrue(conditionProps.has(key), "the schema exposes condition field " + key);
+            }
+        }
+        assertEquals(
+                "integer", conditionProps.getAsJsonObject("ticks").get("type").getAsString());
+        assertFalse(conditionProps.has("seconds"), "an invented condition field is not advertised");
+
+        java.util.Map<String, JsonObject> schemas = java.util.Map.of("look_around", new JsonObject());
+        var valid = QueueParser.parsePlan(
+                JsonParser.parseString("[{\"repeat\":{\"steps\":[{\"tool\":\"look_around\"}],\"until\":"
+                                + "{\"type\":\"time_elapsed\",\"ticks\":20},\"max_iterations\":2}}]")
+                        .getAsJsonArray(),
+                schemas,
+                Set.of("look_around"),
+                8,
+                8192,
+                49152);
+        assertTrue(valid.ok(), valid.errors().toString());
+        var missing = QueueParser.parsePlan(
+                JsonParser.parseString(
+                                "[{\"repeat\":{\"steps\":[{\"tool\":\"look_around\"}]," + "\"max_iterations\":2}}]")
+                        .getAsJsonArray(),
+                schemas,
+                Set.of("look_around"),
+                8,
+                8192,
+                49152);
+        assertTrue(
+                missing.errors().stream()
+                        .anyMatch(error -> error.contains("missing required until")
+                                && error.contains("repeat accepts exactly steps, until, and max_iterations")),
+                missing.errors().toString());
+        JsonArray wrongField = JsonParser.parseString("[{\"repeat\":{\"steps\":[{\"tool\":\"look_around\"}],"
+                        + "\"until\":{\"type\":\"time_elapsed\",\"seconds\":20},\"max_iterations\":2}}]")
+                .getAsJsonArray();
+        var refused = QueueParser.parsePlan(wrongField, schemas, Set.of("look_around"), 8, 8192, 49152);
+        assertFalse(refused.ok(), "time_elapsed.seconds is refused");
     }
 
     @Test

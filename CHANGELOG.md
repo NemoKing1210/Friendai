@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Fixed
+- Queue plans now document the exact closed condition fields and required repeat shape in their schema and plan_help, and name the fell_tree type argument, so model-written repeats and conditions are accepted on the first try.
 - A newly queued repeat or condition that waits on time_elapsed now starts its clock when queued instead of treating earlier queue time as already elapsed, so valid future waits are admitted.
 - The once-per-second idle companion pass is now split into small slices across server ticks and shares one base-facility probe per owner, removing a periodic server tick spike.
 - Repairing a failed gather or craft step now keeps that step after its new prerequisites when later steps still need what it supplies, so a delivery cannot run before the item exists.
