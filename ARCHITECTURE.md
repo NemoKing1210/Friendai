@@ -1925,7 +1925,9 @@ paths use: partial stock continues, a refusal retires that container for the acq
 wanders), `ContainerTransfer` (bounded inventory/container item movement that reports the exact stacks it withdrew as
 receipts), `MakeRoomTask` (frees a measured number of bag slots through that same walk-and-open, storing only
 unrelated stacks), `MenuBlockTask` (finds a menu block, walks up to it, checks protection, works it in one tick and
-always closes the menu), and `PlaceSpot`; shared target resolution lives in `world/targeting/NearResolver`.
+always closes the menu), and `PlaceSpot`. Crafting and cooking can search below a canopy for a supported station
+cell. They use the normal placement action for replaceable cover and the protected block breaker for dry leaves
+or layered snow in the chosen cell. Shared target resolution lives in `world/targeting/NearResolver`.
 - `task/inventory/` — `InventoryOps`, `ItemMatcher`, `DropCollector` (walks to drops by the pickup volume, reports the
 receipts and the drops it left with their cells; its active-tick round budget ignores danger pauses up to a bounded
 wall cap, a stable goal tolerates small drop drift instead of restarting the route, and `PickupItemsTask` scales the

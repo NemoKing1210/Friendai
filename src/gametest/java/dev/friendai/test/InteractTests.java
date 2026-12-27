@@ -39,6 +39,21 @@ public class InteractTests {
     }
 
     @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
+    public void stationSpotSearchFindsTheGroundBelowATree(GameTestHelper h) {
+        GameTestSupport.platformAt(h, 60, 16);
+        h.setBlock(new BlockPos(6, 65, 6), Blocks.OAK_LEAVES);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 6, 66, 6);
+
+        var spot = PlaceSpot.nearForStation(h.getLevel(), c, 4);
+        h.assertTrue(spot.isPresent(), "the station has a supported spot below the canopy");
+        h.assertValueEqual(
+                spot.orElseThrow().pos().getY(),
+                h.absolutePos(new BlockPos(6, 61, 6)).getY(),
+                "the station belongs on the ground");
+        h.succeed();
+    }
+
+    @GameTest(structure = GameTestArenas.ARENA_16, maxTicks = 200)
     public void stripLogRollbackLeavesAProtectedLogInPlace(GameTestHelper h) {
         GameTestSupport.platform(h, 16);
         CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 4, 2, 4);

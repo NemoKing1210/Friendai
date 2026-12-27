@@ -878,6 +878,20 @@ public final class SmeltTask implements Task {
 
     private TaskStatus placeStation(TaskContext c) {
         String noun = kind.noun();
+        if (breaker != null || PlaceSpot.stationCover(c.level().getBlockState(spot))) {
+            if (breaker == null) {
+                breaker = new BlockBreaker(spot, PlaceSpot::stationCover).withBuildProtection(true);
+            }
+            BlockBreaker.State state = breaker.tick(c);
+            if (state == BlockBreaker.State.WORKING) return TaskStatus.RUNNING;
+            String reason = breaker.reason(state);
+            breaker.stop(c);
+            breaker = null;
+            if (state != BlockBreaker.State.BROKEN && state != BlockBreaker.State.GONE) {
+                return spotRefused(c, "couldn't clear space for a " + noun + ": " + reason);
+            }
+            return TaskStatus.RUNNING;
+        }
         Optional<String> problem = PlaceSpot.problem(c.level(), spot, c.companion());
         if (problem.isPresent()) {
             return spotRefused(c, "couldn't place a " + noun + ": " + problem.get());
