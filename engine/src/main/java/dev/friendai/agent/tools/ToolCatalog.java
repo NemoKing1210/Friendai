@@ -495,6 +495,7 @@ public final class ToolCatalog {
                 "build_base",
                 "preview_renovation",
                 "renovate_base",
+                "manage_base",
                 "save_blueprint",
                 "list_blueprints");
         group(metas, ToolGroup.STRUCTURE, Cost.HIGH, "build_special", "plan_special");

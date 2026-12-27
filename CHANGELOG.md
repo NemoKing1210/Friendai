@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- Named bases now support larger territories up to 512 blocks, renamed and expanded bases with overlap checks, an assigned manager, bounded land-use zones, outpost routes, and pause/resume activity controls with travel limits; autonomous work enforces the base zones and pauses.
 - `fell_trees` clears every eligible tree inside a box or radius in one queued job while preserving protected and out-of-area trees and reporting unloaded areas.
 - `fill_blocks` fills, hollows, outlines or replaces an inclusive box with one carried block in one job, and `light_area` accepts target coordinates and any carried light block up to 64 lights.
 - `transfer_items` moves tags or item lists between containers with an optional keep floor and a preview mode; `farm` accepts a `crops` list, and composter/egg chores accept wider bounded counts and radii.

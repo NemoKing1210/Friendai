@@ -200,7 +200,7 @@ public final class PlaceFile {
             if (base.name().isBlank() || base.dimension().isBlank()) {
                 throw new IllegalArgumentException("Base #" + base.id() + " needs a name and dimension.");
             }
-            if (base.radius() < 1 || base.radius() > 64) {
+            if (base.radius() < 1 || base.radius() > 512) {
                 throw new IllegalArgumentException("Base #" + base.id() + " has an invalid radius.");
             }
             Set<String> facilityNames = new HashSet<>();

@@ -30,6 +30,8 @@ public final class PlaceGuard {
      */
     public static String boundsRefusal(TaskContext c, BlockPos pos) {
         if (!c.autonomous() || pos == null) return "";
+        String baseRefusal = baseRefusal(c, pos);
+        if (!baseRefusal.isEmpty()) return baseRefusal;
         var policy = AutonomyBounds.Policy.from(c.serverSettings().autonomy());
         if (!policy.restricted()) return "";
         var companion = c.companion();
@@ -37,6 +39,42 @@ public final class PlaceGuard {
         List<Place> all = c.placeService().book(companion).all();
         String refusal = AutonomyBounds.refusal(policy, all, dimension(c), toPos(pos), effectiveTool(c, pos));
         return refusal == null ? "" : refusal;
+    }
+
+    /** Why a named base zone or pause policy refuses autonomous work at {@code pos}, or empty when allowed. */
+    public static String baseRefusal(TaskContext c, BlockPos pos) {
+        if (!c.autonomous() || pos == null) return "";
+        var companion = c.companion();
+        if (companion.ownerUuid() == null) return "";
+        String dimension = dimension(c);
+        String activity = baseActivity(effectiveTool(c, pos));
+        for (var base : c.placeService().book(companion).bases()) {
+            if (!base.dimension().equals(dimension)) continue;
+            if (!base.contains(toPos(pos))) continue;
+            String refusal = base.activityRefusal(toPos(pos), activity);
+            if (!refusal.isEmpty()) return refusal;
+        }
+        return "";
+    }
+
+    private static String baseActivity(String tool) {
+        String name = tool == null ? "" : tool.toLowerCase(java.util.Locale.ROOT);
+        if (name.startsWith("farm") || name.startsWith("establish_farm") || name.startsWith("tend_farm"))
+            return "farming";
+        if (name.startsWith("store")
+                || name.startsWith("take_items")
+                || name.startsWith("move_items")
+                || name.startsWith("transfer_items")
+                || name.startsWith("deposit")) return "delivery";
+        if (name.startsWith("mine") || name.startsWith("excavate") || name.startsWith("fell")) return "mining";
+        if (name.startsWith("gather") || name.startsWith("obtain") || name.startsWith("search")) return "gathering";
+        if (name.startsWith("place")
+                || name.startsWith("build")
+                || name.startsWith("clear")
+                || name.startsWith("fill")
+                || name.startsWith("light")
+                || name.startsWith("prepare")) return "construction";
+        return "maintenance";
     }
 
     /** As {@link #boundsRefusal}, checking every corner and the centre of a blueprint or box footprint. */
