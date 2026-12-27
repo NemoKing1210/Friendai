@@ -3,6 +3,8 @@ package dev.friendai.test.client;
 import dev.friendai.client.FriendaiClient;
 import dev.friendai.client.ui.CompanionControlScreen;
 import dev.friendai.client.ui.CompanionRequests;
+import dev.friendai.client.ui.CompanionViewScreen;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.presentation.companion.CompanionSnapshot;
 import dev.friendai.presentation.companion.CompanionViewState;
 import java.util.List;
@@ -10,6 +12,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -30,6 +34,7 @@ public final class FriendaiClientGameTests implements FabricClientGameTest {
         if (withoutOptionalMods) {
             openCoreMenu(context);
         } else {
+            watchCompanion(context);
             new SettingsScreenTests().runTest(context);
             new ReleaseConnectionTests().runTest(context);
         }
@@ -89,6 +94,65 @@ public final class FriendaiClientGameTests implements FabricClientGameTest {
         }
         System.out.println(
                 "FRIENDAI_CLIENT PASS: created and switched between two companion tabs without optional mods");
+    }
+
+    private static void watchCompanion(ClientGameTestContext context) {
+        try (var world = context.worldBuilder().create()) {
+            context.waitFor(client -> client.player != null && CompanionRequests.serverSupported(), 400);
+            context.runOnClient(client -> client.getConnection().sendCommand("friendai summon"));
+            context.waitFor(client -> companion(client) != null, 200);
+            CompanionEntity target = context.computeOnClient(FriendaiClientGameTests::companion);
+            CameraType originalType = context.computeOnClient(client -> client.options.getCameraType());
+            try {
+                context.runOnClient(client -> {
+                    client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+                    client.setScreenAndShow(new PauseScreen(true));
+                });
+                context.waitForScreen(PauseScreen.class);
+                context.clickScreenButton("friendai.menu.button");
+                context.waitForScreen(CompanionControlScreen.class);
+                String watchLabel =
+                        Component.translatable("friendai.menu.companion_view").getString();
+                context.waitFor(client -> activeButton(client.gui.screen(), watchLabel) != null, 200);
+                click(context, watchLabel);
+                context.waitForScreen(CompanionViewScreen.class);
+                context.runOnClient(client -> {
+                    if (client.getCameraEntity() != target) {
+                        throw new AssertionError("The camera did not switch to the selected companion");
+                    }
+                    if (client.options.getCameraType() != CameraType.FIRST_PERSON
+                            || client.gui.screen().isPauseScreen()) {
+                        throw new AssertionError("The companion view must be first person and keep the game running");
+                    }
+                });
+                context.waitTick();
+                context.takeScreenshot(
+                        TestScreenshotOptions.of("companion-first-person").disableCounterPrefix());
+                context.runOnClient(client -> {
+                    client.gui.screen().onClose();
+                    if (client.getCameraEntity() != client.player
+                            || client.options.getCameraType() != CameraType.THIRD_PERSON_BACK) {
+                        throw new AssertionError("Closing the companion view did not restore the player camera");
+                    }
+                });
+            } finally {
+                context.runOnClient(client -> {
+                    if (client.gui.screen() instanceof CompanionViewScreen screen) screen.onClose();
+                    client.options.setCameraType(originalType);
+                });
+            }
+        }
+        System.out.println(
+                "FRIENDAI_CLIENT PASS: watched the companion in first person and restored the player camera");
+    }
+
+    private static CompanionEntity companion(Minecraft client) {
+        if (client.level != null) {
+            for (var entity : client.level.entitiesForRendering()) {
+                if (entity instanceof CompanionEntity companion) return companion;
+            }
+        }
+        return null;
     }
 
     private static CompanionViewState view() {

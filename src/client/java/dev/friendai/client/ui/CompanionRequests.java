@@ -4,7 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.friendai.client.FriendaiClient;
+import dev.friendai.entity.CompanionEntity;
 import dev.friendai.features.instructions.SkillDraft;
+import dev.friendai.foundation.companion.CompanionId;
 import dev.friendai.foundation.session.ClientSessionId;
 import dev.friendai.protocol.ClientRequest;
 import dev.friendai.protocol.ProtocolFamily;
@@ -15,12 +17,30 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
 
 /** Creates bounded, versioned requests from the active accepted client connection. */
 public final class CompanionRequests {
     private static final Gson GSON = new Gson();
 
     private CompanionRequests() {}
+
+    /** A synced owned body matching the menu selection, or the sole owned body for an older connection. */
+    static CompanionEntity trackedBody(Minecraft client, CompanionId target) {
+        if (client.level == null || client.player == null) return null;
+        String owner = client.player.getUUID().toString();
+        CompanionEntity only = null;
+        for (var entity : client.level.entitiesForRendering()) {
+            if (!(entity instanceof CompanionEntity companion) || !owner.equals(companion.syncedOwner())) continue;
+            if (target != null) {
+                if (target.equals(companion.syncedCompanionId())) return companion;
+            } else {
+                if (only != null) return null;
+                only = companion;
+            }
+        }
+        return only;
+    }
 
     /** Whether the accepted peer offers the companion control family. */
     public static boolean serverSupported() {

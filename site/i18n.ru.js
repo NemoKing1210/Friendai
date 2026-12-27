@@ -611,7 +611,7 @@ const RU = {
   "Remove a scheduled routine.": "Удалить запланированный распорядок.",
   "Hunger, food rules, sleep, fire handling and recovery of dropped inventory after death.": "Голод, правила питания, сон, тушение огня и возврат предметов, выпавших после гибели.",
   "The companion records its drops and can return for them.": "Компаньон запоминает, какие предметы выпали, и может вернуться за ними.",
-  "Status, health, hunger, task.": "Статус, здоровье, голод, задача.",
+  "Status, health, hunger, current task, and a first-person view of the selected companion.": "Статус, здоровье, голод, текущая задача и вид от первого лица выбранного компаньона.",
   "Toggles": "Переключатели",
   "Per-companion switches.": "Переключатели для компаньона.",
   "Tasks": "Задачи",

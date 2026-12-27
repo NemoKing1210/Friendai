@@ -11,6 +11,8 @@ import dev.friendai.execution.tool.AccessLevel;
 import dev.friendai.execution.tool.Caller;
 import dev.friendai.execution.tool.ToolExecutor;
 import dev.friendai.execution.tool.ToolResult;
+import dev.friendai.features.mining.MiningBounds;
+import dev.friendai.features.mining.minecraft.mining.ExcavationGuard;
 import dev.friendai.features.mining.minecraft.task.MineBlocksTask;
 import dev.friendai.features.navigation.minecraft.task.ApproachEntityTask;
 import dev.friendai.features.navigation.minecraft.task.CircleTask;
@@ -1604,6 +1606,41 @@ public class PathingTests {
         h.assertValueEqual(failure.cell(), step.to().pos(), "the failure names the actual blocked cell");
         h.assertFalse(c.pathing(), "a failed step must clear pathing");
         h.succeed();
+    }
+
+    @GameTest(structure = ARENA, maxTicks = 160)
+    public void diggingADescentBrakesBeforeTheUncutTread(GameTestHelper h) {
+        int base = 184;
+        GameTestSupport.platformAt(h, base, 8);
+        h.setBlock(new BlockPos(3, base, 2), Blocks.STONE);
+        h.setBlock(new BlockPos(3, base - 1, 2), Blocks.STONE);
+        CompanionEntity c = h.spawn(FriendaiEntities.COMPANION, 2.5f, base + 1, 2.5f);
+        c.inventory().addItem(new ItemStack(Items.STONE_PICKAXE));
+        BlockPos start = h.absolutePos(new BlockPos(2, base + 1, 2));
+        BlockPos end = h.absolutePos(new BlockPos(3, base, 2));
+        Node from = new Node(start.getX(), start.getY(), start.getZ());
+        Node to = new Node(end.getX(), end.getY(), end.getZ());
+        PathStep step = new PathStep(from, to, Move.DIG_DESCEND, List.of(to.pos()), List.of(), 20.0, 0);
+        PathingConfig config = PathingConfig.DEFAULTS.withActions(true, false);
+        PathExecutor executor = new PathExecutor(
+                new Path(List.of(step), step.cost(), 1, 0, false),
+                new MaterialPicker(config),
+                config,
+                new ExcavationGuard(new MiningBounds(from, 8), Set.of(from.support())));
+        TaskContext context = new TaskContext(c, h.getLevel());
+        c.setDeltaMovement((to.x() - from.x()) * 0.65, 0, (to.z() - from.z()) * 0.65);
+        h.assertValueEqual(executor.tick(context), PathExecutor.State.RUNNING, "check the descent");
+        h.assertTrue(
+                c.getDeltaMovement().horizontalDistanceSqr() < 1.0e-6,
+                "the previous walk must stop before the uncut tread");
+        h.assertTrue(h.getLevel().getBlockState(end).is(Blocks.STONE), "the tread has not been cut yet");
+
+        h.succeedWhen(() -> {
+            PathExecutor.State state = executor.tick(context);
+            h.assertTrue(state == PathExecutor.State.DONE, "descent " + state + " at " + c.position());
+            h.assertTrue(h.getLevel().getBlockState(end).isAir(), "the tread was cut before descending");
+            h.assertTrue(h.getLevel().getBlockState(start.below()).is(Blocks.STONE), "the original footing is intact");
+        });
     }
 
     @GameTest(structure = ARENA, maxTicks = 100)

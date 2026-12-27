@@ -537,6 +537,10 @@ Things automated tests cannot cover. Tick an item only after you have actually d
 - [ ] Companion strip: the Tasks tab lists the selected companion's own finished work, and the Appearance tab renames and uploads a skin for the selected companion, not always the first one.
 - [ ] Companion strip against an older server without the roster capability: no strip is drawn and every tab shows the primary exactly as before.
 
+## Companion view
+
+- [ ] Start a task, select the working companion, and click **Watch companion** in Overview. Check that the view tracks its gaze while the owner stays in place. Press Escape to return, then watch again and confirm that losing the tracked companion also restores the player's view.
+
 ## Debug overlay
 
 - [ ] Toggles tab operator button reads **Отладка** / **Debug** and enables/disables the overlay.
