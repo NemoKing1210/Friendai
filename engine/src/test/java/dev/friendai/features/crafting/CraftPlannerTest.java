@@ -892,6 +892,8 @@ class CraftPlannerTest {
                 () -> CraftPlanner.materialsFor(List.of(), Map.of(), FakeRecipeBook.vanillaLike(), ALL_STATIONS));
         assertThrows(IllegalArgumentException.class, () -> new CraftPlanner.Target("minecraft:stick", 0));
         assertThrows(IllegalArgumentException.class, () -> new CraftPlanner.Target("", 1));
-        assertThrows(IllegalArgumentException.class, () -> new CraftPlanner.Target("minecraft:stick", 65));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new CraftPlanner.Target("minecraft:stick", CraftPlanner.MAX_TARGET_COUNT + 1));
     }
 }

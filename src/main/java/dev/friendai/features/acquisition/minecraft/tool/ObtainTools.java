@@ -27,6 +27,7 @@ import dev.friendai.features.acquisition.minecraft.task.ObtainCheckpoints;
 import dev.friendai.features.acquisition.minecraft.task.ObtainTask;
 import dev.friendai.features.crafting.CraftPlanner;
 import dev.friendai.features.crafting.minecraft.RecipeIndex;
+import dev.friendai.features.inventory.minecraft.tool.ItemSelectors;
 import dev.friendai.features.trading.TradeAuthority;
 import dev.friendai.features.trading.TraderRecord;
 import dev.friendai.server.execution.tools.FeatureToolContributor;
@@ -38,7 +39,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 
@@ -63,12 +63,18 @@ public final class ObtainTools implements FeatureToolContributor {
         JsonObject schema = SchemaBuilder.object()
                 .string(
                         "item",
-                        "Item id like minecraft:iron_pickaxe; tags are not accepted. For a crafting goal, request the finished item so the acquisition planner computes its ingredients.")
+                        "Item id like minecraft:iron_pickaxe or a #tag like #minecraft:planks. For a crafting goal, request the finished item so the acquisition planner computes its ingredients.")
+                .array(
+                        "alternatives",
+                        "Optional alternative item ids or #tags to choose from; carried stock wins",
+                        ItemSelectors.alternativeItemsSchema(),
+                        1,
+                        8)
                 .integer(
                         "count",
                         "Total number to hold in the bag after this step, not the missing shortfall: if the recipe needs 3 and 1 is carried, ask for 3",
                         1,
-                        64)
+                        1024)
                 .bool("use_containers", "Allow taking items from nearby chests and barrels")
                 .bool("explore", EXPLORE)
                 .enumeration("scope", "Search budget", "local", "expedition")
@@ -79,7 +85,7 @@ public final class ObtainTools implements FeatureToolContributor {
                         "Get an item by any means: take it from nearby chests, mine, hunt, farm, smelt and craft, making the tools needed on the way, and explore if a resource is not nearby. For a crafting goal, request the finished item instead of hand-counting plank, stick or log ingredients; the planner computes the chain and replans from the live inventory after every step. It can use any recipe-compatible nearby log for wood ingredients. Use a specific log id only when the player named that species. For several items that share materials, use obtain_items so the raw materials are gathered once. When the player asks you to bring or fetch an item for them, it is not delivered until you hand it over: queue obtain_item and then give_items to that player in one queue_add. Ask for what the block drops: plain \"stone\" or \"rock\" from a player means minecraft:cobblestone (minecraft:stone is the smelted block), and iron or gold ore means minecraft:raw_iron or minecraft:raw_gold (the ore block itself needs Silk Touch).",
                         schema,
                         (c, a) -> new ObtainTask(
-                                itemId(a.get("item").getAsString()),
+                                ItemSelectors.resolve(c, a, "item", "alternatives"),
                                 a.get("count").getAsInt(),
                                 ObtainOptions.useContainers(a),
                                 ObtainOptions.explore(a),
@@ -100,12 +106,18 @@ public final class ObtainTools implements FeatureToolContributor {
                                 state, context, subtaskFactory, ObtainCheckpoints::currentTrading));
         registry.registerTask(obtain);
         JsonObject itemsSchema = SchemaBuilder.object()
-                .string("item", "Item id like minecraft:stone_pickaxe")
+                .string("item", "Item id like minecraft:stone_pickaxe or a #tag like #minecraft:planks")
+                .array(
+                        "alternatives",
+                        "Optional alternative item ids or #tags to choose from; carried stock wins",
+                        ItemSelectors.alternativeItemsSchema(),
+                        1,
+                        8)
                 .integer(
                         "count",
                         "Total number of this item to hold after this step, not the missing shortfall: if 3 are needed and 1 is carried, ask for 3",
                         1,
-                        64)
+                        1024)
                 .required("item", "count")
                 .build();
         JsonObject batchSchema = SchemaBuilder.object()
@@ -120,7 +132,10 @@ public final class ObtainTools implements FeatureToolContributor {
                         "Get several finished items together. Computes every raw material the set needs, obtains all of it once, then crafts the items; a material shared by several items is gathered once. For an owner order, include both the owner's share and what the companion must keep in each count, then queue one strict give_items step per owner item. Example: {\"items\":[{\"item\":\"minecraft:stone_pickaxe\",\"count\":2},{\"item\":\"minecraft:stone_axe\",\"count\":2}]}; the single-item form {\"item\":\"minecraft:cobblestone\",\"count\":36} is accepted too.",
                         batchSchema,
                         (c, a) -> new BatchObtainTask(
-                                targets(a), ObtainOptions.useContainers(a), ObtainOptions.explore(a), subtaskFactory),
+                                targets(a, c),
+                                ObtainOptions.useContainers(a),
+                                ObtainOptions.explore(a),
+                                subtaskFactory),
                         (c, caller, a) -> callerObtainItems(c, caller, a, subtaskFactory),
                         true,
                         AccessLevel.TRUSTED,
@@ -152,8 +167,14 @@ public final class ObtainTools implements FeatureToolContributor {
                         return SchemaBuilder.object()
                                 .string(
                                         "item",
-                                        "Item id like minecraft:iron_pickaxe; tags are not accepted. For a crafting goal, request the finished item so the acquisition planner computes its ingredients.")
-                                .integer("count", "How many to get", 1, 64)
+                                        "Item id like minecraft:iron_pickaxe or a #tag like #minecraft:planks. For a crafting goal, request the finished item so the acquisition planner computes its ingredients.")
+                                .array(
+                                        "alternatives",
+                                        "Optional alternative item ids or #tags to choose from; carried stock wins",
+                                        ItemSelectors.alternativeItemsSchema(),
+                                        1,
+                                        8)
+                                .integer("count", "How many to get", 1, 1024)
                                 .bool("use_containers", "Allow taking items from nearby chests and barrels")
                                 .bool("explore", EXPLORE)
                                 .enumeration("scope", "Search budget", "local", "expedition")
@@ -178,7 +199,7 @@ public final class ObtainTools implements FeatureToolContributor {
                     }
 
                     private ToolResult preview(CompanionEntity c, Caller caller, JsonObject a) {
-                        String item = itemId(a.get("item").getAsString());
+                        String item = ItemSelectors.resolve(c, a, "item", "alternatives");
                         int count = a.has("count") && !a.get("count").isJsonNull()
                                 ? a.get("count").getAsInt()
                                 : 1;
@@ -195,7 +216,7 @@ public final class ObtainTools implements FeatureToolContributor {
             CompanionEntity companion, Caller caller, JsonObject args, ObtainSubtaskFactory subtaskFactory) {
         SearchOptions options = searchOptions(companion, caller, args);
         return new ObtainTask(
-                itemId(args.get("item").getAsString()),
+                ItemSelectors.resolve(companion, args, "item", "alternatives"),
                 args.get("count").getAsInt(),
                 options.useContainers(),
                 options.explore(),
@@ -214,7 +235,7 @@ public final class ObtainTools implements FeatureToolContributor {
             CompanionEntity companion, Caller caller, JsonObject args, ObtainSubtaskFactory subtaskFactory) {
         SearchOptions options = searchOptions(companion, caller, args);
         return new BatchObtainTask(
-                targets(args),
+                targets(args, companion),
                 options.useContainers(),
                 options.explore(),
                 BatchObtainTask.DEFAULT_MAX_CHILDREN,
@@ -253,7 +274,7 @@ public final class ObtainTools implements FeatureToolContributor {
     }
 
     /** The finished items of an {@code obtain_items} call, in the order the model asked for them. */
-    private static List<CraftPlanner.Target> targets(JsonObject args) {
+    private static List<CraftPlanner.Target> targets(JsonObject args, CompanionEntity companion) {
         JsonElement raw = args.get("items");
         if (raw == null
                 || !raw.isJsonArray()
@@ -274,7 +295,8 @@ public final class ObtainTools implements FeatureToolContributor {
             int count = entry.has("count") && !entry.get("count").isJsonNull()
                     ? entry.get("count").getAsInt()
                     : 1;
-            targets.add(new CraftPlanner.Target(itemId(item.getAsString()), count));
+            targets.add(
+                    new CraftPlanner.Target(ItemSelectors.resolve(companion, entry, "item", "alternatives"), count));
         }
         return targets;
     }
@@ -388,14 +410,6 @@ public final class ObtainTools implements FeatureToolContributor {
             default -> "";
         };
         return new ToolMeta(name, ToolGroup.OBTAIN, false, hint, List.of(), Cost.HIGH);
-    }
-
-    private static String itemId(String text) {
-        Identifier id = Identifier.tryParse(text.strip());
-        if (id == null || !BuiltInRegistries.ITEM.containsKey(id)) {
-            throw new IllegalArgumentException("unknown item: " + text);
-        }
-        return id.toString();
     }
 
     private static Map<String, Integer> inventoryMap(CompanionEntity companion) {

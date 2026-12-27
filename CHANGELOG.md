@@ -7,6 +7,7 @@ The file starts at 0.87.0. Earlier versions predate it, so their history stays i
 ## [Unreleased]
 
 ### Added
+- `obtain_item`, `obtain_items`, `plan_obtain` and `craft_item` accept item `#tag`s and an `alternatives` list, choosing carried stock first and reporting the concrete item, with counts up to 1024 and up to 16 batch targets.
 - `excavate` accepts a `block` or `#tag` filter with up to eight `exclude` entries, so a mixed area can be mined while the other blocks stay intact; `mine_blocks` now mines up to 1024 blocks in one job and points larger regions to `excavate`.
 
 ### Changed

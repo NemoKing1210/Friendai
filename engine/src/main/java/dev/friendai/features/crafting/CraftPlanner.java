@@ -22,10 +22,10 @@ public final class CraftPlanner {
     public static final int MAX_DEPTH = 5;
 
     /** Finished items one batch may ask for at once. */
-    public static final int MAX_TARGETS = 8;
+    public static final int MAX_TARGETS = 16;
 
     /** How many of one finished item a batch may ask for. */
-    public static final int MAX_TARGET_COUNT = 64;
+    public static final int MAX_TARGET_COUNT = 1024;
 
     private CraftPlanner() {}
 
